@@ -12,12 +12,15 @@ import os
 import tomllib
 
 # ---------------------------------------------------------------------
-# The target design: one engine container, one data volume, a daily timer.
+# The target design: one engine, one data folder, a daily timer.
 #   Sources:    SEC filings from EDGAR, and prices with volume (source to choose).
-#   Container:  the engine image, built from this repo. Each job is one command:
-#               pull, load, build, train, judge, report.
-#   Volume:     DATA_DIR, mounted at /data. Raw Parquet files, never overwritten,
-#               and one DuckDB warehouse. Copy this folder and the system moves.
+#   Engine:     the Python package, built from this repo. Each job is one command:
+#               pull, load, build, train, judge, report. On this Mac it runs from
+#               .venv. On a server it runs in a Docker container. Not Docker on this
+#               Mac: DuckDB's file lock does not cross between macOS and an OrbStack
+#               container (tested 2026-11-02), so both sides could write at once.
+#   Data:       DATA_DIR. Raw Parquet files, never overwritten, and one DuckDB
+#               warehouse. Copy this folder and the system moves.
 #   Timer:      outside the container. launchd on this Mac now, cron on a server later.
 # Nodes are where data rests. Edges are the engine's jobs.
 # The title takes the project name from pyproject.toml, so after tools/rename.sh
@@ -71,10 +74,10 @@ with Diagram(f"{name} · System Architecture · target design", filename=out_nam
     with Cluster("Host  ·  this Mac now, a Linux server later", graph_attr={"bgcolor": "#E1F5FE", "pencolor": "#0288D1", "penwidth": "2.0"}):
         timer = Scheduler("Daily timer\nlaunchd now\ncron later")
 
-        with Cluster("engine container  ·  Docker, Python 3.11", graph_attr={"bgcolor": "#FFFFFF", "style": "dashed", "pencolor": "#455A64"}):
-            engine = Python("engine\none command\nper job")
+        with Cluster("engine  ·  Python 3.11", graph_attr={"bgcolor": "#FFFFFF", "style": "dashed", "pencolor": "#455A64"}):
+            engine = Python("engine\nMac: .venv\nserver: Docker")
 
-        with Cluster("Data volume  ·  DATA_DIR mounted at /data", graph_attr={"bgcolor": "#E8EAF6", "pencolor": "#3F51B5", "penwidth": "2.0"}):
+        with Cluster("Data folder  ·  DATA_DIR", graph_attr={"bgcolor": "#E8EAF6", "pencolor": "#3F51B5", "penwidth": "2.0"}):
             raw = MultipleDocuments("Raw files\n(Parquet)")
 
             with Cluster("Warehouse  ·  one DuckDB file", graph_attr={"bgcolor": "#E8F5E9", "pencolor": "#2E7D32"}):
@@ -94,7 +97,7 @@ with Diagram(f"{name} · System Architecture · target design", filename=out_nam
     # The timer sits beside the engine, so the sources and the repo form one column on the left
     repo >> Edge(**edge_cfg["code"]) >> engine
     sec >> Edge(style="invis") >> timer
-    timer >> Edge(**edge_cfg["orchestrate"], label="Starts", constraint="false") >> engine
+    timer >> Edge(**edge_cfg["orchestrate"], constraint="false") >> engine
 
     # Ingest: everything lands as received, stamped with when it arrived
     sec >> Edge(**edge_cfg["ingest"], taillabel="Fetch", **tail) >> engine
