@@ -1,17 +1,25 @@
 from diagrams import Diagram, Cluster, Edge
+from diagrams.aws.general import InternetAlt1
+from diagrams.gcp.devtools import Scheduler
+from diagrams.generic.network import Firewall
+from diagrams.onprem.client import Client, User
 from diagrams.onprem.database import Duckdb
-from diagrams.programming.flowchart import MultipleDocuments
+from diagrams.onprem.vcs import Github
+from diagrams.programming.flowchart import Document, MultipleDocuments
 from diagrams.programming.language import Python
-from datetime import date
 from pathlib import Path
 import os
 import tomllib
 
 # ---------------------------------------------------------------------
-# The system as it stands. Only what exists is drawn: the engine package
-# (config only so far) and its data folder, with the DuckDB warehouse and the
-# raw files. No data source is connected yet.
-# When a part is built, add it here in the same branch and redraw.
+# The target design: one engine container, one data volume, a daily timer.
+#   Sources:    SEC filings from EDGAR, and prices with volume (source to choose).
+#   Container:  the engine image, built from this repo. Each job is one command:
+#               pull, load, build, train, judge, report.
+#   Volume:     DATA_DIR, mounted at /data. Raw Parquet files, never overwritten,
+#               and one DuckDB warehouse. Copy this folder and the system moves.
+#   Timer:      outside the container. launchd on this Mac now, cron on a server later.
+# Nodes are where data rests. Edges are the engine's jobs.
 # The title takes the project name from pyproject.toml, so after tools/rename.sh
 # a redraw carries the new name.
 # Run from the repo root: .venv/bin/python tools/system_architecture.py
@@ -20,9 +28,9 @@ import tomllib
 graph_attr = {
     "fontsize": "26",
     "bgcolor": "white",
-    "splines": "spline",
-    "nodesep": "0.8",
-    "ranksep": "1.6",
+    "splines": "ortho",
+    "nodesep": "0.5",
+    "ranksep": "0.8",
     "pad": "0.4",
     "pencolor": "#263238",
     "fontname": "Sans-Serif",
@@ -38,21 +46,70 @@ node_attr = {
 }
 
 edge_cfg = {
-    "built": {"color": "#1565C0"},
+    "orchestrate": {"style": "dashed", "color": "#D32F2F"},
+    "code": {"color": "#455A64"},
+    "ingest": {"color": "#2E7D32"},
+    "transform": {"color": "#1565C0"},
+    "serve": {"color": "#7B1FA2", "penwidth": "2.5"},
+    "later": {"color": "#7B1FA2", "style": "dashed"},
 }
+spine = {"weight": "8"}
+tail = {"labeldistance": "4.5", "labelangle": "18", "labelfontsize": "13"}
 
 name = tomllib.loads(Path("pyproject.toml").read_text())["project"]["name"]
 out_name = os.environ.get("DIAGRAM_OUTPUT", "tools/system_architecture")
 
-with Diagram(f"{name} · System Architecture · as of {date.today()}", filename=out_name, show=False,
+with Diagram(f"{name} · System Architecture · target design", filename=out_name, show=False,
              direction="LR", graph_attr=graph_attr, node_attr=node_attr):
 
-    with Cluster("This Mac  ·  Python 3.11 in .venv", graph_attr={"bgcolor": "#E1F5FE", "pencolor": "#0288D1", "penwidth": "2.0"}):
-        engine = Python("engine\nconfig only")
+    with Cluster("Data sources", graph_attr={"bgcolor": "white", "pencolor": "#BDBDBD", "style": "dashed"}):
+        sec = InternetAlt1("SEC filings\n(EDGAR)")
+        prices = InternetAlt1("Prices + volume\n(source to choose)")
 
-        with Cluster("DATA_DIR  ·  ./data  ·  no data yet", graph_attr={"bgcolor": "#E8EAF6", "pencolor": "#3F51B5", "penwidth": "2.0"}):
-            warehouse = Duckdb("warehouse\n(DuckDB)")
-            raw = MultipleDocuments("raw files\n(Parquet)")
+    repo = Github("GitHub repo\n(the code)")
 
-    engine >> Edge(**edge_cfg["built"]) >> warehouse
-    engine >> Edge(**edge_cfg["built"]) >> raw
+    with Cluster("Host  ·  this Mac now, a Linux server later", graph_attr={"bgcolor": "#E1F5FE", "pencolor": "#0288D1", "penwidth": "2.0"}):
+        timer = Scheduler("Daily timer\nlaunchd now\ncron later")
+
+        with Cluster("engine container  ·  Docker, Python 3.11", graph_attr={"bgcolor": "#FFFFFF", "style": "dashed", "pencolor": "#455A64"}):
+            engine = Python("engine\none command\nper job")
+
+        with Cluster("Data volume  ·  DATA_DIR mounted at /data", graph_attr={"bgcolor": "#E8EAF6", "pencolor": "#3F51B5", "penwidth": "2.0"}):
+            raw = MultipleDocuments("Raw files\n(Parquet)")
+
+            with Cluster("Warehouse  ·  one DuckDB file", graph_attr={"bgcolor": "#E8F5E9", "pencolor": "#2E7D32"}):
+                clean = Duckdb("Clean data\npoint in time")
+                features = Duckdb("Features")
+                check = Firewall("Look-ahead\ncheck")
+                predictions = Duckdb("Predictions")
+                backtest = Duckdb("Backtest\nvs the pool")
+
+        with Cluster("Output", graph_attr={"bgcolor": "#F3E5F5", "pencolor": "#7B1FA2", "penwidth": "2.0"}):
+            reports = Document("Reports")
+            dashboard = Client("Dashboard\n(later)")
+
+    kevin = User("Kevin")
+
+    # Code and clock
+    # The timer sits beside the engine, so the sources and the repo form one column on the left
+    repo >> Edge(**edge_cfg["code"]) >> engine
+    sec >> Edge(style="invis") >> timer
+    timer >> Edge(**edge_cfg["orchestrate"], label="Starts", constraint="false") >> engine
+
+    # Ingest: everything lands as received, stamped with when it arrived
+    sec >> Edge(**edge_cfg["ingest"], taillabel="Fetch", **tail) >> engine
+    prices >> Edge(**edge_cfg["ingest"], taillabel="Fetch", **tail) >> engine
+    engine >> Edge(**edge_cfg["ingest"], **spine, label="Save") >> raw
+
+    # Warehouse: point in time first, then features, the check, the model and the judge
+    raw >> Edge(**edge_cfg["transform"], **spine, label="Load") >> clean
+    clean >> Edge(**edge_cfg["transform"], **spine, label="Build") >> features
+    features >> Edge(**edge_cfg["transform"], **spine) >> check
+    check >> Edge(**edge_cfg["transform"], **spine, label="Train") >> predictions
+    predictions >> Edge(**edge_cfg["transform"], **spine, label="Judge") >> backtest
+
+    # Output
+    backtest >> Edge(**edge_cfg["serve"], **spine, label="Report") >> reports
+    reports >> Edge(**edge_cfg["serve"], **spine, label="Read") >> kevin
+    backtest >> Edge(**edge_cfg["later"]) >> dashboard
+    dashboard >> Edge(**edge_cfg["later"]) >> kevin
