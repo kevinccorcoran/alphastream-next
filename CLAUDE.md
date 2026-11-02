@@ -39,7 +39,7 @@ These come from the old system's mistakes. Each one cost it real money or a fals
 The old system now runs here from about 04:00 to 12:00 every day, on the local Postgres (database `staging`) with its own Airflow.
 - Never write to its databases.
 - Schedule heavy jobs outside that window.
-- You may read its tables as a starting point. It already holds SEC filings and daily prices with volume. Copy what you use into this repo's own raw files, with the date you copied it.
+- Its Postgres is not part of the new system. Do not read from it or build on its tables.
 
 ## Limits
 - DuckDB allows one writing program at a time. The pipeline writes. A dashboard reads a copy, or opens the file read only between runs.
