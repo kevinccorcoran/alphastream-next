@@ -1,0 +1,19 @@
+# The engine runs the same way here and on a server: docker compose run --rm engine <job>
+# The live warehouse sits in Docker's own storage and only the engine opens it. After each job
+# the engine swaps a fresh copy into the data folder, which DBeaver and reports open.
+services:
+  engine:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /data
+      LIVE_DIR: /warehouse
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+      - warehouse:/warehouse
+
+volumes:
+  warehouse:
+    name: engine_warehouse   # fixed, so renaming or moving the repo keeps the same warehouse

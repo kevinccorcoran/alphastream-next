@@ -13,16 +13,17 @@ import os
 import tomllib
 
 # ---------------------------------------------------------------------
-# The local setup: everything runs on this Mac, with no Docker.
+# The local setup: everything runs on this Mac, the engine inside Docker.
 #   Sources:  SEC filings from EDGAR, and prices with volume (source to choose).
-#   Engine:   the Python package in .venv. Each job is one command:
+#   Engine:   the Python package in its container. Each job is one command:
 #             pull, load, build, train, judge, report. launchd starts it daily.
-#   Data:     the data folder. Raw Parquet files, never overwritten, and one
-#             DuckDB file. Only the engine writes it.
-#   Looking:  reports, and DBeaver opening the DuckDB file read only, between runs.
-# No Docker here: DuckDB is a library, not a server, and its file lock does not
-# cross between macOS and a container (tested 2026-11-02). On a server later the
-# same engine runs in Docker, with everything inside one machine.
+#   Live:     the DuckDB warehouse in Docker's own storage. Only the engine opens it,
+#             because DuckDB's file lock does not reach from the Mac into Docker
+#             (tested 2026-11-02).
+#   Data:     the data folder on the Mac. Raw Parquet files, never overwritten,
+#             and the warehouse copy that every job swaps in when it ends.
+#   Looking:  reports, and DBeaver opening the copy.
+# On a server later the same container runs the same way.
 # Nodes are where data rests. Edges are the engine's jobs.
 # The title takes the project name from pyproject.toml, so after tools/rename.sh
 # a redraw carries the new name.
@@ -72,25 +73,26 @@ with Diagram(f"{name} · Local Setup · everything on this Mac", filename=out_na
 
     repo = Github("GitHub repo\n(the code)")
 
-    with Cluster("This Mac  ·  no Docker", graph_attr={"bgcolor": "#E1F5FE", "pencolor": "#0288D1", "penwidth": "2.0"}):
+    with Cluster("This Mac", graph_attr={"bgcolor": "#F5F5F5", "pencolor": "#455A64", "penwidth": "2.0"}):
         timer = Scheduler("Daily timer\n(launchd)")
 
-        with Cluster("Python 3.11  ·  .venv", graph_attr={"bgcolor": "#FFFFFF", "style": "dashed", "pencolor": "#455A64"}):
+        with Cluster("Docker  ·  the engine's container", graph_attr={"bgcolor": "#E3F2FD", "pencolor": "#1D63ED", "penwidth": "2.0"}):
             engine = Python("engine\none command\nper job")
 
-        with Cluster("Data folder  ·  ./data", graph_attr={"bgcolor": "#E8EAF6", "pencolor": "#3F51B5", "penwidth": "2.0"}):
-            raw = MultipleDocuments("Raw files\n(Parquet)")
-
-            with Cluster("Warehouse  ·  one DuckDB file", graph_attr={"bgcolor": "#E8F5E9", "pencolor": "#2E7D32"}):
+            with Cluster("Live warehouse  ·  only the engine opens it", graph_attr={"bgcolor": "#E8F5E9", "pencolor": "#2E7D32"}):
                 clean = Duckdb("Clean data\npoint in time")
                 features = Duckdb("Features")
                 check = Firewall("Look-ahead\ncheck")
                 predictions = Duckdb("Predictions")
                 backtest = Duckdb("Backtest\nvs the pool")
 
+        with Cluster("Data folder  ·  ./data", graph_attr={"bgcolor": "#E8EAF6", "pencolor": "#3F51B5", "penwidth": "2.0"}):
+            raw = MultipleDocuments("Raw files\nas received")
+            copy = Duckdb("Warehouse copy\nafter each run")
+
         with Cluster("How you see it", graph_attr={"bgcolor": "#F3E5F5", "pencolor": "#7B1FA2", "penwidth": "2.0"}):
             reports = Document("Reports")
-            dbeaver = Custom("DBeaver\nread only,\nbetween runs", str(Path("tools/icons/dbeaver.png").resolve()))
+            dbeaver = Custom("DBeaver\nopens the copy", str(Path("tools/icons/dbeaver.png").resolve()))
 
     kevin = User("Kevin")
 
@@ -102,17 +104,18 @@ with Diagram(f"{name} · Local Setup · everything on this Mac", filename=out_na
     # Ingest: everything lands as received, stamped with when it arrived
     sec >> Edge(**edge_cfg["ingest"], taillabel="Fetch", **tail) >> engine
     prices >> Edge(**edge_cfg["ingest"], taillabel="Fetch", **tail) >> engine
-    engine >> Edge(**edge_cfg["ingest"], **spine, label="Save") >> raw
+    engine >> Edge(**edge_cfg["ingest"], **spine, taillabel="Save", **{**tail, "labelangle": "-18"}) >> raw
 
-    # Warehouse: point in time first, then features, the check, the model and the judge
-    raw >> Edge(**edge_cfg["transform"], **spine, label="Load") >> clean
+    # Live warehouse: point in time first, then features, the check, the model and the judge
+    raw >> Edge(**edge_cfg["transform"], **spine, taillabel="Load", **tail) >> clean
     clean >> Edge(**edge_cfg["transform"], **spine, label="Build") >> features
     features >> Edge(**edge_cfg["transform"], **spine) >> check
     check >> Edge(**edge_cfg["transform"], **spine, label="Train") >> predictions
     predictions >> Edge(**edge_cfg["transform"], **spine, label="Judge") >> backtest
 
-    # How you see it: reports, and DBeaver reading the file only when no job runs
-    backtest >> Edge(**edge_cfg["serve"], **spine, label="Report") >> reports
+    # How you see it: the engine writes reports and swaps in the copy, which DBeaver opens
+    backtest >> Edge(**edge_cfg["serve"], minlen="2", label="Report") >> reports
     reports >> Edge(**edge_cfg["serve"], **spine, label="Read") >> kevin
-    backtest >> Edge(**edge_cfg["read_only"]) >> dbeaver
+    backtest >> Edge(**edge_cfg["serve"], **spine, taillabel="Copy", **tail) >> copy
+    copy >> Edge(**edge_cfg["read_only"]) >> dbeaver
     dbeaver >> Edge(**edge_cfg["read_only"]) >> kevin

@@ -1,0 +1,5 @@
+# Only pyproject.toml and src/ go into the image. Data and secrets stay out.
+*
+!pyproject.toml
+!src/
+**/__pycache__

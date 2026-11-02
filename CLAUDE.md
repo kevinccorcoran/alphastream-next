@@ -10,11 +10,14 @@ Ask Kevin which data sources to use and what the model should predict.
 Do not guess either one.
 
 ## Stack
-- Python 3.11 in `.venv`. Settings come from `.env` (copy `.env.example`).
-- DuckDB, one file at `$DATA_DIR/warehouse.duckdb`.
+- The engine runs in Docker, here and later on a server. One command per job: `docker compose run --rm engine <job>`.
+- Python 3.11. `.venv` holds the tests and tools. It never opens the live warehouse.
+- Settings come from `.env` (copy `.env.example`).
+- DuckDB. The live warehouse sits in the Docker volume `engine_warehouse`. Only the engine opens it.
+- Each job that writes ends by swapping a fresh copy into `$DATA_DIR/warehouse.duckdb`. DBeaver and notebooks open that copy read only.
 - Raw pulls are Parquet files under `$DATA_DIR/raw/<source>/`, one file per pull.
 - This one repo holds loading, features, the model, checks and reports.
-- No Airflow at first. When a pull must run daily, add a launchd job that runs one script.
+- No Airflow at first. When a pull must run daily, add a launchd job that runs one engine command.
 - The Python package is `engine`. It never carries the repo name, so a rename touches nothing in the code.
 
 ## Data rules
@@ -42,7 +45,7 @@ The old system now runs here from about 04:00 to 12:00 every day, on the local P
 - Its Postgres is not part of the new system. Do not read from it or build on its tables.
 
 ## Limits
-- DuckDB allows one writing program at a time. The pipeline writes. A dashboard reads a copy, or opens the file read only between runs.
+- DuckDB allows one writing program at a time, and its file lock does not reach from the Mac into Docker. So nothing on the Mac opens the live warehouse. Everything outside the engine reads the copy.
 - The disk is nearly full. Keep raw files compressed and check free space before a large pull.
 
 ## Working rules
