@@ -2,7 +2,7 @@
 import shutil
 from datetime import datetime, timezone
 
-from engine import config
+from engine import config, sec
 
 
 def run(job) -> None:
@@ -24,7 +24,7 @@ def status() -> None:
     print(f"live warehouse  {live}")
     if live.exists():
         with config.connect(read_only=True) as con:
-            tables = con.execute("select table_name, estimated_size from duckdb_tables() order by 1").fetchall()
+            tables = con.execute("select schema_name || '.' || table_name, estimated_size from duckdb_tables() order by 1").fetchall()
         for name, rows in tables:
             print(f"  {name}  about {rows:,} rows")
         if not tables:
@@ -41,4 +41,16 @@ def status() -> None:
     print(f"free disk       {shutil.disk_usage(config.data_dir()).free / 1e9:.0f} GB")
 
 
-JOBS = {"status": status, "copy": copy}
+def sec_history() -> None:
+    """Pull the SEC's full history once and load it into the raw schema."""
+    folder = sec.pull_bulk()
+    run(lambda con: sec.load_bulk(con, folder))
+
+
+def sec_load() -> None:
+    """Reload the raw SEC tables from the latest bulk pull on disk, without downloading again."""
+    folder = sec.latest_bulk()
+    run(lambda con: sec.load_bulk(con, folder))
+
+
+JOBS = {"status": status, "copy": copy, "sec-history": sec_history, "sec-load": sec_load}

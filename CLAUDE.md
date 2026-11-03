@@ -9,13 +9,20 @@ Everything runs on this Mac. There is no server and no cloud database.
 Ask Kevin which data sources to use and what the model should predict.
 Do not guess either one.
 
+## Sources
+- Fundamentals: the SEC, chosen 2026-11-03. The history loads once from its nightly bulk files (`sec-history`). Daily updates will come from its API.
+- Every SEC request carries `SEC_USER_AGENT` from `.env`. Stay under 10 requests a second.
+- The SEC's acceptance time (`acceptanceDateTime`) is true UTC. Filing headers show the same moment in US Eastern. Checked on 2026-11-03.
+- Prices and volume: not chosen yet.
+
 ## Stack
 - The engine runs in Docker, here and later on a server. One command per job: `docker compose run --rm engine <job>`.
 - Python 3.11. `.venv` holds the tests and tools. It never opens the live warehouse.
 - Settings come from `.env` (copy `.env.example`).
 - DuckDB. The live warehouse sits in the Docker volume `engine_warehouse`. Only the engine opens it.
 - Each job that writes ends by swapping a fresh copy into `$DATA_DIR/warehouse.duckdb`. DBeaver and notebooks open that copy read only.
-- Raw pulls are Parquet files under `$DATA_DIR/raw/<source>/`, one file per pull.
+- Raw pulls stay exactly as received under `$DATA_DIR/raw/<source>/`, one folder per pull. Each file sits beside a note of its URL, arrival time and checksum.
+- The warehouse has one schema per layer. `raw` holds each source's data as received. Then come `clean`, `features`, `predictions` and `backtest`.
 - This one repo holds loading, features, the model, checks and reports.
 - No Airflow at first. When a pull must run daily, add a launchd job that runs one engine command.
 - The Python package is `engine`. It never carries the repo name, so a rename touches nothing in the code.
