@@ -10,7 +10,7 @@ Ask Kevin which data sources to use and what the model should predict.
 Do not guess either one.
 
 ## Sources
-- Fundamentals: the SEC, chosen 2026-11-03. The history loads once from its nightly bulk files (`sec-history`). Daily updates will come from its API.
+- Fundamentals: the SEC, chosen 2026-11-03. The history loads once from its nightly bulk files (`sec-fetch-history`). Daily updates come from its API (`sec-fetch-daily`), which also saves a dated copy of the ticker list each run.
 - Every SEC request carries `SEC_USER_AGENT` from `.env`. Stay under 10 requests a second.
 - The SEC's acceptance time (`acceptanceDateTime`) is true UTC. Filing headers show the same moment in US Eastern. Checked on 2026-11-03.
 - Prices and volume: not chosen yet.

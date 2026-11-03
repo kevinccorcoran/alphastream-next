@@ -13,7 +13,7 @@ def run(job) -> None:
     config.publish_copy()
 
 
-def copy() -> None:
+def refresh_copy() -> None:
     """Refresh the copy without changing anything. The first run creates the warehouse."""
     run(lambda con: None)
 
@@ -41,16 +41,22 @@ def status() -> None:
     print(f"free disk       {shutil.disk_usage(config.data_dir()).free / 1e9:.0f} GB")
 
 
-def sec_history() -> None:
+def sec_fetch_history() -> None:
     """Pull the SEC's full history once and load it into the raw schema."""
     folder = sec.pull_bulk()
     run(lambda con: sec.load_bulk(con, folder))
 
 
-def sec_load() -> None:
+def sec_reload_history() -> None:
     """Reload the raw SEC tables from the latest bulk pull on disk, without downloading again."""
     folder = sec.latest_bulk()
     run(lambda con: sec.load_bulk(con, folder))
 
 
-JOBS = {"status": status, "copy": copy, "sec-history": sec_history, "sec-load": sec_load}
+def sec_fetch_daily() -> None:
+    """Fetch every company that filed a report since the last run from the SEC's API, and add what is new."""
+    run(sec.daily)
+
+
+JOBS = {"status": status, "refresh-copy": refresh_copy, "sec-fetch-history": sec_fetch_history,
+        "sec-reload-history": sec_reload_history, "sec-fetch-daily": sec_fetch_daily}

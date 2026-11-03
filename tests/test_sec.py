@@ -1,3 +1,4 @@
+import gzip
 import json
 import zipfile
 from datetime import date, datetime, timezone
@@ -79,3 +80,59 @@ def test_filings_load_for_companies_with_numbers_and_keep_the_acceptance_time(tm
     assert con.execute("select accession_number, report_date, acceptance_datetime, is_xbrl from raw.sec_filings order by 1").fetchall() == [
         ("0000000001-10-000001", None, "2010-05-01T09:00:00.000Z", False),
         (ACME, date(2024, 3, 31), "2024-05-01T16:05:00.000Z", True)]
+
+
+def test_only_companies_that_filed_a_report_are_fetched():
+    day_list = ("CIK|Company Name|Form Type|Date Filed|File Name\n-----\n"
+                "1|A|10-Q|20261102|x\n2|B|424B2|20261102|y\n3|C|10-K/A|20261102|z\n1|A|8-K|20261102|w\n")
+    assert sec.reporting_companies(day_list) == [1, 3]
+
+
+def test_a_daily_file_is_kept_compressed_with_its_note_on_the_day_list(tmp_path, monkeypatch):
+    monkeypatch.setenv("SEC_USER_AGENT", "Test test@example.com")
+    source = tmp_path / "source.json"
+    source.write_bytes(b'{"a": 1}')
+    day = tmp_path / "day"
+    sec.download(source.as_uri(), day / "companyfacts" / "CIK0000000001.json.gz", day / "notes.jsonl")
+    assert gzip.decompress((day / "companyfacts" / "CIK0000000001.json.gz").read_bytes()) == b'{"a": 1}'
+    note = json.loads((day / "notes.jsonl").read_text())
+    assert note["file"] == "companyfacts/CIK0000000001.json.gz" and note["bytes"] == 8
+
+
+def _revenue(accn, val):
+    return {"start": "2026-07-01", "end": "2026-09-30", "val": val, "accn": accn, "fy": 2026, "fp": "Q3",
+            "form": "10-Q", "filed": "2026-11-02"}
+
+
+def _filings(*accns):
+    return {"accessionNumber": list(accns), "form": ["10-Q"] * len(accns), "filingDate": ["2026-11-02"] * len(accns),
+            "acceptanceDateTime": ["2026-11-02T21:00:00.000Z"] * len(accns)}
+
+
+def test_a_daily_load_adds_only_what_is_new_and_twice_adds_nothing_twice(tmp_path, con):
+    old = "0000000001-26-000001"
+    sec.load_companyfacts(con, _zip(tmp_path / "companyfacts.zip", {"CIK0000000001.json": {"facts": {"us-gaap": {
+        "Revenues": {"units": {"USD": [_revenue(old, 100)]}}}}}}), FETCHED)
+    sec.load_submissions(con, _zip(tmp_path / "submissions.zip", {"CIK0000000001.json": {
+        "name": "Acme", "filings": {"recent": _filings(old), "files": []}}}), FETCHED, {1})
+
+    day = tmp_path / "20261102"
+    files = {"companyfacts/CIK0000000001.json.gz": {"facts": {"us-gaap": {"Revenues": {"units": {"USD": [
+                 _revenue(old, 100), _revenue("0000000001-26-000002", 101)]}}}}},
+             "submissions/CIK0000000001.json.gz": {"name": "Acme Corp", "filings": {"recent": _filings(old, "0000000001-26-000002")}},
+             "companyfacts/CIK0000000002.json.gz": {"facts": {"dei": {"EntityCommonStockSharesOutstanding": {
+                 "units": {"shares": [{"end": "2026-10-31", "val": 7, "accn": "0000000002-26-000001", "form": "10-Q"}]}}}}},
+             "submissions/CIK0000000002.json.gz": {"name": "Newco", "filings": {"recent": _filings("0000000002-26-000001")}}}
+    for name, doc in files.items():
+        (day / name).parent.mkdir(parents=True, exist_ok=True)
+        (day / name).write_bytes(gzip.compress(json.dumps(doc).encode()))
+    (day / "notes.jsonl").write_text("".join(json.dumps({"file": name, "fetched_at": "2026-11-03T06:00:00+00:00"}) + "\n"
+                                             for name in files))
+    for _ in range(2):
+        sec.load_day(con, day, date(2026, 11, 2))
+        assert con.execute("select cik, accn, val from raw.sec_facts order by 1, 2").fetchall() == [
+            (1, old, 100), (1, "0000000001-26-000002", 101), (2, "0000000002-26-000001", 7)]
+        assert con.execute("select count(*) from raw.sec_filings").fetchone() == (3,)
+        assert con.execute("select cik, name from raw.sec_companies order by 1").fetchall() == [(1, "Acme Corp"), (2, "Newco")]
+        assert con.execute("select count(*) from raw.sec_tags").fetchone() == (2,)
+    assert con.execute("select count(*) from raw.sec_daily").fetchone() == (2,)

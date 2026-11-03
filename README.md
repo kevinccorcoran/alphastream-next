@@ -14,7 +14,7 @@ The rules for building it are in `CLAUDE.md`.
 ## Run
     docker compose run --rm engine status
 
-The SEC history loads once with `docker compose run --rm engine sec-history`.
+The SEC history loads once with `sec-fetch-history`. After that `sec-fetch-daily` adds each day's new filings.
 Every job runs this way. Each one that writes ends by refreshing the copy at `data/warehouse.duckdb`.
 DBeaver opens that copy. Reconnect it to see the latest run.
 After changing the code, run `docker compose build`. Jobs run whatever was built last.
