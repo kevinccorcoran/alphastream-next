@@ -2,7 +2,8 @@
 name = "alphastream-next"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["duckdb==2.0.0", "pyarrow==26.0.0", "dagster==1.13.28", "dagster-webserver==1.13.28"]
+dependencies = ["duckdb==2.0.0", "pyarrow==26.0.0", "dagster==1.13.28", "dagster-webserver==1.13.28",
+                "dash==4.4.1", "gunicorn==26.2.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "diagrams>=0.25"]
@@ -16,3 +17,4 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-p no:dash"   # dash ships a browser-test plugin this repo does not use
