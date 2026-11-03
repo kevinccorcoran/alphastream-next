@@ -24,7 +24,10 @@ Do not guess either one.
 - Raw pulls stay exactly as received under `$DATA_DIR/raw/<source>/`, one folder per pull. Each file sits beside a note of its URL, arrival time and checksum.
 - The warehouse has one schema per layer. `raw` holds each source's data as received. Then come `clean`, `features`, `predictions` and `backtest`.
 - This one repo holds loading, features, the model, checks and reports.
-- No Airflow at first. When a pull must run daily, add a launchd job that runs one engine command.
+- Dagster runs the pipeline, chosen 2026-11-03 instead of Airflow. `src/engine/pipeline.py` makes each layer an asset built by one engine job.
+  `docker compose up -d` starts it in one container: the schedule, the runs and the web page at http://localhost:3000.
+  All of as-next's data is in DuckDB. Dagster keeps only its own run log, a small SQLite file in the `engine_dagster` volume. No Postgres.
+  It runs one job at a time, because DuckDB allows one writer. `sec-fetch-daily` runs at 13:00 Amsterdam time, after the old system's window.
 - The Python package is `engine`. It never carries the repo name, so a rename touches nothing in the code.
 
 ## Data rules

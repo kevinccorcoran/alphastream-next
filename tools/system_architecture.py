@@ -1,6 +1,6 @@
 from diagrams import Diagram, Cluster, Edge
+from diagrams.aws.general import InternetAlt1
 from diagrams.custom import Custom
-from diagrams.gcp.devtools import Scheduler
 from diagrams.onprem.client import User
 from diagrams.onprem.database import Duckdb
 from diagrams.programming.flowchart import Document, MultipleDocuments
@@ -10,14 +10,14 @@ import os
 import tomllib
 
 # ---------------------------------------------------------------------
-# The local setup, drawn to the sketch Kevin approved on 2026-11-02:
+# The local setup, drawn to the sketch Kevin approved on 2026-11-02, with what he decided since:
+#   Source           the SEC (chosen 2026-11-03). Prices and volume go in once chosen
 #   This Mac
-#     Daily timer      starts the engine each day
-#     Docker           the engine and the live warehouse. Only the engine opens it.
-#     Data folder      raw files kept as received, and the copy each job swaps in
-#     How you see it   reports, and DBeaver opening the copy
-# Only parts that exist or are decided. Data sources go in once chosen,
-# the warehouse's stages once built.
+#     Docker         Dagster, which runs the pipeline on schedule (chosen 2026-11-03),
+#                    the engine, and the live warehouse. Only the engine opens it.
+#     Data folder    raw files kept as received, and the copy each job swaps in
+#     How you see it reports, and DBeaver opening the copy
+# Only parts that exist or are decided. The warehouse's stages go in once built.
 # Same conventions as elt-canonical-data/tools/project_diagram.py:
 # the icons, the cluster colors and the four edge kinds.
 # The title takes the project name from pyproject.toml, so after tools/rename.sh
@@ -53,6 +53,7 @@ edge_cfg = {
 }
 # Ortho edges that bend drop their label far from the line, so bent edges carry it at their tail
 tail = {"labeldistance": "4.5", "labelangle": "18", "labelfontsize": "13"}
+icons = Path("tools/icons").resolve()
 
 name = tomllib.loads(Path("pyproject.toml").read_text())["project"]["name"]
 out_name = os.environ.get("DIAGRAM_OUTPUT", "tools/system_architecture")
@@ -60,10 +61,13 @@ out_name = os.environ.get("DIAGRAM_OUTPUT", "tools/system_architecture")
 with Diagram(f"{name} System Architecture", filename=out_name, show=False,
              direction="LR", graph_attr=graph_attr, node_attr=node_attr):
 
+    with Cluster("External APIs", graph_attr={"bgcolor": "white", "pencolor": "#BDBDBD", "style": "dashed"}):
+        sec = InternetAlt1("SEC (EDGAR)")
+
     with Cluster("This Mac", graph_attr={"bgcolor": "#E1F5FE", "pencolor": "#0288D1", "penwidth": "2.0"}):
-        timer = Scheduler("Daily timer")
 
         with Cluster("Docker", graph_attr={"bgcolor": "#FFFFFF", "style": "dashed", "pencolor": "#455A64"}):
+            dagster = Custom("Dagster", str(icons / "dagster.png"))
             engine = Python("engine")
             live = Duckdb("Live warehouse")
 
@@ -73,14 +77,16 @@ with Diagram(f"{name} System Architecture", filename=out_name, show=False,
 
         with Cluster("How you see it", graph_attr={"bgcolor": "#F3E5F5", "pencolor": "#7B1FA2", "penwidth": "2.0"}):
             reports = Document("Reports")
-            dbeaver = Custom("DBeaver", str(Path("tools/icons/dbeaver.png").resolve()))
+            dbeaver = Custom("DBeaver", str(icons / "dbeaver.png"))
 
     kevin = User("Kevin")
 
-    # Orchestrate
-    timer >> Edge(**edge_cfg["orchestrate"], label="Start") >> engine
+    # Orchestrate: Dagster starts each job on schedule, one at a time. The hidden edge puts the SEC to its left
+    sec >> Edge(style="invis") >> dagster
+    dagster >> Edge(**edge_cfg["orchestrate"], label="Start") >> engine
 
     # Ingest: every pull lands as received
+    sec >> Edge(**edge_cfg["ingest"], taillabel="Fetch", **{**tail, "labelangle": "-18"}) >> engine
     engine >> Edge(**edge_cfg["ingest"], taillabel="Save", **tail) >> raw
 
     # Transform: only the engine opens the live warehouse
