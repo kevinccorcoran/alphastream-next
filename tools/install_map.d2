@@ -1,7 +1,7 @@
 # Where each tool lives on this Mac, and the command that put it there.
 # Boxes confirmed by Kevin on 2026-11-11. Each box is a folder.
 #   Green arrows   an install: from where it comes, with the command that brings it
-#   Blue arrow     the repo's .venv is built from Python 3.11
+#   Blue arrow     the repo's .venv is built on uv's Python 3.11.15
 #   Red arrows     the order the terminal searches its PATH for a command
 # Same conventions as tools/system_architecture.d2: the AlphaStream colors and edge kinds.
 # The boxes arrows enter from above carry their title at the bottom, so no arrow crosses it.
@@ -68,13 +68,14 @@ mac: This Mac {
 
   python: Python  |  /Library/Frameworks {
     style: {fill: "#E8F5E9"; stroke: "#2E7D32"; stroke-width: 2; font-size: 16}
-    py311: Python 3.11 {class: icon; icon: icons/python.png}
+    py311: "Python 3.11\nfor dbt" {class: icon; icon: icons/python.png}
   }
 
   home: Your home  |  ~/ {
     style: {fill: "#EDE7F6"; stroke: "#5E35B1"; stroke-width: 2; font-size: 16}
     label.near: bottom-center
-    localbin: ".local/bin\nd2, dbt" {class: icon; icon: icons/bash.png}
+    localbin: ".local/bin\nd2, dbt, uv" {class: icon; icon: icons/bash.png}
+    uvpython: ".local/share/uv\nPython 3.11.15" {class: icon; icon: icons/python.png}
     claude: ".vscode/\nextensions\nClaude Code" {class: icon; icon: icons/claude.png}
     library: "Library\nDBeaver drivers,\nOrbStack disk" {class: icon; icon: icons/folder.png}
   }
@@ -82,14 +83,14 @@ mac: This Mac {
   repo: The repo  |  ~/repos/alphastream-next {
     style: {fill: "#E3F2FD"; stroke: "#1E88E5"; stroke-width: 2; font-size: 16}
     label.near: bottom-center
-    venv: ".venv\ndagster, duckdb,\npytest, diagrams" {class: icon; icon: icons/python.png}
+    venv: ".venv\npackages from\nuv.lock" {class: icon; icon: icons/python.png}
     data: "data\nraw files,\nwarehouse copy" {class: icon; icon: icons/files.png}
   }
 
   docker: Docker  |  inside OrbStack's Linux {
     style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 16}
-    image: "image engine\nPython 3.11,\npackages, code" {class: icon; icon: icons/docker.png}
-    containers: "containers\ndagster, app" {class: icon; icon: icons/docker.png}
+    image: "image\nPython 3.11.15,\nlocked packages, code" {class: icon; icon: icons/docker.png}
+    containers: "containers\ndaemon, webserver,\napp" {class: icon; icon: icons/docker.png}
     volumes: "volumes\nlive warehouse,\nDagster log" {class: icon; icon: icons/database.png}
   }
 }
@@ -97,13 +98,20 @@ mac: This Mac {
 # Installs: each tool comes from one place, by one command
 net.homebrew -> mac.brew.tools: brew install {class: ingest}
 net.homebrew -> mac.apps.orbstack: brew install --cask {class: ingest}
-net.pypi -> mac.repo.venv: pip install {class: ingest}
+net.pypi -> mac.repo.venv: uv sync {class: ingest}
+# Both arrows into .local/bin run side by side, so ELK would put their labels on top of each other at the
+# Mac's border. A thin joint outside the Mac splits each one, and its label sits in the open space above
+pipxjoint: "" {shape: rectangle; width: 2; height: 12; style: {fill: "#2E7D32"; stroke-width: 0}}
+net.pypi -- pipxjoint: pipx install {class: ingest}
+pipxjoint -> mac.home.localbin: {class: ingest}
 net.dockerhub -> mac.docker.image: docker build {class: ingest}
 net.github -> mac.repo: git clone {class: ingest}
-net.github -> mac.home.localbin: download {class: ingest}
+dljoint: "" {shape: rectangle; width: 2; height: 12; style: {fill: "#2E7D32"; stroke-width: 0}}
+net.github -- dljoint: download {class: ingest}
+dljoint -> mac.home.localbin: {class: ingest}
 
-# The repo's .venv is a copy of Python 3.11 with its own packages
-mac.python.py311 -> mac.repo.venv: python -m venv {class: transform}
+# The repo's .venv is built on uv's own Python, the version .python-version pins
+mac.home.uvpython -> mac.repo.venv: base {class: transform}
 
 # The terminal runs the first match it finds, searching in this order
 mac.terminal -> mac.repo.venv: 1st when active {class: orchestrate}

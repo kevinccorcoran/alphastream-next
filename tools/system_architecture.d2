@@ -3,10 +3,10 @@
 # Boxes confirmed by Kevin on 2026-11-11. Only what runs today. A part goes in once it is built.
 #   Source           the SEC: its history loaded once from bulk files, then a daily fetch
 #   This Mac
-#     Docker         Dagster starts the engine every day at 13:00. Only the engine opens the live warehouse,
+#     Docker         Dagster's daemon starts the engine every day at 13:00. Only the engine opens the live warehouse,
 #                    whose built layers are raw, clean and features
 #     Data folder    raw files kept as received, and the copy each job swaps in
-#     How you see it DBeaver and the dashboard, both opening the copy
+#     How you see it DBeaver and the dashboard, both opening the copy, and Dagster's page, which shows the run log
 # Same conventions as the AlphaStream diagram: its cluster colors and its four edge kinds.
 # Run from the repo root: d2 tools/system_architecture.d2 tools/system_architecture.png
 
@@ -48,7 +48,7 @@ mac: This Mac {
 
   docker: Docker {
     style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 16}
-    dagster: Dagster {class: icon; icon: icons/dagster.png}
+    dagster: Dagster daemon {class: icon; icon: icons/dagster.png}
     engine: engine {class: icon; icon: icons/python.png}
 
     live: Live warehouse  |  DuckDB {
@@ -69,12 +69,13 @@ mac: This Mac {
     style: {fill: "#F3E5F5"; stroke: "#7B1FA2"; stroke-width: 2; font-size: 16}
     dbeaver: DBeaver {class: icon; icon: icons/dbeaver.png}
     dashboard: Dashboard {class: icon; icon: icons/dashboard.png}
+    page: Dagster page {class: icon; icon: icons/dagster.png}
   }
 }
 
 kevin: Kevin {class: icon; icon: icons/user.png}
 
-# Orchestrate: Dagster starts the daily run, one job at a time
+# Orchestrate: Dagster's daemon starts the daily run, one job at a time
 mac.docker.dagster -> mac.docker.engine: Daily 13:00 {class: orchestrate}
 
 # Ingest: the history came once, then each day adds new filings. Every pull lands as received
@@ -96,3 +97,7 @@ mac.data.copy -> mac.see.dbeaver: {class: serve}
 mac.data.copy -> mac.see.dashboard: {class: serve}
 mac.see.dbeaver -> kevin: {class: serve}
 mac.see.dashboard -> kevin: {class: serve}
+
+# The page shows the daemon's run log. It never opens the warehouse
+mac.docker.dagster -> mac.see.page: Run log {class: serve}
+mac.see.page -> kevin: {class: serve}
