@@ -1,20 +1,19 @@
 """The pipeline Dagster runs. Each asset is one layer of the warehouse, built by one engine job.
 Dagster runs one step at a time in one process, because DuckDB allows one writer.
-In Docker, one dagster container keeps the schedule and the catch-up, runs the jobs and shows them at localhost:3000.
+In Docker, the daemon keeps the schedule and the catch-up and runs the jobs; the webserver shows them at localhost:3000.
 
-A run fetches every day it missed since the last one, so a single run after the Mac was off fills every gap.
-The catch-up makes sure that run starts once the Mac is back, outside the old system's window."""
+A run fetches every day it missed since the last one, so a single run after the machine was off fills every gap.
+The catch-up makes sure that run starts once the machine is back, outside its quiet hours."""
 
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import dagster as dg
 
-from engine import jobs
+from engine import config, jobs
 
 AMSTERDAM = ZoneInfo("Europe/Amsterdam")
-RUN_AT = 13  # the SEC has posted the day before, and the old system's window is over
-OLD_WINDOW = (4, 12)  # the old system's heavy hours on this Mac. Nothing starts inside them
+RUN_AT = 13  # the SEC has posted the day before, and on the Mac the quiet hours are over
 GRACE = timedelta(minutes=15)  # time for the schedule's own run to start before the catch-up steps in
 UNDER_WAY = [
     dg.DagsterRunStatus.QUEUED,
@@ -78,8 +77,22 @@ def last_run_time(now: datetime) -> datetime:
     return at if at <= now else at - timedelta(days=1)
 
 
-def in_old_window(now: datetime) -> bool:
-    return OLD_WINDOW[0] <= now.astimezone(AMSTERDAM).hour < OLD_WINDOW[1]
+def quiet_hours() -> tuple[int, int] | None:
+    """Hours, Amsterdam time, in which no run may start: QUIET_HOURS in .env, for example 4-12 on the Mac,
+    which another system's heavy jobs use then. Unset means none."""
+    value = config.setting("QUIET_HOURS")
+    if not value:
+        return None
+    try:
+        start, end = (int(hour) for hour in value.split("-"))
+    except ValueError:
+        raise ValueError(f"QUIET_HOURS must look like 4-12, not {value!r}") from None
+    return start, end
+
+
+def in_quiet_hours(now: datetime) -> bool:
+    hours = quiet_hours()
+    return hours is not None and hours[0] <= now.astimezone(AMSTERDAM).hour < hours[1]
 
 
 def ran_since(instance: dg.DagsterInstance, since: datetime) -> bool:
@@ -97,8 +110,8 @@ def catch_up_skip(now: datetime, ran_since: bool) -> str | None:
         return f"The daily run has run since {last_run_time(now):%Y-%m-%d %H:%M}."
     if now - last_run_time(now) < GRACE:
         return "The schedule is starting its own run."
-    if in_old_window(now):
-        return "Waiting for the old system's window to end at 12:00."
+    if in_quiet_hours(now):
+        return f"Waiting for the quiet hours to end at {quiet_hours()[1]:02d}:00."
     return None
 
 
@@ -109,9 +122,9 @@ def catch_up_skip(now: datetime, ran_since: bool) -> str | None:
     default_status=dg.DefaultScheduleStatus.RUNNING,
 )
 def daily_schedule(context: dg.ScheduleEvaluationContext):
-    # After the Mac was off, Dagster plays the missed 13:00 the moment it wakes. Inside the old window it waits
-    if in_old_window(datetime.now(AMSTERDAM)):
-        return dg.SkipReason("Late inside the old system's window. The catch-up starts it after 12:00.")
+    # After the machine was off, Dagster plays the missed 13:00 the moment it wakes. Inside the quiet hours it waits
+    if in_quiet_hours(datetime.now(AMSTERDAM)):
+        return dg.SkipReason("Late inside the quiet hours. The catch-up starts it once they end.")
     return dg.RunRequest()
 
 
@@ -120,7 +133,7 @@ def daily_schedule(context: dg.ScheduleEvaluationContext):
     minimum_interval_seconds=600,
     default_status=dg.DefaultSensorStatus.RUNNING,
     description="Every 10 minutes: when no daily run has started or succeeded since the last 13:00, "
-    "because the Mac was off or the run failed, start one outside the old system's window.",
+    "because the machine was off or the run failed, start one outside the quiet hours.",
 )
 def catch_up(context: dg.SensorEvaluationContext):
     now = datetime.now(AMSTERDAM)
