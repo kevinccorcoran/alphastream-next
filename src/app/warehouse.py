@@ -2,7 +2,7 @@
 that one is inside Docker and only the engine opens it. Each read opens the copy fresh, so the copy a job
 swaps in shows on the next page load."""
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 
@@ -20,7 +20,7 @@ def copy() -> dict | None:
     if not path.exists():
         return None
     st = path.stat()
-    return {"path": str(path), "refreshed": datetime.fromtimestamp(st.st_mtime, timezone.utc), "gb": st.st_size / 1e9}
+    return {"path": str(path), "refreshed": datetime.fromtimestamp(st.st_mtime, UTC), "gb": st.st_size / 1e9}
 
 
 def tables() -> list[dict]:
@@ -52,7 +52,7 @@ def _tables(path: str, *version) -> list[dict]:
             if times:
                 newest = con.execute("select " + ", ".join(_utc(f"max({e})", kind) for e, kind in times.values())
                                      + f' from "{schema}"."{table}"').fetchone()
-                row.update({f"newest_{c}": v for c, v in zip(times, newest)})
+                row.update({f"newest_{c}": v for c, v in zip(times, newest, strict=True)})
             out.append(row)
     return out
 
@@ -79,7 +79,7 @@ def raw_pulls() -> list[dict]:
         out.append({"source": kind.parent.name, "kind": kind.name, "pulls": len(pulls),
                     "gb": sum(f.stat().st_size for f in kind.rglob("*") if f.is_file()) / 1e9,
                     "newest": newest.name if newest else None,
-                    "newest_at": datetime.fromtimestamp(newest.stat().st_mtime, timezone.utc) if newest else None})
+                    "newest_at": datetime.fromtimestamp(newest.stat().st_mtime, UTC) if newest else None})
     return out
 
 

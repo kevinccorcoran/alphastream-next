@@ -1,13 +1,13 @@
 import json
 import zipfile
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import duckdb
 import pytest
 
 from engine import clean, sec
 
-FETCHED = datetime(2026, 11, 3, tzinfo=timezone.utc)
+FETCHED = datetime(2026, 11, 3, tzinfo=UTC)
 # A company with a calendar fiscal year: three quarterly reports, the annual report, then a corrected Q2.
 FILINGS = [("A1", "10-Q", "2024-03-31", "2024-05-01T20:00:00.000Z", "Q1"),
            ("A2", "10-Q", "2024-06-30", "2024-08-01T20:00:00.000Z", "Q2"),

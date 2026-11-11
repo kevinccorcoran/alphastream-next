@@ -2,7 +2,7 @@
 In Docker: docker compose up -d. On the Mac: .venv/bin/python -m app
 It reads only the copy in the data folder, so it can stay open while the engine runs. Reload the page after a run."""
 import tomllib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from dash import Dash, html
 
@@ -30,7 +30,7 @@ def healthz():
 def _ago(t: datetime | None) -> str:
     if t is None:
         return "never"
-    hours = (datetime.now(timezone.utc) - t).total_seconds() / 3600
+    hours = (datetime.now(UTC) - t).total_seconds() / 3600
     return f"{hours * 60:.0f} min ago" if hours < 1 else f"{hours:.0f} h ago" if hours < 48 else f"{hours / 24:.0f} days ago"
 
 
@@ -38,7 +38,7 @@ def _when(t) -> str:
     """A UTC time as the page shows it. Table times arrive from DuckDB as UTC text already."""
     if t is None:
         return ""
-    return f"{t.astimezone(timezone.utc):%Y-%m-%d %H:%M} UTC" if isinstance(t, datetime) else f"{t} UTC"
+    return f"{t.astimezone(UTC):%Y-%m-%d %H:%M} UTC" if isinstance(t, datetime) else f"{t} UTC"
 
 
 def _tile(label: str, value: str, note: str = "", warn: bool = False):
@@ -54,7 +54,7 @@ def _table(head: list[str], rows: list[list], numeric: set[int] = frozenset()):
 
 def layout():
     copy, found, pulls, free = warehouse.copy(), warehouse.tables(), warehouse.raw_pulls(), warehouse.free_gb()
-    late = copy is None or (datetime.now(timezone.utc) - copy["refreshed"]).total_seconds() > LATE_HOURS * 3600
+    late = copy is None or (datetime.now(UTC) - copy["refreshed"]).total_seconds() > LATE_HOURS * 3600
     tiles = html.Div([
         _tile("Copy refreshed", _ago(copy and copy["refreshed"]),
               _when(copy["refreshed"]) if copy else "No job has run yet", warn=late),
@@ -63,8 +63,8 @@ def layout():
         _tile("Free disk", f"{free:.0f} GB", "Low: a large pull will refuse to start" if free < LOW_DISK_GB else "",
               warn=free < LOW_DISK_GB),
     ], className="tiles")
-    layer_rows = [[l["layer"], l["tables"] or "", f"{l['rows']:,}" if l["tables"] else "not built yet"]
-                  for l in warehouse.layers(found)]
+    layer_rows = [[layer["layer"], layer["tables"] or "", f"{layer['rows']:,}" if layer["tables"] else "not built yet"]
+                  for layer in warehouse.layers(found)]
     table_rows = [[t["table"], f"{t['rows']:,}", t["columns"], _when(t.get("newest_fetched_at")),
                    _when(t.get("newest_public_at"))] for t in found]
     pull_rows = [[f"{p['source']} {p['kind']}", p["pulls"], f"{p['gb']:.2f} GB", p["newest"] or "",

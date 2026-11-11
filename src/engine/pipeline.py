@@ -4,7 +4,7 @@ In Docker, one dagster container keeps the schedule and the catch-up, runs the j
 
 A run fetches every day it missed since the last one, so a single run after the Mac was off fills every gap.
 The catch-up makes sure that run starts once the Mac is back, outside the old system's window."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import dagster as dg
@@ -63,7 +63,7 @@ def in_old_window(now: datetime) -> bool:
 def ran_since(instance: dg.DagsterInstance, since: datetime) -> bool:
     """Whether a daily run has been queued, started or succeeded since that moment.
     Dagster drops the zone of created_after and compares it with its UTC times, so the moment goes in as UTC."""
-    after = since.astimezone(timezone.utc)
+    after = since.astimezone(UTC)
     return bool(instance.get_run_records(dg.RunsFilter(job_name=daily.name, statuses=UNDER_WAY, created_after=after),
                                          limit=1))
 

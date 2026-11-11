@@ -182,7 +182,7 @@ def _quarter_values(con) -> None:
 
 def _fundamentals(con) -> None:
     """One row per company, per quarter, per version, with every number as known at that version's public_at."""
-    con.execute(f"""
+    con.execute("""
         create or replace temp table quarter_ends as   -- the quarters each company reports, with their fiscal names
         with firsts as (
             select cik, report_date as q_end, arg_min(accession_number, acceptance_datetime || accession_number) as accn

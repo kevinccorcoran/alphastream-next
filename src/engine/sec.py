@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
@@ -111,7 +111,7 @@ def download(url: str, dest: Path, notes: Path = None) -> dict:
                 raise
             time.sleep(10 * (attempt + 1))
     part.rename(dest)
-    note = {"url": url, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    note = {"url": url, "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "bytes": received, "sha256": digest.hexdigest(), "last_modified": last_modified}
     if notes:
         with open(notes, "a") as f:
@@ -142,7 +142,7 @@ def pull_bulk() -> Path:
     """Download both bulk files into a new folder for this pull, after checking the disk has room."""
     root = config.raw_dir("sec") / "bulk"
     _check_disk(root, MIN_FREE_GB)
-    folder = root / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    folder = root / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     for name, url in BULK.items():
         print(f"downloading {url}", flush=True)
         download(url, folder / f"{name}.zip")
@@ -238,7 +238,7 @@ def days_to_pull(con: duckdb.DuckDBPyConnection) -> list[date]:
     start = last + timedelta(days=1) if last else datetime.strptime(latest_bulk().name[:8], "%Y%m%d").date() - timedelta(days=1)
     listed = set()
     year, quarter = start.year, (start.month - 1) // 3 + 1
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     while (year, quarter) <= (today.year, (today.month - 1) // 3 + 1):
         try:
             with _open(DAILY_INDEX.format(year=year, quarter=quarter) + "index.json") as response:
@@ -321,13 +321,13 @@ def load_day(con: duckdb.DuckDBPyConnection, folder: Path, day: date) -> None:
     _insert(con, f"insert into new_sec_tags {SELECT['sec_tags']}", TAGS, [(*k, *v) for k, v in labels.items()])
     con.execute("insert into raw.sec_tags select n.* from new_sec_tags n anti join raw.sec_tags t "
                 "on t.taxonomy = n.taxonomy and t.tag = n.tag")
-    con.execute("insert into raw.sec_daily values (?, ?, ?)", [day, len(facts), datetime.now(timezone.utc)])
+    con.execute("insert into raw.sec_daily values (?, ?, ?)", [day, len(facts), datetime.now(UTC)])
     print(f"{day}: {len(facts)} companies, {added_facts:,} new numbers, {added_filings:,} new filings", flush=True)
 
 
 def pull_tickers() -> Path:
     """The SEC's current ticker list keeps no history, so every run saves a dated copy."""
-    dest = config.raw_dir("sec") / "tickers" / f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json.gz"
+    dest = config.raw_dir("sec") / "tickers" / f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json.gz"
     download(TICKERS, dest, dest.parent / "notes.jsonl")
     return dest
 
@@ -368,7 +368,7 @@ def _company_row(cik: int, doc: dict) -> tuple:
 
 def _filing_rows(cik: int, page: dict) -> list:
     count = len(page.get("accessionNumber", []))
-    return list(zip([cik] * count, *(page.get(field) or [None] * count for field in FILING_FIELDS)))
+    return list(zip([cik] * count, *(page.get(field) or [None] * count for field in FILING_FIELDS), strict=True))
 
 
 def _fetched_at(path: Path) -> datetime:
@@ -390,7 +390,7 @@ def _insert(con: duckdb.DuckDBPyConnection, sql: str, schema: pa.Schema, rows: l
         return
     columns = [pa.array(_floats(values) if pa.types.is_floating(field.type) else
                         _ints(values) if pa.types.is_integer(field.type) else values, type=field.type)
-               for values, field in zip(zip(*rows), schema)]
+               for values, field in zip(zip(*rows, strict=True), schema, strict=True)]
     con.register("batch", pa.Table.from_arrays(columns, schema=schema))
     con.execute(sql, {"fetched_at": fetched_at} if "$fetched_at" in sql else None)
     con.unregister("batch")

@@ -51,7 +51,7 @@ def test_a_new_copy_shows_on_the_next_read(data):
 def test_every_layer_is_listed_and_an_empty_one_is_not_built_yet(data):
     _publish(data, "create schema raw; create table raw.t as select * from range(3)")
     page = _text(main.layout())
-    assert [l["layer"] for l in warehouse.layers(warehouse.tables())] == list(warehouse.LAYERS)
+    assert [layer["layer"] for layer in warehouse.layers(warehouse.tables())] == list(warehouse.LAYERS)
     assert page.count("not built yet") == len(warehouse.LAYERS) - 1
 
 

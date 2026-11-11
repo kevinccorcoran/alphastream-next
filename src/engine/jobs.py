@@ -1,6 +1,6 @@
 """The engine's jobs. Each one is a single command: docker compose run --rm engine <job>"""
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from engine import backup, clean, config, features, sec
 
@@ -32,7 +32,7 @@ def status() -> None:
     else:
         print("  not created yet. The first job creates it.")
     if copy_.exists():
-        refreshed = datetime.fromtimestamp(copy_.stat().st_mtime, timezone.utc)
+        refreshed = datetime.fromtimestamp(copy_.stat().st_mtime, UTC)
         print(f"copy            {copy_}  refreshed {refreshed:%Y-%m-%d %H:%M} UTC")
     else:
         print(f"copy            {copy_}  not made yet")

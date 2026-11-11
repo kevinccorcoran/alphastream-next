@@ -1,14 +1,14 @@
 import gzip
 import json
 import zipfile
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import duckdb
 import pytest
 
 from engine import config, sec
 
-FETCHED = datetime(2026, 11, 3, 12, 0, tzinfo=timezone.utc)
+FETCHED = datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
 ACME = "0000000001-24-000001"
 
 

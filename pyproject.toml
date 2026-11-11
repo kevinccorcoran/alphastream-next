@@ -25,6 +25,14 @@ required-environments = [
     "sys_platform == 'linux' and platform_machine == 'aarch64'",
 ]
 
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]   # the formatter keeps code within 120; long comments and strings may run past
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-p no:dash"   # dash ships a browser-test plugin this repo does not use
