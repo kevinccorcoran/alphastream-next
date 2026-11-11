@@ -1,0 +1,4 @@
+# LF line endings everywhere, so scripts run in Linux containers whatever system wrote them
+* text=auto eol=lf
+*.png binary
+*.duckdb binary

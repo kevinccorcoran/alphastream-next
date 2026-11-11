@@ -1,0 +1,44 @@
+# Contributing
+
+The repo is private. Ask Kevin for an invite to it on GitHub.
+
+## Set up
+Install git, Docker (OrbStack or Docker Desktop on a Mac) and uv (https://docs.astral.sh/uv/). Then:
+
+    git clone git@github.com:kevinccorcoran/alphastream-next.git
+    cd alphastream-next
+    make setup     # packages from the lock, .env from the example, git hooks
+    make check     # what CI checks: lint, format, tests and Dagster's definitions
+
+The tests need no data and no network. To run the pipeline yourself, put your own name and email in
+`SEC_USER_AGENT` in `.env` (the SEC requires one on every request) and keep about 20 GB free. Then:
+
+    make build
+    make job JOB=sec-fetch-history    # once: the SEC's history, a few GB
+    make up                           # Dagster at http://localhost:3000, the dashboard at http://localhost:8060
+
+## Making a change
+1. Branch from main. Never commit on main: the hook refuses it.
+2. Before you push: `make fmt`, then `make check`.
+3. Open a pull request and fill in its template. CI must pass.
+4. Kevin reviews and merges it with a merge commit, so every change keeps its own commits.
+5. No AI attribution lines in commits or pull requests. The shared Claude Code settings leave them out, and CI refuses them.
+6. Packages change only with `uv add` or `uv lock`. Commit `uv.lock` with the change.
+
+## The data rules
+`CLAUDE.md` holds them all. In short:
+- Raw pulls stay exactly as received. A new version is a new file.
+- Every row says when it arrived (`fetched_at`), and every number when it became public (`public_at`).
+- A restated number keeps both versions. A feature uses only what was public on its decision date, and a check fails the build otherwise.
+- Trading days only. Returns include dividends and splits. Delisted companies stay in.
+- Only the engine opens the live warehouse, inside Docker. Everything else reads the copy in the data folder.
+
+## Decisions that stay Kevin's
+The data sources, what the model predicts, and each test's win condition, holdout and readout date.
+Ask before building on any of them.
+
+## Never commit
+`.env`, anything under `data/`, keys or passwords. The hooks refuse `.env` and `data/`.
+
+## Diagrams
+The pictures in `tools/` come from their `.d2` files. `make diagrams` redraws them with Docker alone.
