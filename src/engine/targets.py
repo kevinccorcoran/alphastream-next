@@ -1,7 +1,7 @@
 """Which companies each environment holds, in one place, the way the old system's ingestion_targets.py did it.
 
 dev      TICKERS_SUB: a few companies with their full history, so the pipeline rebuilds in seconds.
-staging  TICKERS_FULL: every company the SEC has, delisted ones included (data rule 8).
+staging  TICKERS_FULL: the pool, ordinary companies on Nasdaq or NYSE and dead ones that once were (pool.py).
 prod     TICKERS_FULL as well.
 
 An entry is a ticker, or a CIK number for a company that no longer has one. Edit, then: make seed ENV=dev"""
@@ -10,9 +10,10 @@ import logging
 
 import duckdb
 
-from engine import config
+from engine import config, pool
 
 ALL = None  # every company the SEC has
+POOL = "pool"  # the companies the model may pick from: src/engine/pool.py
 
 # Small ticker subset for local development
 TICKERS_SUB = [
@@ -22,24 +23,27 @@ TICKERS_SUB = [
     1418091,  # Twitter, delisted in 2022: keeps the delisted path in dev
 ]
 
-# Full universe for staging and production
-TICKERS_FULL = ALL
+# Tradable universe for staging and production
+TICKERS_FULL = POOL
 
 
-def tickers() -> list | None:
-    """This environment's list, or ALL for every company."""
+def tickers() -> list | str | None:
+    """This environment's list, POOL, or ALL for every company."""
     env = config.environment()
     chosen = TICKERS_SUB if env == "dev" else TICKERS_FULL
-    logging.info("TARGETS: ENV=%r | TICKERS=%s", env, "every company" if chosen is ALL else chosen)
+    shown = "every company" if chosen is ALL else "the pool" if chosen == POOL else chosen
+    logging.info("TARGETS: ENV=%r | TICKERS=%s", env, shown)
     return chosen
 
 
 def resolve(con: duckdb.DuckDBPyConnection, raw: str = "raw") -> list[int] | None:
     """This environment's companies as CIKs, through the ticker lists and company records in that raw schema,
-    or None for every company. An entry that matches nothing stops everything and is named. Nothing is guessed."""
+    the pool's members, or None for every company. An entry that matches nothing stops everything and is named. Nothing is guessed."""
     chosen = tickers()
     if chosen is ALL:
         return None
+    if chosen == POOL:
+        return sorted(pool.members(con))
     known = con.execute(
         f"""select distinct upper(ticker), cik from (
                 select ticker, cik from {raw}.sec_tickers

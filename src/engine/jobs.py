@@ -3,7 +3,7 @@
 import shutil
 from datetime import UTC, datetime
 
-from engine import backup, clean, config, features, sec, seed
+from engine import backup, clean, config, features, pool, sec, seed
 
 
 def run(job) -> None:
@@ -29,10 +29,17 @@ def status() -> None:
             tables = con.execute(
                 "select schema_name || '.' || table_name, estimated_size from duckdb_tables() order by 1"
             ).fetchall()
+            by_type = pool.counts(con) if any(name == "clean.pool" for name, _ in tables) else []
         for name, rows in tables:
             print(f"  {name}  about {rows:,} rows")
         if not tables:
             print("  no tables yet")
+        if by_type:
+            print(
+                f"pool            {sum(i for _, i, _ in by_type):,} companies in, {sum(o for _, _, o in by_type):,} out"
+            )
+            for kind, in_, out in by_type:
+                print(f"  {kind:<12}{in_:>7,} in {out:>7,} out")
     else:
         print("  not created yet. The first job creates it.")
     if copy_.exists():
@@ -70,7 +77,7 @@ def sec_reload_history() -> None:
 
 
 def sec_fetch_daily() -> None:
-    """Fetch every company that filed a report since the last run from the SEC's API, and add what is new."""
+    """Fetch every company in the pool that filed a report since the last run from the SEC's API, and add what is new."""
     sec_allowed()
     run(sec.daily)
 

@@ -1,9 +1,10 @@
 """The SEC's free data: every company's reported numbers and its filing record.
 
 The history comes once from the SEC's nightly bulk files (sec-fetch-history). After that each daily run
-(sec-fetch-daily) reads the SEC's list of each day's filings, fetches every company that filed a report
-from its API, and adds what is new. Every pull stays on disk exactly as received (a name ending in .gz
-is only compressed), and the raw schema holds the same data as tables. The SEC asks every program to
+(sec-fetch-daily) reads the SEC's list of each day's filings, fetches every company in the pool that filed a
+report from its API, and adds what is new. Every pull stays on disk whole, exactly as received (a name ending in
+.gz is only compressed). The raw schema holds the same data as tables, for this environment's companies only:
+the pool in production and staging (src/engine/pool.py), dev's own list in dev. The SEC asks every program to
 name itself with a contact email (SEC_USER_AGENT in .env) and to stay under 10 requests a second."""
 
 import gzip
@@ -20,7 +21,7 @@ from pathlib import Path
 import duckdb
 import pyarrow as pa
 
-from engine import config, targets
+from engine import config, pool, targets
 
 BULK = {
     "companyfacts": "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip",
@@ -196,13 +197,15 @@ def _check_disk(path: Path, need_gb: int) -> None:
 
 
 def pull_bulk() -> Path:
-    """Download both bulk files into a new folder for this pull, after checking the disk has room."""
+    """Download both bulk files into a new folder for this pull, after checking the disk has room.
+    Then today's ticker list, which the pool is decided with."""
     root = config.raw_dir("sec") / "bulk"
     _check_disk(root, MIN_FREE_GB)
     folder = root / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     for name, url in BULK.items():
         print(f"downloading {url}", flush=True)
         download(url, folder / f"{name}.zip")
+    pull_tickers()
     return folder
 
 
@@ -218,15 +221,40 @@ def latest_bulk() -> Path:
 
 
 def load_bulk(con: duckdb.DuckDBPyConnection, folder: Path) -> None:
-    """Rebuild the raw SEC tables from one bulk pull. Dev keeps only its own companies."""
+    """Rebuild the raw SEC tables from one bulk pull, for this environment's companies only.
+    In production and staging that is the pool, decided first from every company's record and today's
+    ticker list, then the numbers of the companies in it. Dev keeps its own list."""
     con.execute("create schema if not exists raw")
-    only = _targets(con)
     facts, submissions = folder / "companyfacts.zip", folder / "submissions.zip"
-    load_companyfacts(con, facts, _fetched_at(facts), only)
-    ciks = {cik for (cik,) in con.execute("select distinct cik from raw.sec_facts").fetchall()}
-    load_submissions(con, submissions, _fetched_at(submissions), ciks)
+    if targets.tickers() == targets.POOL:
+        with zipfile.ZipFile(facts) as z:
+            with_numbers = {int(Path(member).stem[3:]) for member in z.namelist()}
+        load_submissions(con, submissions, _fetched_at(submissions), with_numbers)
+        only = _decide_pool(con, latest_tickers())
+        load_companyfacts(con, facts, _fetched_at(facts), only)
+    else:
+        only = _targets(con)
+        load_companyfacts(con, facts, _fetched_at(facts), only)
+        ciks = {cik for (cik,) in con.execute("select distinct cik from raw.sec_facts").fetchall()}
+        load_submissions(con, submissions, _fetched_at(submissions), ciks)
     for table in ("sec_companies", "sec_filings", "sec_facts", "sec_tags"):
         print(f"raw.{table}  {con.execute(f'select count(*) from raw.{table}').fetchone()[0]:,} rows", flush=True)
+
+
+def _decide_pool(con: duckdb.DuckDBPyConnection, tickers: Path) -> set[int]:
+    """Decide every company loaded so far, keep the record of each that is in, and drop the rest."""
+    _today_tickers(con, tickers)
+    members = pool.save(con, pool.decide(con, "raw.sec_companies", "raw.sec_filings", "today_tickers"), replace=True)
+    con.execute("create or replace temp table members as select unnest($1::integer[]) as cik", [sorted(members)])
+    tables = {
+        name for (name,) in con.execute("select table_name from duckdb_tables() where schema_name = 'raw'").fetchall()
+    }
+    for table in ("sec_companies", "sec_filings", "sec_tickers"):
+        if table in tables:
+            con.execute(f"delete from raw.{table} where cik not in (select cik from members)")
+    in_pool, total = con.execute("select count(*) filter (where in_pool), count(*) from clean.pool").fetchone()
+    print(f"pool: {in_pool:,} of {total:,} companies in", flush=True)
+    return members
 
 
 def load_companyfacts(
@@ -288,15 +316,60 @@ def load_submissions(con: duckdb.DuckDBPyConnection, path: Path, fetched_at: dat
 
 
 def daily(con: duckdb.DuckDBPyConnection) -> None:
-    """Save today's ticker list, then fetch every company that filed a report since the last run and add what is new."""
+    """Save today's ticker list, then fetch every company that filed a report since the last run and add what is new.
+    With a pool, a company on Nasdaq or NYSE that is not in it yet is decided when it reports: a new listing,
+    or a SPAC that merged, joins with its whole history. Then each member's listing follows today's list."""
     _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
     con.execute("create table if not exists raw.sec_daily (day date, companies integer, fetched_at timestamptz)")
-    only = _targets(con)
-    load_tickers(con, pull_tickers(), only)
+    tickers = pull_tickers()  # first, so today's copy is on disk even when something below stops the run
+    in_pool = targets.tickers() == targets.POOL
+    if in_pool:
+        keep = pool.members(con)
+        _today_tickers(con, tickers)
+        listed = {
+            cik
+            for (cik,) in con.execute(
+                f"select distinct cik from today_tickers where exchange in {pool._sql(pool.EXCHANGES)}"
+            ).fetchall()
+        }
+        ask = keep | listed
+    else:
+        keep = ask = _targets(con)
+    load_tickers(con, tickers, keep)
     days = days_to_pull(con)
     print(f"days to fetch: {', '.join(f'{d}' for d in days) or 'none'}", flush=True)
     for day in days:
-        load_day(con, pull_day(day, only), day)
+        folder = pull_day(day, ask)
+        if in_pool:
+            joined = _admit(con, folder, keep)
+            if joined:
+                print(f"{day}: {len(joined)} companies joined the pool", flush=True)
+                load_tickers(con, tickers, joined)
+                keep |= joined
+        load_day(con, folder, day, keep)
+    if in_pool:
+        pool.follow_listings(con, "today_tickers")
+
+
+def _admit(con: duckdb.DuckDBPyConnection, folder: Path, members: set[int]) -> set[int]:
+    """Decide each company in a day's pull that is not in the pool yet. Returns the ones that are in now.
+    Their decision uses the filings the SEC's API lists as recent, which reach back a year at least."""
+    companies, filings = [], []
+    for path in sorted((folder / "submissions").glob("*.json.gz")):
+        cik = int(path.name[3:13])
+        if cik in members:
+            continue
+        doc = json.loads(gzip.decompress(path.read_bytes()))
+        companies.append(_company_row(cik, doc))
+        filings.extend(_filing_rows(cik, doc["filings"]["recent"]))
+    if not companies:
+        return set()
+    for name, table in (("candidate_companies", "sec_companies"), ("candidate_filings", "sec_filings")):
+        con.execute(f"create or replace temp table {name} ({TABLES[table]})")
+    now = datetime.now(UTC)
+    _insert(con, f"insert into candidate_companies {SELECT['sec_companies']}", COMPANIES, companies, now)
+    _insert(con, f"insert into candidate_filings {SELECT['sec_filings']}", FILINGS, filings, now)
+    return pool.save(con, pool.decide(con, "candidate_companies", "candidate_filings", "today_tickers"))
 
 
 def _targets(con: duckdb.DuckDBPyConnection) -> set[int] | None:
@@ -375,9 +448,9 @@ def pull_day(day: date, only: set | None = None) -> Path:
     return folder
 
 
-def load_day(con: duckdb.DuckDBPyConnection, folder: Path, day: date) -> None:
-    """Add the day's new numbers and filings, and replace the record of each company that filed.
-    Running a day twice adds nothing twice."""
+def load_day(con: duckdb.DuckDBPyConnection, folder: Path, day: date, only: set | None = None) -> None:
+    """Add the day's new numbers and filings, and replace the record of each company that filed, or only of
+    the companies listed. Running a day twice adds nothing twice."""
     con.execute("create table if not exists raw.sec_daily (day date, companies integer, fetched_at timestamptz)")
     fetched = {}
     for line in (folder / "notes.jsonl").read_text().splitlines():
@@ -386,7 +459,9 @@ def load_day(con: duckdb.DuckDBPyConnection, folder: Path, day: date) -> None:
     for table in ("sec_facts", "sec_tags", "sec_companies", "sec_filings"):
         con.execute(f"create or replace temp table new_{table} ({TABLES[table]})")
     labels = {}
-    facts = sorted((folder / "companyfacts").glob("*.json.gz"))
+    facts = [
+        p for p in sorted((folder / "companyfacts").glob("*.json.gz")) if only is None or int(p.name[3:13]) in only
+    ]
     for path in facts:
         rows = _fact_rows(int(path.name[3:13]), json.loads(gzip.decompress(path.read_bytes())), labels)
         _insert(
@@ -398,7 +473,7 @@ def load_day(con: duckdb.DuckDBPyConnection, folder: Path, day: date) -> None:
         cik for (cik,) in con.execute("select cik from raw.sec_companies").fetchall()
     }
     for path in sorted((folder / "submissions").glob("*.json.gz")):
-        if int(path.name[3:13]) not in with_numbers:
+        if int(path.name[3:13]) not in with_numbers or (only is not None and int(path.name[3:13]) not in only):
             continue
         cik, doc, at = (
             int(path.name[3:13]),
@@ -434,6 +509,14 @@ def load_day(con: duckdb.DuckDBPyConnection, folder: Path, day: date) -> None:
     print(f"{day}: {len(facts)} companies, {added_facts:,} new numbers, {added_filings:,} new filings", flush=True)
 
 
+def latest_tickers() -> Path:
+    """The newest ticker list on disk."""
+    found = sorted((config.raw_dir("sec") / "tickers").glob("*.json.gz"))
+    if not found:
+        raise RuntimeError("No ticker list on disk yet. sec-fetch-history saves one with the bulk files.")
+    return found[-1]
+
+
 def pull_tickers() -> Path:
     """The SEC's current ticker list keeps no history, so every run saves a dated copy."""
     dest = config.raw_dir("sec") / "tickers" / f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json.gz"
@@ -446,14 +529,12 @@ def load_tickers(con: duckdb.DuckDBPyConnection, path: Path, only: set | None = 
     Dev keeps only its own companies' rows. The file itself stays whole, as received."""
     con.execute("""create table if not exists raw.sec_tickers (
         cik integer, name varchar, ticker varchar, exchange varchar, fetched_at timestamptz)""")
-    doc = json.loads(gzip.decompress(path.read_bytes()))
     at = next(
         json.loads(line)["fetched_at"]
         for line in (path.parent / "notes.jsonl").read_text().splitlines()
         if json.loads(line)["file"] == path.name
     )
-    columns = [doc["fields"].index(name) for name in ("cik", "name", "ticker", "exchange")]
-    rows = [tuple(row[i] for i in columns) for row in doc["data"]]
+    rows = _ticker_rows(path)
     if only is not None:
         rows = [row for row in rows if row[0] in only]
     _insert(
@@ -464,6 +545,20 @@ def load_tickers(con: duckdb.DuckDBPyConnection, path: Path, only: set | None = 
         datetime.fromisoformat(at),
     )
     print(f"tickers: {len(rows):,} saved", flush=True)
+
+
+def _ticker_rows(path: Path) -> list[tuple]:
+    doc = json.loads(gzip.decompress(path.read_bytes()))
+    columns = [doc["fields"].index(name) for name in ("cik", "name", "ticker", "exchange")]
+    return [tuple(row[i] for i in columns) for row in doc["data"]]
+
+
+def _today_tickers(con: duckdb.DuckDBPyConnection, path: Path) -> None:
+    """One ticker list, whole, as the temp table today_tickers."""
+    con.execute(
+        "create or replace temp table today_tickers (cik integer, name varchar, ticker varchar, exchange varchar)"
+    )
+    _insert(con, "insert into today_tickers select * from batch", TICKER_ROWS, _ticker_rows(path))
 
 
 # ---- Shared ----

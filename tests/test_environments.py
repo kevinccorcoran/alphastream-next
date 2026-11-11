@@ -37,6 +37,8 @@ def prod_copy(tmp_path, ciks: list[int]) -> None:
             "create table raw.sec_tickers as select * from (values (789019, 'MSFT'), (320193, 'AAPL')) t(cik, ticker)"
         )
         con.execute("create table raw.sec_tags as select 'us-gaap' as taxonomy, 'Revenues' as tag")
+        con.execute("create schema clean")
+        con.execute("create table clean.pool as select unnest($1::integer[]) as cik, true as in_pool", [ciks])
 
 
 def test_production_is_the_default_and_a_wrong_name_fails_loudly(monkeypatch):
@@ -97,7 +99,8 @@ def test_dev_holds_exactly_its_listed_companies_and_production_is_untouched(env,
         facts = {cik for (cik,) in con.execute("select cik from raw.sec_facts").fetchall()}
         companies = {cik for (cik,) in con.execute("select cik from raw.sec_companies").fetchall()}
         tags = con.execute("select count(*) from raw.sec_tags").fetchone()
-    assert facts == companies == {789019, 320193, 1418091}
+        in_pool = {cik for (cik,) in con.execute("select cik from clean.pool").fetchall()}
+    assert facts == companies == in_pool == {789019, 320193, 1418091}
     assert tags == (1,)  # tables without companies come whole
     assert built == ["clean", "features"]
     assert (tmp_path / "prod" / "warehouse.duckdb").read_bytes() == before
@@ -142,8 +145,8 @@ def test_outside_production_nothing_runs_on_its_own_and_the_daily_job_only_rebui
     assert {k.to_user_string() for k in keys} == {"raw/sec", "clean/fundamentals", "features/ratios", "backup/raw"}
 
 
-def test_staging_and_production_hold_every_company_and_dev_its_own_list(monkeypatch):
-    for env, want in (("prod", None), ("staging", None), ("dev", targets.TICKERS_SUB)):
+def test_staging_and_production_hold_the_pool_and_dev_its_own_list(monkeypatch):
+    for env, want in (("prod", targets.POOL), ("staging", targets.POOL), ("dev", targets.TICKERS_SUB)):
         monkeypatch.setenv("ENGINE_ENV", env)
         assert targets.tickers() == want
 
