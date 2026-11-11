@@ -24,6 +24,22 @@ def setting(name: str, default: str = "") -> str:
     return os.environ.get(name) or _env_file().get(name) or default
 
 
+ENVIRONMENTS = ("dev", "staging", "prod")
+
+
+def environment() -> str:
+    """Which environment this is: dev, staging or prod, and prod when unset. Each has its own warehouse,
+    data folder and run log. Only prod runs the schedule, pulls from the SEC on its own and backs up."""
+    env = setting("ENGINE_ENV", "prod")
+    if env not in ENVIRONMENTS:
+        raise ValueError(f"ENGINE_ENV must be one of {', '.join(ENVIRONMENTS)}, not {env!r}")
+    return env
+
+
+def is_prod() -> bool:
+    return environment() == "prod"
+
+
 def data_dir() -> Path:
     return Path(setting("DATA_DIR") or ROOT / "data").expanduser()
 
@@ -53,11 +69,11 @@ def connect(read_only: bool = False) -> duckdb.DuckDBPyConnection:
     system's Postgres, which reset. Past its memory, DuckDB spills to disk instead of failing."""
     path = live_warehouse()
     path.parent.mkdir(parents=True, exist_ok=True)
-    return duckdb.connect(
-        str(path),
-        read_only=read_only,
-        config={"threads": int(setting("ENGINE_THREADS", "4")), "memory_limit": setting("ENGINE_MEMORY", "3GB")},
-    )
+    return duckdb.connect(str(path), read_only=read_only, config=duckdb_settings())
+
+
+def duckdb_settings() -> dict:
+    return {"threads": int(setting("ENGINE_THREADS", "4")), "memory_limit": setting("ENGINE_MEMORY", "3GB")}
 
 
 def connect_copy() -> duckdb.DuckDBPyConnection:

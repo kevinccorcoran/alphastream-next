@@ -8,6 +8,7 @@
     "deny": [
       "Read(./.env)",
       "Read(./data/**)",
+      "Read(./data-*/**)",
       "Bash(docker volume rm:*)",
       "Bash(docker compose down -v:*)",
       "Bash(docker compose down --volumes:*)"

@@ -3,7 +3,7 @@
 import shutil
 from datetime import UTC, datetime
 
-from engine import backup, clean, config, features, sec
+from engine import backup, clean, config, features, sec, seed
 
 
 def run(job) -> None:
@@ -22,6 +22,7 @@ def refresh_copy() -> None:
 def status() -> None:
     """Where everything lives and what the warehouse holds."""
     live, copy_, raw = config.live_warehouse(), config.warehouse_copy(), config.data_dir() / "raw"
+    print(f"environment     {config.environment()}")
     print(f"live warehouse  {live}")
     if live.exists():
         with config.connect(read_only=True) as con:
@@ -44,8 +45,20 @@ def status() -> None:
     print(f"free disk       {shutil.disk_usage(config.data_dir()).free / 1e9:.0f} GB")
 
 
+def sec_allowed() -> None:
+    """Only one environment talks to the SEC at a time, so together they stay under its limit of 10 requests a
+    second. Production pulls on its schedule. Dev and staging pull only when asked, while production is not pulling."""
+    if not config.is_prod() and config.setting("ALLOW_SEC") != "1":
+        env = config.environment()
+        raise RuntimeError(
+            f"{env} does not pull from the SEC unless asked: production does. To pull here once, "
+            f"while production is not pulling: make job ENV={env} JOB=<job> ALLOW_SEC=1"
+        )
+
+
 def sec_fetch_history() -> None:
     """Pull the SEC's full history once and load it into the raw schema."""
+    sec_allowed()
     folder = sec.pull_bulk()
     run(lambda con: sec.load_bulk(con, folder))
 
@@ -58,6 +71,7 @@ def sec_reload_history() -> None:
 
 def sec_fetch_daily() -> None:
     """Fetch every company that filed a report since the last run from the SEC's API, and add what is new."""
+    sec_allowed()
     run(sec.daily)
 
 
@@ -73,8 +87,15 @@ def features_build() -> None:
 
 def backup_raw() -> None:
     """Send the raw pulls to the off-site backup. Without RESTIC_REPOSITORY in .env it only says so."""
-    if not backup.backup():
+    if not config.is_prod():
+        print(f"No backup: only production backs up, and this is {config.environment()}")
+    elif not backup.backup():
         print("No backup set up: RESTIC_REPOSITORY is empty in .env")
+
+
+def seed_env() -> None:
+    """Fill dev or staging from production's copy: staging gets all of it, dev a sample of companies."""
+    seed.seed()
 
 
 def backup_init() -> None:
@@ -92,4 +113,5 @@ JOBS = {
     "features-build": features_build,
     "backup": backup_raw,
     "backup-init": backup_init,
+    "seed": seed_env,
 }

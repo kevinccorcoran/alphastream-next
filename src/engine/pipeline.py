@@ -3,7 +3,10 @@ Dagster runs one step at a time in one process, because DuckDB allows one writer
 In Docker, the daemon keeps the schedule and the catch-up and runs the jobs; the webserver shows them at localhost:3000.
 
 A run fetches every day it missed since the last one, so a single run after the machine was off fills every gap.
-The catch-up makes sure that run starts once the machine is back, outside its quiet hours."""
+The catch-up makes sure that run starts once the machine is back, outside its quiet hours.
+
+Only production pulls from the SEC, backs up and runs on its own. In dev and staging the schedule and the catch-up
+start switched off, and the daily job rebuilds only clean and features, from what that environment already holds."""
 
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -12,6 +15,7 @@ import dagster as dg
 
 from engine import config, jobs
 
+PROD = config.is_prod()
 AMSTERDAM = ZoneInfo("Europe/Amsterdam")
 RUN_AT = 13  # the SEC has posted the day before, and on the Mac the quiet hours are over
 GRACE = timedelta(minutes=15)  # time for the schedule's own run to start before the catch-up steps in
@@ -68,7 +72,9 @@ def backup_raw() -> None:
     jobs.backup_raw()
 
 
-daily = dg.define_asset_job("daily", selection=dg.AssetSelection.all())
+daily = dg.define_asset_job(
+    "daily", selection=dg.AssetSelection.all() if PROD else dg.AssetSelection.groups("clean", "features")
+)
 
 
 def last_run_time(now: datetime) -> datetime:
@@ -119,7 +125,7 @@ def catch_up_skip(now: datetime, ran_since: bool) -> str | None:
     job=daily,
     cron_schedule=f"0 {RUN_AT} * * *",
     execution_timezone="Europe/Amsterdam",
-    default_status=dg.DefaultScheduleStatus.RUNNING,
+    default_status=dg.DefaultScheduleStatus.RUNNING if PROD else dg.DefaultScheduleStatus.STOPPED,
 )
 def daily_schedule(context: dg.ScheduleEvaluationContext):
     # After the machine was off, Dagster plays the missed 13:00 the moment it wakes. Inside the quiet hours it waits
@@ -131,7 +137,7 @@ def daily_schedule(context: dg.ScheduleEvaluationContext):
 @dg.sensor(
     job=daily,
     minimum_interval_seconds=600,
-    default_status=dg.DefaultSensorStatus.RUNNING,
+    default_status=dg.DefaultSensorStatus.RUNNING if PROD else dg.DefaultSensorStatus.STOPPED,
     description="Every 10 minutes: when no daily run has started or succeeded since the last 13:00, "
     "because the machine was off or the run failed, start one outside the quiet hours.",
 )
