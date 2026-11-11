@@ -24,7 +24,25 @@ image alike. Change packages only with `uv add` or `uv lock`, and commit the loc
 The SEC history loads once with `sec-fetch-history`. After that `sec-fetch-daily` adds each day's new filings.
 Every job runs this way. Each one that writes ends by refreshing the copy at `data/warehouse.duckdb`.
 DBeaver opens that copy. Reconnect it to see the latest run.
-After changing the code, run `docker compose up -d --build`. Jobs run whatever was built last.
+After a change is merged, deploy it from main with `make deploy`. Jobs run whatever was built last.
+
+## Environments
+Production is the default and the only one that pulls from the SEC on its own, runs on a schedule and backs up.
+Two more can run beside it, each with its own warehouse, data folder, run log and ports:
+
+| | Dagster | Dashboard | Holds |
+|---|---|---|---|
+| prod | http://localhost:3000 | http://localhost:8060 | everything, filled each day |
+| staging | http://localhost:3001 | http://localhost:8061 | a full copy of production, to try a risky change first |
+| dev | http://localhost:3002 | http://localhost:8062 | about 50 companies with their full history, for coding |
+
+    make env-init ENV=dev     # once per environment
+    make seed ENV=dev         # fill it from production's copy
+    make deploy ENV=dev       # build this folder's code and start it
+    make job ENV=dev JOB=status
+    make env-drop ENV=staging # remove it when done
+
+![Environments](tools/environments.png)
 
 ## Dashboard
 http://localhost:8060 shows what the warehouse holds and how fresh it is: every layer and table, the newest

@@ -7,7 +7,8 @@ Settings, in .env:
   RESTIC_REPOSITORY   where the backup lives, for example b2:<bucket>:alphastream-next or s3:<endpoint>/<bucket>
   RESTIC_PASSWORD     the key to the backup. Keep it in a password manager: without it nothing can be restored
   and the storage service's keys: B2_ACCOUNT_ID and B2_ACCOUNT_KEY, or AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
-Unset RESTIC_REPOSITORY means no backup, so tests and contributors need none."""
+Unset RESTIC_REPOSITORY means no backup, so tests and contributors need none.
+Only production backs up. Dev and staging hold copies of it, and would mix their files into its snapshots."""
 
 import os
 import subprocess
@@ -27,7 +28,7 @@ HOST = "engine"  # fixed, so each night finds the last snapshot whatever the con
 
 
 def configured() -> bool:
-    return bool(config.setting("RESTIC_REPOSITORY"))
+    return config.is_prod() and bool(config.setting("RESTIC_REPOSITORY"))
 
 
 def _env() -> dict:
@@ -47,7 +48,9 @@ def _restic(*args: str) -> None:
 
 
 def init() -> None:
-    """Create the backup's repository, once."""
+    """Create the backup's repository, once. Only production has one."""
+    if not config.is_prod():
+        raise RuntimeError(f"Only production backs up. This is {config.environment()}.")
     _restic("init")
 
 

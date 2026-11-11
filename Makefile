@@ -3,7 +3,23 @@
 # d2 from its pinned image, so drawing needs only Docker. With d2 installed: make diagrams D2=d2
 D2 ?= docker run --rm -u "$$(id -u):$$(id -g)" -v "$(CURDIR)":/home/debian/src terrastruct/d2:v0.9.0
 
-help:  ## list what make can do
+# Which environment a command acts on: prod (the default), staging or dev. For example: make deploy ENV=staging
+# Dev and staging read envs/<env>.env after .env: their own warehouse, data folder, run log, ports and image.
+ENV ?= prod
+ifeq ($(filter $(ENV),dev staging prod),)
+$(error ENV must be dev, staging or prod, not $(ENV))
+endif
+ifeq ($(ENV),prod)
+COMPOSE = docker compose
+else
+include envs/$(ENV).env
+COMPOSE = docker compose -p engine-$(ENV) --env-file .env --env-file envs/$(ENV).env
+endif
+ENGINE_IMAGE ?= engine:local
+WAREHOUSE_VOLUME ?= engine_warehouse
+DAGSTER_VOLUME ?= engine_dagster
+
+help:  ## list what make can do. Add ENV=dev or ENV=staging to act on that environment
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
 
 setup:  ## first time: packages from the lock, .env from the example, git hooks and settings
@@ -27,15 +43,38 @@ check: lint test  ## everything CI checks, before you push
 	uv run --locked dagster definitions validate -m engine.pipeline
 
 build:  ## build the image
-	docker compose build
+	$(COMPOSE) build
 
-up:  ## start Dagster and the dashboard
-	docker compose up -d
+env-init:  ## once per environment: its two volumes, owned by the image's user
+	docker volume create $(WAREHOUSE_VOLUME) >/dev/null
+	docker volume create $(DAGSTER_VOLUME) >/dev/null
+	$(COMPOSE) build engine
+	docker run --rm --user 0 --entrypoint chown -v $(WAREHOUSE_VOLUME):/warehouse -v $(DAGSTER_VOLUME):/dagster-data \
+		$(ENGINE_IMAGE) -R 1000:1000 /warehouse /dagster-data
 
-job:  ## run one job by hand, for example: make job JOB=status
-	docker compose run --rm engine $(JOB)
+seed:  ## fill dev or staging from production's copy: staging gets all of it, dev a sample
+	@test "$(ENV)" != prod || { echo "Production is never seeded. Use ENV=dev or ENV=staging"; exit 1; }
+	$(COMPOSE) run --rm seed
+
+up:  ## start Dagster and the dashboard on the image already built
+	$(COMPOSE) up -d
+
+deploy:  ## build from this folder's code and restart on it. Only from main for production
+	$(COMPOSE) up -d --build
+
+down:  ## stop this environment's containers. Its warehouse and run log stay
+	$(COMPOSE) down
+
+job:  ## run one job by hand, for example: make job JOB=status. ALLOW_SEC=1 pulls from the SEC outside prod
+	$(COMPOSE) run --rm $(if $(ALLOW_SEC),-e ALLOW_SEC=$(ALLOW_SEC)) engine $(JOB)
+
+env-drop:  ## remove dev or staging entirely: containers, volumes and data folder. Never production
+	@test "$(ENV)" != prod || { echo "Production is never dropped"; exit 1; }
+	$(COMPOSE) down
+	docker volume rm $(WAREHOUSE_VOLUME) $(DAGSTER_VOLUME)
+	rm -rf ./data-$(ENV)
 
 diagrams:  ## redraw every picture in tools/ from its .d2 file
 	for f in tools/*.d2; do $(D2) "$$f" "$${f%.d2}.png"; done
 
-.PHONY: help setup test lint fmt check build up job diagrams
+.PHONY: help setup test lint fmt check build env-init seed up deploy down job env-drop diagrams

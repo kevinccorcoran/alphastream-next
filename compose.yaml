@@ -5,15 +5,18 @@
 # The live warehouse sits in Docker's own storage and only the engine opens it. After each job
 # the engine swaps a fresh copy into the data folder, which DBeaver and the dashboard open.
 # What differs between machines comes from .env. Unset means no limit.
+# Production is the default. Dev and staging run beside it, each with its own warehouse, data folder, run log,
+# ports and image, from envs/<env>.env through make: make deploy ENV=staging, make job ENV=dev JOB=status
 name: engine   # one project whatever the folder is called, so a second checkout replaces containers, never doubles them
 
 x-engine: &engine
   build: .
-  image: ${ENGINE_IMAGE:-engine:local}   # on a server: the published image to pull
+  image: ${ENGINE_IMAGE:-engine:local}   # on a server: the published image to pull. Dev and staging build their own
   env_file:
     - path: .env
       required: false
   environment:
+    ENGINE_ENV: ${ENGINE_ENV:-prod}
     DATA_DIR: /data
     LIVE_DIR: /warehouse
   init: true
@@ -54,10 +57,11 @@ services:
     entrypoint: ["dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-m", "engine.pipeline"]
     restart: unless-stopped
     environment:
+      ENGINE_ENV: ${ENGINE_ENV:-prod}
       DATA_DIR: /data   # no LIVE_DIR: the live warehouse is out of its reach
     mem_limit: 1g
     ports:
-      - "127.0.0.1:3000:3000"   # no login on this page: reach a server's through an SSH tunnel or Tailscale
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"   # no login on this page: reach a server's through an SSH tunnel or Tailscale
     volumes:
       - dagster:/dagster-data
     healthcheck:
@@ -72,6 +76,8 @@ services:
     entrypoint: ["gunicorn", "-w", "2", "-b", "0.0.0.0:8060", "--timeout", "120", "app.main:server"]
     restart: unless-stopped
     environment:
+      ENGINE_ENV: ${ENGINE_ENV:-prod}
+      WEB_PORT: ${WEB_PORT:-3000}   # for the dashboard's link to the page of runs
       DATA_DIR: /data   # no LIVE_DIR: the live warehouse is out of its reach
     healthcheck:   # healthy means the copy opens, so the page can show data
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8060/healthz', timeout=8)"]
@@ -80,14 +86,23 @@ services:
       retries: 3
       start_period: 20s
     ports:
-      - "127.0.0.1:8060:8060"
+      - "127.0.0.1:${APP_PORT:-8060}:8060"
     volumes:
       - ${DATA_DIR:-./data}:/data:ro
 
+  seed:   # fills dev or staging from production's copy, read only: make seed ENV=dev. It refuses production
+    <<: *engine
+    profiles: ["seed"]
+    command: ["seed"]
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+      - warehouse:/warehouse
+      - ${PROD_DATA_DIR:-./data}:/prod-data:ro
+
 volumes:
   warehouse:
-    name: engine_warehouse   # fixed, so renaming or moving the repo keeps the same warehouse
+    name: ${WAREHOUSE_VOLUME:-engine_warehouse}   # fixed per environment, so renaming or moving the repo keeps it
     external: true           # made once with docker volume create, so no compose command can delete it
   dagster:
-    name: engine_dagster     # Dagster's run history and logs
+    name: ${DAGSTER_VOLUME:-engine_dagster}       # Dagster's run history and logs
     external: true

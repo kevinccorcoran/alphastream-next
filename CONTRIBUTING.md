@@ -17,6 +17,12 @@ The tests need no data and no network. To run the pipeline yourself, put your ow
     make job JOB=sec-fetch-history    # once: the SEC's history, a few GB
     make up                           # Dagster at http://localhost:3000, the dashboard at http://localhost:8060
 
+To work on the code against real data without touching production, use dev: about 50 companies, rebuilt in seconds.
+
+    make env-init ENV=dev    # once: its own warehouse and run log
+    make seed ENV=dev        # a sample of companies from production's copy
+    make deploy ENV=dev      # your branch's code: Dagster at http://localhost:3002, the dashboard at http://localhost:8062
+
 ## Making a change
 1. Branch from main. Never commit on main: the hook refuses it.
 2. Before you push: `make fmt`, then `make check`.

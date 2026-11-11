@@ -11,10 +11,13 @@ from app import warehouse
 from engine import config
 
 NAME = tomllib.loads((config.ROOT / "pyproject.toml").read_text())["project"]["name"]
+ENV = config.environment()
+TITLE = NAME if ENV == "prod" else f"{NAME} ({ENV})"  # so dev or staging is never mistaken for production
+RUNS_PAGE = f"http://localhost:{config.setting('WEB_PORT', '3000')}"
 LATE_HOURS = 26  # the daily fetch refreshes the copy every day at 13:00 Amsterdam
 LOW_DISK_GB = 20  # the SEC history pull refuses to start below this
 
-dash_app = Dash(__name__, title=NAME, update_title=None)
+dash_app = Dash(__name__, title=TITLE, update_title=None)
 server = dash_app.server
 
 
@@ -118,8 +121,8 @@ def layout():
         [
             html.Header(
                 [
-                    html.Div([html.H1(NAME), html.P("What the warehouse holds and how fresh it is.")]),
-                    html.A("Runs in Dagster", href="http://localhost:3000", target="_blank"),
+                    html.Div([html.H1(TITLE), html.P("What the warehouse holds and how fresh it is.")]),
+                    html.A("Runs in Dagster", href=RUNS_PAGE, target="_blank"),
                 ]
             ),
             tiles,
