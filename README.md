@@ -30,3 +30,29 @@ After changing the code, run `docker compose up -d --build`. Jobs run whatever w
 http://localhost:8060 shows what the warehouse holds and how fresh it is: every layer and table, the newest
 arrival in each, the raw pulls and the free disk. It reads only the copy, so it never holds up a job.
 Reload the page after a run. Without Docker: `uv run python -m app`.
+
+## Server
+The same `compose.yaml` runs on any Linux machine with Docker. Neither page has a login, so reach a server's
+through an SSH tunnel or Tailscale, never an open port.
+
+1. Publish a version: raise `version` in `pyproject.toml`, merge, then `git tag v0.2.0 && git push origin v0.2.0`.
+   GitHub builds the image, checks it and keeps it private at `ghcr.io/kevinccorcoran/alphastream-next`.
+2. Once on the server:
+   - Docker with its compose plugin, and SSH as the only way in.
+   - A folder with `compose.yaml` and a `.env` made from `.env.example`, readable only by its owner (`chmod 600 .env`).
+     Set `ENGINE_IMAGE` to the version, plus `DATA_DIR`, `SEC_USER_AGENT` and the backup settings.
+     Leave `QUIET_HOURS`, `ENGINE_CPUS` and `ENGINE_MEM_LIMIT` empty unless the machine is shared.
+   - The data folder owned by uid 1000, the user inside the image: `sudo install -d -o 1000 -g 1000 <DATA_DIR>`.
+   - The two volumes: `docker volume create engine_warehouse && docker volume create engine_dagster`.
+   - `docker login ghcr.io` with a classic token that has only `read:packages`.
+3. Move, with never two schedulers at once: stop the Mac's daemon (`docker compose stop daemon`), copy the data
+   folder over (`rsync -a data/ <server>:<DATA_DIR>/`), then on the server pull the image, seed the live warehouse
+   from the copy and start:
+
+       docker compose pull
+       docker compose run --rm --entrypoint cp engine /data/warehouse.duckdb /warehouse/warehouse.duckdb
+       docker compose up -d
+
+   The first run fetches every day the move missed. Only a missed day's ticker list is lost.
+4. Upgrade or roll back: set `ENGINE_IMAGE` to another version, then `docker compose pull && docker compose up -d`.
+

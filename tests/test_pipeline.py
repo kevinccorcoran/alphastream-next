@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 import dagster as dg
+import pytest
 
 from engine import pipeline
 from engine.pipeline import AMSTERDAM, catch_up_skip, last_run_time
@@ -25,9 +26,10 @@ def test_the_last_run_time_is_the_latest_13_amsterdam():
     assert last_run_time(datetime(2026, 3, 29, 10, tzinfo=AMSTERDAM)) == datetime(2026, 3, 28, 13, tzinfo=AMSTERDAM)
 
 
-def test_after_three_days_off_the_catch_up_waits_for_the_old_window_then_starts():
+def test_after_three_days_off_the_catch_up_waits_for_the_quiet_hours_then_starts(monkeypatch):
+    monkeypatch.setenv("QUIET_HOURS", "4-12")
     # Off from the 2nd to the 5th, back at 08:00: 13:00 on the 4th has no run
-    assert catch_up_skip(at(5, 8), ran_since=False) == "Waiting for the old system's window to end at 12:00."
+    assert catch_up_skip(at(5, 8), ran_since=False) == "Waiting for the quiet hours to end at 12:00."
     assert catch_up_skip(at(5, 12, 10), ran_since=False) is None
     # Back at 18:00 instead: it starts at once
     assert catch_up_skip(at(5, 18), ran_since=False) is None
@@ -52,3 +54,15 @@ def test_the_raw_pulls_are_backed_up_right_after_each_fetch():
     steps = [n.name for n in pipeline.defs.resolve_job_def("daily").nodes_in_topological_order]
     assert steps.index("backup__raw") == steps.index("raw__sec") + 1
     assert pipeline.backup_raw.dependency_keys == {dg.AssetKey(["raw", "sec"])}
+
+
+def test_without_quiet_hours_the_catch_up_starts_at_once(monkeypatch):
+    monkeypatch.delenv("QUIET_HOURS", raising=False)
+    assert pipeline.quiet_hours() is None
+    assert catch_up_skip(at(5, 8), ran_since=False) is None
+
+
+def test_quiet_hours_that_do_not_parse_fail_loudly(monkeypatch):
+    monkeypatch.setenv("QUIET_HOURS", "mornings")
+    with pytest.raises(ValueError, match="4-12"):
+        pipeline.quiet_hours()

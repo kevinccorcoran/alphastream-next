@@ -23,4 +23,11 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 DAGSTER_HOME=/app/dagster_home
 
+# A plain user runs everything and owns only what the engine writes: the data folder, the live warehouse
+# and Dagster's run log. Its uid 1000 matches the first user on most Linux servers, so a data folder fits there.
+RUN useradd --uid 1000 --user-group --create-home app \
+ && mkdir -p /data /warehouse /dagster-data \
+ && chown app:app /data /warehouse /dagster-data /app/dagster_home
+USER app
+
 ENTRYPOINT ["python", "-m", "engine"]
