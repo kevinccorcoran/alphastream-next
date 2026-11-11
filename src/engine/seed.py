@@ -45,7 +45,8 @@ def _staging(source: Path) -> None:
 
 
 def _dev(source: Path) -> None:
-    """The listed companies, each with every row production holds for it. Then clean and features rebuilt."""
+    """The listed companies, each with every row production holds for it, and their places in the pool.
+    Then clean and features rebuilt."""
 
     def build(tmp: Path) -> None:
         with duckdb.connect(str(tmp), config=config.duckdb_settings()) as con:
@@ -59,6 +60,14 @@ def _dev(source: Path) -> None:
             ).fetchall():
                 where = "where cik in (select cik from keep)" if has_cik else ""
                 con.execute(f"create table raw.{table} as select * from prod.raw.{table} {where}")
+            if con.execute(
+                "select count(*) from duckdb_tables() where database_name = 'prod' and schema_name = 'clean' "
+                "and table_name = 'pool'"
+            ).fetchone()[0]:
+                con.execute("create schema clean")
+                con.execute(
+                    "create table clean.pool as select * from prod.clean.pool where cik in (select cik from keep)"
+                )
             con.execute("detach prod")
             clean.build(con)
             features.build(con)

@@ -158,6 +158,15 @@ wh: Warehouse {
       "sector, industry": "SEC office, SIC"
       fetched_at: timestamptz {constraint: primary_key}
     }
+    pool: {
+      shape: sql_table
+      class: clean
+      cik: integer {constraint: primary_key}
+      "name, type, ticker, exchange": varchar
+      "listed_from, listed_until": date
+      in_pool: boolean
+      reason: varchar
+    }
     fundamentals_latest: "fundamentals_latest (view)" {
       shape: sql_table
       class: clean
@@ -198,6 +207,8 @@ files.submissions -> wh.raw.sec_filings: {class: ingest}
 files.submissions -> wh.raw.sec_companies: {class: ingest}
 files.days -> wh.raw.sec_daily: {class: ingest}
 files.tickers -> wh.raw.sec_tickers: {class: ingest}
+files.submissions -> wh.clean.pool: "every company: type" {class: ingest}
+files.tickers -> wh.clean.pool: "exchange today" {class: ingest}
 
 # Transform: each step reads only the layer before it
 wh.raw.sec_facts -> wh.clean.reported: numbers {class: transform}

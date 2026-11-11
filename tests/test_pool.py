@@ -1,0 +1,245 @@
+"""The pool: ordinary companies on Nasdaq or NYSE, and dead ones that once were. Production holds only those."""
+
+import gzip
+import json
+import zipfile
+from datetime import date
+
+import duckdb
+import pytest
+
+from engine import config, pool, sec
+
+# cik: (name, sic, entity type, [(form, filing date)], [(ticker, exchange)] on today's list)
+COMPANIES = {
+    1: ("Listed", "7372", "operating", [("8-A12B", "2015-03-01"), ("10-K", "2026-02-01")], [("LST", "Nasdaq")]),
+    2: ("Blank check", "6770", "operating", [("10-K", "2026-02-01")], [("SPAC", "NYSE"), ("SPACW", "NYSE")]),
+    3: ("A fund", "", "investment", [("10-K", "2026-02-01")], [("FND", "NYSE")]),
+    4: ("No reports", "7372", "operating", [("8-K", "2026-02-01")], [("NOR", "NYSE")]),
+    5: ("Foreign", "3674", "operating", [("10-K", "2015-02-01"), ("20-F", "2026-04-01")], [("FGN", "NYSE")]),
+    6: ("Was foreign", "3674", "operating", [("20-F", "2012-04-01"), ("10-K", "2026-02-01")], [("WAS", "NYSE")]),
+    7: ("A REIT", "6798", "operating", [("10-K", "2026-02-01")], [("REIT", "NYSE")]),
+    8: ("A bank", "6022", "operating", [("10-K", "2026-02-01")], [("BNK", "Nasdaq")]),
+    9: (
+        "Dead",
+        "7370",
+        "operating",
+        [("8-A12B", "2013-10-31"), ("10-Q", "2022-07-01"), ("25-NSE", "2022-10-28")],
+        [],
+    ),
+    10: ("Over the counter", "7372", "operating", [("10-K", "2026-02-01")], [("OTCX", "OTC")]),
+    11: ("Never listed", "7372", "operating", [("10-K", "2020-02-01")], []),
+    12: ("Elsewhere", "7372", "operating", [("10-K", "2026-02-01")], [("CBX", "CBOE")]),
+    13: (
+        "Demoted",
+        "7372",
+        "operating",
+        [("8-A12B", "2010-05-01"), ("25-NSE", "2020-06-01"), ("10-K", "2026-02-01")],
+        [("DEM", "OTC")],
+    ),
+    14: (
+        "Old giant",
+        "7372",
+        "operating",
+        [("10-K", "1994-09-01"), ("8-A12B", "2016-07-26")],  # the registration is for bonds, decades later
+        [("OLD", "Nasdaq")],
+    ),
+}
+
+
+def tables(con, companies=COMPANIES) -> None:
+    con.execute("create table c (cik integer, name varchar, tickers varchar[], sic varchar, entity_type varchar)")
+    con.execute("create table f (cik integer, form varchar, filing_date date)")
+    con.execute("create table t (cik integer, name varchar, ticker varchar, exchange varchar)")
+    for cik, (name, sic, kind, filings, tickers) in companies.items():
+        con.execute("insert into c values (?, ?, ?, ?, ?)", [cik, name, [t for t, _ in tickers], sic, kind])
+        for form, day in filings:
+            con.execute("insert into f values (?, ?, ?)", [cik, form, day])
+        for ticker, exchange in tickers:
+            con.execute("insert into t values (?, ?, ?, ?)", [cik, name, ticker, exchange])
+
+
+@pytest.fixture
+def decided():
+    con = duckdb.connect()
+    tables(con)
+    pool.save(con, pool.decide(con, "c", "f", "t"), replace=True)
+    return con
+
+
+def test_each_company_gets_one_type(decided):
+    assert dict(decided.execute("select cik, type from clean.pool").fetchall()) == {
+        1: "ordinary",
+        2: "spac",
+        3: "fund",
+        4: "no_reports",
+        5: "foreign",
+        6: "ordinary",  # its latest annual report is a 10-K
+        7: "reit",
+        8: "bank",
+        9: "ordinary",
+        10: "ordinary",
+        11: "ordinary",
+        12: "ordinary",
+        13: "ordinary",
+        14: "ordinary",
+    }
+
+
+def test_only_ordinary_companies_that_trade_or_traded_on_nasdaq_or_nyse_are_in(decided):
+    rows = decided.execute(
+        "select cik, in_pool, reason, listed_from, listed_until from clean.pool order by cik"
+    ).fetchall()
+    assert {cik: (in_pool, reason) for cik, in_pool, reason, _, _ in rows} == {
+        1: (True, "trades on Nasdaq or NYSE"),
+        2: (False, "a SPAC"),
+        3: (False, "a fund or trust"),
+        4: (False, "no financial reports"),
+        5: (False, "a foreign filer"),
+        6: (True, "trades on Nasdaq or NYSE"),
+        7: (False, "a REIT"),
+        8: (False, "a bank, insurer or broker"),
+        9: (True, "delisted, once on an exchange"),
+        10: (False, "over the counter, never on an exchange"),
+        11: (False, "never on an exchange"),
+        12: (False, "trades on another exchange"),
+        13: (True, "delisted, once on an exchange"),
+        14: (True, "trades on Nasdaq or NYSE"),
+    }
+    dates = {cik: (start, end) for cik, _, _, start, end in rows}
+    assert dates[1] == (date(2015, 3, 1), None)
+    assert dates[9] == (date(2013, 10, 31), date(2022, 10, 28))  # in only for the years it traded
+    assert dates[13] == (date(2010, 5, 1), date(2020, 6, 1))
+    assert dates[14] == (date(1994, 9, 1), None)  # from its first report, not its bonds' registration
+    assert dates[2] == (None, None)
+
+
+def test_no_pool_yet_says_how_to_build_one():
+    with pytest.raises(RuntimeError, match="sec-fetch-history"):
+        pool.members(duckdb.connect())
+
+
+def _zip(path, files: dict):
+    with zipfile.ZipFile(path, "w") as z:
+        for name, doc in files.items():
+            z.writestr(name, json.dumps(doc))
+    path.with_name(path.name + ".json").write_text(json.dumps({"fetched_at": "2026-11-11T20:00:00+00:00"}))
+
+
+def _recent(cik, filings):
+    return {
+        "accessionNumber": [f"{cik:010d}-{n:02d}-000001" for n in range(len(filings))],
+        "form": [form for form, _ in filings],
+        "filingDate": [day for _, day in filings],
+        "acceptanceDateTime": [f"{day}T21:00:00.000Z" for _, day in filings],
+    }
+
+
+def _facts(cik):
+    entry = {"end": "2026-09-30", "val": cik, "accn": f"{cik:010d}-00-000001", "form": "10-Q", "filed": "2026-11-02"}
+    return {"facts": {"us-gaap": {"Assets": {"units": {"USD": [entry]}}}}}
+
+
+def _submission(cik):
+    name, sic, kind, filings, tickers = COMPANIES[cik]
+    return {
+        "name": name,
+        "tickers": [t for t, _ in tickers],
+        "sic": sic,
+        "entityType": kind,
+        "filings": {"recent": _recent(cik, filings), "files": []},
+    }
+
+
+def _ticker_list(folder, name="20261111T120000Z.json.gz", companies=COMPANIES):
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = [[cik, c[0], t, x] for cik, c in companies.items() for t, x in c[4]]
+    (folder / name).write_bytes(
+        gzip.compress(json.dumps({"fields": ["cik", "name", "ticker", "exchange"], "data": rows}).encode())
+    )
+    with open(folder / "notes.jsonl", "a") as notes:
+        notes.write(json.dumps({"file": name, "fetched_at": "2026-11-11T12:00:00+00:00"}) + "\n")
+    return folder / name
+
+
+@pytest.fixture
+def prod(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENGINE_ENV", "prod")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    con = duckdb.connect()
+    con.execute("create schema raw")
+    for table in ("sec_facts", "sec_tags", "sec_companies", "sec_filings"):
+        con.execute(f"create table raw.{table} ({sec.TABLES[table]})")
+    return con
+
+
+def test_a_history_load_keeps_only_the_pool_and_records_every_decision(prod, tmp_path):
+    bulk = tmp_path / "bulk"
+    bulk.mkdir()
+    ciks = [1, 2, 9, 11]
+    _zip(bulk / "companyfacts.zip", {f"CIK{cik:010d}.json": _facts(cik) for cik in ciks})
+    _zip(bulk / "submissions.zip", {f"CIK{cik:010d}.json": _submission(cik) for cik in ciks})
+    _ticker_list(config.raw_dir("sec") / "tickers")
+    prod.execute("create table raw.sec_tickers as select * from (values (1, 'LST'), (2, 'SPAC')) t(cik, ticker)")
+    sec.load_bulk(prod, bulk)
+    for table in ("sec_facts", "sec_companies", "sec_filings", "sec_tickers"):
+        assert {cik for (cik,) in prod.execute(f"select distinct cik from raw.{table}").fetchall()} <= {1, 9}, table
+    assert {cik for (cik,) in prod.execute("select cik from raw.sec_facts").fetchall()} == {1, 9}
+    assert prod.execute("select cik, in_pool from clean.pool order by cik").fetchall() == [
+        (1, True),
+        (2, False),
+        (9, True),
+        (11, False),
+    ]
+
+
+def test_a_new_listing_joins_with_its_history_and_others_stay_out(prod, tmp_path):
+    listed = {cik: COMPANIES[cik] for cik in (1, 8)}
+    listed[20] = (
+        "Newly listed",
+        "7372",
+        "operating",
+        [("8-A12B", "2026-06-01"), ("10-Q", "2026-11-02")],
+        [("NEW", "NYSE")],
+    )
+    COMPANIES[20] = listed[20]
+    try:
+        tables(prod, {1: COMPANIES[1]})
+        pool.save(prod, pool.decide(prod, "c", "f", "t"), replace=True)
+        day = tmp_path / "20261102"
+        notes = []
+        for cik in (1, 8, 20):
+            for kind, doc in (("companyfacts", _facts(cik)), ("submissions", _submission(cik))):
+                (day / kind).mkdir(parents=True, exist_ok=True)
+                (day / kind / f"CIK{cik:010d}.json.gz").write_bytes(gzip.compress(json.dumps(doc).encode()))
+                notes.append({"file": f"{kind}/CIK{cik:010d}.json.gz", "fetched_at": "2026-11-03T06:00:00+00:00"})
+        (day / "notes.jsonl").write_text("".join(json.dumps(n) + "\n" for n in notes))
+        sec._today_tickers(prod, _ticker_list(tmp_path / "tickers", companies=listed))
+        joined = sec._admit(prod, day, {1})
+        assert joined == {20}
+        sec.load_day(prod, day, date(2026, 11, 2), {1} | joined)
+        assert {cik for (cik,) in prod.execute("select distinct cik from raw.sec_facts").fetchall()} == {1, 20}
+        assert prod.execute("select cik, in_pool, reason from clean.pool order by cik").fetchall() == [
+            (1, True, "trades on Nasdaq or NYSE"),
+            (8, False, "a bank, insurer or broker"),
+            (20, True, "trades on Nasdaq or NYSE"),
+        ]
+    finally:
+        COMPANIES.pop(20)
+
+
+def test_a_member_that_leaves_the_exchange_stays_until_the_last_day_it_was_seen(decided):
+    decided.execute("create schema raw")
+    decided.execute(
+        "create table raw.sec_tickers as select * from (values "
+        "(1, 'LST', 'Nasdaq', timestamptz '2026-11-10 12:00:00+00'), (6, 'WAS', 'NYSE', timestamptz '2026-11-10 12:00:00+00')"
+        ") t(cik, ticker, exchange, fetched_at)"
+    )
+    decided.execute("create table today as select * from t where cik <> 1")  # 1 left the list today
+    pool.follow_listings(decided, "today")
+    rows = dict(decided.execute("select cik, listed_until from clean.pool where cik in (1, 6)").fetchall())
+    assert rows == {1: date(2026, 11, 10), 6: None}
+    assert decided.execute("select in_pool, reason from clean.pool where cik = 1").fetchone() == (
+        True,
+        "delisted, once on an exchange",
+    )

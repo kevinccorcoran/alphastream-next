@@ -52,3 +52,25 @@ def test_a_reader_holding_the_copy_never_blocks_the_engine(dirs):
     finally:
         reader.kill()
         reader.wait()
+
+
+def test_compacting_gives_freed_space_back_and_keeps_everything(monkeypatch, tmp_path):
+    import duckdb
+
+    monkeypatch.setenv("LIVE_DIR", str(tmp_path))
+    live = config.live_warehouse()
+    with duckdb.connect(str(live)) as con:
+        con.execute("create schema raw")
+        con.execute(
+            "create table raw.big as select range as cik, md5(range::varchar) || md5((range + 1)::varchar) as pad from range(500000)"
+        )
+        con.execute("create view raw.small as select * from raw.big where cik < 10")
+        con.execute("checkpoint")
+        con.execute("delete from raw.big where cik >= 10")
+        con.execute("checkpoint")
+    before = live.stat().st_size
+    config.compact()
+    assert live.stat().st_size < before / 2
+    with duckdb.connect(str(live), read_only=True) as con:
+        assert con.execute("select count(*) from raw.big").fetchone() == (10,)
+        assert con.execute("select count(*) from raw.small").fetchone() == (10,)

@@ -32,8 +32,8 @@ UNDER_WAY = [
     key=["raw", "sec"],
     group_name="raw",
     retry_policy=dg.RetryPolicy(max_retries=2, delay=600),
-    description="The SEC's numbers and filings for every company that filed a report since the last run, "
-    "plus a dated copy of its ticker list.",
+    description="The SEC's numbers and filings for every company in the pool that filed a report since the last "
+    "run, plus a dated copy of its ticker list. New listings join the pool when they first report.",
 )
 def raw_sec() -> None:
     jobs.sec_fetch_daily()

@@ -3,14 +3,17 @@
 import shutil
 from datetime import UTC, datetime
 
-from engine import backup, clean, config, features, sec, seed
+from engine import backup, clean, config, features, pool, sec, seed
 
 
-def run(job) -> None:
-    """Open the live warehouse, run the job, close it cleanly, then refresh the copy."""
+def run(job, compact: bool = False) -> None:
+    """Open the live warehouse, run the job, close it cleanly, then refresh the copy.
+    After a reload, compact first, so the space it freed goes back to the disk."""
     with config.connect() as con:
         job(con)
         con.execute("checkpoint")
+    if compact:
+        config.compact()
     config.publish_copy()
 
 
@@ -29,10 +32,17 @@ def status() -> None:
             tables = con.execute(
                 "select schema_name || '.' || table_name, estimated_size from duckdb_tables() order by 1"
             ).fetchall()
+            by_type = pool.counts(con) if any(name == "clean.pool" for name, _ in tables) else []
         for name, rows in tables:
             print(f"  {name}  about {rows:,} rows")
         if not tables:
             print("  no tables yet")
+        if by_type:
+            print(
+                f"pool            {sum(i for _, i, _ in by_type):,} companies in, {sum(o for _, _, o in by_type):,} out"
+            )
+            for kind, in_, out in by_type:
+                print(f"  {kind:<12}{in_:>7,} in {out:>7,} out")
     else:
         print("  not created yet. The first job creates it.")
     if copy_.exists():
@@ -60,17 +70,17 @@ def sec_fetch_history() -> None:
     """Pull the SEC's full history once and load it into the raw schema."""
     sec_allowed()
     folder = sec.pull_bulk()
-    run(lambda con: sec.load_bulk(con, folder))
+    run(lambda con: sec.load_bulk(con, folder), compact=True)
 
 
 def sec_reload_history() -> None:
     """Reload the raw SEC tables from the latest bulk pull on disk, without downloading again."""
     folder = sec.latest_bulk()
-    run(lambda con: sec.load_bulk(con, folder))
+    run(lambda con: sec.load_bulk(con, folder), compact=True)
 
 
 def sec_fetch_daily() -> None:
-    """Fetch every company that filed a report since the last run from the SEC's API, and add what is new."""
+    """Fetch every company in the pool that filed a report since the last run from the SEC's API, and add what is new."""
     sec_allowed()
     run(sec.daily)
 
@@ -83,6 +93,11 @@ def clean_build() -> None:
 def features_build() -> None:
     """Rebuild the features layer from the clean one: ratios as they could be known at each moment."""
     run(features.build)
+
+
+def compact() -> None:
+    """Give the space freed inside the warehouse back to the disk. The history jobs do this on their own."""
+    run(lambda con: None, compact=True)
 
 
 def backup_raw() -> None:
@@ -114,4 +129,5 @@ JOBS = {
     "backup": backup_raw,
     "backup-init": backup_init,
     "seed": seed_env,
+    "compact": compact,
 }
