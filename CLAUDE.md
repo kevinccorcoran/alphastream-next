@@ -29,7 +29,10 @@ Do not guess either one.
   All of as-next's data is in DuckDB. Dagster keeps only its own run log, a small SQLite file in the `engine_dagster` volume. No Postgres.
   It runs one job at a time, because DuckDB allows one writer. `sec-fetch-daily` runs at 13:00 Amsterdam time, after the old system's window.
   When the Mac was off at 13:00 or the run failed, the `catch_up` sensor starts it once the Mac is back, never inside the old system's window. One run fetches every day missed since the last one. The ticker list can't be caught up, so a missed day loses that day's copy.
-- The Python package is `engine`. It never carries the repo name, so a rename touches nothing in the code.
+- The dashboard is the `app` package (Dash) at http://localhost:8060, its own service and image (`engine-app`).
+  It reads only the copy, opened fresh after each swap, and the raw folder. It never opens the live warehouse.
+  Rebuild it alone: `docker compose up -d --build app`. Never a bare `up` from a second checkout of this repo.
+- The Python packages are `engine` and `app`. Neither carries the repo name, so a rename touches nothing in the code.
 
 ## Data rules
 These come from the old system's mistakes. Each one cost it real money or a false result.
