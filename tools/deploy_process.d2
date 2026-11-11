@@ -3,7 +3,7 @@
 # grouped by where each happens (Dev, GitHub, Production), each with one line on what it means.
 #   Change   your code on a branch
 #   Review   the pull request, its checks and the merge
-#   Staging  deploy and check on a full copy first. Not built yet (ticket #16), so it is faded and says so
+#   Staging  try a risky change on a full copy of production first. Built with #16
 #   Deploy   build the image and restart the containers
 #   Check    the check after the deploy. Not built yet (ticket #10), so it is faded and says so
 #   Running  the running system: the daily jobs and the dashboard, now on the new code
@@ -46,8 +46,8 @@ github: GitHub {
 }
 
 staging: Staging {
-  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 18; opacity: 0.45}
-  try: "Try it\ndeploy and check\na full copy first\n(not built yet)" {class: icon; icon: icons/docker.png; style.opacity: 0.45}
+  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 18}
+  try: "Try it first\na risky change\non a full copy" {class: icon; icon: icons/docker.png}
 }
 
 prod: Production {
@@ -58,7 +58,7 @@ prod: Production {
 }
 
 dev.change -> github.review {class: step}
-github.review -> staging.try {class: step; style.opacity: 0.45}
-staging.try -> prod.deploy {class: step; style.opacity: 0.45}
+github.review -> staging.try {class: step}
+staging.try -> prod.deploy {class: step}
 prod.deploy -> prod.check {class: step}
 prod.check -> prod.running {class: step}
