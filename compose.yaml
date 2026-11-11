@@ -1,6 +1,7 @@
 # The engine runs the same way here and on a server.
 #   docker compose up -d                          starts Dagster, which runs the pipeline on schedule
-#                                                 and shows every run at http://localhost:3000
+#                                                 and shows every run at http://localhost:3000, and the
+#                                                 dashboard of what the warehouse holds at http://localhost:8060
 #   docker compose run --rm engine <job>          runs one job by hand
 # The live warehouse sits in Docker's own storage and only the engine opens it. After each job
 # the engine swaps a fresh copy into the data folder, which DBeaver and reports open.
@@ -32,6 +33,24 @@ services:
       - ${DATA_DIR:-./data}:/data
       - warehouse:/warehouse
       - dagster:/dagster-data
+
+  app:                   # the dashboard. It reads only the copy, so it never holds up a job
+    <<: *engine
+    image: engine-app    # its own name, so building it never replaces the image the jobs and Dagster run
+    entrypoint: ["gunicorn", "-w", "2", "-b", "0.0.0.0:8060", "--timeout", "120", "app.main:server"]
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /data      # no LIVE_DIR: the live warehouse is out of its reach
+    healthcheck:           # healthy means the copy opens, so the page can show data
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8060/healthz', timeout=8)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    ports:
+      - "127.0.0.1:8060:8060"
+    volumes:
+      - ${DATA_DIR:-./data}:/data:ro
 
 volumes:
   warehouse:

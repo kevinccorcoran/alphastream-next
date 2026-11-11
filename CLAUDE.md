@@ -28,7 +28,10 @@ Do not guess either one.
   `docker compose up -d` starts it in one container: the schedule, the runs and the web page at http://localhost:3000.
   All of as-next's data is in DuckDB. Dagster keeps only its own run log, a small SQLite file in the `engine_dagster` volume. No Postgres.
   It runs one job at a time, because DuckDB allows one writer. `sec-fetch-daily` runs at 13:00 Amsterdam time, after the old system's window.
-- The Python package is `engine`. It never carries the repo name, so a rename touches nothing in the code.
+- The dashboard is the `app` package (Dash) at http://localhost:8060, its own service and image (`engine-app`).
+  It reads only the copy, opened fresh after each swap, and the raw folder. It never opens the live warehouse.
+  Rebuild it alone: `docker compose up -d --build app`. Never a bare `up` from a second checkout of this repo.
+- The Python packages are `engine` and `app`. Neither carries the repo name, so a rename touches nothing in the code.
 
 ## Data rules
 These come from the old system's mistakes. Each one cost it real money or a false result.
