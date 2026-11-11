@@ -158,6 +158,16 @@ wh: Warehouse {
       "sector, industry": "SEC office, SIC"
       fetched_at: timestamptz {constraint: primary_key}
     }
+    pool: "pool (not built yet, #22)" {
+      shape: sql_table
+      class: clean
+      style.opacity: 0.45
+      cik: integer {constraint: primary_key}
+      "ticker, exchange": varchar {constraint: primary_key}
+      in_pool: boolean
+      reason: varchar
+      fetched_at: timestamptz {constraint: primary_key}
+    }
     fundamentals_latest: "fundamentals_latest (view)" {
       shape: sql_table
       class: clean
@@ -213,3 +223,5 @@ wh.clean.fundamentals -> wh.features.ratios: twelve months {class: transform}
 wh.clean.fundamentals -> wh.clean.fundamentals_latest: {class: serve}
 wh.features.ratios -> wh.features.ratios_latest: {class: serve}
 wh.raw.sec_companies -> wh.clean.companies: "cik: profile" {class: transform; style.opacity: 0.45}
+wh.raw.sec_tickers -> wh.clean.pool: "cik: listings" {class: transform; style.opacity: 0.45}
+wh.raw.sec_companies -> wh.clean.pool: "cik: SPAC or not" {class: transform; style.opacity: 0.45}
