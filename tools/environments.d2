@@ -2,8 +2,10 @@
 # Boxes from Kevin's sketch of 2026-11-11 (ticket #16), all on this Mac for now:
 #   Production   the warehouse the daily schedule fills from the SEC. Built
 #   Staging      a full copy of production, to try a deploy first. Not built yet, so faded and marked
-#   Dev          a small sample of companies, for working on the code. Not built yet, so faded and marked
-# Names match the deploy diagram. Arrows use the ingest color: each one moves data.
+#   Dev          exists today as the editor and tests. Its warehouse, a small sample, is not built yet: faded and marked
+# Names and order match the deploy diagram: Dev, Staging, Production from left to right.
+# Data flows the other way, from the SEC into production and from production into the others,
+# so the layout runs right to left. Arrows use the ingest color: each one moves data.
 # Run from the repo root: make diagrams
 
 vars: {
@@ -13,7 +15,7 @@ vars: {
   }
 }
 
-direction: right
+direction: left
 
 title: alphastream-next Environments {
   near: bottom-center
@@ -44,16 +46,16 @@ prod: Production {
   wh: "Warehouse\nfilled each day\nby the schedule" {class: icon; icon: icons/database.png}
 }
 
+dev: Dev {
+  style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
+  wh: "Warehouse\nsmall sample\nfor coding\n(not built yet)" {class: icon; icon: icons/database.png; style.opacity: 0.45}
+}
+
 staging: Staging {
   class: planned
   wh: "Warehouse\nfull copy\nto try a deploy\n(not built yet)" {class: icon; icon: icons/database.png; style.opacity: 0.45}
 }
 
-dev: Dev {
-  class: planned
-  wh: "Warehouse\nsmall sample\nfor coding\n(not built yet)" {class: icon; icon: icons/database.png; style.opacity: 0.45}
-}
-
 apis.sec -> prod.wh: Daily pull {class: ingest}
-prod.wh -> staging.wh: Full copy {class: ingest; style.opacity: 0.45}
 prod.wh -> dev.wh: Sample {class: ingest; style.opacity: 0.45}
+prod.wh -> staging.wh: Full copy {class: ingest; style.opacity: 0.45}
