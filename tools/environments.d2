@@ -1,8 +1,8 @@
 # Where each environment keeps its warehouse, drawn with D2 in the style of the other diagrams.
 # Boxes from Kevin's sketch of 2026-11-11 (ticket #16), all on this Mac for now:
 #   Production   the warehouse the daily schedule fills from the SEC. Built
-#   Staging      a full copy of production, to try a deploy first. Not built yet, so faded and marked
-#   Dev          exists today as the editor and tests. Its warehouse, a small sample, is not built yet: faded and marked
+#   Staging      a full copy of production, to try a risky change or a deploy first. Built with #16
+#   Dev          50 companies with their full history, for working on the code. Built with #16
 # Names and order match the deploy diagram: Dev, Staging, Production from left to right.
 # Data flows the other way, from the SEC into production and from production into the others,
 # so the layout runs right to left. Arrows use the ingest color: each one moves data.
@@ -30,9 +30,6 @@ classes: {
     height: 96
     style.font-size: 22
   }
-  planned: {
-    style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"; opacity: 0.45}
-  }
   ingest: {style: {stroke: "#2E7D32"; stroke-width: 2; font-size: 20; font-color: "#2E7D32"; italic: false}}
 }
 
@@ -48,14 +45,14 @@ prod: Production {
 
 dev: Dev {
   style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
-  wh: "Warehouse\nsmall sample\nfor coding\n(not built yet)" {class: icon; icon: icons/database.png; style.opacity: 0.45}
+  wh: "Warehouse\n50 companies\nfor coding" {class: icon; icon: icons/database.png}
 }
 
 staging: Staging {
-  class: planned
-  wh: "Warehouse\nfull copy\nto try a deploy\n(not built yet)" {class: icon; icon: icons/database.png; style.opacity: 0.45}
+  style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
+  wh: "Warehouse\nfull copy\nto try a change" {class: icon; icon: icons/database.png}
 }
 
 apis.sec -> prod.wh: Daily pull {class: ingest}
-prod.wh -> dev.wh: Sample {class: ingest; style.opacity: 0.45}
-prod.wh -> staging.wh: Full copy {class: ingest; style.opacity: 0.45}
+prod.wh -> dev.wh: Sample {class: ingest}
+prod.wh -> staging.wh: Full copy {class: ingest}
