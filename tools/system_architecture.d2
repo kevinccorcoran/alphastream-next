@@ -1,0 +1,98 @@
+# alphastream-next as it runs today, drawn with D2 in the style of the AlphaStream diagram
+# (elt-canonical-data tools/alphastream_system_architecture.png): the warehouse opens up to show its layers.
+# Boxes confirmed by Kevin on 2026-11-11. Only what runs today. A part goes in once it is built.
+#   Source           the SEC: its history loaded once from bulk files, then a daily fetch
+#   This Mac
+#     Docker         Dagster starts the engine every day at 13:00. Only the engine opens the live warehouse,
+#                    whose built layers are raw, clean and features
+#     Data folder    raw files kept as received, and the copy each job swaps in
+#     How you see it DBeaver and the dashboard, both opening the copy
+# Same conventions as the AlphaStream diagram: its cluster colors and its four edge kinds.
+# Run from the repo root: d2 tools/system_architecture.d2 tools/system_architecture_d2.png
+
+vars: {
+  d2-config: {
+    layout-engine: elk
+    pad: 40
+  }
+}
+
+direction: right
+
+title: alphastream-next System Architecture {
+  near: bottom-center
+  shape: text
+  style: {font-size: 32; font-color: "#263238"}
+}
+
+classes: {
+  icon: {
+    shape: image
+    width: 96
+    height: 96
+    style.font-size: 18
+  }
+  orchestrate: {style: {stroke: "#D32F2F"; stroke-dash: 5; font-size: 16}}
+  ingest: {style: {stroke: "#2E7D32"; stroke-width: 2; font-size: 16}}
+  transform: {style: {stroke: "#1565C0"; stroke-width: 2; font-size: 16}}
+  serve: {style: {stroke: "#7B1FA2"; stroke-width: 4; font-size: 16}}
+}
+
+apis: External APIs {
+  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 16}
+  sec: SEC (EDGAR) {class: icon; icon: icons/internet.png}
+}
+
+mac: This Mac {
+  style: {fill: "#E1F5FE"; stroke: "#0288D1"; stroke-width: 2; font-size: 18}
+
+  docker: Docker {
+    style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 16}
+    dagster: Dagster {class: icon; icon: icons/dagster.png}
+    engine: engine {class: icon; icon: icons/python.png}
+
+    live: Live warehouse  |  DuckDB {
+      style: {fill: "#E8EAF6"; stroke: "#3F51B5"; stroke-width: 2; font-size: 16}
+      raw: raw {class: icon; icon: icons/database.png}
+      clean: clean {class: icon; icon: icons/database.png}
+      features: features {class: icon; icon: icons/database.png}
+    }
+  }
+
+  data: Data folder {
+    style: {fill: "#E8EAF6"; stroke: "#3F51B5"; stroke-width: 2; font-size: 16}
+    files: Raw files {class: icon; icon: icons/files.png}
+    copy: Warehouse copy {class: icon; icon: icons/duckdb.png}
+  }
+
+  see: How you see it {
+    style: {fill: "#F3E5F5"; stroke: "#7B1FA2"; stroke-width: 2; font-size: 16}
+    dbeaver: DBeaver {class: icon; icon: icons/dbeaver.png}
+    dashboard: Dashboard {class: icon; icon: icons/dashboard.png}
+  }
+}
+
+kevin: Kevin {class: icon; icon: icons/user.png}
+
+# Orchestrate: Dagster starts the daily run, one job at a time
+mac.docker.dagster -> mac.docker.engine: Daily 13:00 {class: orchestrate}
+
+# Ingest: the history came once, then each day adds new filings. Every pull lands as received
+# ELK puts a label at its line's middle, which here falls on the borders of This Mac and Docker.
+# A thin green joint just outside This Mac splits the line, so the label sits clear between the boxes
+joint: "" {shape: rectangle; width: 12; height: 2; style: {fill: "#2E7D32"; stroke-width: 0}}
+apis.sec -- joint: History once, then daily {class: ingest}
+joint -> mac.docker.engine: {class: ingest}
+mac.docker.engine -> mac.data.files: Save {class: ingest}
+mac.docker.engine -> mac.docker.live.raw: Load {class: ingest}
+
+# Transform: each layer reads only the one before it
+mac.docker.live.raw -> mac.docker.live.clean: Clean {class: transform}
+mac.docker.live.clean -> mac.docker.live.features: Ratios {class: transform}
+
+# Serve: each run ends by swapping in the copy, which DBeaver and the dashboard open
+mac.docker.live -> mac.data.copy: Copy {class: serve}
+mac.data.copy -> mac.see.dbeaver: {class: serve}
+mac.data.copy -> mac.see.dashboard: {class: serve}
+mac.see.dbeaver -> kevin: {class: serve}
+mac.see.dashboard -> kevin: {class: serve}
