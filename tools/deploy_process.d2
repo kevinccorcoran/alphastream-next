@@ -1,0 +1,57 @@
+# How a change reaches the running system, drawn with D2 in the style of the other diagrams.
+# Boxes confirmed by Kevin on 2026-11-11 (ticket #10): five steps in one row, no arrow labels,
+# grouped by where each happens (Dev, GitHub, Production), each with one line on what it means.
+#   Change   your code on a branch
+#   Review   the pull request, its checks and the merge
+#   Deploy   build the image and restart the containers
+#   Check    the check after the deploy. Not built yet (ticket #10), so it is faded and says so
+#   Running  the running system: the daily jobs and the dashboard, now on the new code
+# A part that is needed but not built yet is drawn faded, with "not built yet" under its name.
+# Run from the repo root: make diagrams
+
+vars: {
+  d2-config: {
+    layout-engine: elk
+    pad: 40
+  }
+}
+
+direction: right
+
+title: alphastream-next Deploy Process {
+  near: bottom-center
+  shape: text
+  style: {font-size: 32; font-color: "#263238"}
+}
+
+classes: {
+  icon: {
+    shape: image
+    width: 96
+    height: 96
+    style.font-size: 18
+  }
+  step: {style: {stroke: "#1565C0"; stroke-width: 2}}
+}
+
+dev: Dev {
+  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 18}
+  change: "Change\ncode on a branch" {class: icon; icon: icons/vscode.png}
+}
+
+github: GitHub {
+  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 18}
+  review: "Review\npull request, tests\nand merge" {class: icon; icon: icons/git.png}
+}
+
+prod: Production {
+  style: {fill: "#E1F5FE"; stroke: "#0288D1"; stroke-width: 2; font-size: 18}
+  deploy: "Deploy\nrebuild and restart\nthe containers" {class: icon; icon: icons/docker.png}
+  check: "Check\nconfirms it works\n(not built yet)" {class: icon; icon: icons/terminal.png; style.opacity: 0.45}
+  running: "Running\nthe new code does\nthe daily work" {class: icon; icon: icons/dashboard.png}
+}
+
+dev.change -> github.review {class: step}
+github.review -> prod.deploy {class: step}
+prod.deploy -> prod.check {class: step}
+prod.check -> prod.running {class: step}
