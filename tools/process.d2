@@ -3,8 +3,9 @@
 #   Change   your code on a branch
 #   Review   the pull request, its checks and the merge
 #   Deploy   build the image and restart the containers
-#   Check    the check after the deploy
+#   Check    the check after the deploy. Not built yet (ticket #10), so it is faded and says so
 #   Live     the running system
+# A part that is needed but not built yet is drawn faded, with "not built yet" under its name.
 # Run from the repo root: make diagrams
 
 vars: {
@@ -35,7 +36,7 @@ classes: {
 change: Change {class: icon; icon: icons/vscode.png}
 review: Review {class: icon; icon: icons/git.png}
 deploy: Deploy {class: icon; icon: icons/docker.png}
-check: Check {class: icon; icon: icons/terminal.png}
+check: "Check\n(not built yet)" {class: icon; icon: icons/terminal.png; style.opacity: 0.45}
 live: Live {class: icon; icon: icons/dashboard.png}
 
 change -> review {class: step}
