@@ -40,6 +40,13 @@ def features_ratios() -> None:
     jobs.features_build()
 
 
+@dg.asset(key=["backup", "raw"], group_name="backup", deps=[raw_sec],
+          description="The raw pulls, sent off site as tonight's snapshot after the fetch. "
+                      "They are the one part of the data that cannot be fetched again.")
+def backup_raw() -> None:
+    jobs.backup_raw()
+
+
 daily = dg.define_asset_job("daily", selection=dg.AssetSelection.all())
 
 
@@ -94,7 +101,7 @@ def catch_up(context: dg.SensorEvaluationContext):
 
 
 defs = dg.Definitions(
-    assets=[raw_sec, clean_fundamentals, features_ratios],
+    assets=[raw_sec, clean_fundamentals, features_ratios, backup_raw],
     jobs=[daily],
     schedules=[daily_schedule],
     sensors=[catch_up],

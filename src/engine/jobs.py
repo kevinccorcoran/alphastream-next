@@ -2,7 +2,7 @@
 import shutil
 from datetime import datetime, timezone
 
-from engine import clean, config, features, sec
+from engine import backup, clean, config, features, sec
 
 
 def run(job) -> None:
@@ -68,6 +68,18 @@ def features_build() -> None:
     run(features.build)
 
 
+def backup_raw() -> None:
+    """Send the raw pulls to the off-site backup. Without RESTIC_REPOSITORY in .env it only says so."""
+    if not backup.backup():
+        print("No backup set up: RESTIC_REPOSITORY is empty in .env")
+
+
+def backup_init() -> None:
+    """Create the off-site backup's repository, once, before the first backup."""
+    backup.init()
+
+
 JOBS = {"status": status, "refresh-copy": refresh_copy, "sec-fetch-history": sec_fetch_history,
         "sec-reload-history": sec_reload_history, "sec-fetch-daily": sec_fetch_daily, "clean-build": clean_build,
-        "features-build": features_build}
+        "features-build": features_build,
+        "backup": backup_raw, "backup-init": backup_init}

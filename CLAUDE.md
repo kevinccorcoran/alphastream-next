@@ -32,6 +32,8 @@ Do not guess either one.
 - The dashboard is the `app` package (Dash) at http://localhost:8060, its own service and image (`engine-app`).
   It reads only the copy, opened fresh after each swap, and the raw folder. It never opens the live warehouse.
   Rebuild it alone: `docker compose up -d --build app`. Never a bare `up` from a second checkout of this repo.
+- The raw pulls go off site each night after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
+  The warehouse is not backed up: it can be rebuilt from the raw pulls.
 - The Python packages are `engine` and `app`. Neither carries the repo name, so a rename touches nothing in the code.
 
 ## Data rules
