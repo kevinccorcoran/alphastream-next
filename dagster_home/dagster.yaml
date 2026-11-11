@@ -19,5 +19,16 @@ run_coordinator:   # runs wait in a queue that the daemon works through
 concurrency:
   runs:
     max_concurrent_runs: 1   # DuckDB allows one writer, so one run at a time
+run_monitoring:   # a run cut off by a restart would otherwise hold the one slot forever
+  enabled: true
+  max_runtime_seconds: 14400   # a run still going after 4 hours is stuck: it is cancelled, so the next can start
+retention:   # the catch-up looks every 10 minutes; its skipped looks need not be kept
+  schedule:
+    purge_after_days: 90
+  sensor:
+    purge_after_days:
+      skipped: 7
+      failure: 30
+      success: -1
 telemetry:
   enabled: false
