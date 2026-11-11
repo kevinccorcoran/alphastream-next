@@ -37,6 +37,8 @@ COMPANIES = {
         [("8-A12B", "2010-05-01"), ("25-NSE", "2020-06-01"), ("10-K", "2026-02-01")],
         [("DEM", "OTC")],
     ),
+    15: ("Ares Acquisition Corp", "7372", "operating", [("10-K", "2026-02-01")], [("AAC", "NYSE")]),
+    16: ("Mapleby Holdings Merger Corp", "2011", "operating", [("10-K", "2018-02-01"), ("25-NSE", "2018-01-20")], []),
     14: (
         "Old giant",
         "7372",
@@ -83,6 +85,8 @@ def test_each_company_gets_one_type(decided):
         12: "ordinary",
         13: "ordinary",
         14: "ordinary",
+        15: "spac",  # by its name: it lists a software industry code
+        16: "ordinary",  # a real company, though its name says merger
     }
 
 
@@ -105,6 +109,8 @@ def test_only_ordinary_companies_that_trade_or_traded_on_nasdaq_or_nyse_are_in(d
         12: (False, "trades on another exchange"),
         13: (True, "delisted, once on an exchange"),
         14: (True, "trades on Nasdaq or NYSE"),
+        15: (False, "a SPAC"),
+        16: (True, "delisted, once on an exchange"),
     }
     dates = {cik: (start, end) for cik, _, _, start, end in rows}
     assert dates[1] == (date(2015, 3, 1), None)

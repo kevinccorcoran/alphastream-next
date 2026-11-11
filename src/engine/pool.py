@@ -6,7 +6,7 @@ without them sees only the survivors (data rule 8). Everything else stays in the
 reaches the warehouse, so a later change of rule only needs a reload (sec-reload-history).
 
 Each company gets one type. The first rule that matches wins:
-  spac         industry code 6770, blank checks
+  spac         industry code 6770, blank checks, or a SPAC's name: many list their target's industry instead
   fund         the SEC files it as an investment company, or a commodity pool (6221) or asset backed issuer (6189)
   no_reports   never filed a 10-K, 10-Q, 20-F or 40-F
   foreign      its latest annual report is a 20-F or 40-F
@@ -29,6 +29,8 @@ REPORTS = ("10-K", "10-Q", "20-F", "40-F", "10-K/A", "10-Q/A", "20-F/A", "40-F/A
 ANNUAL = ("10-K", "20-F", "40-F")
 LISTED = ("8-A12B", "8-A12B/A", "10-12B", "10-12B/A")  # a share class registered on an exchange
 REMOVED = ("25-NSE", "25", "15-12B")  # a share class taken off an exchange
+# "Ares Acquisition Corp", "Black Spade Acquisition III Co". Not "Merger Corp": a real company used that name
+SPAC_NAME = r"(?i)\bacquisition\s+(corp|corporation|co|company|inc|ltd|limited|holdings|group|i|ii|iii|iv|v|vi)\b|blank check|\bspac\b"
 TYPES = ["spac", "fund", "no_reports", "foreign", "reit", "bank", "ordinary"]
 TABLE = """cik integer, name varchar, type varchar, ticker varchar, exchange varchar, listed_from date,
            listed_until date, in_pool boolean, reason varchar, decided_at timestamptz"""
@@ -65,7 +67,7 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
         typed as (
             select c.cik, c.name, c.tickers[1] as ticker, t.exchange, f.registered, f.removed, f.last_report,
                    least(f.registered, f.first_report) as first_seen,
-                   case when c.sic = '6770' then 'spac'
+                   case when c.sic = '6770' or regexp_matches(c.name, '{SPAC_NAME}') then 'spac'
                         when c.entity_type = 'investment' or c.sic in ('6221', '6189') then 'fund'
                         when not coalesce(f.reports, false) then 'no_reports'
                         when f.last_annual in ('20-F', '40-F') then 'foreign'
