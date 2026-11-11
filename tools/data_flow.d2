@@ -2,7 +2,7 @@
 # Every table is drawn as in an ERD: its key columns, PK on the ones that name a row,
 # and public_at where a number says when it went public.
 # Each arrow is a step, labeled with what it does and the key it joins on.
-# Only tables that exist. A layer goes in once it is built.
+# Tables that exist, plus any a ticket needs but nobody has built yet: those are faded and say "not built yet".
 # Run from the repo root: d2 tools/data_flow.d2 tools/data_flow.png
 
 vars: {
@@ -89,6 +89,7 @@ wh: Warehouse {
       name: varchar
       "tickers, exchanges": "varchar[]"
       sic_description: varchar
+      header: "json: address, phone, SEC office"
       fetched_at: timestamptz
     }
     sec_daily: {
@@ -147,6 +148,16 @@ wh: Warehouse {
       "fiscal_year, fiscal_quarter": "integer, varchar"
       "39 numbers": "income, cash flow, balance sheet"
     }
+    companies: "companies (not built yet, #14)" {
+      shape: sql_table
+      class: clean
+      style.opacity: 0.45
+      cik: integer {constraint: primary_key}
+      "name, ticker, exchange": varchar
+      "address, phone": varchar
+      "sector, industry": "SEC office, SIC"
+      fetched_at: timestamptz {constraint: primary_key}
+    }
     fundamentals_latest: "fundamentals_latest (view)" {
       shape: sql_table
       class: clean
@@ -201,3 +212,4 @@ wh.clean.fundamentals -> wh.features.ratios: twelve months {class: transform}
 # Serve: the newest versions, for looking
 wh.clean.fundamentals -> wh.clean.fundamentals_latest: {class: serve}
 wh.features.ratios -> wh.features.ratios_latest: {class: serve}
+wh.raw.sec_companies -> wh.clean.companies: "cik: profile" {class: transform; style.opacity: 0.45}
