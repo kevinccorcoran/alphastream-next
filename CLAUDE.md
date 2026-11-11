@@ -38,6 +38,13 @@ Ask Kevin before building on any of them. Do not guess.
   It reads only the copy, opened fresh after each swap, and the raw folder. It never opens the live warehouse.
 - The compose project is always named `engine`, so an `up` from any checkout replaces the containers instead of doubling them. Both volumes are external, so no compose command can delete them.
 - The containers run as a plain user, uid 1000, which owns the data folder, the live warehouse and Dagster's run log.
+
+## Environments
+- Production is the default: the schedule, the SEC pulls and the backup run only there. Add `ENV=dev` or `ENV=staging` to any `make` command to act on another.
+- Each has its own warehouse volume, data folder, run log, ports and image, set in `envs/<env>.env`. Prod 3000 and 8060, staging 3001 and 8061, dev 3002 and 8062.
+- Dev holds about 50 companies with their full history, Microsoft and Apple always among them, for working on the code. Staging is a full copy of production, made before a risky change and dropped after.
+- Both are filled from production's copy with `make seed ENV=<env>`, never from its live warehouse. In them the daily job rebuilds only clean and features, and an SEC pull needs `ALLOW_SEC=1` while production is not pulling.
+- Production deploys only from main: `make deploy`. Try a risky change first with `make deploy ENV=staging`.
 - The raw pulls go off site each night after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
 - The Python packages are `engine` and `app`. Neither carries the repo name, so a rename touches nothing in the code.
