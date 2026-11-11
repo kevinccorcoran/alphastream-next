@@ -1,0 +1,40 @@
+# The engine runs the same way here and on a server.
+#   docker compose up -d                          starts Dagster, which runs the pipeline on schedule
+#                                                 and shows every run at http://localhost:3000
+#   docker compose run --rm engine <job>          runs one job by hand
+# The live warehouse sits in Docker's own storage and only the engine opens it. After each job
+# the engine swaps a fresh copy into the data folder, which DBeaver and reports open.
+x-engine: &engine
+  build: .
+  image: engine
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATA_DIR: /data
+    LIVE_DIR: /warehouse
+
+services:
+  engine:
+    <<: *engine
+    profiles: ["jobs"]   # not started by "up". Run a job with: docker compose run --rm engine <job>
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+      - warehouse:/warehouse
+
+  dagster:               # keeps the schedule, runs each job one at a time, and serves the web page of runs
+    <<: *engine
+    entrypoint: ["dagster", "dev", "-h", "0.0.0.0", "-p", "3000", "-m", "engine.pipeline"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+      - warehouse:/warehouse
+      - dagster:/dagster-data
+
+volumes:
+  warehouse:
+    name: engine_warehouse   # fixed, so renaming or moving the repo keeps the same warehouse
+  dagster:
+    name: engine_dagster     # Dagster's run history and logs

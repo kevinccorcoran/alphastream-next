@@ -1,0 +1,23 @@
+# Dagster's own settings. Its run history is a small SQLite file, and its logs sit beside it,
+# both in the dagster volume at /dagster-data.
+storage:
+  sqlite:
+    base_dir: /dagster-data/history
+local_artifact_storage:
+  module: dagster._core.storage.root
+  class: LocalArtifactStorage
+  config:
+    base_dir: /dagster-data
+compute_logs:
+  module: dagster._core.storage.local_compute_log_manager
+  class: LocalComputeLogManager
+  config:
+    base_dir: /dagster-data/logs
+run_coordinator:   # runs wait in a queue that the daemon works through
+  module: dagster._core.run_coordinator
+  class: QueuedRunCoordinator
+concurrency:
+  runs:
+    max_concurrent_runs: 1   # DuckDB allows one writer, so one run at a time
+telemetry:
+  enabled: false

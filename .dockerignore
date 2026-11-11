@@ -1,0 +1,6 @@
+# Only pyproject.toml, src/ and Dagster's settings go into the image. Data and secrets stay out.
+*
+!pyproject.toml
+!src/
+!dagster_home/
+**/__pycache__

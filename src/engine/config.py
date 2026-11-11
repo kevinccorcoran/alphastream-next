@@ -1,5 +1,9 @@
-"""Where the data lives. Every path comes from here, so nothing else needs to know the repo's name."""
+"""Where the data lives. Every path comes from here, so nothing else needs to know the repo's name.
+
+The live warehouse sits inside Docker and only the engine opens it. DuckDB's file lock does not reach
+from the Mac into Docker, so programs on the Mac open the copy instead, which every job refreshes."""
 import os
+import shutil
 from pathlib import Path
 
 import duckdb
@@ -27,12 +31,40 @@ def raw_dir(source: str) -> Path:
     return data_dir() / "raw" / source
 
 
-def warehouse() -> Path:
+def live_warehouse() -> Path:
+    """Set only inside the engine's container, so nothing on the Mac can open it by mistake."""
+    live_dir = setting("LIVE_DIR")
+    if not live_dir:
+        raise RuntimeError("The live warehouse is inside Docker. Run jobs with: docker compose run --rm engine <job>. "
+                           f"To look at the data, open the copy: {warehouse_copy()}")
+    return Path(live_dir) / "warehouse.duckdb"
+
+
+def warehouse_copy() -> Path:
     return data_dir() / "warehouse.duckdb"
 
 
 def connect(read_only: bool = False) -> duckdb.DuckDBPyConnection:
-    """One writing program at a time. Readers pass read_only=True and open between runs."""
-    path = warehouse()
+    """The live warehouse. Only the engine opens it, one job at a time."""
+    path = live_warehouse()
     path.parent.mkdir(parents=True, exist_ok=True)
     return duckdb.connect(str(path), read_only=read_only)
+
+
+def connect_copy() -> duckdb.DuckDBPyConnection:
+    """The copy, read only. Any number of readers can hold it while the engine runs."""
+    return duckdb.connect(str(warehouse_copy()), read_only=True)
+
+
+def publish_copy() -> Path:
+    """Swap a fresh copy of the closed live warehouse in beside the raw files.
+    Readers holding the old copy keep it until they reconnect, and none ever sees half a file."""
+    live, copy = live_warehouse(), warehouse_copy()
+    if live.with_name(live.name + ".wal").exists():
+        raise RuntimeError(f"{live} is still open or was not closed cleanly")
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    tmp = copy.with_name(copy.name + ".tmp")
+    shutil.copyfile(live, tmp)
+    copy.with_name(copy.name + ".wal").unlink(missing_ok=True)  # a reader's leftover log must not replay onto the new copy
+    os.replace(tmp, copy)
+    return copy

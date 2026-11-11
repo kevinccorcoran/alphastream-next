@@ -1,0 +1,396 @@
+"""The SEC's free data: every company's reported numbers and its filing record.
+
+The history comes once from the SEC's nightly bulk files (sec-fetch-history). After that each daily run
+(sec-fetch-daily) reads the SEC's list of each day's filings, fetches every company that filed a report
+from its API, and adds what is new. Every pull stays on disk exactly as received (a name ending in .gz
+is only compressed), and the raw schema holds the same data as tables. The SEC asks every program to
+name itself with a contact email (SEC_USER_AGENT in .env) and to stay under 10 requests a second."""
+import gzip
+import hashlib
+import json
+import shutil
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import duckdb
+import pyarrow as pa
+
+from engine import config
+
+BULK = {
+    "companyfacts": "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip",
+    "submissions": "https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip",
+}
+DAILY_INDEX = "https://www.sec.gov/Archives/edgar/daily-index/{year}/QTR{quarter}/"
+COMPANY_FACTS = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
+SUBMISSIONS = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+TICKERS = "https://www.sec.gov/files/company_tickers_exchange.json"
+# Filings that carry financial statements. A company that files one has new numbers to fetch
+REPORTS = {"10-K", "10-Q", "10-K/A", "10-Q/A", "10-KT", "10-QT", "10-KT/A", "10-QT/A", "20-F", "20-F/A", "40-F", "40-F/A"}
+MIN_FREE_GB = 20
+MIN_FREE_GB_DAILY = 5
+BATCH = 500_000
+SPACING = 0.12   # seconds between requests, to stay under the SEC's 10 a second
+_last_request = 0.0
+
+FACTS = pa.schema([("cik", pa.int32()), ("taxonomy", pa.string()), ("tag", pa.string()), ("unit", pa.string()),
+                   ("period_start", pa.string()), ("period_end", pa.string()), ("val", pa.float64()),
+                   ("accn", pa.string()), ("fy", pa.int32()), ("fp", pa.string()), ("form", pa.string()),
+                   ("filed", pa.string()), ("frame", pa.string())])
+TAGS = pa.schema([("taxonomy", pa.string()), ("tag", pa.string()), ("label", pa.string()), ("description", pa.string())])
+COMPANIES = pa.schema([("cik", pa.int32()), ("name", pa.string()), ("tickers", pa.list_(pa.string())),
+                       ("exchanges", pa.list_(pa.string())), ("sic", pa.string()), ("sic_description", pa.string()),
+                       ("category", pa.string()), ("fiscal_year_end", pa.string()),
+                       ("state_of_incorporation", pa.string()), ("entity_type", pa.string()), ("header", pa.string())])
+# Field in the SEC's filing lists, and its column in raw.sec_filings
+FILING_FIELDS = {"accessionNumber": ("accession_number", pa.string()), "filingDate": ("filing_date", pa.string()),
+                 "reportDate": ("report_date", pa.string()), "acceptanceDateTime": ("acceptance_datetime", pa.string()),
+                 "act": ("act", pa.string()), "form": ("form", pa.string()), "fileNumber": ("file_number", pa.string()),
+                 "filmNumber": ("film_number", pa.string()), "items": ("items", pa.string()), "size": ("size", pa.int64()),
+                 "isXBRL": ("is_xbrl", pa.int8()), "isInlineXBRL": ("is_inline_xbrl", pa.int8()),
+                 "primaryDocument": ("primary_document", pa.string()),
+                 "primaryDocDescription": ("primary_doc_description", pa.string())}
+FILINGS = pa.schema([("cik", pa.int32())] + list(FILING_FIELDS.values()))
+TICKER_ROWS = pa.schema([("cik", pa.int32()), ("name", pa.string()), ("ticker", pa.string()), ("exchange", pa.string())])
+
+TABLES = {
+    "sec_facts": """cik integer, taxonomy varchar, tag varchar, unit varchar, period_start date, period_end date,
+                    val double, accn varchar, fy integer, fp varchar, form varchar, filed date, frame varchar,
+                    fetched_at timestamptz""",
+    "sec_tags": "taxonomy varchar, tag varchar, label varchar, description varchar",
+    "sec_companies": """cik integer, name varchar, tickers varchar[], exchanges varchar[], sic varchar,
+                        sic_description varchar, category varchar, fiscal_year_end varchar,
+                        state_of_incorporation varchar, entity_type varchar, header json, fetched_at timestamptz""",
+    "sec_filings": """cik integer, accession_number varchar, filing_date date, report_date date,
+                      acceptance_datetime varchar, act varchar, form varchar, file_number varchar,
+                      film_number varchar, items varchar, size bigint, is_xbrl boolean, is_inline_xbrl boolean,
+                      primary_document varchar, primary_doc_description varchar, fetched_at timestamptz""",
+}
+SELECT = {   # from a batch of rows to each table's columns
+    "sec_facts": """select cik, taxonomy, tag, unit, period_start::date, period_end::date, val, accn, fy, fp, form,
+                    filed::date, frame, $fetched_at from batch""",
+    "sec_tags": "select * from batch",
+    "sec_companies": """select cik, name, tickers, exchanges, sic, sic_description, category, fiscal_year_end,
+                        state_of_incorporation, entity_type, header::json, $fetched_at from batch""",
+    "sec_filings": """select cik, accession_number, filing_date::date, nullif(report_date, '')::date,
+                      acceptance_datetime, act, form, file_number, film_number, items, size, is_xbrl::boolean,
+                      is_inline_xbrl::boolean, primary_document, primary_doc_description, $fetched_at from batch""",
+}
+
+
+def user_agent() -> str:
+    agent = config.setting("SEC_USER_AGENT")
+    if not agent:
+        raise RuntimeError("Set SEC_USER_AGENT in .env to a name and a contact email. The SEC requires it.")
+    return agent
+
+
+def download(url: str, dest: Path, notes: Path = None) -> dict:
+    """Save one file exactly as received, with a note of where and when it came from. Never overwrites.
+    The note goes beside the file, or onto a day's list of notes. Busy or failing servers get three retries."""
+    if dest.exists():
+        raise FileExistsError(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    for attempt in range(4):
+        digest, received = hashlib.sha256(), 0
+        try:
+            with _open(url) as response, (gzip.open(part, "wb") if dest.suffix == ".gz" else open(part, "wb")) as out:
+                while chunk := response.read(1 << 20):
+                    digest.update(chunk)
+                    received += len(chunk)
+                    out.write(chunk)
+                last_modified = response.headers.get("Last-Modified")
+            break
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or attempt == 3:
+                raise
+            time.sleep(10 * (attempt + 1))
+    part.rename(dest)
+    note = {"url": url, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "bytes": received, "sha256": digest.hexdigest(), "last_modified": last_modified}
+    if notes:
+        with open(notes, "a") as f:
+            f.write(json.dumps({"file": str(dest.relative_to(notes.parent)), **note}) + "\n")
+    else:
+        dest.with_name(dest.name + ".json").write_text(json.dumps(note, indent=2) + "\n")
+    return note
+
+
+def _open(url: str):
+    """One request, spaced to stay under the SEC's limit."""
+    global _last_request
+    time.sleep(max(0.0, _last_request + SPACING - time.monotonic()))
+    _last_request = time.monotonic()
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": user_agent()}), timeout=60)
+
+
+def _check_disk(path: Path, need_gb: int) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    free_gb = shutil.disk_usage(path).free / 1e9
+    if free_gb < need_gb:
+        raise RuntimeError(f"Only {free_gb:.0f} GB free. This pull needs {need_gb} GB.")
+
+
+# ---- History, once: the nightly bulk files ----
+
+def pull_bulk() -> Path:
+    """Download both bulk files into a new folder for this pull, after checking the disk has room."""
+    root = config.raw_dir("sec") / "bulk"
+    _check_disk(root, MIN_FREE_GB)
+    folder = root / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    for name, url in BULK.items():
+        print(f"downloading {url}", flush=True)
+        download(url, folder / f"{name}.zip")
+    return folder
+
+
+def latest_bulk() -> Path:
+    pulls = [p for p in sorted((config.raw_dir("sec") / "bulk").glob("*"))
+             if all((p / f"{name}.zip.json").exists() for name in BULK)]
+    if not pulls:
+        raise RuntimeError("No complete SEC bulk pull yet. Run: docker compose run --rm engine sec-fetch-history")
+    return pulls[-1]
+
+
+def load_bulk(con: duckdb.DuckDBPyConnection, folder: Path) -> None:
+    """Rebuild the raw SEC tables from one bulk pull."""
+    con.execute("create schema if not exists raw")
+    facts, submissions = folder / "companyfacts.zip", folder / "submissions.zip"
+    load_companyfacts(con, facts, _fetched_at(facts))
+    ciks = {cik for (cik,) in con.execute("select distinct cik from raw.sec_facts").fetchall()}
+    load_submissions(con, submissions, _fetched_at(submissions), ciks)
+    for table in ("sec_companies", "sec_filings", "sec_facts", "sec_tags"):
+        print(f"raw.{table}  {con.execute(f'select count(*) from raw.{table}').fetchone()[0]:,} rows", flush=True)
+
+
+def load_companyfacts(con: duckdb.DuckDBPyConnection, path: Path, fetched_at: datetime) -> None:
+    """Every number each company reported, one row per number per filing it appeared in.
+    A restated number appears again under the later filing, so both versions are kept."""
+    for table in ("sec_facts", "sec_tags"):
+        con.execute(f"create or replace table raw.{table} ({TABLES[table]})")
+    insert = f"insert into raw.sec_facts {SELECT['sec_facts']}"
+    labels, rows = {}, []
+    with zipfile.ZipFile(path) as z:
+        for n, member in enumerate(z.namelist(), 1):
+            cik = int(Path(member).stem[3:])  # the file name is reliable. Inside, some files write it as text
+            rows.extend(_fact_rows(cik, json.loads(z.read(member)), labels))
+            if len(rows) >= BATCH:
+                _insert(con, insert, FACTS, rows, fetched_at)
+                rows = []
+            if n % 2000 == 0:
+                print(f"  numbers: {n:,} companies read", flush=True)
+    _insert(con, insert, FACTS, rows, fetched_at)
+    _insert(con, f"insert into raw.sec_tags {SELECT['sec_tags']}", TAGS, [(*k, *v) for k, v in labels.items()])
+
+
+def load_submissions(con: duckdb.DuckDBPyConnection, path: Path, fetched_at: datetime, ciks: set[int]) -> None:
+    """Who each company is, and every filing it made with the time the SEC accepted it.
+    Only companies that reported numbers are loaded. The acceptance time stays exactly as received.
+    It is true UTC: on 2026-11-03 it matched the filing headers, which give the same moment in US Eastern,
+    for a winter and a summer filing."""
+    for table in ("sec_companies", "sec_filings"):
+        con.execute(f"create or replace table raw.{table} ({TABLES[table]})")
+    insert = f"insert into raw.sec_filings {SELECT['sec_filings']}"
+    companies, filings = [], []
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        for n, cik in enumerate(sorted(ciks), 1):
+            member = f"CIK{cik:010d}.json"
+            if member not in names:
+                continue
+            doc = json.loads(z.read(member))
+            companies.append(_company_row(cik, doc))
+            pages = [doc["filings"]["recent"]] + [json.loads(z.read(f["name"]))
+                                                  for f in doc["filings"].get("files", []) if f["name"] in names]
+            for page in pages:
+                filings.extend(_filing_rows(cik, page))
+            if len(filings) >= BATCH:
+                _insert(con, insert, FILINGS, filings, fetched_at)
+                filings = []
+            if n % 2000 == 0:
+                print(f"  filings: {n:,} companies read", flush=True)
+    _insert(con, insert, FILINGS, filings, fetched_at)
+    _insert(con, f"insert into raw.sec_companies {SELECT['sec_companies']}", COMPANIES, companies, fetched_at)
+
+
+# ---- Every day after: the API, for each company that filed a report ----
+
+def daily(con: duckdb.DuckDBPyConnection) -> None:
+    """Save today's ticker list, then fetch every company that filed a report since the last run and add what is new."""
+    _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
+    con.execute("create table if not exists raw.sec_daily (day date, companies integer, fetched_at timestamptz)")
+    load_tickers(con, pull_tickers())
+    days = days_to_pull(con)
+    print(f"days to fetch: {', '.join(f'{d}' for d in days) or 'none'}", flush=True)
+    for day in days:
+        load_day(con, pull_day(day), day)
+
+
+def days_to_pull(con: duckdb.DuckDBPyConnection) -> list[date]:
+    """Days the SEC has listed since the last run. The first run starts the day before the bulk pull,
+    so nothing falls between them. Weekends and holidays have no list, so they never appear."""
+    last = con.execute("select max(day) from raw.sec_daily").fetchone()[0]
+    start = last + timedelta(days=1) if last else datetime.strptime(latest_bulk().name[:8], "%Y%m%d").date() - timedelta(days=1)
+    listed = set()
+    year, quarter = start.year, (start.month - 1) // 3 + 1
+    today = datetime.now(timezone.utc).date()
+    while (year, quarter) <= (today.year, (today.month - 1) // 3 + 1):
+        try:
+            with _open(DAILY_INDEX.format(year=year, quarter=quarter) + "index.json") as response:
+                items = json.load(response)["directory"]["item"]
+            listed |= {datetime.strptime(i["name"][7:15], "%Y%m%d").date() for i in items
+                       if i["name"].startswith("master.") and i["name"].endswith(".idx")}
+        except urllib.error.HTTPError as e:
+            if e.code != 404:   # a new quarter's folder appears with its first list
+                raise
+        year, quarter = (year + 1, 1) if quarter == 4 else (year, quarter + 1)
+    return sorted(d for d in listed if d >= start)
+
+
+def reporting_companies(index_text: str) -> list[int]:
+    """Companies on a day's list that filed a report with financial statements."""
+    ciks = set()
+    for line in index_text.splitlines():
+        parts = line.split("|")
+        if len(parts) == 5 and parts[0].isdigit() and parts[2] in REPORTS:
+            ciks.add(int(parts[0]))
+    return sorted(ciks)
+
+
+def pull_day(day: date) -> Path:
+    """Fetch one day's list of filings, then each company that filed a report. Resumes where a run stopped."""
+    folder = config.raw_dir("sec") / "daily" / f"{day:%Y%m%d}"
+    notes, index = folder / "notes.jsonl", folder / "master.idx"
+    if not index.exists():
+        download(DAILY_INDEX.format(year=day.year, quarter=(day.month - 1) // 3 + 1) + f"master.{day:%Y%m%d}.idx",
+                 index, notes)
+    ciks = reporting_companies(index.read_text(errors="replace"))
+    print(f"{day}: {len(ciks)} companies filed a report", flush=True)
+    for cik in ciks:
+        for kind, url in (("companyfacts", COMPANY_FACTS), ("submissions", SUBMISSIONS)):
+            dest = folder / kind / f"CIK{cik:010d}.json.gz"
+            if dest.exists():
+                continue
+            try:
+                download(url.format(cik=cik), dest, notes)
+            except urllib.error.HTTPError as e:
+                if e.code != 404:   # a company with no numbers yet has no company facts
+                    raise
+    return folder
+
+
+def load_day(con: duckdb.DuckDBPyConnection, folder: Path, day: date) -> None:
+    """Add the day's new numbers and filings, and replace the record of each company that filed.
+    Running a day twice adds nothing twice."""
+    con.execute("create table if not exists raw.sec_daily (day date, companies integer, fetched_at timestamptz)")
+    fetched = {}
+    for line in (folder / "notes.jsonl").read_text().splitlines():
+        note = json.loads(line)
+        fetched[note["file"]] = datetime.fromisoformat(note["fetched_at"])
+    for table in ("sec_facts", "sec_tags", "sec_companies", "sec_filings"):
+        con.execute(f"create or replace temp table new_{table} ({TABLES[table]})")
+    labels = {}
+    facts = sorted((folder / "companyfacts").glob("*.json.gz"))
+    for path in facts:
+        rows = _fact_rows(int(path.name[3:13]), json.loads(gzip.decompress(path.read_bytes())), labels)
+        _insert(con, f"insert into new_sec_facts {SELECT['sec_facts']}", FACTS, rows, fetched[f"companyfacts/{path.name}"])
+    # Like the history, raw holds only companies that report numbers. Others, such as subsidiaries named on
+    # a parent's report, are skipped
+    with_numbers = {int(p.name[3:13]) for p in facts} | {cik for (cik,) in con.execute("select cik from raw.sec_companies").fetchall()}
+    for path in sorted((folder / "submissions").glob("*.json.gz")):
+        if int(path.name[3:13]) not in with_numbers:
+            continue
+        cik, doc, at = int(path.name[3:13]), json.loads(gzip.decompress(path.read_bytes())), fetched[f"submissions/{path.name}"]
+        _insert(con, f"insert into new_sec_companies {SELECT['sec_companies']}", COMPANIES, [_company_row(cik, doc)], at)
+        _insert(con, f"insert into new_sec_filings {SELECT['sec_filings']}", FILINGS, _filing_rows(cik, doc["filings"]["recent"]), at)
+    added_facts = con.execute("""
+        insert into raw.sec_facts select n.* from new_sec_facts n
+        anti join (select distinct cik, accn from raw.sec_facts where cik in (select cik from new_sec_facts)) old
+               on old.cik = n.cik and old.accn = n.accn""").fetchone()[0]
+    added_filings = con.execute("""
+        insert into raw.sec_filings select n.* from new_sec_filings n
+        anti join (select cik, accession_number from raw.sec_filings where cik in (select cik from new_sec_filings)) old
+               on old.cik = n.cik and old.accession_number = n.accession_number""").fetchone()[0]
+    con.execute("delete from raw.sec_companies where cik in (select cik from new_sec_companies)")
+    con.execute("insert into raw.sec_companies select * from new_sec_companies")
+    _insert(con, f"insert into new_sec_tags {SELECT['sec_tags']}", TAGS, [(*k, *v) for k, v in labels.items()])
+    con.execute("insert into raw.sec_tags select n.* from new_sec_tags n anti join raw.sec_tags t "
+                "on t.taxonomy = n.taxonomy and t.tag = n.tag")
+    con.execute("insert into raw.sec_daily values (?, ?, ?)", [day, len(facts), datetime.now(timezone.utc)])
+    print(f"{day}: {len(facts)} companies, {added_facts:,} new numbers, {added_filings:,} new filings", flush=True)
+
+
+def pull_tickers() -> Path:
+    """The SEC's current ticker list keeps no history, so every run saves a dated copy."""
+    dest = config.raw_dir("sec") / "tickers" / f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json.gz"
+    download(TICKERS, dest, dest.parent / "notes.jsonl")
+    return dest
+
+
+def load_tickers(con: duckdb.DuckDBPyConnection, path: Path) -> None:
+    """Add one dated copy of the ticker list. Each row says which company held which ticker on that date."""
+    con.execute("""create table if not exists raw.sec_tickers (
+        cik integer, name varchar, ticker varchar, exchange varchar, fetched_at timestamptz)""")
+    doc = json.loads(gzip.decompress(path.read_bytes()))
+    at = next(json.loads(line)["fetched_at"] for line in (path.parent / "notes.jsonl").read_text().splitlines()
+              if json.loads(line)["file"] == path.name)
+    columns = [doc["fields"].index(name) for name in ("cik", "name", "ticker", "exchange")]
+    rows = [tuple(row[i] for i in columns) for row in doc["data"]]
+    _insert(con, "insert into raw.sec_tickers select *, $fetched_at from batch", TICKER_ROWS, rows, datetime.fromisoformat(at))
+    print(f"tickers: {len(rows):,} saved", flush=True)
+
+
+# ---- Shared ----
+
+def _fact_rows(cik: int, doc: dict, labels: dict) -> list:
+    rows = []
+    for taxonomy, concepts in (doc.get("facts") or {}).items():
+        for tag, concept in concepts.items():
+            labels.setdefault((taxonomy, tag), (concept.get("label"), concept.get("description")))
+            for unit, entries in concept.get("units", {}).items():
+                rows.extend((cik, taxonomy, tag, unit, e.get("start"), e.get("end"), e.get("val"), e.get("accn"),
+                             e.get("fy"), e.get("fp"), e.get("form"), e.get("filed"), e.get("frame"))
+                            for e in entries)
+    return rows
+
+
+def _company_row(cik: int, doc: dict) -> tuple:
+    header = {k: v for k, v in doc.items() if k != "filings"}
+    return (cik, doc.get("name"), doc.get("tickers"), doc.get("exchanges"), doc.get("sic"), doc.get("sicDescription"),
+            doc.get("category"), doc.get("fiscalYearEnd"), doc.get("stateOfIncorporation"), doc.get("entityType"),
+            json.dumps(header))
+
+
+def _filing_rows(cik: int, page: dict) -> list:
+    count = len(page.get("accessionNumber", []))
+    return list(zip([cik] * count, *(page.get(field) or [None] * count for field in FILING_FIELDS)))
+
+
+def _fetched_at(path: Path) -> datetime:
+    return datetime.fromisoformat(json.loads(path.with_name(path.name + ".json").read_text())["fetched_at"])
+
+
+def _floats(values) -> list:
+    """Arrow refuses whole numbers too large to store exactly, such as a reported 10**18. Round them like any other."""
+    return [v if v is None or type(v) is float else float(v) for v in values]
+
+
+def _ints(values) -> list:
+    """Some files write whole numbers as text, such as "0000033934". Read them as numbers."""
+    return [v if v is None or type(v) is int else int(v) for v in values]
+
+
+def _insert(con: duckdb.DuckDBPyConnection, sql: str, schema: pa.Schema, rows: list, fetched_at: datetime = None) -> None:
+    if not rows:
+        return
+    columns = [pa.array(_floats(values) if pa.types.is_floating(field.type) else
+                        _ints(values) if pa.types.is_integer(field.type) else values, type=field.type)
+               for values, field in zip(zip(*rows), schema)]
+    con.register("batch", pa.Table.from_arrays(columns, schema=schema))
+    con.execute(sql, {"fetched_at": fetched_at} if "$fetched_at" in sql else None)
+    con.unregister("batch")
