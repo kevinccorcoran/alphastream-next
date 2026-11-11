@@ -81,6 +81,19 @@ def connect_copy() -> duckdb.DuckDBPyConnection:
     return duckdb.connect(str(warehouse_copy()), read_only=True)
 
 
+def compact() -> None:
+    """Rewrite the closed live warehouse into a fresh file, so the space a reload freed goes back to the disk.
+    DuckDB reuses freed space but never returns it, so without this a smaller reload leaves a bigger file."""
+    live = live_warehouse()
+    fresh = live.with_name(live.name + ".compact")
+    fresh.unlink(missing_ok=True)
+    with duckdb.connect(config=duckdb_settings()) as con:
+        con.execute(f"attach '{live}' as old (read_only)")
+        con.execute(f"attach '{fresh}' as new")
+        con.execute("copy from database old to new")
+    os.replace(fresh, live)
+
+
 def publish_copy() -> Path:
     """Swap a fresh copy of the closed live warehouse in beside the raw files.
     Readers holding the old copy keep it until they reconnect, and none ever sees half a file."""

@@ -6,11 +6,14 @@ from datetime import UTC, datetime
 from engine import backup, clean, config, features, pool, sec, seed
 
 
-def run(job) -> None:
-    """Open the live warehouse, run the job, close it cleanly, then refresh the copy."""
+def run(job, compact: bool = False) -> None:
+    """Open the live warehouse, run the job, close it cleanly, then refresh the copy.
+    After a reload, compact first, so the space it freed goes back to the disk."""
     with config.connect() as con:
         job(con)
         con.execute("checkpoint")
+    if compact:
+        config.compact()
     config.publish_copy()
 
 
@@ -67,13 +70,13 @@ def sec_fetch_history() -> None:
     """Pull the SEC's full history once and load it into the raw schema."""
     sec_allowed()
     folder = sec.pull_bulk()
-    run(lambda con: sec.load_bulk(con, folder))
+    run(lambda con: sec.load_bulk(con, folder), compact=True)
 
 
 def sec_reload_history() -> None:
     """Reload the raw SEC tables from the latest bulk pull on disk, without downloading again."""
     folder = sec.latest_bulk()
-    run(lambda con: sec.load_bulk(con, folder))
+    run(lambda con: sec.load_bulk(con, folder), compact=True)
 
 
 def sec_fetch_daily() -> None:
@@ -90,6 +93,11 @@ def clean_build() -> None:
 def features_build() -> None:
     """Rebuild the features layer from the clean one: ratios as they could be known at each moment."""
     run(features.build)
+
+
+def compact() -> None:
+    """Give the space freed inside the warehouse back to the disk. The history jobs do this on their own."""
+    run(lambda con: None, compact=True)
 
 
 def backup_raw() -> None:
@@ -121,4 +129,5 @@ JOBS = {
     "backup": backup_raw,
     "backup-init": backup_init,
     "seed": seed_env,
+    "compact": compact,
 }
