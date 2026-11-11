@@ -2,7 +2,7 @@
 # Boxes from Kevin's sketch of 2026-11-11 (ticket #16), all on this Mac for now:
 #   Production   the warehouse the daily schedule fills from the SEC. Built
 #   Staging      a full copy of production, to try a risky change or a deploy first. Built with #16
-#   Dev          50 companies with their full history, for working on the code. Built with #16
+#   Dev          the companies in envs/dev-tickers.txt with their full history, for working on the code. #16, #20
 # Names and order match the deploy diagram: Dev, Staging, Production from left to right.
 # Data flows the other way, from the SEC into production and from production into the others,
 # so the layout runs right to left. Arrows use the ingest color: each one moves data.
@@ -45,7 +45,7 @@ prod: Production {
 
 dev: Dev {
   style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
-  wh: "Warehouse\n50 companies\nfor coding" {class: icon; icon: icons/database.png}
+  wh: "Warehouse\nyour ticker list\nfor coding" {class: icon; icon: icons/database.png}
 }
 
 staging: Staging {
