@@ -36,7 +36,6 @@ services:
     volumes:
       - ${DATA_DIR:-./data}:/data
       - warehouse:/warehouse
-      - ./envs:/app/envs:ro   # dev's company list, read where it is edited
 
   daemon:   # keeps the schedule and the catch-up, and runs every job, one at a time
     <<: *engine
@@ -99,7 +98,6 @@ services:
       - ${DATA_DIR:-./data}:/data
       - warehouse:/warehouse
       - ${PROD_DATA_DIR:-./data}:/prod-data:ro
-      - ./envs:/app/envs:ro   # dev's company list
 
 volumes:
   warehouse:

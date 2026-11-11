@@ -20,7 +20,7 @@ from pathlib import Path
 import duckdb
 import pyarrow as pa
 
-from engine import config, dev_tickers
+from engine import config, targets
 
 BULK = {
     "companyfacts": "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip",
@@ -218,9 +218,9 @@ def latest_bulk() -> Path:
 
 
 def load_bulk(con: duckdb.DuckDBPyConnection, folder: Path) -> None:
-    """Rebuild the raw SEC tables from one bulk pull. Dev keeps only its listed companies."""
+    """Rebuild the raw SEC tables from one bulk pull. Dev keeps only its own companies."""
     con.execute("create schema if not exists raw")
-    only = None if config.is_prod() else set(_listed(con))
+    only = _targets(con)
     facts, submissions = folder / "companyfacts.zip", folder / "submissions.zip"
     load_companyfacts(con, facts, _fetched_at(facts), only)
     ciks = {cik for (cik,) in con.execute("select distinct cik from raw.sec_facts").fetchall()}
@@ -291,20 +291,22 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
     """Save today's ticker list, then fetch every company that filed a report since the last run and add what is new."""
     _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
     con.execute("create table if not exists raw.sec_daily (day date, companies integer, fetched_at timestamptz)")
-    load_tickers(con, pull_tickers())
-    only = None if config.is_prod() else set(_listed(con))
+    only = _targets(con)
+    load_tickers(con, pull_tickers(), only)
     days = days_to_pull(con)
     print(f"days to fetch: {', '.join(f'{d}' for d in days) or 'none'}", flush=True)
     for day in days:
         load_day(con, pull_day(day, only), day)
 
 
-def _listed(con: duckdb.DuckDBPyConnection) -> list[int]:
-    """Outside production, the SEC is asked only about dev's listed companies, found in this warehouse."""
+def _targets(con: duckdb.DuckDBPyConnection) -> set[int] | None:
+    """This environment's companies (src/engine/targets.py), or None for every company. Dev's are matched in its
+    own warehouse, so the SEC is asked only about them."""
     try:
-        return dev_tickers.resolve(con)
+        ciks = targets.resolve(con)
     except duckdb.CatalogException:
         raise RuntimeError("This warehouse holds no companies yet to match the list against. Seed it first.") from None
+    return None if ciks is None else set(ciks)
 
 
 def days_to_pull(con: duckdb.DuckDBPyConnection) -> list[date]:
@@ -439,8 +441,9 @@ def pull_tickers() -> Path:
     return dest
 
 
-def load_tickers(con: duckdb.DuckDBPyConnection, path: Path) -> None:
-    """Add one dated copy of the ticker list. Each row says which company held which ticker on that date."""
+def load_tickers(con: duckdb.DuckDBPyConnection, path: Path, only: set | None = None) -> None:
+    """Add one dated copy of the ticker list. Each row says which company held which ticker on that date.
+    Dev keeps only its own companies' rows. The file itself stays whole, as received."""
     con.execute("""create table if not exists raw.sec_tickers (
         cik integer, name varchar, ticker varchar, exchange varchar, fetched_at timestamptz)""")
     doc = json.loads(gzip.decompress(path.read_bytes()))
@@ -451,6 +454,8 @@ def load_tickers(con: duckdb.DuckDBPyConnection, path: Path) -> None:
     )
     columns = [doc["fields"].index(name) for name in ("cik", "name", "ticker", "exchange")]
     rows = [tuple(row[i] for i in columns) for row in doc["data"]]
+    if only is not None:
+        rows = [row for row in rows if row[0] in only]
     _insert(
         con,
         "insert into raw.sec_tickers select *, $fetched_at from batch",

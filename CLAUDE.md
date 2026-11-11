@@ -42,7 +42,7 @@ Ask Kevin before building on any of them. Do not guess.
 ## Environments
 - Production is the default: the schedule, the SEC pulls and the backup run only there. Add `ENV=dev` or `ENV=staging` to any `make` command to act on another.
 - Each has its own warehouse volume, data folder, run log, ports and image, set in `envs/<env>.env`. Prod 3000 and 8060, staging 3001 and 8061, dev 3002 and 8062.
-- Dev holds the companies listed in `envs/dev-tickers.txt`, each with its full history, for working on the code. A ticker that matches nothing stops the seed. Staging is a full copy of production, made before a risky change and dropped after.
+- Which companies each environment holds lives in `src/engine/targets.py`, like the old system's `ingestion_targets.py`: `TICKERS_SUB` for dev, each with its full history, and `TICKERS_FULL`, every company, for staging and production. An entry that matches nothing stops the seed. Staging is a full copy of production, made before a risky change and dropped after.
 - Both are filled from production's copy with `make seed ENV=<env>`, never from its live warehouse. In them the daily job rebuilds only clean and features, and an SEC pull needs `ALLOW_SEC=1` while production is not pulling.
 - Production deploys only from main: `make deploy`. Try a risky change first with `make deploy ENV=staging`.
 - The raw pulls go off site each night after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.

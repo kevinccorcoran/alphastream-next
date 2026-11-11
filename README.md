@@ -34,7 +34,7 @@ Two more can run beside it, each with its own warehouse, data folder, run log an
 |---|---|---|---|
 | prod | http://localhost:3000 | http://localhost:8060 | everything, filled each day |
 | staging | http://localhost:3001 | http://localhost:8061 | a full copy of production, to try a risky change first |
-| dev | http://localhost:3002 | http://localhost:8062 | the companies in `envs/dev-tickers.txt`, with their full history |
+| dev | http://localhost:3002 | http://localhost:8062 | the companies in `TICKERS_SUB` (`src/engine/targets.py`), with their full history |
 
     make env-init ENV=dev     # once per environment
     make seed ENV=dev         # fill it from production's copy

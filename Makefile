@@ -16,6 +16,8 @@ include envs/$(ENV).env
 COMPOSE = docker compose -p engine-$(ENV) --env-file .env --env-file envs/$(ENV).env
 endif
 ENGINE_IMAGE ?= engine:local
+# Dev and staging always run this folder's code, so their seed and jobs build first. Production runs what was deployed
+RUN = run --rm $(if $(filter prod,$(ENV)),,--build)
 WAREHOUSE_VOLUME ?= engine_warehouse
 DAGSTER_VOLUME ?= engine_dagster
 
@@ -54,7 +56,7 @@ env-init:  ## once per environment: its two volumes, owned by the image's user
 
 seed:  ## fill dev or staging from production's copy: staging gets all of it, dev a sample
 	@test "$(ENV)" != prod || { echo "Production is never seeded. Use ENV=dev or ENV=staging"; exit 1; }
-	$(COMPOSE) run --rm seed
+	$(COMPOSE) $(RUN) seed
 
 up:  ## start Dagster and the dashboard on the image already built
 	$(COMPOSE) up -d
@@ -66,7 +68,7 @@ down:  ## stop this environment's containers. Its warehouse and run log stay
 	$(COMPOSE) down
 
 job:  ## run one job by hand, for example: make job JOB=status. ALLOW_SEC=1 pulls from the SEC outside prod
-	$(COMPOSE) run --rm $(if $(ALLOW_SEC),-e ALLOW_SEC=$(ALLOW_SEC)) engine $(JOB)
+	$(COMPOSE) $(RUN) $(if $(ALLOW_SEC),-e ALLOW_SEC=$(ALLOW_SEC)) engine $(JOB)
 
 env-drop:  ## remove dev or staging entirely: containers, volumes and data folder. Never production
 	@test "$(ENV)" != prod || { echo "Production is never dropped"; exit 1; }
