@@ -46,3 +46,9 @@ def test_the_catch_up_sees_the_run_that_started_since_the_last_13_amsterdam():
     assert not pipeline.ran_since(instance, since)
     instance.add_run(dg.DagsterRun(job_name="daily", run_id=str(uuid4()), status=dg.DagsterRunStatus.STARTED))
     assert pipeline.ran_since(instance, since)
+
+
+def test_the_raw_pulls_are_backed_up_right_after_each_fetch():
+    steps = [n.name for n in pipeline.defs.resolve_job_def("daily").nodes_in_topological_order]
+    assert steps.index("backup__raw") == steps.index("raw__sec") + 1
+    assert pipeline.backup_raw.dependency_keys == {dg.AssetKey(["raw", "sec"])}
