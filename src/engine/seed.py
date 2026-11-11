@@ -1,7 +1,7 @@
 """Fill dev or staging from production's warehouse copy. Production itself is never a target.
 
 staging  a full copy of production, raw files included, to try a deploy or a risky change on first.
-dev      a sample of companies with their full history, so the pipeline rebuilds in minutes.
+dev      the companies in envs/dev-tickers.txt with their full history, so the pipeline rebuilds in seconds.
 
 Both read production's copy, never its live warehouse. The seed service mounts production's data folder
 read only at /prod-data."""
@@ -12,10 +12,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import clean, config, features
-
-SAMPLE = 50  # companies in dev, unless DEV_SAMPLE says otherwise
-KEEP = (789019, 320193)  # Microsoft and Apple: always in dev, so a familiar name is there to check against
+from engine import clean, config, dev_tickers, features
 
 
 def prod_dir() -> Path:
@@ -32,7 +29,7 @@ def seed() -> None:
     if env == "staging":
         _staging(source)
     else:
-        _dev(source, int(config.setting("DEV_SAMPLE", str(SAMPLE))))
+        _dev(source)
     config.publish_copy()
 
 
@@ -47,13 +44,13 @@ def _staging(source: Path) -> None:
         shutil.copytree(raw_from, raw_to, dirs_exist_ok=True)  # raw files never change, so a copy over is the same
 
 
-def _dev(source: Path, size: int) -> None:
-    """A sample of companies, each with every row production holds for it. Then clean and features rebuilt."""
+def _dev(source: Path) -> None:
+    """The listed companies, each with every row production holds for it. Then clean and features rebuilt."""
 
     def build(tmp: Path) -> None:
         with duckdb.connect(str(tmp), config=config.duckdb_settings()) as con:
             con.execute(f"attach '{source}' as prod (read_only)")
-            keep = sample(con, size)
+            keep = dev_tickers.resolve(con, "prod.raw")
             con.execute("create temp table keep as select unnest($1::integer[]) as cik", [keep])
             con.execute("create schema raw")
             for table, has_cik in con.execute(
@@ -68,17 +65,6 @@ def _dev(source: Path, size: int) -> None:
             con.execute("checkpoint")
 
     _swap_in(build, config.live_warehouse())
-
-
-def sample(con: duckdb.DuckDBPyConnection, size: int) -> list[int]:
-    """The same companies every time: the ones to keep, then the rest in a fixed scrambled order."""
-    filers = "select distinct cik from prod.raw.sec_facts"
-    keep = [cik for (cik,) in con.execute(f"{filers} where cik in {KEEP} order by cik").fetchall()]
-    rest = con.execute(
-        f"select cik from ({filers}) where cik not in {KEEP} order by hash(cik), cik limit $1",
-        [max(size - len(keep), 0)],
-    ).fetchall()
-    return keep + [cik for (cik,) in rest]
 
 
 def _swap_in(make, live: Path) -> None:

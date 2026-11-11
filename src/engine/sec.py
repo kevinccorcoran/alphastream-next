@@ -20,7 +20,7 @@ from pathlib import Path
 import duckdb
 import pyarrow as pa
 
-from engine import config
+from engine import config, dev_tickers
 
 BULK = {
     "companyfacts": "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip",
@@ -218,17 +218,20 @@ def latest_bulk() -> Path:
 
 
 def load_bulk(con: duckdb.DuckDBPyConnection, folder: Path) -> None:
-    """Rebuild the raw SEC tables from one bulk pull."""
+    """Rebuild the raw SEC tables from one bulk pull. Dev keeps only its listed companies."""
     con.execute("create schema if not exists raw")
+    only = None if config.is_prod() else set(_listed(con))
     facts, submissions = folder / "companyfacts.zip", folder / "submissions.zip"
-    load_companyfacts(con, facts, _fetched_at(facts))
+    load_companyfacts(con, facts, _fetched_at(facts), only)
     ciks = {cik for (cik,) in con.execute("select distinct cik from raw.sec_facts").fetchall()}
     load_submissions(con, submissions, _fetched_at(submissions), ciks)
     for table in ("sec_companies", "sec_filings", "sec_facts", "sec_tags"):
         print(f"raw.{table}  {con.execute(f'select count(*) from raw.{table}').fetchone()[0]:,} rows", flush=True)
 
 
-def load_companyfacts(con: duckdb.DuckDBPyConnection, path: Path, fetched_at: datetime) -> None:
+def load_companyfacts(
+    con: duckdb.DuckDBPyConnection, path: Path, fetched_at: datetime, only: set | None = None
+) -> None:
     """Every number each company reported, one row per number per filing it appeared in.
     A restated number appears again under the later filing, so both versions are kept."""
     for table in ("sec_facts", "sec_tags"):
@@ -238,6 +241,8 @@ def load_companyfacts(con: duckdb.DuckDBPyConnection, path: Path, fetched_at: da
     with zipfile.ZipFile(path) as z:
         for n, member in enumerate(z.namelist(), 1):
             cik = int(Path(member).stem[3:])  # the file name is reliable. Inside, some files write it as text
+            if only is not None and cik not in only:
+                continue
             rows.extend(_fact_rows(cik, json.loads(z.read(member)), labels))
             if len(rows) >= BATCH:
                 _insert(con, insert, FACTS, rows, fetched_at)
@@ -287,10 +292,19 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
     _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
     con.execute("create table if not exists raw.sec_daily (day date, companies integer, fetched_at timestamptz)")
     load_tickers(con, pull_tickers())
+    only = None if config.is_prod() else set(_listed(con))
     days = days_to_pull(con)
     print(f"days to fetch: {', '.join(f'{d}' for d in days) or 'none'}", flush=True)
     for day in days:
-        load_day(con, pull_day(day), day)
+        load_day(con, pull_day(day, only), day)
+
+
+def _listed(con: duckdb.DuckDBPyConnection) -> list[int]:
+    """Outside production, the SEC is asked only about dev's listed companies, found in this warehouse."""
+    try:
+        return dev_tickers.resolve(con)
+    except duckdb.CatalogException:
+        raise RuntimeError("This warehouse holds no companies yet to match the list against. Seed it first.") from None
 
 
 def days_to_pull(con: duckdb.DuckDBPyConnection) -> list[date]:
@@ -331,8 +345,9 @@ def reporting_companies(index_text: str) -> list[int]:
     return sorted(ciks)
 
 
-def pull_day(day: date) -> Path:
-    """Fetch one day's list of filings, then each company that filed a report. Resumes where a run stopped."""
+def pull_day(day: date, only: set | None = None) -> Path:
+    """Fetch one day's list of filings, then each company that filed a report, or only those listed.
+    Resumes where a run stopped."""
     folder = config.raw_dir("sec") / "daily" / f"{day:%Y%m%d}"
     notes, index = folder / "notes.jsonl", folder / "master.idx"
     if not index.exists():
@@ -342,6 +357,8 @@ def pull_day(day: date) -> Path:
             notes,
         )
     ciks = reporting_companies(index.read_text(errors="replace"))
+    if only is not None:
+        ciks = [cik for cik in ciks if cik in only]
     print(f"{day}: {len(ciks)} companies filed a report", flush=True)
     for cik in ciks:
         for kind, url in (("companyfacts", COMPANY_FACTS), ("submissions", SUBMISSIONS)):

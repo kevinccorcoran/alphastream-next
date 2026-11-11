@@ -1,0 +1,6 @@
+# The companies dev holds, each with every row production has for it. One per line; # starts a comment.
+# A ticker, or a CIK for a company that no longer has one. Edit, then: make seed ENV=dev
+AAPL
+MSFT
+NET
+1418091   # Twitter, delisted in 2022: keeps the delisted path in dev (data rule 8)
