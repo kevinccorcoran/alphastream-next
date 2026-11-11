@@ -1,4 +1,7 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+from uuid import uuid4
+
+import dagster as dg
 
 from engine import pipeline
 from engine.pipeline import AMSTERDAM, catch_up_skip, last_run_time
@@ -33,3 +36,13 @@ def test_after_three_days_off_the_catch_up_waits_for_the_old_window_then_starts(
 def test_the_catch_up_leaves_a_day_alone_once_its_run_is_under_way():
     assert catch_up_skip(at(5, 13, 5), ran_since=False) == "The schedule is starting its own run."
     assert catch_up_skip(at(5, 14), ran_since=True).startswith("The daily run has run since 2026-11-05 13:00")
+
+
+def test_the_catch_up_sees_the_run_that_started_since_the_last_13_amsterdam():
+    # Dagster drops the zone of created_after and compares it with UTC times. Given Amsterdam time, it missed
+    # the 13:00 run, so every day the catch-up started a second one (seen 6, 8 and 10 November 2026)
+    instance = dg.DagsterInstance.ephemeral()
+    since = datetime.now(AMSTERDAM) - timedelta(minutes=1)
+    assert not pipeline.ran_since(instance, since)
+    instance.add_run(dg.DagsterRun(job_name="daily", run_id=str(uuid4()), status=dg.DagsterRunStatus.STARTED))
+    assert pipeline.ran_since(instance, since)

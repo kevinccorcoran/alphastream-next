@@ -4,7 +4,7 @@ In Docker, one dagster container keeps the schedule and the catch-up, runs the j
 
 A run fetches every day it missed since the last one, so a single run after the Mac was off fills every gap.
 The catch-up makes sure that run starts once the Mac is back, outside the old system's window."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import dagster as dg
@@ -53,6 +53,14 @@ def in_old_window(now: datetime) -> bool:
     return OLD_WINDOW[0] <= now.astimezone(AMSTERDAM).hour < OLD_WINDOW[1]
 
 
+def ran_since(instance: dg.DagsterInstance, since: datetime) -> bool:
+    """Whether a daily run has been queued, started or succeeded since that moment.
+    Dagster drops the zone of created_after and compares it with its UTC times, so the moment goes in as UTC."""
+    after = since.astimezone(timezone.utc)
+    return bool(instance.get_run_records(dg.RunsFilter(job_name=daily.name, statuses=UNDER_WAY, created_after=after),
+                                         limit=1))
+
+
 def catch_up_skip(now: datetime, ran_since: bool) -> str | None:
     """Why the catch-up starts nothing now, or None when it should start the daily run."""
     if ran_since:
@@ -79,9 +87,7 @@ def daily_schedule(context: dg.ScheduleEvaluationContext):
 def catch_up(context: dg.SensorEvaluationContext):
     now = datetime.now(AMSTERDAM)
     since = last_run_time(now)
-    ran = context.instance.get_run_records(dg.RunsFilter(job_name=daily.name, statuses=UNDER_WAY, created_after=since),
-                                           limit=1)
-    skip = catch_up_skip(now, bool(ran))
+    skip = catch_up_skip(now, ran_since(context.instance, since))
     if skip:
         return dg.SkipReason(skip)
     return dg.RunRequest(run_key=f"catch-up {since:%Y-%m-%d}")   # once per missed 13:00
