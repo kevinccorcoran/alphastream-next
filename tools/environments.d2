@@ -1,0 +1,58 @@
+# Where each environment keeps its warehouse, drawn with D2 in the style of the other diagrams.
+# Boxes from Kevin's sketch of 2026-11-11 (ticket #16), all on this Mac for now:
+#   Production   the warehouse the daily schedule fills from the SEC. Built
+#   Staging      a full copy of production, to try a risky change or a deploy first. Built with #16
+#   Dev          50 companies with their full history, for working on the code. Built with #16
+# Names and order match the deploy diagram: Dev, Staging, Production from left to right.
+# Data flows the other way, from the SEC into production and from production into the others,
+# so the layout runs right to left. Arrows use the ingest color: each one moves data.
+# Run from the repo root: make diagrams
+
+vars: {
+  d2-config: {
+    layout-engine: elk
+    pad: 40
+  }
+}
+
+direction: left
+
+title: alphastream-next Environments {
+  near: bottom-center
+  shape: text
+  style: {font-size: 32; font-color: "#263238"}
+}
+
+classes: {
+  icon: {
+    shape: image
+    width: 96
+    height: 96
+    style.font-size: 22
+  }
+  ingest: {style: {stroke: "#2E7D32"; stroke-width: 2; font-size: 20; font-color: "#2E7D32"; italic: false}}
+}
+
+apis: External APIs {
+  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
+  sec: SEC (EDGAR) {class: icon; icon: icons/internet.png}
+}
+
+prod: Production {
+  style: {fill: "#E1F5FE"; stroke: "#0288D1"; stroke-width: 2; font-size: 22; bold: true; font-color: "#01579B"}
+  wh: "Warehouse\nfilled each day\nby the schedule" {class: icon; icon: icons/database.png}
+}
+
+dev: Dev {
+  style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
+  wh: "Warehouse\n50 companies\nfor coding" {class: icon; icon: icons/database.png}
+}
+
+staging: Staging {
+  style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
+  wh: "Warehouse\nfull copy\nto try a change" {class: icon; icon: icons/database.png}
+}
+
+apis.sec -> prod.wh: Daily pull {class: ingest}
+prod.wh -> dev.wh: Sample {class: ingest}
+prod.wh -> staging.wh: Full copy {class: ingest}
