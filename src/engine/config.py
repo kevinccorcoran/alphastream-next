@@ -45,10 +45,14 @@ def warehouse_copy() -> Path:
 
 
 def connect(read_only: bool = False) -> duckdb.DuckDBPyConnection:
-    """The live warehouse. Only the engine opens it, one job at a time."""
+    """The live warehouse. Only the engine opens it, one job at a time.
+    It takes a share of this Mac, not all of it: on 2026-11-03 a build on every core starved the old
+    system's Postgres, which reset. Past its memory, DuckDB spills to disk instead of failing."""
     path = live_warehouse()
     path.parent.mkdir(parents=True, exist_ok=True)
-    return duckdb.connect(str(path), read_only=read_only)
+    return duckdb.connect(str(path), read_only=read_only,
+                          config={"threads": int(setting("ENGINE_THREADS", "4")),
+                                  "memory_limit": setting("ENGINE_MEMORY", "3GB")})
 
 
 def connect_copy() -> duckdb.DuckDBPyConnection:

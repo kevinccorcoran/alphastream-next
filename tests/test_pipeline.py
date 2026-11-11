@@ -1,7 +1,48 @@
+from datetime import datetime, timedelta
+from uuid import uuid4
+
+import dagster as dg
+
 from engine import pipeline
+from engine.pipeline import AMSTERDAM, catch_up_skip, last_run_time
+
+
+def at(day: int, hour: int, minute: int = 0) -> datetime:
+    return datetime(2026, 11, day, hour, minute, tzinfo=AMSTERDAM)
 
 
 def test_the_sec_fetch_runs_daily_at_13_amsterdam_one_step_at_a_time():
     schedule = pipeline.defs.resolve_schedule_def("daily_schedule")
     assert (schedule.cron_schedule, schedule.execution_timezone) == ("0 13 * * *", "Europe/Amsterdam")
     assert pipeline.defs.resolve_job_def("daily").executor_def.name == "in_process"
+    assert pipeline.defs.resolve_sensor_def("catch_up").minimum_interval_seconds == 600
+
+
+def test_the_last_run_time_is_the_latest_13_amsterdam():
+    assert last_run_time(at(5, 14)) == at(5, 13)
+    assert last_run_time(at(5, 9)) == at(4, 13)
+    # Across the clock change the run time stays 13:00 on the wall
+    assert last_run_time(datetime(2026, 3, 29, 10, tzinfo=AMSTERDAM)) == datetime(2026, 3, 28, 13, tzinfo=AMSTERDAM)
+
+
+def test_after_three_days_off_the_catch_up_waits_for_the_old_window_then_starts():
+    # Off from the 2nd to the 5th, back at 08:00: 13:00 on the 4th has no run
+    assert catch_up_skip(at(5, 8), ran_since=False) == "Waiting for the old system's window to end at 12:00."
+    assert catch_up_skip(at(5, 12, 10), ran_since=False) is None
+    # Back at 18:00 instead: it starts at once
+    assert catch_up_skip(at(5, 18), ran_since=False) is None
+
+
+def test_the_catch_up_leaves_a_day_alone_once_its_run_is_under_way():
+    assert catch_up_skip(at(5, 13, 5), ran_since=False) == "The schedule is starting its own run."
+    assert catch_up_skip(at(5, 14), ran_since=True).startswith("The daily run has run since 2026-11-05 13:00")
+
+
+def test_the_catch_up_sees_the_run_that_started_since_the_last_13_amsterdam():
+    # Dagster drops the zone of created_after and compares it with UTC times. Given Amsterdam time, it missed
+    # the 13:00 run, so every day the catch-up started a second one (seen 6, 8 and 10 November 2026)
+    instance = dg.DagsterInstance.ephemeral()
+    since = datetime.now(AMSTERDAM) - timedelta(minutes=1)
+    assert not pipeline.ran_since(instance, since)
+    instance.add_run(dg.DagsterRun(job_name="daily", run_id=str(uuid4()), status=dg.DagsterRunStatus.STARTED))
+    assert pipeline.ran_since(instance, since)

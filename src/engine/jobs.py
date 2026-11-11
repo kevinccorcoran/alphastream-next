@@ -2,7 +2,7 @@
 import shutil
 from datetime import datetime, timezone
 
-from engine import config, sec
+from engine import clean, config, features, sec
 
 
 def run(job) -> None:
@@ -58,5 +58,16 @@ def sec_fetch_daily() -> None:
     run(sec.daily)
 
 
+def clean_build() -> None:
+    """Rebuild the clean layer from the raw SEC tables: each company's quarters, every version as it went public."""
+    run(clean.build)
+
+
+def features_build() -> None:
+    """Rebuild the features layer from the clean one: ratios as they could be known at each moment."""
+    run(features.build)
+
+
 JOBS = {"status": status, "refresh-copy": refresh_copy, "sec-fetch-history": sec_fetch_history,
-        "sec-reload-history": sec_reload_history, "sec-fetch-daily": sec_fetch_daily}
+        "sec-reload-history": sec_reload_history, "sec-fetch-daily": sec_fetch_daily, "clean-build": clean_build,
+        "features-build": features_build}
