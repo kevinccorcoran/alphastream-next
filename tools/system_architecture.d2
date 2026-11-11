@@ -3,11 +3,13 @@
 # Boxes confirmed by Kevin on 2026-11-11. Only what runs today. A part goes in once it is built.
 #   Source           the SEC: its history loaded once from bulk files, then a daily fetch
 #   This Mac
-#     Docker         Dagster's daemon starts the engine every day at 13:00. Only the engine opens the live warehouse,
+#     Docker         the scheduler (Dagster's daemon) starts the engine every day at 13:00. Only the engine opens the live warehouse,
 #                    whose built layers are raw, clean and features
 #     Data folder    raw files kept as received, and the copy each job swaps in
-#     How you see it DBeaver and the dashboard, both opening the copy, and Dagster's page, which shows the run log
+#     How you see it DBeaver and the dashboard, both opening the copy, and the run history (Dagster's UI)
+#   Off-site backup  each night the raw files go to Backblaze B2, encrypted and versioned. Live since 2026-11-11 (#11)
 # Same conventions as the AlphaStream diagram: its cluster colors and its four edge kinds.
+# Group names are bold and each arrow's label takes its line's color, so it reads at README width.
 # Run from the repo root: d2 tools/system_architecture.d2 tools/system_architecture.png
 
 vars: {
@@ -30,29 +32,30 @@ classes: {
     shape: image
     width: 96
     height: 96
-    style.font-size: 18
+    style.font-size: 22
   }
-  orchestrate: {style: {stroke: "#D32F2F"; stroke-dash: 5; font-size: 16}}
-  ingest: {style: {stroke: "#2E7D32"; stroke-width: 2; font-size: 16}}
-  transform: {style: {stroke: "#1565C0"; stroke-width: 2; font-size: 16}}
-  serve: {style: {stroke: "#7B1FA2"; stroke-width: 4; font-size: 16}}
+  orchestrate: {style: {stroke: "#D32F2F"; stroke-dash: 5; font-size: 20; font-color: "#D32F2F"; italic: false}}
+  ingest: {style: {stroke: "#2E7D32"; stroke-width: 2; font-size: 20; font-color: "#2E7D32"; italic: false}}
+  transform: {style: {stroke: "#1565C0"; stroke-width: 2; font-size: 20; font-color: "#1565C0"; italic: false}}
+  serve: {style: {stroke: "#7B1FA2"; stroke-width: 4; font-size: 20; font-color: "#7B1FA2"; italic: false}}
 }
 
 apis: External APIs {
-  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 16}
+  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
   sec: SEC (EDGAR) {class: icon; icon: icons/internet.png}
 }
 
 mac: This Mac {
-  style: {fill: "#E1F5FE"; stroke: "#0288D1"; stroke-width: 2; font-size: 18}
+  style: {fill: "#E1F5FE"; stroke: "#0288D1"; stroke-width: 2; font-size: 26; bold: true; font-color: "#01579B"}
 
   docker: Docker {
-    style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 16}
-    dagster: Dagster daemon {class: icon; icon: icons/dagster.png}
+    label.near: bottom-center   # the Save arrow leaves along the top, so the name sits at the bottom
+    style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
+    dagster: "Scheduler\n(Dagster daemon)" {class: icon; icon: icons/dagster.png}
     engine: engine {class: icon; icon: icons/python.png}
 
     live: Live warehouse  |  DuckDB {
-      style: {fill: "#E8EAF6"; stroke: "#3F51B5"; stroke-width: 2; font-size: 16}
+      style: {fill: "#E8EAF6"; stroke: "#3F51B5"; stroke-width: 2; font-size: 22; bold: true; font-color: "#37474F"}
       raw: raw {class: icon; icon: icons/database.png}
       clean: clean {class: icon; icon: icons/database.png}
       features: features {class: icon; icon: icons/database.png}
@@ -60,20 +63,25 @@ mac: This Mac {
   }
 
   data: Data folder {
-    style: {fill: "#E8EAF6"; stroke: "#3F51B5"; stroke-width: 2; font-size: 16}
+    style: {fill: "#E8EAF6"; stroke: "#3F51B5"; stroke-width: 2; font-size: 22; bold: true; font-color: "#37474F"}
     files: Raw files {class: icon; icon: icons/files.png}
     copy: Warehouse copy {class: icon; icon: icons/duckdb.png}
   }
 
   see: How you see it {
-    style: {fill: "#F3E5F5"; stroke: "#7B1FA2"; stroke-width: 2; font-size: 16}
+    style: {fill: "#F3E5F5"; stroke: "#7B1FA2"; stroke-width: 2; font-size: 22; bold: true; font-color: "#37474F"}
     dbeaver: DBeaver {class: icon; icon: icons/dbeaver.png}
     dashboard: Dashboard {class: icon; icon: icons/dashboard.png}
-    page: Dagster page {class: icon; icon: icons/dagster.png}
+    page: "Run history\n(Dagster UI)" {class: icon; icon: icons/dagster.png}
   }
 }
 
 kevin: Kevin {class: icon; icon: icons/user.png}
+
+backup: Off-site backup {
+  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
+  b2: Backblaze B2 {class: icon; icon: icons/internet.png}
+}
 
 # Orchestrate: Dagster's daemon starts the daily run, one job at a time
 mac.docker.dagster -> mac.docker.engine: Daily 13:00 {class: orchestrate}
@@ -99,5 +107,11 @@ mac.see.dbeaver -> kevin: {class: serve}
 mac.see.dashboard -> kevin: {class: serve}
 
 # The page shows the daemon's run log. It never opens the warehouse
-mac.docker.dagster -> mac.see.page: Run log {class: serve}
+# A thin purple joint inside Docker keeps the label off Docker's border
+mac.docker.logjoint: "" {shape: rectangle; width: 12; height: 4; style: {fill: "#7B1FA2"; stroke-width: 0}}
+mac.docker.dagster -- mac.docker.logjoint: Run log {class: serve}
+mac.docker.logjoint -> mac.see.page: {class: serve}
 mac.see.page -> kevin: {class: serve}
+
+# Ingest, outward: each night the raw files go off the Mac, encrypted
+mac.data.files -> backup.b2: Nightly {class: ingest}
