@@ -13,6 +13,9 @@ x-engine: &engine
   environment:
     DATA_DIR: /data
     LIVE_DIR: /warehouse
+  # A share of the Mac, so the old system's containers keep running while a big build does
+  cpus: 4
+  mem_limit: 4g
 
 services:
   engine:
