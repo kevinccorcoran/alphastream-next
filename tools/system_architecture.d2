@@ -7,6 +7,7 @@
 #                    whose built layers are raw, clean and features
 #     Data folder    raw files kept as received, and the copy each job swaps in
 #     How you see it DBeaver and the dashboard, both opening the copy, and the run history (Dagster's UI)
+#   Off-site backup  each night the raw files go to Backblaze B2, encrypted and versioned. Live since 2026-11-11 (#11)
 # Same conventions as the AlphaStream diagram: its cluster colors and its four edge kinds.
 # Group names are bold and each arrow's label takes its line's color, so it reads at README width.
 # Run from the repo root: d2 tools/system_architecture.d2 tools/system_architecture.png
@@ -48,6 +49,7 @@ mac: This Mac {
   style: {fill: "#E1F5FE"; stroke: "#0288D1"; stroke-width: 2; font-size: 26; bold: true; font-color: "#01579B"}
 
   docker: Docker {
+    label.near: bottom-center   # the Save arrow leaves along the top, so the name sits at the bottom
     style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
     dagster: "Scheduler\n(Dagster daemon)" {class: icon; icon: icons/dagster.png}
     engine: engine {class: icon; icon: icons/python.png}
@@ -76,6 +78,11 @@ mac: This Mac {
 
 kevin: Kevin {class: icon; icon: icons/user.png}
 
+backup: Off-site backup {
+  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
+  b2: Backblaze B2 {class: icon; icon: icons/internet.png}
+}
+
 # Orchestrate: Dagster's daemon starts the daily run, one job at a time
 mac.docker.dagster -> mac.docker.engine: Daily 13:00 {class: orchestrate}
 
@@ -100,5 +107,11 @@ mac.see.dbeaver -> kevin: {class: serve}
 mac.see.dashboard -> kevin: {class: serve}
 
 # The page shows the daemon's run log. It never opens the warehouse
-mac.docker.dagster -> mac.see.page: Run log {class: serve}
+# A thin purple joint inside Docker keeps the label off Docker's border
+mac.docker.logjoint: "" {shape: rectangle; width: 12; height: 4; style: {fill: "#7B1FA2"; stroke-width: 0}}
+mac.docker.dagster -- mac.docker.logjoint: Run log {class: serve}
+mac.docker.logjoint -> mac.see.page: {class: serve}
 mac.see.page -> kevin: {class: serve}
+
+# Ingest, outward: each night the raw files go off the Mac, encrypted
+mac.data.files -> backup.b2: Nightly {class: ingest}
