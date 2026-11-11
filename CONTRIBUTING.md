@@ -17,7 +17,7 @@ The tests need no data and no network. To run the pipeline yourself, put your ow
     make job JOB=sec-fetch-history    # once: the SEC's history, a few GB
     make up                           # Dagster at http://localhost:3000, the dashboard at http://localhost:8060
 
-To work on the code against real data without touching production, use dev: the companies listed in `envs/dev-tickers.txt`, rebuilt in seconds. Edit the list, then seed again.
+To work on the code against real data without touching production, use dev: the companies in `TICKERS_SUB` in `src/engine/targets.py`, rebuilt in seconds. Edit the list, then seed again.
 
     make env-init ENV=dev    # once: its own warehouse and run log
     make seed ENV=dev        # a sample of companies from production's copy

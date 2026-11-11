@@ -6,7 +6,7 @@ import importlib
 import duckdb
 import pytest
 
-from engine import config, jobs, sec, seed
+from engine import config, jobs, sec, seed, targets
 
 
 @pytest.fixture
@@ -80,15 +80,14 @@ def test_staging_is_a_full_copy_of_production(env, tmp_path):
     assert (tmp_path / "data" / "warehouse.duckdb").exists()  # its own copy, for its own dashboard
 
 
-def dev_list(tmp_path, monkeypatch, *lines: str) -> None:
-    (tmp_path / "dev-tickers.txt").write_text("# dev's companies\n" + "\n".join(lines) + "\n")
-    monkeypatch.setenv("DEV_TICKERS_FILE", str(tmp_path / "dev-tickers.txt"))
+def dev_list(tmp_path, monkeypatch, *entries) -> None:
+    monkeypatch.setattr(targets, "TICKERS_SUB", list(entries))
 
 
 def test_dev_holds_exactly_its_listed_companies_and_production_is_untouched(env, tmp_path, monkeypatch):
     env("dev")
     prod_copy(tmp_path, [789019, 320193, 1418091, *range(1, 21)])
-    dev_list(tmp_path, monkeypatch, "msft", "AAPL  # comment", "1418091   # delisted, no ticker")
+    dev_list(tmp_path, monkeypatch, "msft", "AAPL", 1418091)  # a CIK for a delisted company
     built = []
     monkeypatch.setattr(seed.clean, "build", lambda con: built.append("clean"))
     monkeypatch.setattr(seed.features, "build", lambda con: built.append("features"))
@@ -107,7 +106,7 @@ def test_dev_holds_exactly_its_listed_companies_and_production_is_untouched(env,
 def test_a_ticker_that_matches_no_company_stops_the_seed_and_is_named(env, tmp_path, monkeypatch):
     env("dev")
     prod_copy(tmp_path, [789019])
-    dev_list(tmp_path, monkeypatch, "MSFT", "NOPE", "999")
+    dev_list(tmp_path, monkeypatch, "MSFT", "NOPE", 999)
     with pytest.raises(RuntimeError, match="NOPE, 999"):
         seed.seed()
     assert not (tmp_path / "warehouse" / "warehouse.duckdb").exists()
@@ -141,3 +140,28 @@ def test_outside_production_nothing_runs_on_its_own_and_the_daily_job_only_rebui
     assert prod.daily_schedule.default_status.value == "RUNNING"
     keys = prod.daily.selection.resolve(prod.defs.resolve_asset_graph())
     assert {k.to_user_string() for k in keys} == {"raw/sec", "clean/fundamentals", "features/ratios", "backup/raw"}
+
+
+def test_staging_and_production_hold_every_company_and_dev_its_own_list(monkeypatch):
+    for env, want in (("prod", None), ("staging", None), ("dev", targets.TICKERS_SUB)):
+        monkeypatch.setenv("ENGINE_ENV", env)
+        assert targets.tickers() == want
+
+
+def test_a_dev_pull_saves_only_its_own_companies_tickers_and_keeps_the_file_whole(env, tmp_path):
+    env("dev")
+    folder = tmp_path / "tickers"
+    folder.mkdir()
+    doc = {
+        "fields": ["cik", "name", "ticker", "exchange"],
+        "data": [[789019, "MICROSOFT", "MSFT", "Nasdaq"], [1, "X", "X", "OTC"]],
+    }
+    (folder / "list.json.gz").write_bytes(sec.gzip.compress(sec.json.dumps(doc).encode()))
+    (folder / "notes.jsonl").write_text(
+        sec.json.dumps({"file": "list.json.gz", "fetched_at": "2026-11-11T12:00:00+00:00"}) + "\n"
+    )
+    with duckdb.connect() as con:
+        con.execute("create schema raw")
+        sec.load_tickers(con, folder / "list.json.gz", {789019})
+        assert con.execute("select ticker from raw.sec_tickers").fetchall() == [("MSFT",)]
+    assert sec.json.loads(sec.gzip.decompress((folder / "list.json.gz").read_bytes())) == doc

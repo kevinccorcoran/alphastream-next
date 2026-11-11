@@ -1,7 +1,7 @@
 """Fill dev or staging from production's warehouse copy. Production itself is never a target.
 
 staging  a full copy of production, raw files included, to try a deploy or a risky change on first.
-dev      the companies in envs/dev-tickers.txt with their full history, so the pipeline rebuilds in seconds.
+dev      the companies in TICKERS_SUB (src/engine/targets.py) with their full history, rebuilt in seconds.
 
 Both read production's copy, never its live warehouse. The seed service mounts production's data folder
 read only at /prod-data."""
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import clean, config, dev_tickers, features
+from engine import clean, config, features, targets
 
 
 def prod_dir() -> Path:
@@ -50,7 +50,7 @@ def _dev(source: Path) -> None:
     def build(tmp: Path) -> None:
         with duckdb.connect(str(tmp), config=config.duckdb_settings()) as con:
             con.execute(f"attach '{source}' as prod (read_only)")
-            keep = dev_tickers.resolve(con, "prod.raw")
+            keep = targets.resolve(con, "prod.raw")
             con.execute("create temp table keep as select unnest($1::integer[]) as cik", [keep])
             con.execute("create schema raw")
             for table, has_cik in con.execute(

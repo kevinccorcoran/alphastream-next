@@ -2,7 +2,7 @@
 # Boxes from Kevin's sketch of 2026-11-11 (ticket #16), all on this Mac for now:
 #   Production   the warehouse the daily schedule fills from the SEC. Built
 #   Staging      a full copy of production, to try a risky change or a deploy first. Built with #16
-#   Dev          the companies in envs/dev-tickers.txt with their full history, for working on the code. #16, #20
+#   Dev          TICKERS_SUB in src/engine/targets.py, with their full history, for working on the code. #16, #20, #24
 # Names and order match the deploy diagram: Dev, Staging, Production from left to right.
 # Data flows the other way, from the SEC into production and from production into the others,
 # so the layout runs right to left. Arrows use the ingest color: each one moves data.
