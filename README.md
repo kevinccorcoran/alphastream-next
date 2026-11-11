@@ -2,19 +2,19 @@
 
 ![System architecture](tools/system_architecture.png)
 
-A model built on company fundamentals and trading volume. It runs in Docker on this Mac, with DuckDB.
-The rules for building it are in `CLAUDE.md`.
+A model built on company fundamentals and trading volume. It runs in Docker with DuckDB,
+on Kevin's Mac today and on a Linux server later. The rules for building it are in `CLAUDE.md`,
+and how to work on it is in `CONTRIBUTING.md`.
 
 ## Start
-Install uv (https://docs.astral.sh/uv/) and Docker. Then:
+Install git, Docker and uv (https://docs.astral.sh/uv/). Then:
 
-    uv sync                                     # .venv with the locked Python and packages
-    cp .env.example .env
-    uv run pytest -q
-    docker compose build
+    make setup                                  # .venv from the lock, .env from the example, git hooks
+    make check                                  # lint, format, tests and Dagster's definitions, as CI does
+    make build
 
-uv.lock holds every package's exact version, for this Mac, CI and the image alike.
-Change packages only with `uv add` or `uv lock`, and commit the lock.
+`make` alone lists everything else. `uv.lock` holds every package's exact version, for the Mac, CI and the
+image alike. Change packages only with `uv add` or `uv lock`, and commit the lock.
 
 ## Run
     docker compose up -d                        # Dagster: runs the pipeline daily, shows runs at http://localhost:3000

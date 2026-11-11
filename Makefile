@@ -6,9 +6,10 @@ D2 ?= docker run --rm -u "$$(id -u):$$(id -g)" -v "$(CURDIR)":/home/debian/src t
 help:  ## list what make can do
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
 
-setup:  ## first time: packages from the lock, .env from the example, git settings
+setup:  ## first time: packages from the lock, .env from the example, git hooks and settings
 	uv sync --locked
 	@test -f .env || cp .env.example .env
+	git config core.hooksPath .githooks
 	git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 test:  ## run the tests
