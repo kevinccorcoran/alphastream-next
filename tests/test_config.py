@@ -35,10 +35,15 @@ def test_every_job_ends_with_a_matching_copy(dirs):
 def test_a_reader_holding_the_copy_never_blocks_the_engine(dirs):
     jobs.run(lambda con: con.execute("create table t as select 1 as x"))
     reader = subprocess.Popen(
-        [sys.executable, "-c",
-         "import duckdb, sys, time; con = duckdb.connect(sys.argv[1]); print('open', flush=True); time.sleep(30)",
-         str(config.warehouse_copy())],
-        stdout=subprocess.PIPE, text=True)
+        [
+            sys.executable,
+            "-c",
+            "import duckdb, sys, time; con = duckdb.connect(sys.argv[1]); print('open', flush=True); time.sleep(30)",
+            str(config.warehouse_copy()),
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
     try:
         assert reader.stdout.readline().strip() == "open"
         jobs.run(lambda con: con.execute("update t set x = 2"))

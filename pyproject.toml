@@ -1,12 +1,12 @@
 [project]
 name = "alphastream-next"
 version = "0.1.0"
-requires-python = ">=3.11"
+requires-python = "==3.11.*"
 dependencies = ["duckdb==2.0.0", "pyarrow==26.0.0", "dagster==1.13.28", "dagster-webserver==1.13.28",
                 "dash==4.4.1", "gunicorn==26.2.0"]
 
-[project.optional-dependencies]
-dev = ["pytest>=8", "diagrams>=0.25"]
+[dependency-groups]
+dev = ["pytest==9.2.0", "ruff==0.17.4"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -14,6 +14,24 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.uv]
+required-version = ">=0.13.7"
+# Every lock must install from ready-built packages on these, so nothing compiles on a Mac or a server
+required-environments = [
+    "sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]   # the formatter keeps code within 120; long comments and strings may run past
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

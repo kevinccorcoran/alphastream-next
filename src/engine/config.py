@@ -2,6 +2,7 @@
 
 The live warehouse sits inside Docker and only the engine opens it. DuckDB's file lock does not reach
 from the Mac into Docker, so programs on the Mac open the copy instead, which every job refreshes."""
+
 import os
 import shutil
 from pathlib import Path
@@ -35,8 +36,10 @@ def live_warehouse() -> Path:
     """Set only inside the engine's container, so nothing on the Mac can open it by mistake."""
     live_dir = setting("LIVE_DIR")
     if not live_dir:
-        raise RuntimeError("The live warehouse is inside Docker. Run jobs with: docker compose run --rm engine <job>. "
-                           f"To look at the data, open the copy: {warehouse_copy()}")
+        raise RuntimeError(
+            "The live warehouse is inside Docker. Run jobs with: docker compose run --rm engine <job>. "
+            f"To look at the data, open the copy: {warehouse_copy()}"
+        )
     return Path(live_dir) / "warehouse.duckdb"
 
 
@@ -50,9 +53,11 @@ def connect(read_only: bool = False) -> duckdb.DuckDBPyConnection:
     system's Postgres, which reset. Past its memory, DuckDB spills to disk instead of failing."""
     path = live_warehouse()
     path.parent.mkdir(parents=True, exist_ok=True)
-    return duckdb.connect(str(path), read_only=read_only,
-                          config={"threads": int(setting("ENGINE_THREADS", "4")),
-                                  "memory_limit": setting("ENGINE_MEMORY", "3GB")})
+    return duckdb.connect(
+        str(path),
+        read_only=read_only,
+        config={"threads": int(setting("ENGINE_THREADS", "4")), "memory_limit": setting("ENGINE_MEMORY", "3GB")},
+    )
 
 
 def connect_copy() -> duckdb.DuckDBPyConnection:
@@ -69,6 +74,8 @@ def publish_copy() -> Path:
     copy.parent.mkdir(parents=True, exist_ok=True)
     tmp = copy.with_name(copy.name + ".tmp")
     shutil.copyfile(live, tmp)
-    copy.with_name(copy.name + ".wal").unlink(missing_ok=True)  # a reader's leftover log must not replay onto the new copy
+    copy.with_name(copy.name + ".wal").unlink(
+        missing_ok=True
+    )  # a reader's leftover log must not replay onto the new copy
     os.replace(tmp, copy)
     return copy

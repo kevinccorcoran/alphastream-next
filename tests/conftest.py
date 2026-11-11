@@ -2,6 +2,7 @@
 
 Importing the dashboard draws its page once, which reads the copy in the data folder. So before any test
 module is imported, the data folder points at an empty temporary one. Tests that need data set their own."""
+
 import os
 import tempfile
 

@@ -8,14 +8,22 @@ Settings, in .env:
   RESTIC_PASSWORD     the key to the backup. Keep it in a password manager: without it nothing can be restored
   and the storage service's keys: B2_ACCOUNT_ID and B2_ACCOUNT_KEY, or AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
 Unset RESTIC_REPOSITORY means no backup, so tests and contributors need none."""
+
 import os
 import subprocess
 
 from engine import config
 
-KEYS = ("RESTIC_REPOSITORY", "RESTIC_PASSWORD", "B2_ACCOUNT_ID", "B2_ACCOUNT_KEY",
-        "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION")
-HOST = "engine"   # fixed, so each night finds the last snapshot whatever the container is called
+KEYS = (
+    "RESTIC_REPOSITORY",
+    "RESTIC_PASSWORD",
+    "B2_ACCOUNT_ID",
+    "B2_ACCOUNT_KEY",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_DEFAULT_REGION",
+)
+HOST = "engine"  # fixed, so each night finds the last snapshot whatever the container is called
 
 
 def configured() -> bool:
@@ -32,8 +40,10 @@ def _restic(*args: str) -> None:
     try:
         subprocess.run(["restic", *args], env=_env(), check=True)
     except subprocess.CalledProcessError as e:
-        raise RuntimeError(f"restic {args[0]} failed (exit {e.returncode}). A new backup needs one run of: "
-                           "docker compose run --rm engine backup-init") from e
+        raise RuntimeError(
+            f"restic {args[0]} failed (exit {e.returncode}). A new backup needs one run of: "
+            "docker compose run --rm engine backup-init"
+        ) from e
 
 
 def init() -> None:

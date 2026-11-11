@@ -1,6 +1,7 @@
 """The engine's jobs. Each one is a single command: docker compose run --rm engine <job>"""
+
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from engine import backup, clean, config, features, sec
 
@@ -24,7 +25,9 @@ def status() -> None:
     print(f"live warehouse  {live}")
     if live.exists():
         with config.connect(read_only=True) as con:
-            tables = con.execute("select schema_name || '.' || table_name, estimated_size from duckdb_tables() order by 1").fetchall()
+            tables = con.execute(
+                "select schema_name || '.' || table_name, estimated_size from duckdb_tables() order by 1"
+            ).fetchall()
         for name, rows in tables:
             print(f"  {name}  about {rows:,} rows")
         if not tables:
@@ -32,7 +35,7 @@ def status() -> None:
     else:
         print("  not created yet. The first job creates it.")
     if copy_.exists():
-        refreshed = datetime.fromtimestamp(copy_.stat().st_mtime, timezone.utc)
+        refreshed = datetime.fromtimestamp(copy_.stat().st_mtime, UTC)
         print(f"copy            {copy_}  refreshed {refreshed:%Y-%m-%d %H:%M} UTC")
     else:
         print(f"copy            {copy_}  not made yet")
@@ -79,7 +82,14 @@ def backup_init() -> None:
     backup.init()
 
 
-JOBS = {"status": status, "refresh-copy": refresh_copy, "sec-fetch-history": sec_fetch_history,
-        "sec-reload-history": sec_reload_history, "sec-fetch-daily": sec_fetch_daily, "clean-build": clean_build,
-        "features-build": features_build,
-        "backup": backup_raw, "backup-init": backup_init}
+JOBS = {
+    "status": status,
+    "refresh-copy": refresh_copy,
+    "sec-fetch-history": sec_fetch_history,
+    "sec-reload-history": sec_reload_history,
+    "sec-fetch-daily": sec_fetch_daily,
+    "clean-build": clean_build,
+    "features-build": features_build,
+    "backup": backup_raw,
+    "backup-init": backup_init,
+}

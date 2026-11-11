@@ -7,20 +7,24 @@ latest row public on or before it.
   - twelve month figures add up the last four quarters, and only when those span a year
   - returns divide by the average of the figure now and a year earlier, and stay empty when that is not positive
 Ratios that need a share price wait for a price source."""
+
 import duckdb
 
 TWELVE_MONTHS = ["revenue", "gross_profit", "operating_income", "net_income", "free_cash_flow", "interest_expense"]
-FOUR_QUARTERS = "date_diff('day', p3.quarter_end, v.quarter_end) between 250 and 290"   # the last four span a year
-YEAR_AGO = "date_diff('day', p4.quarter_end, v.quarter_end) between 340 and 390"        # the quarter a year back
+FOUR_QUARTERS = "date_diff('day', p3.quarter_end, v.quarter_end) between 250 and 290"  # the last four span a year
+YEAR_AGO = "date_diff('day', p4.quarter_end, v.quarter_end) between 340 and 390"  # the quarter a year back
 
 
 def build(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("create schema if not exists features")
-    sums = ",\n".join(f"case when {FOUR_QUARTERS} then v.{c} + p1.{c} + p2.{c} + p3.{c} end as ttm_{c}"
-                      for c in TWELVE_MONTHS)
+    sums = ",\n".join(
+        f"case when {FOUR_QUARTERS} then v.{c} + p1.{c} + p2.{c} + p3.{c} end as ttm_{c}" for c in TWELVE_MONTHS
+    )
     # each earlier quarter as it was known when this row went public
-    earlier = "\n".join(f"asof left join q p{n} on p{n}.cik = v.cik and p{n}.seq = v.seq_{n} "
-                        f"and p{n}.public_at <= v.public_at" for n in range(1, 5))
+    earlier = "\n".join(
+        f"asof left join q p{n} on p{n}.cik = v.cik and p{n}.seq = v.seq_{n} and p{n}.public_at <= v.public_at"
+        for n in range(1, 5)
+    )
     con.execute(f"""
         create or replace temp table twelve_months as
         with q as (select *, dense_rank() over (partition by cik order by quarter_end) as seq from clean.fundamentals),

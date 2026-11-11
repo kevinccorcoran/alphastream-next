@@ -9,6 +9,7 @@ version that was public on its decision date. Rules built in:
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
   - a re-reported number that did not change is not a new version"""
+
 import duckdb
 
 
@@ -20,46 +21,104 @@ def _gaap(*tags):
 # The order is the statements' order, and the order of the columns in clean.fundamentals
 CONCEPTS = {
     # Income statement
-    "revenue": ("flow", "USD", _gaap("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
-                                     "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet",
-                                     "RevenuesNetOfInterestExpense")),
-    "cost_of_revenue": ("flow", "USD", _gaap("CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold",
-                                             "CostOfServices")),
+    "revenue": (
+        "flow",
+        "USD",
+        _gaap(
+            "Revenues",
+            "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "RevenueFromContractWithCustomerIncludingAssessedTax",
+            "SalesRevenueNet",
+            "RevenuesNetOfInterestExpense",
+        ),
+    ),
+    "cost_of_revenue": (
+        "flow",
+        "USD",
+        _gaap("CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfServices"),
+    ),
     "gross_profit": ("flow", "USD", _gaap("GrossProfit")),
-    "research_and_development": ("flow", "USD", _gaap("ResearchAndDevelopmentExpense",
-                                                      "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost")),
+    "research_and_development": (
+        "flow",
+        "USD",
+        _gaap("ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"),
+    ),
     "selling_general_admin": ("flow", "USD", _gaap("SellingGeneralAndAdministrativeExpense")),
     "operating_expenses": ("flow", "USD", _gaap("OperatingExpenses")),
     "operating_income": ("flow", "USD", _gaap("OperatingIncomeLoss")),
     "interest_expense": ("flow", "USD", _gaap("InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt")),
-    "pretax_income": ("flow", "USD", _gaap(
-        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
-        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments")),
+    "pretax_income": (
+        "flow",
+        "USD",
+        _gaap(
+            "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+            "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+        ),
+    ),
     "income_tax": ("flow", "USD", _gaap("IncomeTaxExpenseBenefit")),
-    "net_income": ("flow", "USD", _gaap("NetIncomeLoss", "ProfitLoss", "NetIncomeLossAvailableToCommonStockholdersBasic")),
+    "net_income": (
+        "flow",
+        "USD",
+        _gaap("NetIncomeLoss", "ProfitLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"),
+    ),
     "eps_basic": ("average", "USD/shares", _gaap("EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted")),
     "eps_diluted": ("average", "USD/shares", _gaap("EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted")),
     "shares_basic_average": ("average", "shares", _gaap("WeightedAverageNumberOfSharesOutstandingBasic")),
     "shares_diluted_average": ("average", "shares", _gaap("WeightedAverageNumberOfDilutedSharesOutstanding")),
     # Cash flow statement
-    "operating_cash_flow": ("flow", "USD", _gaap("NetCashProvidedByUsedInOperatingActivities",
-                                                 "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations")),
-    "depreciation_amortization": ("flow", "USD", _gaap("DepreciationDepletionAndAmortization",
-                                                       "DepreciationAndAmortization",
-                                                       "DepreciationAmortizationAndAccretionNet", "Depreciation")),
+    "operating_cash_flow": (
+        "flow",
+        "USD",
+        _gaap(
+            "NetCashProvidedByUsedInOperatingActivities",
+            "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+        ),
+    ),
+    "depreciation_amortization": (
+        "flow",
+        "USD",
+        _gaap(
+            "DepreciationDepletionAndAmortization",
+            "DepreciationAndAmortization",
+            "DepreciationAmortizationAndAccretionNet",
+            "Depreciation",
+        ),
+    ),
     "stock_compensation": ("flow", "USD", _gaap("ShareBasedCompensation", "AllocatedShareBasedCompensationExpense")),
     "capex": ("flow", "USD", _gaap("PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets")),
-    "investing_cash_flow": ("flow", "USD", _gaap("NetCashProvidedByUsedInInvestingActivities",
-                                                 "NetCashProvidedByUsedInInvestingActivitiesContinuingOperations")),
-    "financing_cash_flow": ("flow", "USD", _gaap("NetCashProvidedByUsedInFinancingActivities",
-                                                 "NetCashProvidedByUsedInFinancingActivitiesContinuingOperations")),
+    "investing_cash_flow": (
+        "flow",
+        "USD",
+        _gaap(
+            "NetCashProvidedByUsedInInvestingActivities",
+            "NetCashProvidedByUsedInInvestingActivitiesContinuingOperations",
+        ),
+    ),
+    "financing_cash_flow": (
+        "flow",
+        "USD",
+        _gaap(
+            "NetCashProvidedByUsedInFinancingActivities",
+            "NetCashProvidedByUsedInFinancingActivitiesContinuingOperations",
+        ),
+    ),
     "dividends_paid": ("flow", "USD", _gaap("PaymentsOfDividends", "PaymentsOfDividendsCommonStock")),
     "buybacks": ("flow", "USD", _gaap("PaymentsForRepurchaseOfCommonStock")),
     # Balance sheet
-    "cash": ("stock", "USD", _gaap("CashAndCashEquivalentsAtCarryingValue",
-                                   "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "Cash")),
-    "short_term_investments": ("stock", "USD", _gaap("ShortTermInvestments", "MarketableSecuritiesCurrent",
-                                                     "AvailableForSaleSecuritiesDebtSecuritiesCurrent")),
+    "cash": (
+        "stock",
+        "USD",
+        _gaap(
+            "CashAndCashEquivalentsAtCarryingValue",
+            "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+            "Cash",
+        ),
+    ),
+    "short_term_investments": (
+        "stock",
+        "USD",
+        _gaap("ShortTermInvestments", "MarketableSecuritiesCurrent", "AvailableForSaleSecuritiesDebtSecuritiesCurrent"),
+    ),
     "receivables": ("stock", "USD", _gaap("AccountsReceivableNetCurrent", "ReceivablesNetCurrent")),
     "inventory": ("stock", "USD", _gaap("InventoryNet")),
     "current_assets": ("stock", "USD", _gaap("AssetsCurrent")),
@@ -71,12 +130,18 @@ CONCEPTS = {
     # companies report their debt under different names. Each column takes the first one the filing has
     "current_debt": ("stock", "USD", _gaap("DebtCurrent", "LongTermDebtCurrent", "ShortTermBorrowings")),
     "current_liabilities": ("stock", "USD", _gaap("LiabilitiesCurrent")),
-    "long_term_debt": ("stock", "USD", _gaap("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations",
-                                             "LongTermDebt")),
+    "long_term_debt": (
+        "stock",
+        "USD",
+        _gaap("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermDebt"),
+    ),
     "total_liabilities": ("stock", "USD", _gaap("Liabilities")),
     "retained_earnings": ("stock", "USD", _gaap("RetainedEarningsAccumulatedDeficit")),
-    "equity": ("stock", "USD", _gaap("StockholdersEquity",
-                                     "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")),
+    "equity": (
+        "stock",
+        "USD",
+        _gaap("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"),
+    ),
     # the cover page count is dated after the quarter, so it is filed under the quarter its filing reports
     "shares": ("stock", "shares", _gaap("CommonStockSharesOutstanding") + ["dei:EntityCommonStockSharesOutstanding"]),
 }
@@ -88,11 +153,18 @@ QUARTER_DAYS = 91.31
 
 def build(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("create schema if not exists clean")
-    con.execute("create or replace table clean.concepts (concept varchar, kind varchar, unit varchar, "
-                "taxonomy varchar, tag varchar, priority integer)")
-    con.executemany("insert into clean.concepts values (?, ?, ?, ?, ?, ?)",
-                    [(concept, kind, unit, *name.split(":"), priority)
-                     for concept, (kind, unit, names) in CONCEPTS.items() for priority, name in enumerate(names)])
+    con.execute(
+        "create or replace table clean.concepts (concept varchar, kind varchar, unit varchar, "
+        "taxonomy varchar, tag varchar, priority integer)"
+    )
+    con.executemany(
+        "insert into clean.concepts values (?, ?, ?, ?, ?, ?)",
+        [
+            (concept, kind, unit, *name.split(":"), priority)
+            for concept, (kind, unit, names) in CONCEPTS.items()
+            for priority, name in enumerate(names)
+        ],
+    )
     _reported(con)
     _quarter_values(con)
     _fundamentals(con)
@@ -182,7 +254,7 @@ def _quarter_values(con) -> None:
 
 def _fundamentals(con) -> None:
     """One row per company, per quarter, per version, with every number as known at that version's public_at."""
-    con.execute(f"""
+    con.execute("""
         create or replace temp table quarter_ends as   -- the quarters each company reports, with their fiscal names
         with firsts as (
             select cik, report_date as q_end, arg_min(accession_number, acceptance_datetime || accession_number) as accn
@@ -197,7 +269,9 @@ def _fundamentals(con) -> None:
         group by all""")
     joins = "\n".join(
         f"asof left join (select * from clean.quarter_values where concept = '{c}') {c} "
-        f"on {c}.cik = v.cik and {c}.q_end = v.q_end and {c}.public_at <= v.public_at" for c in CONCEPTS)
+        f"on {c}.cik = v.cik and {c}.q_end = v.q_end and {c}.public_at <= v.public_at"
+        for c in CONCEPTS
+    )
     columns = ",\n".join(f"{DERIVED.get(c, f'{c}.val')} as {c}" for c in CONCEPTS)
     con.execute(f"""
         create or replace table clean.fundamentals as

@@ -7,22 +7,24 @@ from engine import features
 
 COLUMNS = ["cik", "quarter_end", "version", "public_at", "revenue", "net_income", "equity", "total_assets"]
 # Five quarters, then Q4 2024's net income is restated after Q1 2025 went public
-ROWS = [(1, "2024-03-31", 1, "2024-05-01", 100, 10, 400, 1000),
-        (1, "2024-06-30", 1, "2024-08-01", 100, 10, 420, 1050),
-        (1, "2024-09-30", 1, "2024-11-01", 100, 10, 440, 1100),
-        (1, "2024-12-31", 1, "2025-02-15", 100, 10, 460, 1150),
-        (1, "2025-03-31", 1, "2025-05-01", 120, 20, 500, 1200),
-        (1, "2024-12-31", 2, "2025-06-01", 100, 30, 460, 1150),
-        # a company that skipped a quarter, and one with negative equity
-        (2, "2024-03-31", 1, "2024-05-01", 100, 10, 400, 1000),
-        (2, "2024-09-30", 1, "2024-11-01", 100, 10, 400, 1000),
-        (2, "2024-12-31", 1, "2025-02-15", 100, 10, 400, 1000),
-        (2, "2025-03-31", 1, "2025-05-01", 100, 10, 400, 1000),
-        (3, "2024-03-31", 1, "2024-05-01", 100, 10, -50, 1000),
-        (3, "2024-06-30", 1, "2024-08-01", 100, 10, -50, 1000),
-        (3, "2024-09-30", 1, "2024-11-01", 100, 10, -50, 1000),
-        (3, "2024-12-31", 1, "2025-02-15", 100, 10, -50, 1000),
-        (3, "2025-03-31", 1, "2025-05-01", 100, 10, -50, 1000)]
+ROWS = [
+    (1, "2024-03-31", 1, "2024-05-01", 100, 10, 400, 1000),
+    (1, "2024-06-30", 1, "2024-08-01", 100, 10, 420, 1050),
+    (1, "2024-09-30", 1, "2024-11-01", 100, 10, 440, 1100),
+    (1, "2024-12-31", 1, "2025-02-15", 100, 10, 460, 1150),
+    (1, "2025-03-31", 1, "2025-05-01", 120, 20, 500, 1200),
+    (1, "2024-12-31", 2, "2025-06-01", 100, 30, 460, 1150),
+    # a company that skipped a quarter, and one with negative equity
+    (2, "2024-03-31", 1, "2024-05-01", 100, 10, 400, 1000),
+    (2, "2024-09-30", 1, "2024-11-01", 100, 10, 400, 1000),
+    (2, "2024-12-31", 1, "2025-02-15", 100, 10, 400, 1000),
+    (2, "2025-03-31", 1, "2025-05-01", 100, 10, 400, 1000),
+    (3, "2024-03-31", 1, "2024-05-01", 100, 10, -50, 1000),
+    (3, "2024-06-30", 1, "2024-08-01", 100, 10, -50, 1000),
+    (3, "2024-09-30", 1, "2024-11-01", 100, 10, -50, 1000),
+    (3, "2024-12-31", 1, "2025-02-15", 100, 10, -50, 1000),
+    (3, "2025-03-31", 1, "2025-05-01", 100, 10, -50, 1000),
+]
 
 
 @pytest.fixture
@@ -40,9 +42,11 @@ def con():
 
 
 def _row(con, cik, quarter_end, version=1):
-    return con.execute("select ttm_net_income, round(return_on_equity, 4), round(revenue_growth, 4) "
-                       "from features.ratios where cik = ? and quarter_end = ? and version = ?",
-                       [cik, quarter_end, version]).fetchone()
+    return con.execute(
+        "select ttm_net_income, round(return_on_equity, 4), round(revenue_growth, 4) "
+        "from features.ratios where cik = ? and quarter_end = ? and version = ?",
+        [cik, quarter_end, version],
+    ).fetchone()
 
 
 def test_twelve_months_add_four_quarters_and_return_on_equity_uses_the_average_equity(con):
@@ -51,8 +55,8 @@ def test_twelve_months_add_four_quarters_and_return_on_equity_uses_the_average_e
 
 
 def test_a_row_never_sees_a_restatement_made_public_after_it(con):
-    assert _row(con, 1, date(2025, 3, 31))[0] == 50          # Q4's first version, public then
-    assert _row(con, 1, date(2024, 12, 31), version=2)[0] == 60   # the restated Q4 counts from its own date
+    assert _row(con, 1, date(2025, 3, 31))[0] == 50  # Q4's first version, public then
+    assert _row(con, 1, date(2024, 12, 31), version=2)[0] == 60  # the restated Q4 counts from its own date
 
 
 def test_a_missing_quarter_or_negative_equity_leaves_the_ratio_empty(con):

@@ -9,7 +9,7 @@ from app import main, warehouse
 @pytest.fixture
 def data(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("LIVE_DIR", raising=False)   # as on the Mac: the live warehouse is out of reach
+    monkeypatch.delenv("LIVE_DIR", raising=False)  # as on the Mac: the live warehouse is out of reach
     return tmp_path
 
 
@@ -29,11 +29,14 @@ def _text(component) -> str:
 
 
 def test_each_table_shows_its_rows_and_newest_times(data):
-    _publish(data, """create schema raw;
+    _publish(
+        data,
+        """create schema raw;
         create table raw.filings as select * from (values
             (1, timestamptz '2026-11-02 13:05:00+00', timestamptz '2026-10-30 20:01:00+00'),
             (2, timestamptz '2026-11-03 13:05:00+00', timestamptz '2026-11-01 21:30:00+00')) t(x, fetched_at, public_at);
-        create table raw.tags as select 1 as x""")
+        create table raw.tags as select 1 as x""",
+    )
     filings, tags = warehouse.tables()
     assert (filings["table"], filings["rows"], filings["columns"]) == ("raw.filings", 2, 3)
     assert main._when(filings["newest_fetched_at"]) == "2026-11-03 13:05 UTC"
@@ -51,7 +54,7 @@ def test_a_new_copy_shows_on_the_next_read(data):
 def test_every_layer_is_listed_and_an_empty_one_is_not_built_yet(data):
     _publish(data, "create schema raw; create table raw.t as select * from range(3)")
     page = _text(main.layout())
-    assert [l["layer"] for l in warehouse.layers(warehouse.tables())] == list(warehouse.LAYERS)
+    assert [layer["layer"] for layer in warehouse.layers(warehouse.tables())] == list(warehouse.LAYERS)
     assert page.count("not built yet") == len(warehouse.LAYERS) - 1
 
 
@@ -82,4 +85,4 @@ def test_the_dashboard_opens_the_copy_read_only(data):
     _publish(data, "create table t as select 1 as x")
     warehouse._tables.cache_clear()
     warehouse.tables()
-    assert sorted(p.name for p in data.iterdir()) == ["warehouse.duckdb"]   # no log or lock file left beside it
+    assert sorted(p.name for p in data.iterdir()) == ["warehouse.duckdb"]  # no log or lock file left beside it

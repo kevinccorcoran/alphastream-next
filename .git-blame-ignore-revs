@@ -1,0 +1,3 @@
+# Commits that only reformat code. git blame skips them (make setup points git here).
+# Format all code with ruff, once
+e6257bd544919e18cc610c2cbb34dab2510c7616
