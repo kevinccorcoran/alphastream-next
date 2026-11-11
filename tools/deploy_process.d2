@@ -5,7 +5,7 @@
 #   Review   the pull request, its checks and the merge
 #   Deploy   build the image and restart the containers
 #   Check    the check after the deploy. Not built yet (ticket #10), so it is faded and says so
-#   Live     the running system
+#   Running  the running system: the daily jobs and the dashboard, now on the new code
 # A part that is needed but not built yet is drawn faded, with "not built yet" under its name.
 # Run from the repo root: make diagrams
 
@@ -36,22 +36,22 @@ classes: {
 
 dev: Dev {
   style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 18}
-  change: "Change\nyour code" {class: icon; icon: icons/vscode.png}
+  change: "Change\ncode on a branch" {class: icon; icon: icons/vscode.png}
 }
 
 github: GitHub {
   style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 18}
-  review: "Review\ntested and merged" {class: icon; icon: icons/git.png}
+  review: "Review\npull request, tests\nand merge" {class: icon; icon: icons/git.png}
 }
 
 prod: Production {
   style: {fill: "#E1F5FE"; stroke: "#0288D1"; stroke-width: 2; font-size: 18}
-  deploy: "Deploy\nnew code into\nthe containers" {class: icon; icon: icons/docker.png}
+  deploy: "Deploy\nrebuild and restart\nthe containers" {class: icon; icon: icons/docker.png}
   check: "Check\nconfirms it works\n(not built yet)" {class: icon; icon: icons/terminal.png; style.opacity: 0.45}
-  live: "Live\nruns the daily pull" {class: icon; icon: icons/dashboard.png}
+  running: "Running\nthe new code does\nthe daily work" {class: icon; icon: icons/dashboard.png}
 }
 
 dev.change -> github.review {class: step}
 github.review -> prod.deploy {class: step}
 prod.deploy -> prod.check {class: step}
-prod.check -> prod.live {class: step}
+prod.check -> prod.running {class: step}
