@@ -6,7 +6,7 @@ import importlib
 import duckdb
 import pytest
 
-from engine import config, jobs, seed
+from engine import config, jobs, sec, seed
 
 
 @pytest.fixture
@@ -28,7 +28,14 @@ def prod_copy(tmp_path, ciks: list[int]) -> None:
     with duckdb.connect(str(tmp_path / "prod" / "warehouse.duckdb")) as con:
         con.execute("create schema raw")
         con.execute("create table raw.sec_facts as select unnest($1::integer[]) as cik, 1.0 as val", [ciks])
-        con.execute("create table raw.sec_companies as select unnest($1::integer[]) as cik, 'x' as name", [ciks])
+        con.execute(
+            "create table raw.sec_companies as select unnest($1::integer[]) as cik, 'x' as name, "
+            "[]::varchar[] as tickers",
+            [ciks],
+        )
+        con.execute(
+            "create table raw.sec_tickers as select * from (values (789019, 'MSFT'), (320193, 'AAPL')) t(cik, ticker)"
+        )
         con.execute("create table raw.sec_tags as select 'us-gaap' as taxonomy, 'Revenues' as tag")
 
 
@@ -73,10 +80,15 @@ def test_staging_is_a_full_copy_of_production(env, tmp_path):
     assert (tmp_path / "data" / "warehouse.duckdb").exists()  # its own copy, for its own dashboard
 
 
-def test_dev_keeps_a_fixed_sample_with_microsoft_and_production_is_untouched(env, tmp_path, monkeypatch):
+def dev_list(tmp_path, monkeypatch, *lines: str) -> None:
+    (tmp_path / "dev-tickers.txt").write_text("# dev's companies\n" + "\n".join(lines) + "\n")
+    monkeypatch.setenv("DEV_TICKERS_FILE", str(tmp_path / "dev-tickers.txt"))
+
+
+def test_dev_holds_exactly_its_listed_companies_and_production_is_untouched(env, tmp_path, monkeypatch):
     env("dev")
-    prod_copy(tmp_path, [789019, *range(1, 21)])
-    monkeypatch.setenv("DEV_SAMPLE", "5")
+    prod_copy(tmp_path, [789019, 320193, 1418091, *range(1, 21)])
+    dev_list(tmp_path, monkeypatch, "msft", "AAPL  # comment", "1418091   # delisted, no ticker")
     built = []
     monkeypatch.setattr(seed.clean, "build", lambda con: built.append("clean"))
     monkeypatch.setattr(seed.features, "build", lambda con: built.append("features"))
@@ -86,13 +98,31 @@ def test_dev_keeps_a_fixed_sample_with_microsoft_and_production_is_untouched(env
         facts = {cik for (cik,) in con.execute("select cik from raw.sec_facts").fetchall()}
         companies = {cik for (cik,) in con.execute("select cik from raw.sec_companies").fetchall()}
         tags = con.execute("select count(*) from raw.sec_tags").fetchone()
-    assert len(facts) == 5 and 789019 in facts and companies == facts
+    assert facts == companies == {789019, 320193, 1418091}
     assert tags == (1,)  # tables without companies come whole
     assert built == ["clean", "features"]
-    seed.seed()  # the same sample every time
-    with duckdb.connect(str(tmp_path / "warehouse" / "warehouse.duckdb"), read_only=True) as con:
-        assert {cik for (cik,) in con.execute("select cik from raw.sec_facts").fetchall()} == facts
     assert (tmp_path / "prod" / "warehouse.duckdb").read_bytes() == before
+
+
+def test_a_ticker_that_matches_no_company_stops_the_seed_and_is_named(env, tmp_path, monkeypatch):
+    env("dev")
+    prod_copy(tmp_path, [789019])
+    dev_list(tmp_path, monkeypatch, "MSFT", "NOPE", "999")
+    with pytest.raises(RuntimeError, match="NOPE, 999"):
+        seed.seed()
+    assert not (tmp_path / "warehouse" / "warehouse.duckdb").exists()
+
+
+def test_a_dev_pull_asks_the_sec_only_about_the_listed_companies(env, tmp_path, monkeypatch):
+    env("dev")
+    day = sec.date(2026, 11, 10)
+    folder = tmp_path / "data" / "raw" / "sec" / "daily" / "20261110"
+    folder.mkdir(parents=True)
+    (folder / "master.idx").write_text("789019|MICROSOFT|10-Q|2026-11-10|x\n1|OTHER|10-Q|2026-11-10|y\n")
+    asked = []
+    monkeypatch.setattr(sec, "download", lambda url, dest, notes=None: asked.append(url))
+    sec.pull_day(day, {789019})
+    assert asked and all("0000789019" in url for url in asked)
 
 
 def test_outside_production_nothing_runs_on_its_own_and_the_daily_job_only_rebuilds(monkeypatch):
