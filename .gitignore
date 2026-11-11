@@ -6,3 +6,5 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 .tmp_dagster_home_*/
+CLAUDE.local.md
+.claude/settings.local.json

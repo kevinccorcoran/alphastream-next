@@ -1,0 +1,14 @@
+#!/bin/sh
+# Refuses commits on main, and refuses .env or data/ even when added with -f. make setup turns this on.
+branch=$(git symbolic-ref --short HEAD 2>/dev/null)
+if [ "$branch" = "main" ]; then
+  echo "Commits go on a branch, never on main: git switch -c <branch>" >&2
+  exit 1
+fi
+staged=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '(^|/)\.env$|^data/')
+if [ -n "$staged" ]; then
+  echo "Never commit .env or data/. Unstage these:" >&2
+  echo "$staged" >&2
+  exit 1
+fi
+exit 0

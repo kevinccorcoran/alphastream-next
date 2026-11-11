@@ -1,0 +1,7 @@
+#!/bin/sh
+# Refuses AI attribution lines in commit messages. make setup turns this on.
+if grep -iqE 'co-authored-by:.*(claude|anthropic)|generated with.*claude|noreply@anthropic\.com' "$1"; then
+  echo "Remove the AI attribution line from the commit message." >&2
+  exit 1
+fi
+exit 0
