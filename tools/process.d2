@@ -1,0 +1,74 @@
+# How a change reaches the running system, drawn with D2 in the style of the other diagrams.
+# Boxes confirmed by Kevin on 2026-11-11 (ticket #10):
+#   You        a code change on a branch
+#   GitHub     the pull request, its checks, the merge to main
+#   This Mac   the deploy, the check after it, and the running system: scheduler, run page, dashboard
+#   Cloud      the nightly backup of the raw data
+# Run from the repo root: make diagrams
+
+vars: {
+  d2-config: {
+    layout-engine: elk
+    pad: 40
+  }
+}
+
+direction: right
+
+title: alphastream-next Deploy Process {
+  near: bottom-center
+  shape: text
+  style: {font-size: 32; font-color: "#263238"}
+}
+
+classes: {
+  icon: {
+    shape: image
+    width: 96
+    height: 96
+    style.font-size: 18
+  }
+  ingest: {style: {stroke: "#2E7D32"; stroke-width: 2; font-size: 16}}
+  transform: {style: {stroke: "#1565C0"; stroke-width: 2; font-size: 16}}
+}
+
+you: You {
+  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 16}
+  change: "Code change\non a branch" {class: icon; icon: icons/vscode.png}
+}
+
+github: GitHub {
+  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 16}
+  pr: Pull request {class: icon; icon: icons/git.png}
+  checks: Checks {class: icon; icon: icons/terminal.png}
+  merge: Merge to main {class: icon; icon: icons/git.png}
+}
+
+mac: This Mac {
+  style: {fill: "#E1F5FE"; stroke: "#0288D1"; stroke-width: 2; font-size: 18}
+  deploy: Deploy {class: icon; icon: icons/docker.png}
+  verify: "Check after\ndeploy" {class: icon; icon: icons/terminal.png}
+
+  running: Running system {
+    style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 16}
+    scheduler: Scheduler {class: icon; icon: icons/dagster.png}
+    page: Run page {class: icon; icon: icons/dagster.png}
+    dashboard: Dashboard {class: icon; icon: icons/dashboard.png}
+  }
+}
+
+cloud: Cloud {
+  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 16}
+  backup: "Raw data\nbackup" {class: icon; icon: icons/files.png}
+}
+
+# The code's path, one step after another
+you.change -> github.pr: Push {class: transform}
+github.pr -> github.checks: Test {class: transform}
+github.checks -> github.merge: Pass {class: transform}
+github.merge -> mac.deploy: Build {class: transform}
+mac.deploy -> mac.verify: Restart {class: transform}
+mac.verify -> mac.running: Pass {class: transform}
+
+# The data's path: each night the scheduler copies the raw pulls off the Mac
+mac.running.scheduler -> cloud.backup: Nightly {class: ingest}
