@@ -91,6 +91,15 @@ def test_the_latest_view_counts_years_back_from_each_company_s_newest_quarter(co
     ]
 
 
+def test_a_missing_quarter_does_not_shift_the_older_years(con):
+    # company 2 skipped the quarter to 2024-06-30: its 2024-03-31 quarter still belongs to a year earlier
+    rows = con.execute(
+        "select strftime(quarter_end, '%Y-%m-%d'), years_ago from features.ratios_latest "
+        "where cik = 2 order by quarter_end desc"
+    ).fetchall()
+    assert rows == [("2025-03-31", 0), ("2024-12-31", 0), ("2024-09-30", 0), ("2024-03-31", 1)]
+
+
 def test_a_doubled_row_stops_the_build(con):
     con.execute(
         "insert into clean.fundamentals (cik, quarter_end, version, public_at) "
