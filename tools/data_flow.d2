@@ -195,6 +195,13 @@ wh: Warehouse {
       "each quarter": "its newest version"
       years_ago: "0 = latest four quarters"
     }
+    ratios_yearly: "ratios_yearly (view, not built yet, #39)" {
+      shape: sql_table
+      class: features
+      style.opacity: 0.45
+      "each company": "one row per year back"
+      "year k": "its last quarter's figures"
+    }
   }
 }
 
@@ -226,4 +233,5 @@ wh.clean.fundamentals -> wh.features.ratios: twelve months {class: transform}
 # Serve: the newest versions, for looking
 wh.clean.fundamentals -> wh.clean.fundamentals_latest: {class: serve}
 wh.features.ratios -> wh.features.ratios_latest: {class: serve}
+wh.features.ratios_latest -> wh.features.ratios_yearly: {class: serve; style.opacity: 0.45}
 wh.raw.sec_companies -> wh.clean.companies: "cik: profile" {class: transform; style.opacity: 0.45}
