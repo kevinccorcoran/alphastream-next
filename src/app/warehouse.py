@@ -7,12 +7,35 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 
+import pandas as pd
+
 from engine import config
 
 LAYERS = ("raw", "clean", "features", "predictions", "backtest")
 TIMES = ["fetched_at", "public_at"]  # when a row arrived and when it became public: the newest of each per table
 # Until the clean layer stamps public_at, a raw table's own publication time stands in for it
 PUBLIC = {"raw.sec_filings": "try_cast(acceptance_datetime as timestamptz)"}  # text, true UTC
+
+
+def query(sql: str, params=None) -> pd.DataFrame:
+    """One read of the copy, as a table. Pages read through this, never the live warehouse."""
+    with config.connect_copy() as con:
+        return con.execute(sql, params).df()
+
+
+def has_table(name: str) -> bool:
+    """Whether the copy holds this table or view, named schema.table."""
+    if not config.warehouse_copy().exists():
+        return False
+    schema, table = name.split(".")
+    with config.connect_copy() as con:
+        return (
+            con.execute(
+                "select count(*) from information_schema.tables where table_schema = ? and table_name = ?",
+                [schema, table],
+            ).fetchone()[0]
+            > 0
+        )
 
 
 def copy() -> dict | None:

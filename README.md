@@ -32,7 +32,7 @@ Two more can run beside it, each with its own warehouse, data folder, run log an
 
 | | Dagster | Dashboard | Holds |
 |---|---|---|---|
-| prod | http://localhost:3000 | http://localhost:8060 | everything, filled each day |
+| prod | http://localhost:3000 | http://localhost:8060 | the pool, filled each day |
 | staging | http://localhost:3001 | http://localhost:8061 | a full copy of production, to try a risky change first |
 | dev | http://localhost:3002 | http://localhost:8062 | the companies in `TICKERS_SUB` (`src/engine/targets.py`), with their full history |
 
@@ -45,9 +45,13 @@ Two more can run beside it, each with its own warehouse, data folder, run log an
 ![Environments](tools/environments.png)
 
 ## Dashboard
-http://localhost:8060 shows what the warehouse holds and how fresh it is: every layer and table, the newest
-arrival in each, the raw pulls and the free disk. It reads only the copy, so it never holds up a job.
-Reload the page after a run. Without Docker: `uv run python -m app`.
+http://localhost:8060 has one page per view, with a menu. Status shows what the warehouse holds and how fresh it is;
+Pool in 3D places every company in the pool by three ratios. It reads only the copy, so it never holds up a job.
+Reload the page after a run.
+
+To build a page, add one file to `src/app/pages/` (see the README there) and run `make viz`: the dashboard on
+this Mac at http://localhost:8070, on dev's data, reloading each time you save. `APP_LINKS` in `.env` adds links
+to other apps to the menu.
 
 ## Server
 The same `compose.yaml` runs on any Linux machine with Docker. Neither page has a login, so reach a server's

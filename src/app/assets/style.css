@@ -33,3 +33,13 @@ th { color: var(--muted); font-weight: 500; font-size: 13px; }
 tbody tr:last-child td { border-bottom: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .empty { color: var(--muted); }
+.menu { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 10px 16px;
+        background: var(--card); border-bottom: 1px solid var(--line); }
+.menu .brand { font-weight: 600; margin-right: 6px; }
+.menu .grow { flex: 1; }
+.menu a { color: var(--muted); }
+.menu a:hover { color: var(--accent); }
+.intro { margin: 4px 0 0; color: var(--muted); }
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 16px 0; }
+.controls label { color: var(--muted); font-size: 13px; }
+.note { color: var(--muted); font-size: 13px; }

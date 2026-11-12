@@ -2,8 +2,16 @@
 name = "alphastream-next"
 version = "0.1.0"
 requires-python = "==3.11.*"
-dependencies = ["duckdb==2.0.0", "pyarrow==26.0.0", "dagster==1.13.28", "dagster-webserver==1.13.28",
-                "dash==4.4.1", "gunicorn==26.2.0"]
+dependencies = [
+    "duckdb==2.0.0",
+    "pyarrow==26.0.0",
+    "dagster==1.13.28",
+    "dagster-webserver==1.13.28",
+    "dash==4.4.1",
+    "gunicorn==26.2.0",
+    "numpy==2.4.6",       # Plotly Express needs it
+    "pandas==3.1.1",      # the tables most chart examples use
+]
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "ruff==0.17.4"]

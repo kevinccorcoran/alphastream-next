@@ -36,6 +36,8 @@ Ask Kevin before building on any of them. Do not guess.
   When the machine was off at 13:00 or the run failed, the `catch_up` sensor starts it once the machine is back, never inside the quiet hours (`QUIET_HOURS`). One run fetches every day missed since the last one. The ticker list can't be caught up, so a missed day loses that day's copy.
 - The dashboard is the `app` package (Dash) at http://localhost:8060, its own service on the same image.
   It reads only the copy, opened fresh after each swap, and the raw folder. It never opens the live warehouse.
+  One page per file in `src/app/pages/`, each joining the menu on its own. `make viz` runs it on this Mac at
+  http://localhost:8070 on dev's copy, reloading on every save, for building a page.
 - The compose project is always named `engine`, so an `up` from any checkout replaces the containers instead of doubling them. Both volumes are external, so no compose command can delete them.
 - The containers run as a plain user, uid 1000, which owns the data folder, the live warehouse and Dagster's run log.
 

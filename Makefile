@@ -20,6 +20,7 @@ ENGINE_IMAGE ?= engine:local
 RUN = run --rm $(if $(filter prod,$(ENV)),,--build)
 WAREHOUSE_VOLUME ?= engine_warehouse
 DAGSTER_VOLUME ?= engine_dagster
+VIZ ?= dev
 
 help:  ## list what make can do. Add ENV=dev or ENV=staging to act on that environment
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
@@ -76,7 +77,10 @@ env-drop:  ## remove dev or staging entirely: containers, volumes and data folde
 	docker volume rm $(WAREHOUSE_VOLUME) $(DAGSTER_VOLUME)
 	rm -rf ./data-$(ENV)
 
+viz:  ## build a page: the dashboard on this Mac at http://localhost:8070, reloading on every save. Dev's data, or VIZ=prod
+	$(if $(filter prod,$(VIZ)),,DATA_DIR=./data-$(VIZ)) ENGINE_ENV=$(VIZ) .venv/bin/python -m app --debug
+
 diagrams:  ## redraw every picture in tools/ from its .d2 file
 	for f in tools/*.d2; do $(D2) "$$f" "$${f%.d2}.png"; done
 
-.PHONY: help setup test lint fmt check build env-init seed up deploy down job env-drop diagrams
+.PHONY: help setup test lint fmt check build env-init seed up deploy down job env-drop viz diagrams
