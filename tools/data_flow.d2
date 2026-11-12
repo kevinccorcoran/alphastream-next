@@ -211,6 +211,28 @@ wh: Warehouse {
       "each quarter": "its newest version"
       years_ago: "0 = latest twelve months"
     }
+    fundamentals_yearly: "fundamentals_yearly (view)" {
+      shape: sql_table
+      class: features
+      "each company": "one row per year back"
+      flows: "four quarters added up"
+      "balance sheet": "the year end's"
+    }
+    income_statement_yearly: "income_statement_yearly (view)" {
+      shape: sql_table
+      class: features
+      "each year": "revenue down to net income"
+    }
+    balance_sheet_yearly: "balance_sheet_yearly (view)" {
+      shape: sql_table
+      class: features
+      "each year end": "what it owns and owes"
+    }
+    cash_flow_yearly: "cash_flow_yearly (view)" {
+      shape: sql_table
+      class: features
+      "each year": "cash in and out, free cash flow"
+    }
     ratios_yearly: "ratios_yearly (view, not built yet, #39)" {
       shape: sql_table
       class: features
@@ -253,4 +275,8 @@ wh.clean.fundamentals_latest -> wh.clean.balance_sheet_latest: {class: serve}
 wh.clean.fundamentals_latest -> wh.clean.cash_flow_latest: {class: serve}
 wh.features.ratios -> wh.features.ratios_latest: {class: serve}
 wh.features.ratios_latest -> wh.features.ratios_yearly: {class: serve; style.opacity: 0.45}
+wh.clean.fundamentals_latest -> wh.features.fundamentals_yearly: years added up {class: transform}
+wh.features.fundamentals_yearly -> wh.features.income_statement_yearly: {class: serve}
+wh.features.fundamentals_yearly -> wh.features.balance_sheet_yearly: {class: serve}
+wh.features.fundamentals_yearly -> wh.features.cash_flow_yearly: {class: serve}
 wh.raw.sec_companies -> wh.clean.companies: "cik: profile" {class: transform; style.opacity: 0.45}
