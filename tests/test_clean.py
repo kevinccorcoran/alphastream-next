@@ -71,6 +71,7 @@ def con(tmp_path):
                 "Assets": {"units": {"USD": _entries(ASSETS)}},
                 "EarningsPerShareBasic": {"units": {"USD/shares": _entries(EPS)}},
                 "CostOfRevenue": {"units": {"USD": _entries(COST)}},
+                "AvailableForSaleSecuritiesCurrent": {"units": {"USD": _entries([("A1", None, "2024-03-31", 70)])}},
             },
             "dei": {
                 "EntityCommonStockSharesOutstanding": {"units": {"shares": _entries([("A1", None, "2024-04-25", 50)])}}
@@ -139,6 +140,11 @@ def test_a_company_is_found_by_its_ticker(con):
     assert con.execute(
         "select distinct name, ticker, exchange, industry from clean.fundamentals where ticker = 'ACME'"
     ).fetchall() == [("Acme", "ACME", "NYSE", "Widgets")]
+
+
+def test_short_term_investments_filed_under_the_older_name_still_count(con):
+    q1 = con.execute("select short_term_investments from clean.fundamentals where quarter_end = '2024-03-31'")
+    assert q1.fetchall() == [(70,)]
 
 
 def test_earnings_per_share_comes_only_from_a_quarter_s_own_figure(con):

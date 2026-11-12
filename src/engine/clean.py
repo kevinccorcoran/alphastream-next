@@ -117,7 +117,13 @@ CONCEPTS = {
     "short_term_investments": (
         "stock",
         "USD",
-        _gaap("ShortTermInvestments", "MarketableSecuritiesCurrent", "AvailableForSaleSecuritiesDebtSecuritiesCurrent"),
+        # the last is the name before 2018: Apple used it from 2011 to 2017
+        _gaap(
+            "ShortTermInvestments",
+            "MarketableSecuritiesCurrent",
+            "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+            "AvailableForSaleSecuritiesCurrent",
+        ),
     ),
     "receivables": ("stock", "USD", _gaap("AccountsReceivableNetCurrent", "ReceivablesNetCurrent")),
     "inventory": ("stock", "USD", _gaap("InventoryNet")),
