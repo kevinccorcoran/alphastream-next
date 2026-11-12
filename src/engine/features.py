@@ -63,10 +63,12 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             select * from features.ratios
             qualify version = max(version) over (partition by cik, quarter_end)
         )
-        -- years_ago: 0 for each company's latest four quarters, 1 for the four before, and so on.
+        -- years_ago: 0 for the twelve months to each company's newest quarter, 1 for the twelve months before, and so on.
+        -- Counted by dates, give or take six weeks, so a missing quarter never shifts the older years.
         -- A delisted company counts back from its last quarter
         select cik, name, ticker, type, industry,
-               (row_number() over (partition by cik order by quarter_end desc) - 1) // 4 as years_ago,
+               floor((date_diff('day', quarter_end, max(quarter_end) over (partition by cik)) + 45) / 365.25)::integer
+                   as years_ago,
                * exclude (cik, name, ticker, type, industry)
         from newest""")
     print(f"features.ratios  {con.execute('select count(*) from features.ratios').fetchone()[0]:,} rows", flush=True)
