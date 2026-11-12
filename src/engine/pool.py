@@ -31,7 +31,10 @@ LISTED = ("8-A12B", "8-A12B/A", "10-12B", "10-12B/A")  # a share class registere
 REMOVED = ("25-NSE", "25", "15-12B")  # a share class taken off an exchange
 TYPES = ["spac", "fund", "no_reports", "foreign", "reit", "bank", "ordinary"]
 TABLE = """cik integer, name varchar, type varchar, ticker varchar, exchange varchar, listed_from date,
-           listed_until date, in_pool boolean, reason varchar, decided_at timestamptz"""
+           listed_until date, in_pool boolean, reason varchar, decided_at timestamptz,
+           reported_from date, reported_until date"""
+# Added after the first pools were saved. An older pool table gets them, empty, the next time it is written
+LATER_COLUMNS = {"reported_from": "date", "reported_until": "date"}
 
 
 def _sql(values: tuple) -> str:
@@ -63,7 +66,8 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
             group by cik
         ),
         typed as (
-            select c.cik, c.name, c.tickers[1] as ticker, t.exchange, f.registered, f.removed, f.last_report,
+            select c.cik, c.name, c.tickers[1] as ticker, t.exchange, f.registered, f.removed, f.first_report,
+                   f.last_report,
                    least(f.registered, f.first_report) as first_seen,
                    case when c.sic = '6770' then 'spac'
                         when c.entity_type = 'investment' or c.sic in ('6221', '6189') then 'fund'
@@ -95,7 +99,10 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
                                            when 'no_reports' then 'no financial reports'
                                            when 'foreign' then 'a foreign filer' when 'reit' then 'a REIT'
                                            when 'bank' then 'a bank, insurer or broker' end) as reason,
-               now() as decided_at
+               now() as decided_at,
+               -- every company's first and last financial report, in the pool or not: how many of each type
+               -- reported in a year. As of the decision
+               first_report as reported_from, last_report as reported_until
         from (select *, coalesce(listing in ('trades on Nasdaq or NYSE', 'delisted, once on an exchange'), false) as in_pool
               from judged)""")
     return "decided"
@@ -108,8 +115,10 @@ def save(con: duckdb.DuckDBPyConnection, decided: str, replace: bool = False) ->
         con.execute(f"create or replace table clean.pool ({TABLE})")
     else:
         con.execute(f"create table if not exists clean.pool ({TABLE})")
+        for column, kind in LATER_COLUMNS.items():
+            con.execute(f"alter table clean.pool add column if not exists {column} {kind}")
         con.execute(f"delete from clean.pool where cik in (select cik from {decided})")
-    con.execute(f"insert into clean.pool select * from {decided}")
+    con.execute(f"insert into clean.pool by name select * from {decided}")
     return {cik for (cik,) in con.execute(f"select cik from {decided} where in_pool").fetchall()}
 
 
