@@ -297,6 +297,8 @@ def _fundamentals(con) -> None:
         left join raw.sec_companies c on c.cik = v.cik
         {"left join clean.pool p on p.cik = v.cik" if with_pool else ""}
         {joins}""")
+    # one row per company, quarter and version: a build that would double one stops here
+    con.execute("create unique index fundamentals_key on clean.fundamentals (cik, quarter_end, version)")
     con.execute("""
         create or replace view clean.fundamentals_latest as   -- for looking only. The model uses the version public on its date
         select * from clean.fundamentals

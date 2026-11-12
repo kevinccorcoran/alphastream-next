@@ -75,3 +75,26 @@ def test_each_row_shows_the_company_type_and_industry(con):
         (2, "ordinary", "Semiconductors & Related Devices"),
         (3, "reit", "Real Estate Investment Trusts"),
     ]
+
+
+def test_the_latest_view_counts_years_back_from_each_company_s_newest_quarter(con):
+    rows = con.execute(
+        "select strftime(quarter_end, '%Y-%m-%d'), version, years_ago from features.ratios_latest "
+        "where cik = 1 order by quarter_end desc"
+    ).fetchall()
+    assert rows == [
+        ("2025-03-31", 1, 0),
+        ("2024-12-31", 2, 0),  # the newest version only
+        ("2024-09-30", 1, 0),
+        ("2024-06-30", 1, 0),
+        ("2024-03-31", 1, 1),
+    ]
+
+
+def test_a_doubled_row_stops_the_build(con):
+    con.execute(
+        "insert into clean.fundamentals (cik, quarter_end, version, public_at) "
+        "values (1, '2025-03-31', 1, '2025-05-01')"
+    )
+    with pytest.raises(duckdb.ConstraintException):
+        features.build(con)

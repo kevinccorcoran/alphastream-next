@@ -55,8 +55,18 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                     then (coalesce(current_debt, 0) + coalesce(long_term_debt, 0)) / equity end as debt_to_equity,
                revenue / nullif(revenue_year_ago, 0) - 1 as revenue_growth
         from twelve_months""")
+    # one row per company, quarter and version: a build that would double one stops here
+    con.execute("create unique index ratios_key on features.ratios (cik, quarter_end, version)")
     con.execute("""
         create or replace view features.ratios_latest as   -- for looking only. The model uses the row public on its date
-        select * from features.ratios
-        qualify version = max(version) over (partition by cik, quarter_end)""")
+        with newest as (
+            select * from features.ratios
+            qualify version = max(version) over (partition by cik, quarter_end)
+        )
+        -- years_ago: 0 for each company's latest four quarters, 1 for the four before, and so on.
+        -- A delisted company counts back from its last quarter
+        select cik, name, ticker, type, industry,
+               (row_number() over (partition by cik order by quarter_end desc) - 1) // 4 as years_ago,
+               * exclude (cik, name, ticker, type, industry)
+        from newest""")
     print(f"features.ratios  {con.execute('select count(*) from features.ratios').fetchone()[0]:,} rows", flush=True)
