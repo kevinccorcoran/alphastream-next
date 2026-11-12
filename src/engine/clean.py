@@ -149,6 +149,10 @@ CONCEPTS = {
 }
 # Worked out when a filing leaves them out
 DERIVED = {"gross_profit": "coalesce(gross_profit.val, revenue.val - cost_of_revenue.val)"}
+# Years back from each company's newest quarter, for the latest views: 0 for the twelve months to it, 1 for the twelve
+# months before, and so on. Counted by dates, give or take six weeks, so a missing quarter never shifts the older years.
+# A delisted company counts back from its last quarter
+YEARS_AGO = "floor((date_diff('day', quarter_end, max(quarter_end) over (partition by cik)) + 45) / 365.25)::integer"
 # The three statements of a report, each with a view of its own numbers. Every number is in exactly one
 STATEMENTS = {
     "income_statement": [
@@ -349,12 +353,17 @@ def _fundamentals(con) -> None:
         {joins}""")
     # one row per company, quarter and version: a build that would double one stops here
     con.execute("create unique index fundamentals_key on clean.fundamentals (cik, quarter_end, version)")
-    con.execute("""
+    con.execute(f"""
         create or replace view clean.fundamentals_latest as   -- for looking only. The model uses the version public on its date
-        select * from clean.fundamentals
-        qualify version = max(version) over (partition by cik, quarter_end)""")
+        with newest as (
+            select * from clean.fundamentals
+            qualify version = max(version) over (partition by cik, quarter_end)
+        )
+        select cik, name, ticker, exchange, industry, type, {YEARS_AGO} as years_ago,
+               * exclude (cik, name, ticker, exchange, industry, type)
+        from newest""")
     # one view per statement, each quarter's newest version, for reading a company the way its report does
-    keys = "cik, name, ticker, type, industry, quarter_end, fiscal_year, fiscal_quarter, version, public_at"
+    keys = "cik, name, ticker, type, industry, years_ago, quarter_end, fiscal_year, fiscal_quarter, version, public_at"
     for statement, numbers in STATEMENTS.items():
         con.execute(f"""
             create or replace view clean.{statement}_latest as   -- for looking only

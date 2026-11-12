@@ -11,6 +11,8 @@ Ratios that need a share price wait for a price source."""
 
 import duckdb
 
+from .clean import YEARS_AGO
+
 TWELVE_MONTHS = ["revenue", "gross_profit", "operating_income", "net_income", "free_cash_flow", "interest_expense"]
 FOUR_QUARTERS = "date_diff('day', p3.quarter_end, v.quarter_end) between 250 and 290"  # the last four span a year
 YEAR_AGO = "date_diff('day', p4.quarter_end, v.quarter_end) between 340 and 390"  # the quarter a year back
@@ -57,18 +59,13 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         from twelve_months""")
     # one row per company, quarter and version: a build that would double one stops here
     con.execute("create unique index ratios_key on features.ratios (cik, quarter_end, version)")
-    con.execute("""
+    con.execute(f"""
         create or replace view features.ratios_latest as   -- for looking only. The model uses the row public on its date
         with newest as (
             select * from features.ratios
             qualify version = max(version) over (partition by cik, quarter_end)
         )
-        -- years_ago: 0 for the twelve months to each company's newest quarter, 1 for the twelve months before, and so on.
-        -- Counted by dates, give or take six weeks, so a missing quarter never shifts the older years.
-        -- A delisted company counts back from its last quarter
-        select cik, name, ticker, type, industry,
-               floor((date_diff('day', quarter_end, max(quarter_end) over (partition by cik)) + 45) / 365.25)::integer
-                   as years_ago,
+        select cik, name, ticker, type, industry, {YEARS_AGO} as years_ago,
                * exclude (cik, name, ticker, type, industry)
         from newest""")
     print(f"features.ratios  {con.execute('select count(*) from features.ratios').fetchone()[0]:,} rows", flush=True)
