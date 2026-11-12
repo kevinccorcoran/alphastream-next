@@ -6,7 +6,8 @@
 #     Docker         the scheduler (Dagster's daemon) starts the engine every day at 13:00. Only the engine opens the live warehouse,
 #                    whose built layers are raw, clean and features
 #     Data folder    raw files kept as received, and the copy each job swaps in
-#     How you see it DBeaver and the dashboard, both opening the copy, and the run history (Dagster's UI)
+#     How you see it DBeaver, the status page and the AlphaStream app, all opening the copy, and the run history
+#                    (Dagster's UI). The AlphaStream app is the dash repo's: one dashboard for both systems, with a switch (#30)
 #   Off-site backup  each night the raw files go to Backblaze B2, encrypted and versioned. Live since 2026-11-11 (#11)
 # Same conventions as the AlphaStream diagram: its cluster colors and its four edge kinds.
 # Group names are bold and each arrow's label takes its line's color, so it reads at README width.
@@ -71,7 +72,8 @@ mac: This Mac {
   see: How you see it {
     style: {fill: "#F3E5F5"; stroke: "#7B1FA2"; stroke-width: 2; font-size: 22; bold: true; font-color: "#37474F"}
     dbeaver: DBeaver {class: icon; icon: icons/dbeaver.png}
-    dashboard: Dashboard {class: icon; icon: icons/dashboard.png}
+    dashboard: Status page {class: icon; icon: icons/dashboard.png}
+    app: "AlphaStream app\n(both systems)" {class: icon; icon: icons/dashboard.png}
     page: "Run history\n(Dagster UI)" {class: icon; icon: icons/dagster.png}
   }
 }
@@ -99,12 +101,14 @@ mac.docker.engine -> mac.docker.live.raw: Load {class: ingest}
 mac.docker.live.raw -> mac.docker.live.clean: Clean {class: transform}
 mac.docker.live.clean -> mac.docker.live.features: Ratios {class: transform}
 
-# Serve: each run ends by swapping in the copy, which DBeaver and the dashboard open
+# Serve: each run ends by swapping in the copy, which DBeaver, the status page and the AlphaStream app open
 mac.docker.live -> mac.data.copy: Copy {class: serve}
 mac.data.copy -> mac.see.dbeaver: {class: serve}
 mac.data.copy -> mac.see.dashboard: {class: serve}
+mac.data.copy -> mac.see.app: {class: serve}
 mac.see.dbeaver -> kevin: {class: serve}
 mac.see.dashboard -> kevin: {class: serve}
+mac.see.app -> kevin: {class: serve}
 
 # The page shows the daemon's run log. It never opens the warehouse
 # A thin purple joint inside Docker keeps the label off Docker's border
