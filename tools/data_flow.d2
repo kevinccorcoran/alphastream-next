@@ -144,7 +144,7 @@ wh: Warehouse {
       quarter_end: date {constraint: primary_key}
       version: integer {constraint: primary_key}
       public_at: timestamptz
-      "name, ticker, industry": varchar
+      "name, ticker, industry, type": varchar
       "fiscal_year, fiscal_quarter": "integer, varchar"
       "39 numbers": "income, cash flow, balance sheet"
     }
@@ -183,6 +183,7 @@ wh: Warehouse {
       quarter_end: date {constraint: primary_key}
       version: integer {constraint: primary_key}
       public_at: timestamptz
+      "name, ticker, type, industry": varchar
       "twelve months": "revenue, net income"
       margins: "gross, operating, net, free cash flow"
       returns: "ROE, ROA, asset turnover"
@@ -217,7 +218,8 @@ wh.clean.concepts -> wh.clean.reported: "tag: which line" {class: transform}
 wh.clean.reported -> wh.clean.quarter_values: single quarters {class: transform}
 wh.clean.quarter_values -> wh.clean.fundamentals: one row per version {class: transform}
 wh.raw.sec_filings -> wh.clean.fundamentals: quarter ends {class: transform}
-wh.raw.sec_companies -> wh.clean.fundamentals: "cik: name, ticker" {class: transform}
+wh.raw.sec_companies -> wh.clean.fundamentals: "cik: name, ticker, industry" {class: transform}
+wh.clean.pool -> wh.clean.fundamentals: "cik: type" {class: transform}
 wh.clean.fundamentals -> wh.features.ratios: twelve months {class: transform}
 
 # Serve: the newest versions, for looking
