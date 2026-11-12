@@ -172,6 +172,21 @@ wh: Warehouse {
       class: clean
       "each quarter": "its newest version"
     }
+    income_statement_latest: "income_statement_latest (view)" {
+      shape: sql_table
+      class: clean
+      "each quarter": "revenue down to earnings per share"
+    }
+    balance_sheet_latest: "balance_sheet_latest (view)" {
+      shape: sql_table
+      class: clean
+      "each quarter end": "what it owns and owes"
+    }
+    cash_flow_latest: "cash_flow_latest (view)" {
+      shape: sql_table
+      class: clean
+      "each quarter": "cash in and out, free cash flow"
+    }
   }
 
   features: features {
@@ -232,6 +247,9 @@ wh.clean.fundamentals -> wh.features.ratios: twelve months {class: transform}
 
 # Serve: the newest versions, for looking
 wh.clean.fundamentals -> wh.clean.fundamentals_latest: {class: serve}
+wh.clean.fundamentals_latest -> wh.clean.income_statement_latest: {class: serve}
+wh.clean.fundamentals_latest -> wh.clean.balance_sheet_latest: {class: serve}
+wh.clean.fundamentals_latest -> wh.clean.cash_flow_latest: {class: serve}
 wh.features.ratios -> wh.features.ratios_latest: {class: serve}
 wh.features.ratios_latest -> wh.features.ratios_yearly: {class: serve; style.opacity: 0.45}
 wh.raw.sec_companies -> wh.clean.companies: "cik: profile" {class: transform; style.opacity: 0.45}
