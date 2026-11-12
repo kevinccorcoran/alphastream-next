@@ -44,6 +44,11 @@ Two more can run beside it, each with its own warehouse, data folder, run log an
 
 ![Environments](tools/environments.png)
 
+## Tables
+Every table in the warehouse, its key and how the tables link: `tools/erd.d2`.
+
+![Tables](tools/erd.png)
+
 ## Dashboard
 http://localhost:8060 shows what the warehouse holds and how fresh it is: every layer and table, the newest
 arrival in each, the raw pulls and the free disk. It reads only the copy, so it never holds up a job.

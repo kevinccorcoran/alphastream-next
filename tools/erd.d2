@@ -1,0 +1,144 @@
+# The warehouse's tables and how they link, drawn as an ERD with D2.
+# Each table shows only its key (PK), the columns that point at another table (FK), and a hint of what it holds.
+# Each line joins those columns. A crow's foot marks the "many" end: one company has many filings, and so on.
+# Views are left out: they are the newest version of a table beside them.
+# Run from the repo root: d2 tools/erd.d2 tools/erd.png
+
+vars: {
+  d2-config: {
+    layout-engine: elk
+    pad: 40
+  }
+}
+
+direction: left   # raw on the left, then clean, then features, as the data moves
+
+title: alphastream-next Tables {
+  near: bottom-center
+  shape: text
+  style: {font-size: 32; font-color: "#263238"}
+}
+
+classes: {
+  # a table's fill paints its header and its stroke paints its rows. Rows stay white so the columns read
+  raw: {shape: sql_table; style: {fill: "#1E88E5"; stroke: white; font-color: white; font-size: 15}}
+  clean: {shape: sql_table; style: {fill: "#2E7D32"; stroke: white; font-color: white; font-size: 15}}
+  features: {shape: sql_table; style: {fill: "#EF6C00"; stroke: white; font-color: white; font-size: 15}}
+  # drawn both ways (<->) so both ends show: many at the pointing column, exactly one at the key
+  link: {
+    style: {stroke: "#455A64"; stroke-width: 2}
+    source-arrowhead.shape: cf-many
+    target-arrowhead.shape: cf-one-required
+  }
+  same: {
+    style: {stroke: "#455A64"; stroke-width: 2}
+    source-arrowhead.shape: cf-one-required
+    target-arrowhead.shape: cf-one-required
+  }
+}
+
+raw: raw {
+  style: {fill: "#E3F2FD"; stroke: "#1E88E5"; stroke-width: 2; font-size: 22; bold: true; font-color: "#37474F"}
+  sec_companies: {
+    class: raw
+    cik: integer {constraint: primary_key}
+    name: varchar
+    "sic, entity_type": varchar
+  }
+  sec_filings: {
+    class: raw
+    cik: integer {constraint: foreign_key}
+    accession_number: varchar {constraint: primary_key}
+    form: varchar
+    acceptance_datetime: "when it went public"
+  }
+  sec_facts: {
+    class: raw
+    cik: integer {constraint: foreign_key}
+    accn: varchar {constraint: foreign_key}
+    "taxonomy, tag": varchar {constraint: foreign_key}
+    "period, val": "the number as reported"
+  }
+  sec_tags: {
+    class: raw
+    "taxonomy, tag": varchar {constraint: primary_key}
+    "label, description": varchar
+  }
+  sec_tickers: {
+    class: raw
+    cik: integer {constraint: foreign_key}
+    "ticker, exchange": varchar
+    fetched_at: "one copy a day" {constraint: primary_key}
+  }
+  sec_daily: {
+    class: raw
+    day: date {constraint: primary_key}
+    companies: "fetched that day"
+  }
+}
+
+clean: clean {
+  style: {fill: "#E8F5E9"; stroke: "#2E7D32"; stroke-width: 2; font-size: 22; bold: true; font-color: "#37474F"}
+  pool: {
+    class: clean
+    cik: integer {constraint: [primary_key; foreign_key]}
+    "type, reason": varchar
+    in_pool: boolean
+  }
+  concepts: {
+    class: clean
+    concept: "a column, such as revenue"
+    "taxonomy, tag": varchar {constraint: [primary_key; foreign_key]}
+    priority: "which name wins"
+  }
+  reported: {
+    class: clean
+    cik: integer {constraint: foreign_key}
+    concept: varchar {constraint: foreign_key}
+    accn: varchar {constraint: foreign_key}
+    "period, val, public_at": "as reported"
+  }
+  quarter_values: {
+    class: clean
+    cik: integer {constraint: [primary_key; foreign_key]}
+    concept: varchar {constraint: [primary_key; foreign_key]}
+    q_end: date {constraint: primary_key}
+    public_at: timestamptz {constraint: primary_key}
+  }
+  fundamentals: {
+    class: clean
+    cik: integer {constraint: [primary_key; foreign_key]}
+    quarter_end: date {constraint: primary_key}
+    version: integer {constraint: primary_key}
+    "39 numbers": "one quarter, as known then"
+  }
+}
+
+features: features {
+  style: {fill: "#FFF3E0"; stroke: "#EF6C00"; stroke-width: 2; font-size: 22; bold: true; font-color: "#37474F"}
+  ratios: {
+    class: features
+    cik: integer {constraint: [primary_key; foreign_key]}
+    quarter_end: date {constraint: [primary_key; foreign_key]}
+    version: integer {constraint: [primary_key; foreign_key]}
+    "margins, returns, growth": double
+  }
+}
+
+# raw: every row belongs to one company; a number belongs to one filing and has one tag
+raw.sec_filings.cik <-> raw.sec_companies.cik: {class: link}
+raw.sec_facts.cik <-> raw.sec_companies.cik: {class: link}
+raw.sec_tickers.cik <-> raw.sec_companies.cik: {class: link}
+raw.sec_facts.accn <-> raw.sec_filings.accession_number: {class: link}
+raw.sec_facts."taxonomy, tag" <-> raw.sec_tags."taxonomy, tag": {class: link}
+
+# clean: the pool names the companies; concepts name the columns; each step points at the one before
+clean.pool.cik <-> raw.sec_companies.cik: {class: same}
+clean.concepts."taxonomy, tag" <-> raw.sec_tags."taxonomy, tag": {class: link}
+clean.reported.accn <-> raw.sec_filings.accession_number: {class: link}
+clean.reported.concept <-> clean.concepts.concept: {class: link}
+clean.quarter_values.concept <-> clean.concepts.concept: {class: link}
+clean.fundamentals.cik <-> clean.pool.cik: {class: link}
+
+# features: one row of ratios per row of fundamentals
+features.ratios.cik <-> clean.fundamentals.cik: {class: same}
