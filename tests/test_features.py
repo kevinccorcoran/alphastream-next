@@ -32,7 +32,7 @@ def con():
     con = duckdb.connect()
     con.execute("set timezone = 'UTC'")
     con.execute("""create schema clean; create table clean.fundamentals (
-        cik integer, name varchar, ticker varchar, quarter_end date, fiscal_year integer, fiscal_quarter varchar,
+        cik integer, name varchar, ticker varchar, type varchar, industry varchar, quarter_end date, fiscal_year integer, fiscal_quarter varchar,
         version integer, public_at timestamptz, revenue double, gross_profit double, operating_income double,
         net_income double, free_cash_flow double, interest_expense double, equity double, total_assets double,
         current_assets double, current_liabilities double, current_debt double, long_term_debt double)""")
@@ -62,3 +62,16 @@ def test_a_row_never_sees_a_restatement_made_public_after_it(con):
 def test_a_missing_quarter_or_negative_equity_leaves_the_ratio_empty(con):
     assert _row(con, 2, date(2025, 3, 31))[0] is None
     assert _row(con, 3, date(2025, 3, 31))[1] is None
+
+
+def test_each_row_shows_the_company_type_and_industry(con):
+    con.execute(
+        "update clean.fundamentals set type = case cik when 3 then 'reit' else 'ordinary' end, "
+        "industry = case cik when 3 then 'Real Estate Investment Trusts' else 'Semiconductors & Related Devices' end"
+    )
+    features.build(con)
+    assert con.execute("select distinct cik, type, industry from features.ratios order by cik").fetchall() == [
+        (1, "ordinary", "Semiconductors & Related Devices"),
+        (2, "ordinary", "Semiconductors & Related Devices"),
+        (3, "reit", "Real Estate Investment Trusts"),
+    ]

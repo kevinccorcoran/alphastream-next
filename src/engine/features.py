@@ -1,6 +1,7 @@
 """The features layer: what could be known about a company at each moment, built from the clean layer.
 
 features.ratios has the same rows as clean.fundamentals: one per company, per quarter, per version.
+Name, ticker, type and industry are today's, as in clean.fundamentals, for finding and grouping companies.
 Each ratio uses only numbers public by that row's public_at: the quarter's own version, and for the
 quarters before it, the latest version public by then. The ratios known on a date are each company's
 latest row public on or before it.
@@ -29,7 +30,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         create or replace temp table twelve_months as
         with q as (select *, dense_rank() over (partition by cik order by quarter_end) as seq from clean.fundamentals),
         v as (select *, seq - 1 as seq_1, seq - 2 as seq_2, seq - 3 as seq_3, seq - 4 as seq_4 from q)
-        select v.cik, v.name, v.ticker, v.quarter_end, v.fiscal_year, v.fiscal_quarter, v.version, v.public_at,
+        select v.cik, v.name, v.ticker, v.type, v.industry, v.quarter_end, v.fiscal_year, v.fiscal_quarter, v.version, v.public_at,
                {sums},
                v.revenue, case when {YEAR_AGO} then p4.revenue end as revenue_year_ago,
                case when {YEAR_AGO} then (v.equity + p4.equity) / 2 end as equity_average,
@@ -39,7 +40,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         {earlier}""")
     con.execute("""
         create or replace table features.ratios as
-        select cik, name, ticker, quarter_end, fiscal_year, fiscal_quarter, version, public_at,
+        select cik, name, ticker, type, industry, quarter_end, fiscal_year, fiscal_quarter, version, public_at,
                ttm_revenue, ttm_net_income,
                ttm_gross_profit / nullif(ttm_revenue, 0) as gross_margin,
                ttm_operating_income / nullif(ttm_revenue, 0) as operating_margin,

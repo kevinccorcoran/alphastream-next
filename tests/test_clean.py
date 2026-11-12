@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 import duckdb
 import pytest
 
-from engine import clean, sec
+from engine import clean, pool, sec
 
 FETCHED = datetime(2026, 11, 3, tzinfo=UTC)
 # A company with a calendar fiscal year: three quarterly reports, the annual report, then a corrected Q2.
@@ -139,6 +139,16 @@ def test_a_company_is_found_by_its_ticker(con):
     assert con.execute(
         "select distinct name, ticker, exchange, industry from clean.fundamentals where ticker = 'ACME'"
     ).fetchall() == [("Acme", "ACME", "NYSE", "Widgets")]
+
+
+def test_the_type_comes_from_the_pool_and_stays_empty_without_one(con):
+    assert con.execute("select distinct type from clean.fundamentals").fetchall() == [(None,)]
+    rows = con.execute("select count(*) from clean.fundamentals").fetchone()
+    con.execute(f"create table clean.pool ({pool.TABLE})")
+    con.execute("insert into clean.pool (cik, name, type, in_pool) values (1, 'Acme', 'reit', false)")
+    clean.build(con)
+    assert con.execute("select distinct type from clean.fundamentals").fetchall() == [("reit",)]
+    assert con.execute("select count(*) from clean.fundamentals").fetchone() == rows  # one row each, as before
 
 
 def test_earnings_per_share_comes_only_from_a_quarter_s_own_figure(con):

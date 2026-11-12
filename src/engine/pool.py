@@ -113,6 +113,15 @@ def save(con: duckdb.DuckDBPyConnection, decided: str, replace: bool = False) ->
     return {cik for (cik,) in con.execute(f"select cik from {decided} where in_pool").fetchall()}
 
 
+def exists(con: duckdb.DuckDBPyConnection) -> bool:
+    """Whether this warehouse holds a pool yet. A copy seeded before the pool existed has none."""
+    found = con.execute(
+        "select count(*) from information_schema.tables "
+        "where table_catalog = current_database() and table_schema = 'clean' and table_name = 'pool'"
+    ).fetchone()
+    return found[0] > 0
+
+
 def members(con: duckdb.DuckDBPyConnection) -> set[int]:
     """The companies in the pool."""
     try:

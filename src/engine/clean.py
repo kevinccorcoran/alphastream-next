@@ -12,6 +12,8 @@ version that was public on its decision date. Rules built in:
 
 import duckdb
 
+from . import pool
+
 
 def _gaap(*tags):
     return [f"us-gaap:{t}" for t in tags]
@@ -273,6 +275,7 @@ def _fundamentals(con) -> None:
         for c in CONCEPTS
     )
     columns = ",\n".join(f"{DERIVED.get(c, f'{c}.val')} as {c}" for c in CONCEPTS)
+    with_pool = pool.exists(con)
     con.execute(f"""
         create or replace table clean.fundamentals as
         with versions as (
@@ -280,8 +283,10 @@ def _fundamentals(con) -> None:
             from clean.quarter_values v
             join quarter_ends q on q.cik = v.cik and q.q_end = v.q_end
         )
-        -- ticker, exchange and industry are today's, for finding a company. A delisted one has no ticker
+        -- ticker, exchange, industry and type are today's, for finding a company. A delisted one has no ticker.
+        -- The type is the pool's (ordinary, reit, spac...), empty while the warehouse has no pool
         select v.cik, c.name, c.tickers[1] as ticker, c.exchanges[1] as exchange, c.sic_description as industry,
+               {"p.type" if with_pool else "null::varchar"} as type,
                v.q_end as quarter_end, q.fiscal_year, q.fiscal_quarter,
                row_number() over (partition by v.cik, v.q_end order by v.public_at)::integer as version,
                v.public_at,
@@ -290,6 +295,7 @@ def _fundamentals(con) -> None:
         from versions v
         join quarter_ends q on q.cik = v.cik and q.q_end = v.q_end
         left join raw.sec_companies c on c.cik = v.cik
+        {"left join clean.pool p on p.cik = v.cik" if with_pool else ""}
         {joins}""")
     con.execute("""
         create or replace view clean.fundamentals_latest as   -- for looking only. The model uses the version public on its date
