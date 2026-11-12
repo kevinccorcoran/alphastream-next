@@ -353,6 +353,13 @@ def _fundamentals(con) -> None:
         {joins}""")
     # one row per company, quarter and version: a build that would double one stops here
     con.execute("create unique index fundamentals_key on clean.fundamentals (cik, quarter_end, version)")
+    latest_views(con)
+    for table in ("reported", "quarter_values", "fundamentals"):
+        print(f"clean.{table}  {con.execute(f'select count(*) from clean.{table}').fetchone()[0]:,} rows", flush=True)
+
+
+def latest_views(con) -> None:
+    """Each quarter's newest version with its years back, then one view per statement on top. For looking only."""
     con.execute(f"""
         create or replace view clean.fundamentals_latest as   -- for looking only. The model uses the version public on its date
         with newest as (
@@ -368,5 +375,3 @@ def _fundamentals(con) -> None:
         con.execute(f"""
             create or replace view clean.{statement}_latest as   -- for looking only
             select {keys}, {", ".join(numbers)} from clean.fundamentals_latest""")
-    for table in ("reported", "quarter_values", "fundamentals"):
-        print(f"clean.{table}  {con.execute(f'select count(*) from clean.{table}').fetchone()[0]:,} rows", flush=True)

@@ -3,7 +3,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from engine import features
+from engine import clean, features
 
 COLUMNS = ["cik", "quarter_end", "version", "public_at", "revenue", "net_income", "equity", "total_assets"]
 # Five quarters, then Q4 2024's net income is restated after Q1 2025 went public
@@ -31,12 +31,12 @@ ROWS = [
 def con():
     con = duckdb.connect()
     con.execute("set timezone = 'UTC'")
-    con.execute("""create schema clean; create table clean.fundamentals (
-        cik integer, name varchar, ticker varchar, type varchar, industry varchar, quarter_end date, fiscal_year integer, fiscal_quarter varchar,
-        version integer, public_at timestamptz, revenue double, gross_profit double, operating_income double,
-        net_income double, free_cash_flow double, interest_expense double, equity double, total_assets double,
-        current_assets double, current_liabilities double, current_debt double, long_term_debt double)""")
+    numbers = ", ".join(f"{c} double" for c in [*clean.CONCEPTS, "free_cash_flow"])
+    con.execute(f"""create schema clean; create table clean.fundamentals (
+        cik integer, name varchar, ticker varchar, exchange varchar, industry varchar, type varchar, quarter_end date,
+        fiscal_year integer, fiscal_quarter varchar, version integer, public_at timestamptz, {numbers})""")
     con.executemany(f"insert into clean.fundamentals ({', '.join(COLUMNS)}) values (?, ?, ?, ?, ?, ?, ?, ?)", ROWS)
+    clean.latest_views(con)
     features.build(con)
     return con
 
@@ -107,3 +107,28 @@ def test_a_doubled_row_stops_the_build(con):
     )
     with pytest.raises(duckdb.ConstraintException):
         features.build(con)
+
+
+def test_a_complete_year_adds_up_its_quarters_and_takes_the_year_end_balance(con):
+    rows = con.execute(
+        "select cik, years_ago, complete, revenue, net_income, total_assets from features.fundamentals_yearly "
+        "order by cik, years_ago"
+    ).fetchall()
+    years = {(cik, y): rest for cik, y, *rest in rows}
+    assert years[(1, 0)] == [True, 420, 70, 1200]  # 100 + 100 + 100 + 120; Q4's restated 30 counts
+    assert years[(1, 1)] == [False, None, None, 1000]  # one quarter: no sums, the year end's balance
+    assert years[(2, 0)] == [False, None, None, 1000]  # a quarter missing: no sums rather than three quarters
+
+
+def test_each_yearly_statement_has_its_own_numbers(con):
+    def columns(view):
+        found = con.execute(
+            "select column_name from information_schema.columns where table_schema = 'features' and table_name = ?",
+            [view],
+        ).fetchall()
+        return {c for (c,) in found}
+
+    assert {"revenue", "net_income"} <= columns("income_statement_yearly")
+    assert "eps_diluted" not in columns("income_statement_yearly")  # does not add up across quarters
+    assert {"total_assets", "equity"} <= columns("balance_sheet_yearly")
+    assert {"operating_cash_flow", "free_cash_flow"} <= columns("cash_flow_yearly")
