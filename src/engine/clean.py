@@ -3,7 +3,8 @@
 Each version is what was known about that quarter at the moment it went public (public_at, the SEC's
 acceptance time). A later filing that changes any number adds a version, so the model can use the
 version that was public on its decision date. Rules built in:
-  - each number uses the highest priority name its filing reported (CONCEPTS)
+  - each number uses the highest priority name its filing reported (CONCEPTS). A name joined by +
+    is the sum of its parts, for a filing that reports every part
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before
   - per share figures and average share counts do not add up across quarters, so they come only
@@ -20,6 +21,7 @@ def _gaap(*tags):
 
 
 # concept: (flow over a period, average over a period, or stock at a date; unit; names in priority order).
+# A name joined by + is the sum of its parts, taken when a filing reports all of them.
 # The order is the statements' order, and the order of the columns in clean.fundamentals
 CONCEPTS = {
     # Income statement
@@ -32,6 +34,11 @@ CONCEPTS = {
             "RevenueFromContractWithCustomerIncludingAssessedTax",
             "SalesRevenueNet",
             "RevenuesNetOfInterestExpense",
+            # the names before 2018 for sales of goods and of services, added up when a filing has both and
+            # no total. Handy & Harman filed only sales of goods from 2010 to 2017
+            "SalesRevenueGoodsNet+SalesRevenueServicesNet",
+            "SalesRevenueGoodsNet",
+            "SalesRevenueServicesNet",
         ),
     ),
     "cost_of_revenue": (
@@ -231,15 +238,34 @@ def _reported(con) -> None:
     an average only when it spans one."""
     con.execute(f"""
         create or replace table clean.reported as
-        with picked as (
-            select f.cik, c.concept, c.kind, c.priority,
-                   case when c.kind <> 'stock' then f.period_start end as period_start,
-                   case when c.taxonomy = 'dei' then s.report_date else f.period_end end as period_end,
-                   f.val, f.accn, s.form, s.acceptance_datetime::timestamptz as public_at
+        with named as (   -- each number filed under one of a concept's names
+            select f.cik, c.concept, c.kind, c.priority, c.taxonomy, f.period_start, f.period_end, f.val, f.accn
             from raw.sec_facts f
             join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
-            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
-            where s.form in {FORMS} and (c.kind = 'stock' or f.period_start is not null)
+        ),
+        parts as (   -- each name joined by +, once per part
+            select concept, kind, priority, taxonomy, unit, tag as name, unnest(string_split(tag, '+')) as part
+            from clean.concepts
+            where tag like '%+%'
+        ),
+        summed as (   -- the parts added up, where a filing reports every one of them for the same period
+            select cik, concept, kind, priority, taxonomy, period_start, period_end, sum(val) as val, accn
+            from (select f.cik, p.concept, p.kind, p.priority, p.taxonomy, p.name, f.tag,
+                         f.period_start, f.period_end, f.accn, min(f.val) as val
+                  from raw.sec_facts f
+                  join parts p on p.taxonomy = f.taxonomy and p.part = f.tag and p.unit = f.unit
+                  group by all)
+            group by cik, concept, kind, priority, taxonomy, name, period_start, period_end, accn
+            having count(*) = len(string_split(name, '+'))
+        ),
+        picked as (
+            select n.cik, n.concept, n.kind, n.priority,
+                   case when n.kind <> 'stock' then n.period_start end as period_start,
+                   case when n.taxonomy = 'dei' then s.report_date else n.period_end end as period_end,
+                   n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at
+            from (select * from named union all select * from summed) n
+            join raw.sec_filings s on s.cik = n.cik and s.accession_number = n.accn
+            where s.form in {FORMS} and (n.kind = 'stock' or n.period_start is not null)
         ),
         best as (
             select * exclude (priority),

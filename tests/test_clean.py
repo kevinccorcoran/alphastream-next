@@ -77,6 +77,11 @@ def con(tmp_path):
             },
         },
     }
+    return _warehouse(tmp_path, facts)
+
+
+def _warehouse(tmp_path, facts):
+    """A warehouse holding one company: these facts, filed as FILINGS, run through the clean layer."""
     recent = {
         "accessionNumber": [f[0] for f in FILINGS],
         "form": [f[1] for f in FILINGS],
@@ -127,6 +132,21 @@ def test_a_correction_is_a_new_version_public_when_it_was_filed(con):
         if row[0] == date(2024, 6, 30)
     ]
     assert [tuple(r[1:]) for r in q2] == [(1, 110, 15, "2024-08-01"), (2, 105, 15, "2025-03-01")]
+
+
+def test_revenue_filed_as_sales_of_goods_or_services_still_counts(tmp_path):
+    # no total line: sales of goods alone in Q1, goods and services in Q2, which add up
+    goods = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 110)]
+    services = [("A2", "2024-04-01", "2024-06-30", 15)]
+    facts = {
+        "SalesRevenueGoodsNet": {"units": {"USD": _entries(goods)}},
+        "SalesRevenueServicesNet": {"units": {"USD": _entries(services)}},
+    }
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": facts}})
+    assert [(q, revenue) for q, _, revenue in _quarters(con, "revenue")] == [
+        (date(2024, 3, 31), 100),
+        (date(2024, 6, 30), 125),
+    ]
 
 
 def test_balance_sheet_and_the_cover_page_share_count_land_on_their_quarter(con):
