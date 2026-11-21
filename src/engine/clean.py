@@ -5,6 +5,8 @@ acceptance time). A later filing that changes any number adds a version, so the 
 version that was public on its decision date. Rules built in:
   - each number uses the highest priority name its filing reported (CONCEPTS). A name joined by +
     is the sum of its parts, for a filing that reports every part
+  - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
+    it agrees with the total that company filed beside it, or when it never filed the two together
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before
   - per share figures and average share counts do not add up across quarters, so they come only
@@ -34,11 +36,6 @@ CONCEPTS = {
             "RevenueFromContractWithCustomerIncludingAssessedTax",
             "SalesRevenueNet",
             "RevenuesNetOfInterestExpense",
-            # the names before 2018 for sales of goods and of services, added up when a filing has both and
-            # no total. Handy & Harman filed only sales of goods from 2010 to 2017
-            "SalesRevenueGoodsNet+SalesRevenueServicesNet",
-            "SalesRevenueGoodsNet",
-            "SalesRevenueServicesNet",
         ),
     ),
     "cost_of_revenue": (
@@ -154,8 +151,36 @@ CONCEPTS = {
     # the cover page count is dated after the quarter, so it is filed under the quarter its filing reports
     "shares": ("stock", "shares", _gaap("CommonStockSharesOutstanding") + ["dei:EntityCommonStockSharesOutstanding"]),
 }
+# Stand-ins: names that hold the number for some companies and only part of it for others. Each was tested against
+# the totals companies filed beside it (2026-11-21), and only names that mostly agreed are here. They rank after the
+# concept's own names, except that a sum ranks above any of its parts.
+STAND_INS = {
+    # the names before 2018 for sales of goods and of services. Handy & Harman filed only sales of goods, 2010 to 2017
+    "revenue": _gaap("SalesRevenueGoodsNet+SalesRevenueServicesNet", "SalesRevenueGoodsNet", "SalesRevenueServicesNet"),
+    "cost_of_revenue": _gaap("CostOfGoodsSold+CostOfServices"),
+    "research_and_development": _gaap("ResearchAndDevelopmentExpenseSoftwareExcludingAcquiredInProcessCost"),
+    # many companies file selling and admin costs as two lines with no total
+    "selling_general_admin": _gaap(
+        "SellingAndMarketingExpense+GeneralAndAdministrativeExpense", "SellingExpense+GeneralAndAdministrativeExpense"
+    ),
+    "income_tax": _gaap("IncomeTaxExpenseBenefitContinuingOperations"),
+    "receivables": _gaap("AccountsReceivableNet"),
+    # the name since 2019 when the equipment line includes finance leases
+    "property_plant_equipment": _gaap(
+        "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization"
+    ),
+    "intangibles": _gaap("OtherIntangibleAssetsNet"),
+}
+# A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
+# filings where that company filed both
+STAND_IN_TOLERANCE = 0.01
+STAND_IN_AGREEMENT = 0.9
 # Worked out when a filing leaves them out
-DERIVED = {"gross_profit": "coalesce(gross_profit.val, revenue.val - cost_of_revenue.val)"}
+GROSS_PROFIT = "coalesce(gross_profit.val, revenue.val - cost_of_revenue.val)"
+DERIVED = {
+    "gross_profit": GROSS_PROFIT,
+    "operating_expenses": f"coalesce(operating_expenses.val, {GROSS_PROFIT} - operating_income.val)",
+}
 # Years back from each company's newest quarter, for the latest views: 0 for the twelve months to it, 1 for the twelve
 # months before, and so on. Counted by dates, give or take six weeks, so a missing quarter never shifts the older years.
 # A delisted company counts back from its last quarter
@@ -214,18 +239,29 @@ FORMS = "('10-K', '10-Q', '10-K/A', '10-Q/A')"
 QUARTER_DAYS = 91.31
 
 
+def names(concept: str) -> list[tuple[str, bool]]:
+    """A concept's names in priority order, each with whether it is a stand-in."""
+    ordered = [(name, False) for name in CONCEPTS[concept][2]]
+    for stand_in in STAND_INS.get(concept, []):
+        taxonomy, tags = stand_in.split(":")
+        parts = {f"{taxonomy}:{tag}" for tag in tags.split("+")}
+        at = next((i for i, (name, _) in enumerate(ordered) if name in parts), len(ordered))
+        ordered.insert(at, (stand_in, True))
+    return ordered
+
+
 def build(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("create schema if not exists clean")
     con.execute(
         "create or replace table clean.concepts (concept varchar, kind varchar, unit varchar, "
-        "taxonomy varchar, tag varchar, priority integer)"
+        "taxonomy varchar, tag varchar, priority integer, stand_in boolean)"
     )
     con.executemany(
-        "insert into clean.concepts values (?, ?, ?, ?, ?, ?)",
+        "insert into clean.concepts values (?, ?, ?, ?, ?, ?, ?)",
         [
-            (concept, kind, unit, *name.split(":"), priority)
-            for concept, (kind, unit, names) in CONCEPTS.items()
-            for priority, name in enumerate(names)
+            (concept, kind, unit, *name.split(":"), priority, stand_in)
+            for concept, (kind, unit, _) in CONCEPTS.items()
+            for priority, (name, stand_in) in enumerate(names(concept))
         ],
     )
     _reported(con)
@@ -239,31 +275,55 @@ def _reported(con) -> None:
     con.execute(f"""
         create or replace table clean.reported as
         with named as (   -- each number filed under one of a concept's names
-            select f.cik, c.concept, c.kind, c.priority, c.taxonomy, f.period_start, f.period_end, f.val, f.accn
+            select f.cik, c.concept, c.kind, c.priority, c.stand_in, c.tag as name, c.taxonomy,
+                   f.period_start, f.period_end, f.val, f.accn
             from raw.sec_facts f
             join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
         ),
         parts as (   -- each name joined by +, once per part
-            select concept, kind, priority, taxonomy, unit, tag as name, unnest(string_split(tag, '+')) as part
+            select concept, kind, priority, stand_in, taxonomy, unit, tag as name,
+                   unnest(string_split(tag, '+')) as part
             from clean.concepts
             where tag like '%+%'
         ),
         summed as (   -- the parts added up, where a filing reports every one of them for the same period
-            select cik, concept, kind, priority, taxonomy, period_start, period_end, sum(val) as val, accn
-            from (select f.cik, p.concept, p.kind, p.priority, p.taxonomy, p.name, f.tag,
+            select cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, sum(val) as val, accn
+            from (select f.cik, p.concept, p.kind, p.priority, p.stand_in, p.taxonomy, p.name, f.tag,
                          f.period_start, f.period_end, f.accn, min(f.val) as val
                   from raw.sec_facts f
                   join parts p on p.taxonomy = f.taxonomy and p.part = f.tag and p.unit = f.unit
                   group by all)
-            group by cik, concept, kind, priority, taxonomy, name, period_start, period_end, accn
+            group by cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, accn
             having count(*) = len(string_split(name, '+'))
+        ),
+        candidates as (select * from named union all by name select * from summed),
+        beside as (   -- each stand-in next to the total its filing gives under the concept's own names ranked above it
+            select s.cik, s.concept, s.name, s.val, first(m.val order by m.priority, m.val) as total
+            from candidates s
+            join candidates m on m.cik = s.cik and m.concept = s.concept and m.accn = s.accn
+                             and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
+                             and not m.stand_in and m.priority < s.priority
+            where s.stand_in
+            group by s.cik, s.concept, s.name, s.accn, s.period_start, s.period_end, s.val
+        ),
+        trust as (   -- how often each company's stand-in agreed with the total it filed beside it
+            select cik, concept, name, count(*) as beside,
+                   count(*) filter (where abs(val - total) <= {STAND_IN_TOLERANCE} * abs(total)) as agreed
+            from beside
+            group by all
+        ),
+        kept as (   -- a stand-in that disagrees with a company's own total is never used for that company
+            select c.*
+            from candidates c
+            left join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
+            where not c.stand_in or t.beside is null or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
         ),
         picked as (
             select n.cik, n.concept, n.kind, n.priority,
                    case when n.kind <> 'stock' then n.period_start end as period_start,
                    case when n.taxonomy = 'dei' then s.report_date else n.period_end end as period_end,
                    n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at
-            from (select * from named union all select * from summed) n
+            from kept n
             join raw.sec_filings s on s.cik = n.cik and s.accession_number = n.accn
             where s.form in {FORMS} and (n.kind = 'stock' or n.period_start is not null)
         ),
