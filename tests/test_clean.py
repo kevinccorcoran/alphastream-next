@@ -151,6 +151,14 @@ def test_the_type_comes_from_the_pool_and_stays_empty_without_one(con):
     assert con.execute("select count(*) from clean.fundamentals").fetchone() == rows  # one row each, as before
 
 
+def test_a_company_quarter_and_version_is_one_row(con):
+    with pytest.raises(duckdb.ConstraintException):
+        con.execute(
+            "insert into clean.fundamentals (cik, quarter_end, version) "
+            "select cik, quarter_end, version from clean.fundamentals limit 1"
+        )
+
+
 def test_earnings_per_share_comes_only_from_a_quarter_s_own_figure(con):
     rows = {q: rest for q, v, *rest in _quarters(con, "fiscal_quarter, eps_basic") if v == 1}
     assert [rows[q] for q in sorted(rows)] == [["Q1", 1.0], ["Q2", 1.1], ["Q3", None], ["Q4", None]]
