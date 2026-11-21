@@ -159,6 +159,17 @@ def test_a_company_quarter_and_version_is_one_row(con):
         )
 
 
+def test_each_statement_has_a_view_and_every_number_is_in_one(con):
+    numbers = [n for statement in clean.STATEMENTS.values() for n in statement]
+    assert sorted(numbers) == sorted([*clean.CONCEPTS, "free_cash_flow"])  # each exactly once
+    q1 = "where quarter_end = '2024-03-31'"
+    assert con.execute(f"select revenue from clean.income_statement_latest {q1}").fetchone() == (100,)
+    assert con.execute(f"select total_assets from clean.balance_sheet_latest {q1}").fetchone() == (1000,)
+    assert con.execute(f"select operating_cash_flow from clean.cash_flow_latest {q1}").fetchone() == (10,)
+    for view in ("fundamentals_latest", "income_statement_latest", "balance_sheet_latest", "cash_flow_latest"):
+        assert con.execute(f"select distinct years_ago from clean.{view}").fetchall() == [(0,)], view  # one year so far
+
+
 def test_earnings_per_share_comes_only_from_a_quarter_s_own_figure(con):
     rows = {q: rest for q, v, *rest in _quarters(con, "fiscal_quarter, eps_basic") if v == 1}
     assert [rows[q] for q in sorted(rows)] == [["Q1", 1.0], ["Q2", 1.1], ["Q3", None], ["Q4", None]]
