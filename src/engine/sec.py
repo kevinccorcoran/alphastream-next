@@ -121,6 +121,8 @@ TABLES = {
                       acceptance_datetime varchar, act varchar, form varchar, file_number varchar,
                       film_number varchar, items varchar, size bigint, is_xbrl boolean, is_inline_xbrl boolean,
                       primary_document varchar, primary_doc_description varchar, fetched_at timestamptz""",
+    "sec_tickers": "cik integer, name varchar, ticker varchar, exchange varchar, fetched_at timestamptz",
+    "sec_daily": "day date, companies integer, fetched_at timestamptz",
 }
 SELECT = {  # from a batch of rows to each table's columns
     "sec_facts": """select cik, taxonomy, tag, unit, period_start::date, period_end::date, val, accn, fy, fp, form,
@@ -321,7 +323,7 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
     or a SPAC that merged, joins with its whole history. Then every listing follows today's list, in the pool
     or not."""
     _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
-    con.execute("create table if not exists raw.sec_daily (day date, companies integer, fetched_at timestamptz)")
+    con.execute(f"create table if not exists raw.sec_daily ({TABLES['sec_daily']})")
     tickers = pull_tickers()  # first, so today's copy is on disk even when something below stops the run
     in_pool = targets.tickers() == targets.POOL
     if in_pool:
@@ -455,7 +457,7 @@ def pull_day(day: date, only: set | None = None) -> Path:
 def load_day(con: duckdb.DuckDBPyConnection, folder: Path, day: date, only: set | None = None) -> None:
     """Add the day's new numbers and filings, and replace the record of each company that filed, or only of
     the companies listed. Running a day twice adds nothing twice."""
-    con.execute("create table if not exists raw.sec_daily (day date, companies integer, fetched_at timestamptz)")
+    con.execute(f"create table if not exists raw.sec_daily ({TABLES['sec_daily']})")
     fetched = {}
     for line in (folder / "notes.jsonl").read_text().splitlines():
         note = json.loads(line)
@@ -531,8 +533,7 @@ def pull_tickers() -> Path:
 def load_tickers(con: duckdb.DuckDBPyConnection, path: Path, only: set | None = None) -> None:
     """Add one dated copy of the ticker list. Each row says which company held which ticker on that date.
     Dev keeps only its own companies' rows. The file itself stays whole, as received."""
-    con.execute("""create table if not exists raw.sec_tickers (
-        cik integer, name varchar, ticker varchar, exchange varchar, fetched_at timestamptz)""")
+    con.execute(f"create table if not exists raw.sec_tickers ({TABLES['sec_tickers']})")
     at = next(
         json.loads(line)["fetched_at"]
         for line in (path.parent / "notes.jsonl").read_text().splitlines()

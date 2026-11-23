@@ -27,6 +27,9 @@ Ask Kevin before building on any of them. Do not guess.
 - Each job that writes ends by swapping a fresh copy into `$DATA_DIR/warehouse.duckdb`. Everything else opens that copy read only.
 - Raw pulls stay exactly as received under `$DATA_DIR/raw/<source>/`, one folder per pull. Each file sits beside a note of its URL, arrival time and checksum.
 - The warehouse has one schema per layer. `raw` holds each source's data as received. Then come `clean`, `features`, `predictions` and `backtest`.
+  `main` holds the warehouse's map of itself (`src/engine/catalog.py`): what each table and view is built from, each table's key and the columns that point at another table. What each one holds is saved as its own comment.
+  Every job saves the map and counts the rows that repeat each key, so each copy carries a checked map. The dashboard's Map tab draws it.
+  A new table or view needs its entries there, and the tests say so. One without them is flagged on the Map tab. A map that cannot be saved never fails its job.
 - This one repo holds loading, features, the model, checks and reports.
 - Dagster runs the pipeline, chosen 2026-11-03 instead of Airflow. `src/engine/pipeline.py` makes each layer an asset built by one engine job.
   `docker compose up -d` starts it in two containers from one image: the daemon keeps the schedule and the catch-up and runs the jobs; the webserver shows them at http://localhost:3000 and never opens the warehouse.
