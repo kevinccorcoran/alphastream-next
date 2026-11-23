@@ -37,6 +37,8 @@ COMPANIES = {
         [("8-A12B", "2010-05-01"), ("25-NSE", "2020-06-01"), ("10-K", "2026-02-01")],
         [("DEM", "OTC")],
     ),
+    15: ("Ares Acquisition Corp", "7372", "operating", [("10-K", "2026-02-01")], [("AAC", "NYSE")]),
+    16: ("Mapleby Holdings Merger Corp", "2011", "operating", [("10-K", "2018-02-01"), ("25-NSE", "2018-01-20")], []),
     14: (
         "Old giant",
         "7372",
@@ -83,6 +85,8 @@ def test_each_company_gets_one_type(decided):
         12: "ordinary",
         13: "ordinary",
         14: "ordinary",
+        15: "spac",  # by its name: it lists a software industry code
+        16: "ordinary",  # a real company, though its name says merger
     }
 
 
@@ -105,6 +109,8 @@ def test_only_ordinary_companies_that_trade_or_traded_on_nasdaq_or_nyse_are_in(d
         12: (False, "trades on another exchange"),
         13: (True, "delisted, once on an exchange"),
         14: (True, "trades on Nasdaq or NYSE"),
+        15: (False, "a SPAC"),
+        16: (True, "delisted, once on an exchange"),
     }
     dates = {cik: (start, end) for cik, _, _, start, end in rows}
     assert dates[1] == (date(2015, 3, 1), None)
@@ -235,10 +241,19 @@ def test_a_new_listing_joins_with_its_history_and_others_stay_out(prod, tmp_path
                 (day / kind).mkdir(parents=True, exist_ok=True)
                 (day / kind / f"CIK{cik:010d}.json.gz").write_bytes(gzip.compress(json.dumps(doc).encode()))
                 notes.append({"file": f"{kind}/CIK{cik:010d}.json.gz", "fetched_at": "2026-11-03T06:00:00+00:00"})
+        listed[21] = COMPANIES[21] = (
+            "No numbers yet",
+            "7372",
+            "operating",
+            [("8-A12B", "2026-06-01")],
+            [("NNY", "NYSE")],
+        )
+        (day / "submissions" / f"CIK{21:010d}.json.gz").write_bytes(gzip.compress(json.dumps(_submission(21)).encode()))
+        notes.append({"file": f"submissions/CIK{21:010d}.json.gz", "fetched_at": "2026-11-03T06:00:00+00:00"})
         (day / "notes.jsonl").write_text("".join(json.dumps(n) + "\n" for n in notes))
         sec._today_tickers(prod, _ticker_list(tmp_path / "tickers", companies=listed))
         joined = sec._admit(prod, day, {1})
-        assert joined == {20}
+        assert joined == {20}  # 21 reports no numbers, so like the history load it is not decided
         sec.load_day(prod, day, date(2026, 11, 2), {1} | joined)
         assert {cik for (cik,) in prod.execute("select distinct cik from raw.sec_facts").fetchall()} == {1, 20}
         assert prod.execute("select cik, in_pool, reason from clean.pool order by cik").fetchall() == [
@@ -248,6 +263,7 @@ def test_a_new_listing_joins_with_its_history_and_others_stay_out(prod, tmp_path
         ]
     finally:
         COMPANIES.pop(20)
+        COMPANIES.pop(21, None)
 
 
 def test_a_member_that_leaves_the_exchange_stays_until_the_last_day_it_was_seen(decided):
