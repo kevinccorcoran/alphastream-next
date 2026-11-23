@@ -3,7 +3,7 @@
 import shutil
 from datetime import UTC, datetime
 
-from engine import backup, catalog, clean, config, features, pool, sec, seed
+from engine import backup, catalog, clean, config, features, pool, report, sec, seed
 
 
 def run(job, compact: bool = False) -> None:
@@ -90,13 +90,25 @@ def sec_fetch_daily() -> None:
 
 
 def clean_build() -> None:
-    """Rebuild the clean layer from the raw SEC tables: each company's quarters, every version as it went public."""
-    run(clean.build)
+    """Rebuild the clean layer from the raw SEC tables: each company's quarters, every version as it went public.
+    Then the report views that show it."""
+
+    def job(con):
+        clean.build(con)
+        report.build(con)
+
+    run(job)
 
 
 def features_build() -> None:
-    """Rebuild the features layer from the clean one: ratios as they could be known at each moment."""
-    run(features.build)
+    """Rebuild the features layer from the clean one: ratios as they could be known at each moment.
+    Then the report views that show it."""
+
+    def job(con):
+        features.build(con)
+        report.build(con)
+
+    run(job)
 
 
 def compact() -> None:

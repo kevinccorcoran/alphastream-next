@@ -11,15 +11,6 @@ Ratios that need a share price wait for a price source."""
 
 import duckdb
 
-from .clean import CONCEPTS, STATEMENTS, YEARS_AGO
-
-# Yearly figures, for looking: each company's years back from its newest quarter, from the newest versions.
-# A year is complete when it has four quarters spanning a year. A flow adds up the four, and stays empty unless all
-# four have it. A balance sheet number is the year end's. Earnings per share and average share counts stay out: they
-# do not add up across quarters, and the quarter that ends a fiscal year has none of its own
-FLOWS = [c for c, (kind, _, _) in CONCEPTS.items() if kind == "flow"] + ["free_cash_flow"]
-STOCKS = [c for c, (kind, _, _) in CONCEPTS.items() if kind == "stock"]
-FULL_YEAR = "count(*) = 4 and date_diff('day', min(quarter_end), max(quarter_end)) between 250 and 290"
 TWELVE_MONTHS = ["revenue", "gross_profit", "operating_income", "net_income", "free_cash_flow", "interest_expense"]
 FOUR_QUARTERS = "date_diff('day', p3.quarter_end, v.quarter_end) between 250 and 290"  # the last four span a year
 YEAR_AGO = "date_diff('day', p4.quarter_end, v.quarter_end) between 340 and 390"  # the quarter a year back
@@ -66,41 +57,4 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         from twelve_months""")
     # one row per company, quarter and version: a build that would double one stops here
     con.execute("create unique index ratios_key on features.ratios (cik, quarter_end, version)")
-    con.execute(f"""
-        create or replace view features.ratios_latest as   -- for looking only. The model uses the row public on its date
-        with newest as (
-            select * from features.ratios
-            qualify version = max(version) over (partition by cik, quarter_end)
-        )
-        select cik, name, ticker, type, industry, {YEARS_AGO} as years_ago,
-               * exclude (cik, name, ticker, type, industry)
-        from newest""")
-    _yearly(con)
     print(f"features.ratios  {con.execute('select count(*) from features.ratios').fetchone()[0]:,} rows", flush=True)
-
-
-def _yearly(con: duckdb.DuckDBPyConnection) -> None:
-    """One row per company and year back, then one view per statement on top. For looking only."""
-    flows = ",\n".join(f"case when {FULL_YEAR} and count({c}) = 4 then sum({c}) end as {c}" for c in FLOWS)
-    stocks = ",\n".join(f"max({c}) filter (where is_year_end) as {c}" for c in STOCKS)
-    con.execute(f"""
-        create or replace view features.fundamentals_yearly as   -- for looking only, like the latest views
-        with q as (
-            select *, quarter_end = max(quarter_end) over (partition by cik, years_ago) as is_year_end
-            from clean.fundamentals_latest
-        )
-        select cik, any_value(name) as name, any_value(ticker) as ticker, any_value(type) as type,
-               any_value(industry) as industry, years_ago, max(quarter_end) as year_end,
-               max(fiscal_year) filter (where is_year_end) as fiscal_year,
-               max(fiscal_quarter) filter (where is_year_end) as fiscal_quarter,
-               count(*) as quarters, {FULL_YEAR} as complete,
-               {flows},
-               {stocks}
-        from q
-        group by cik, years_ago""")
-    keys = "cik, name, ticker, type, industry, years_ago, year_end, fiscal_year, fiscal_quarter, complete"
-    for statement, numbers in STATEMENTS.items():
-        kept = [n for n in numbers if n in FLOWS or n in STOCKS]
-        con.execute(f"""
-            create or replace view features.{statement}_yearly as   -- for looking only
-            select {keys}, {", ".join(kept)} from features.fundamentals_yearly""")

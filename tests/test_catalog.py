@@ -3,7 +3,7 @@ import re
 import duckdb
 import pytest
 
-from engine import catalog, clean, config, features, jobs, pool, sec
+from engine import catalog, clean, config, features, jobs, pool, report, sec
 
 # the statements that make or fill a table or view: its name, then what it is made from
 MAKES = re.compile(
@@ -88,6 +88,7 @@ def test_the_pool_is_decided_from_what_the_map_says(con):
 def test_every_table_and_view_has_its_entries_and_none_is_left_over(con):
     clean.build(con)
     features.build(con)
+    report.build(con)
     tables, views = _held(con)
     assert set(catalog.BUILT_FROM) == tables  # a new table needs its sources written down, an empty list if none
     assert set(catalog.ABOUT) == tables | views  # and everything says what it holds
@@ -98,6 +99,7 @@ def test_every_table_and_view_has_its_entries_and_none_is_left_over(con):
 def test_the_map_is_saved_into_the_warehouse(con):
     clean.build(con)
     features.build(con)
+    report.build(con)
     catalog.save(con)
     keys = {name: (key, n) for name, key, n in con.execute("select * from main.keys").fetchall()}
     assert keys == {name: (key, 0) for name, key in catalog.KEYS.items()}  # every key is there, and holds
@@ -108,8 +110,9 @@ def test_the_map_is_saved_into_the_warehouse(con):
     assert lineage["features.ratios"] == ["clean.fundamentals"]
     assert lineage["raw.sec_facts"] == [None]  # on the map, and nothing in the warehouse feeds it
     # a view's sources come from its own SQL
-    assert lineage["clean.income_statement_latest"] == ["clean.fundamentals_latest"]
-    assert lineage["features.fundamentals_yearly"] == ["clean.fundamentals_latest"]
+    assert lineage["report.income_statement_latest"] == ["report.fundamentals_latest"]
+    assert lineage["report.fundamentals_trailing_years"] == ["report.fundamentals_latest"]
+    assert lineage["report.ratios_latest"] == ["features.ratios"]
     tables, views = _held(con)
     assert set(lineage) == tables | views
     # each description is the table's or view's own comment, so every tool that opens the copy shows it
