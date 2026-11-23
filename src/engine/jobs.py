@@ -11,7 +11,10 @@ def run(job, compact: bool = False) -> None:
     After a reload, compact first, so the space it freed goes back to the disk."""
     with config.connect() as con:
         job(con)
-        catalog.save(con)
+        try:
+            catalog.save(con)
+        except Exception as e:  # the map is for looking: the job's own work is done and must reach the copy
+            print(f"map: not saved. {type(e).__name__}: {e}", flush=True)
         con.execute("checkpoint")
     if compact:
         config.compact()

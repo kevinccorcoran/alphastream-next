@@ -3,7 +3,7 @@ import re
 import duckdb
 import pytest
 
-from engine import catalog, clean, features, pool, sec
+from engine import catalog, clean, config, features, jobs, pool, sec
 
 # the statements that make or fill a table or view: its name, then what it is made from
 MAKES = re.compile(
@@ -58,15 +58,24 @@ def _read_by(con, build) -> dict[str, set[str]]:
     return made
 
 
+def _held(con) -> tuple[set[str], set[str]]:
+    """The tables and the views the warehouse holds, outside the map's own schema."""
+    tables = con.execute(
+        "select schema_name || '.' || table_name from duckdb_tables() where schema_name <> 'main'"
+    ).fetchall()
+    views = con.execute(
+        "select schema_name || '.' || view_name from duckdb_views() where not internal and schema_name <> 'main'"
+    ).fetchall()
+    return {n for (n,) in tables}, {n for (n,) in views}
+
+
 def test_each_table_is_built_from_what_the_map_says(con):
     made = _read_by(con, lambda: (clean.build(con), features.build(con)))
-    views = {
-        f"{s}.{v}"
-        for s, v in con.execute("select schema_name, view_name from duckdb_views() where not internal").fetchall()
-    }
+    _, views = _held(con)
     tables = {name: read for name, read in made.items() if name not in views}
-    assert tables == {name: set(catalog.BUILT_FROM.get(name, [])) for name in tables}
-    assert set(tables) == set(catalog.BUILT_FROM) - {"clean.pool"} | {"clean.concepts"}  # the pool is made elsewhere
+    assert tables == {name: set(catalog.BUILT_FROM[name]) for name in tables}
+    # every table the builds make, and no other: the raw tables and the pool are made elsewhere
+    assert set(tables) == {n for n in catalog.BUILT_FROM if not n.startswith("raw.")} - {"clean.pool"}
 
 
 def test_the_pool_is_decided_from_what_the_map_says(con):
@@ -76,19 +85,46 @@ def test_the_pool_is_decided_from_what_the_map_says(con):
     assert made["clean.pool"] == set(catalog.BUILT_FROM["clean.pool"])
 
 
-def test_the_map_names_only_what_the_warehouse_holds(con):
+def test_every_table_and_view_has_its_entries_and_none_is_left_over(con):
+    clean.build(con)
+    features.build(con)
+    tables, views = _held(con)
+    assert set(catalog.BUILT_FROM) == tables  # a new table needs its sources written down, an empty list if none
+    assert set(catalog.ABOUT) == tables | views  # and everything says what it holds
+    assert set(catalog.LAYERS) == {name.split(".")[0] for name in tables | views}
+    assert set(catalog.KEYS) <= tables and {link[0] for link in catalog.LINKS} <= tables
+
+
+def test_the_map_is_saved_into_the_warehouse(con):
     clean.build(con)
     features.build(con)
     catalog.save(con)
-    keys = dict(con.execute("select name, columns from main.keys").fetchall())
-    assert keys == catalog.KEYS  # every key's columns are there
+    keys = {name: (key, n) for name, key, n in con.execute("select * from main.keys").fetchall()}
+    assert keys == {name: (key, 0) for name, key in catalog.KEYS.items()}  # every key is there, and holds
     links = con.execute("select name, columns, refers_to, refers_columns from main.links").fetchall()
     assert links == [tuple(link) for link in catalog.LINKS]
+    assert dict(con.execute("select * from main.layers").fetchall()) == catalog.LAYERS
     lineage = dict(con.execute("select name, list(source order by source) from main.lineage group by name").fetchall())
     assert lineage["features.ratios"] == ["clean.fundamentals"]
+    assert lineage["raw.sec_facts"] == [None]  # on the map, and nothing in the warehouse feeds it
     # a view's sources come from its own SQL
     assert lineage["clean.income_statement_latest"] == ["clean.fundamentals_latest"]
     assert lineage["features.fundamentals_yearly"] == ["clean.fundamentals_latest"]
+    tables, views = _held(con)
+    assert set(lineage) == tables | views
+    # each description is the table's or view's own comment, so every tool that opens the copy shows it
+    said = dict(con.execute("select schema_name || '.' || table_name, comment from duckdb_tables()").fetchall())
+    said |= dict(con.execute("select schema_name || '.' || view_name, comment from duckdb_views()").fetchall())
+    assert {name: said[name] for name in catalog.ABOUT} == catalog.ABOUT
+
+
+def test_every_save_counts_the_rows_that_repeat_each_key(con):
+    con.execute("insert into raw.sec_daily values ('2026-11-02', 5, now()), ('2026-11-03', 7, now())")
+    catalog.save(con)
+    assert con.execute("select repeated from main.keys where name = 'raw.sec_daily'").fetchone() == (0,)
+    con.execute("insert into raw.sec_daily values ('2026-11-03', 7, now()), ('2026-11-03', 7, now())")
+    catalog.save(con)
+    assert con.execute("select repeated from main.keys where name = 'raw.sec_daily'").fetchone() == (2,)
 
 
 def test_a_table_not_built_yet_is_left_off_the_map(con):
@@ -99,6 +135,36 @@ def test_a_table_not_built_yet_is_left_off_the_map(con):
     assert "clean.pool" not in names and "features.ratios" not in names
     assert "clean.fundamentals" in names
     assert not con.execute("select * from main.links where 'clean.pool' in (name, refers_to)").fetchall()
+
+
+def test_a_table_with_no_entry_gets_no_row_so_the_map_tab_can_flag_it(con, capsys):
+    con.execute("create table clean.surprise as select 1 as cik")
+    catalog.save(con)
+    assert not con.execute("select * from main.lineage where name = 'clean.surprise'").fetchall()
+    assert "no entry for clean.surprise" in capsys.readouterr().out
+
+
+def test_a_job_still_ends_with_its_copy_when_the_map_cannot_be_saved(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("LIVE_DIR", str(tmp_path / "live"))
+
+    def broken(con):
+        raise ValueError("a view the parser cannot read")
+
+    monkeypatch.setattr(catalog, "save", broken)
+    jobs.run(lambda con: con.execute("create table t as select 42 as x"))
+    with config.connect_copy() as con:
+        assert con.execute("select x from t").fetchone() == (42,)
+    assert "map: not saved" in capsys.readouterr().out
+
+
+def test_a_save_that_fails_halfway_leaves_the_old_map(con, monkeypatch):
+    catalog.save(con)
+    before = con.execute("select count(*) from main.keys").fetchone()
+    monkeypatch.setitem(catalog.TABLES, "links", "not a column list (")
+    with pytest.raises(duckdb.Error):
+        catalog.save(con)
+    assert con.execute("select count(*) from main.keys").fetchone() == before
 
 
 def test_a_query_s_own_steps_are_not_sources():
