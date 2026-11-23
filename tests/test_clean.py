@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 import duckdb
 import pytest
 
-from engine import clean, pool, sec
+from engine import clean, pool, report, sec
 
 FETCHED = datetime(2026, 11, 3, tzinfo=UTC)
 # A company with a calendar fiscal year: three quarterly reports, the annual report, then a corrected Q2.
@@ -203,7 +203,6 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
 def test_balance_sheet_and_the_cover_page_share_count_land_on_their_quarter(con):
     q1 = _quarters(con, "total_assets, shares, strftime(public_at, '%Y-%m-%d %H:%M')")[0]
     assert q1 == (date(2024, 3, 31), 1, 1000, 50, "2024-05-01 20:00")
-    assert con.execute("select count(*) from clean.fundamentals_latest").fetchone() == (4,)
 
 
 def test_a_company_is_found_by_its_ticker(con):
@@ -230,15 +229,18 @@ def test_a_company_quarter_and_version_is_one_row(con):
         )
 
 
-def test_each_statement_has_a_view_and_every_number_is_in_one(con):
-    numbers = [n for statement in clean.STATEMENTS.values() for n in statement]
+def test_each_statement_has_a_report_view_and_every_number_is_in_one(con):
+    numbers = [n for statement in report.STATEMENTS.values() for n in statement]
     assert sorted(numbers) == sorted([*clean.CONCEPTS, "free_cash_flow"])  # each exactly once
+    report.build(con)
+    assert con.execute("select count(*) from report.fundamentals_latest").fetchone() == (4,)  # each quarter's newest
     q1 = "where quarter_end = '2024-03-31'"
-    assert con.execute(f"select revenue from clean.income_statement_latest {q1}").fetchone() == (100,)
-    assert con.execute(f"select total_assets from clean.balance_sheet_latest {q1}").fetchone() == (1000,)
-    assert con.execute(f"select operating_cash_flow from clean.cash_flow_latest {q1}").fetchone() == (10,)
+    assert con.execute(f"select revenue from report.income_statement_latest {q1}").fetchone() == (100,)
+    assert con.execute(f"select total_assets from report.balance_sheet_latest {q1}").fetchone() == (1000,)
+    assert con.execute(f"select operating_cash_flow from report.cash_flow_latest {q1}").fetchone() == (10,)
     for view in ("fundamentals_latest", "income_statement_latest", "balance_sheet_latest", "cash_flow_latest"):
-        assert con.execute(f"select distinct years_ago from clean.{view}").fetchall() == [(0,)], view  # one year so far
+        # one year so far
+        assert con.execute(f"select distinct years_ago from report.{view}").fetchall() == [(0,)], view
 
 
 def test_earnings_per_share_comes_only_from_a_quarter_s_own_figure(con):
