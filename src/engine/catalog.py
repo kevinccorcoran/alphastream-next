@@ -33,7 +33,8 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "raw.sec_daily": "Each day the daily job has fetched, and how many companies filed a report that day.",
     "clean.concepts": "The numbers the warehouse keeps, such as revenue, and the SEC names each one is read from, "
     "in priority order.",
-    "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
+    "clean.pool": "Every company's type and listing, whether it is in the pool the model picks from and why, "
+    "and why a delisted one left.",
     "clean.reported": "Every reported number the warehouse uses, under the number it stands for, "
     "with the time it became public.",
     "clean.quarter_values": "Each number for one single quarter, every version: "

@@ -321,7 +321,7 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
     """Save today's ticker list, then fetch every company that filed a report since the last run and add what is new.
     With a pool, a company on Nasdaq or NYSE that is not in it yet is decided when it reports: a new listing,
     or a SPAC that merged, joins with its whole history. Then every listing follows today's list, in the pool
-    or not."""
+    or not, and a member that just left says why."""
     _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
     con.execute(f"create table if not exists raw.sec_daily ({TABLES['sec_daily']})")
     tickers = pull_tickers()  # first, so today's copy is on disk even when something below stops the run
@@ -352,6 +352,38 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
         load_day(con, folder, day, keep)
     if in_pool:
         pool.follow_listings(con, "today_tickers")
+        explain_exits(con)
+
+
+def explain_exits(con: duckdb.DuckDBPyConnection) -> None:
+    """Why each member that left did so. One that just left files no more reports, so its last filings never
+    arrive with a day's pull: they are fetched once, kept as received, and added. Then every delisted
+    company without a reason gets one from the filings on hand."""
+    left = pool.unexplained(con)
+    if left:
+        folder = config.raw_dir("sec") / "left" / f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
+        con.execute(f"create or replace temp table left_filings ({TABLES['sec_filings']})")
+        for cik in left:
+            dest = folder / f"CIK{cik:010d}.json.gz"
+            try:
+                note = download(SUBMISSIONS.format(cik=cik), dest, folder / "notes.jsonl")
+            except urllib.error.HTTPError as e:
+                if e.code != 404:  # the SEC no longer lists it: its reason comes from what is on hand
+                    raise
+                continue
+            rows = _filing_rows(cik, json.loads(gzip.decompress(dest.read_bytes()))["filings"]["recent"])
+            _insert(
+                con,
+                f"insert into left_filings {SELECT['sec_filings']}",
+                FILINGS,
+                rows,
+                datetime.fromisoformat(note["fetched_at"]),
+            )
+        con.execute("""
+            insert into raw.sec_filings select n.* from left_filings n
+            anti join raw.sec_filings old on old.cik = n.cik and old.accession_number = n.accession_number""")
+        print(f"left the exchange: {len(left)} companies, their last filings fetched", flush=True)
+    pool.explain_exits(con, "raw.sec_filings")
 
 
 def _admit(con: duckdb.DuckDBPyConnection, folder: Path, members: set[int]) -> set[int]:

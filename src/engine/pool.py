@@ -23,6 +23,13 @@ Each company also gets a listing, whatever its type, so a REIT or a bank that le
   never             was never on an exchange
 A listed or delisted company keeps its first and last listed day. Only the ordinary ones are in the pool.
 
+A delisted company also says why it left, read from what it filed in its last year there. The first that matches wins:
+  bankrupt   a bankruptcy notice
+  bought     merger or buyout papers, a change of control, or the notice that a sale closed
+  dropped    a delisting notice or late reports, with no sale and no bankruptcy
+  unclear    none of these
+It is a first sort, good for counting. A company that went bankrupt without filing the notice shows as dropped.
+
 A dead company counts as once listed when it filed a form that only exchange listings file: a registration
 (8-A12B, 10-12B) or a removal (25-NSE, 25, 15-12B). A member's years start at its first report or its first
 registration, whichever came first: big companies also register bonds on an exchange, decades after their shares. One that left none of them is left out. Exchanges have
@@ -58,11 +65,13 @@ LISTINGS = {
     "never": "never on an exchange",
 }
 ONCE_LISTED = ("listed", "delisted")
+SOLD = ("DEFM14A", "PREM14A", "DEFM14C", "PREM14C", "SC TO-T", "SC 14D9", "SC 13E3", "425")  # merger and buyout papers
+LATE = ("NT 10-K", "NT 10-Q")  # a report that will not arrive on time
 TABLE = """cik integer, name varchar, type varchar, ticker varchar, exchange varchar, listed_from date,
            listed_until date, in_pool boolean, reason varchar, decided_at timestamptz,
-           reported_from date, reported_until date, listing varchar"""
+           reported_from date, reported_until date, listing varchar, why_left varchar"""
 # Added after the first pools were saved. An older pool table gets them, empty, the next time it is written
-LATER_COLUMNS = {"reported_from": "date", "reported_until": "date", "listing": "varchar"}
+LATER_COLUMNS = {"reported_from": "date", "reported_until": "date", "listing": "varchar", "why_left": "varchar"}
 
 
 def _sql(values: tuple) -> str:
@@ -83,15 +92,15 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
     temp table, whose name is returned. Reads three tables: the SEC's company records, their filings, and
     today's ticker list (cik, ticker, exchange).
     With known, a company the pool has decided before keeps what its full history showed: its first report,
-    its listed days and that it was once listed. The daily run decides from recent filings only, and a busy
-    filer's recent filings do not reach back that far."""
+    its listed days, that it was once listed and why it left. The daily run decides from recent filings only,
+    and a busy filer's recent filings do not reach back that far."""
     if known:
         _later_columns(con)
     before = (
-        "select cik, reported_from, reported_until, listed_from, listed_until from clean.pool"
+        "select cik, reported_from, reported_until, listed_from, listed_until, why_left from clean.pool"
         if known
         else "select null::integer as cik, null::date as reported_from, null::date as reported_until, "
-        "null::date as listed_from, null::date as listed_until where false"
+        "null::date as listed_from, null::date as listed_until, null::varchar as why_left where false"
     )
     con.execute(f"""
         create or replace temp table decided as
@@ -120,6 +129,7 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
                    greatest(f.last_report, k.reported_until) as last_report,
                    least(f.registered, f.first_report, k.reported_from, k.listed_from) as first_seen,
                    (f.registered is not null or f.removed is not null or k.listed_from is not null) as once_listed,
+                   k.why_left as known_why,
                    case when c.sic = '6770' or regexp_matches(c.name, '{SPAC_NAME}') then 'spac'
                         when c.entity_type = 'investment' or c.sic in ('6221', '6189') then 'fund'
                         when not coalesce(f.reports, false) and k.reported_from is null then 'no_reports'
@@ -152,9 +162,46 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
                -- every company's first and last financial report, in the pool or not: how many of each type
                -- reported in a year. As of the decision
                first_report as reported_from, last_report as reported_until,
-               listing
+               listing,
+               case when listing = 'delisted' then known_why end as why_left
         from judged""")
+    explain_exits(con, filings, "decided")
     return "decided"
+
+
+def explain_exits(con: duckdb.DuckDBPyConnection, filings: str, table: str = "clean.pool") -> None:
+    """Say why each delisted company left, where nothing says so yet, from what it filed in the year before
+    its last listed day and the two months after. A sale closes with one notice that names both the sale
+    (item 2.01) and the delisting (3.01). One with no filing in those months is unclear."""
+    con.execute(f"""
+        update {table} p set why_left = coalesce(x.why, 'unclear')
+        from (
+            select d.cik,
+                   case when bool_or(f.form like '8-K%' and f.items like '%1.03%') then 'bankrupt'
+                        when bool_or(f.form in {_sql(SOLD)} or (f.form like '8-K%' and (f.items like '%5.01%'
+                                     or (f.items like '%2.01%' and f.items like '%3.01%')))) then 'bought'
+                        when bool_or((f.form like '8-K%' and f.items like '%3.01%') or f.form in {_sql(LATE)})
+                        then 'dropped' end as why
+            from {table} d
+            left join {filings} f on f.cik = d.cik
+                 and f.filing_date between d.listed_until - interval 365 day and d.listed_until + interval 60 day
+            where d.listing = 'delisted' and d.why_left is null
+            group by d.cik
+        ) x
+        where p.cik = x.cik""")
+
+
+def unexplained(con: duckdb.DuckDBPyConnection, days: int = 60) -> list[int]:
+    """Members that left within these days and do not say why yet. Their last filings are still to fetch."""
+    _later_columns(con)
+    return [
+        cik
+        for (cik,) in con.execute(
+            "select cik from clean.pool where in_pool and listing = 'delisted' and why_left is null "
+            "and listed_until >= current_date - ?::integer order by cik",
+            [days],
+        ).fetchall()
+    ]
 
 
 def save(con: duckdb.DuckDBPyConnection, decided: str, replace: bool = False) -> set[int]:
@@ -202,6 +249,7 @@ def follow_listings(con: duckdb.DuckDBPyConnection, tickers: str) -> None:
             listing = case when t.listed then 'listed' else 'delisted' end,
             listed_until = case when t.listed then null
                                 else coalesce(p.listed_until, s.last_seen, current_date) end,
+            why_left = case when t.listed then null else p.why_left end,
             reason = case when p.type <> 'ordinary' then p.reason
                           when t.listed then '{LISTINGS["listed"]}' else '{LISTINGS["delisted"]}' end
         from (
