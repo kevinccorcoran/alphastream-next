@@ -3,7 +3,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from engine import clean, features
+from engine import clean, features, report
 
 COLUMNS = ["cik", "quarter_end", "version", "public_at", "revenue", "net_income", "equity", "total_assets"]
 # Five quarters, then Q4 2024's net income is restated after Q1 2025 went public
@@ -36,8 +36,8 @@ def con():
         cik integer, name varchar, ticker varchar, exchange varchar, industry varchar, type varchar, quarter_end date,
         fiscal_year integer, fiscal_quarter varchar, version integer, public_at timestamptz, {numbers})""")
     con.executemany(f"insert into clean.fundamentals ({', '.join(COLUMNS)}) values (?, ?, ?, ?, ?, ?, ?, ?)", ROWS)
-    clean.latest_views(con)
     features.build(con)
+    report.build(con)
     return con
 
 
@@ -79,7 +79,7 @@ def test_each_row_shows_the_company_type_and_industry(con):
 
 def test_the_latest_view_counts_years_back_from_each_company_s_newest_quarter(con):
     rows = con.execute(
-        "select strftime(quarter_end, '%Y-%m-%d'), version, years_ago from features.ratios_latest "
+        "select strftime(quarter_end, '%Y-%m-%d'), version, years_ago from report.ratios_latest "
         "where cik = 1 order by quarter_end desc"
     ).fetchall()
     assert rows == [
@@ -94,7 +94,7 @@ def test_the_latest_view_counts_years_back_from_each_company_s_newest_quarter(co
 def test_a_missing_quarter_does_not_shift_the_older_years(con):
     # company 2 skipped the quarter to 2024-06-30: its 2024-03-31 quarter still belongs to a year earlier
     rows = con.execute(
-        "select strftime(quarter_end, '%Y-%m-%d'), years_ago from features.ratios_latest "
+        "select strftime(quarter_end, '%Y-%m-%d'), years_ago from report.ratios_latest "
         "where cik = 2 order by quarter_end desc"
     ).fetchall()
     assert rows == [("2025-03-31", 0), ("2024-12-31", 0), ("2024-09-30", 0), ("2024-03-31", 1)]
@@ -111,7 +111,7 @@ def test_a_doubled_row_stops_the_build(con):
 
 def test_a_complete_year_adds_up_its_quarters_and_takes_the_year_end_balance(con):
     rows = con.execute(
-        "select cik, years_ago, complete, revenue, net_income, total_assets from features.fundamentals_yearly "
+        "select cik, years_ago, complete, revenue, net_income, total_assets from report.fundamentals_trailing_years "
         "order by cik, years_ago"
     ).fetchall()
     years = {(cik, y): rest for cik, y, *rest in rows}
@@ -120,15 +120,15 @@ def test_a_complete_year_adds_up_its_quarters_and_takes_the_year_end_balance(con
     assert years[(2, 0)] == [False, None, None, 1000]  # a quarter missing: no sums rather than three quarters
 
 
-def test_each_yearly_statement_has_its_own_numbers(con):
+def test_each_statement_counted_back_by_years_has_its_own_numbers(con):
     def columns(view):
         found = con.execute(
-            "select column_name from information_schema.columns where table_schema = 'features' and table_name = ?",
+            "select column_name from information_schema.columns where table_schema = 'report' and table_name = ?",
             [view],
         ).fetchall()
         return {c for (c,) in found}
 
-    assert {"revenue", "net_income"} <= columns("income_statement_yearly")
-    assert "eps_diluted" not in columns("income_statement_yearly")  # does not add up across quarters
-    assert {"total_assets", "equity"} <= columns("balance_sheet_yearly")
-    assert {"operating_cash_flow", "free_cash_flow"} <= columns("cash_flow_yearly")
+    assert {"revenue", "net_income"} <= columns("income_statement_trailing_years")
+    assert "eps_diluted" not in columns("income_statement_trailing_years")  # does not add up across quarters
+    assert {"total_assets", "equity"} <= columns("balance_sheet_trailing_years")
+    assert {"operating_cash_flow", "free_cash_flow"} <= columns("cash_flow_trailing_years")

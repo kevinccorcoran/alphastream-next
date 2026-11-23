@@ -12,7 +12,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import clean, config, features, targets
+from engine import clean, config, features, report, targets
 
 
 def prod_dir() -> Path:
@@ -46,7 +46,7 @@ def _staging(source: Path) -> None:
 
 def _dev(source: Path) -> None:
     """The listed companies, each with every row production holds for it, and their places in the pool.
-    Then clean and features rebuilt."""
+    Then clean, features and the report views rebuilt."""
 
     def build(tmp: Path) -> None:
         with duckdb.connect(str(tmp), config=config.duckdb_settings()) as con:
@@ -71,6 +71,7 @@ def _dev(source: Path) -> None:
             con.execute("detach prod")
             clean.build(con)
             features.build(con)
+            report.build(con)
             con.execute("checkpoint")
 
     _swap_in(build, config.live_warehouse())

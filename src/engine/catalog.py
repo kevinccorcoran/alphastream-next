@@ -19,7 +19,8 @@ import duckdb
 LAYERS = {  # what each layer holds, said on the map
     "raw": "the SEC's data, exactly as received",
     "clean": "each company's quarters, every version as it went public",
-    "features": "ratios and yearly figures, as they could be known at each moment",
+    "features": "ratios, as they could be known at each moment",
+    "report": "views for looking only, with each quarter's newest numbers. The model never reads them",
 }
 
 ABOUT = {  # what each table and view holds, saved as its comment
@@ -41,20 +42,20 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "year to date figures turned into quarters.",
     "clean.fundamentals": "One row per company, quarter and version, with every number as known "
     "when that version became public.",
-    "clean.fundamentals_latest": "Each quarter's newest version, with how many years back it is. For looking only: "
-    "the model uses the version public on its decision date.",
-    "clean.income_statement_latest": "The income statement's numbers from each quarter's newest version. "
-    "For looking only.",
-    "clean.balance_sheet_latest": "The balance sheet's numbers from each quarter's newest version. For looking only.",
-    "clean.cash_flow_latest": "The cash flow statement's numbers from each quarter's newest version. For looking only.",
     "features.ratios": "Margins, returns and growth per company, quarter and version, "
     "as they could be known at that moment.",
-    "features.ratios_latest": "Each quarter's newest ratios, with how many years back it is. For looking only.",
-    "features.fundamentals_yearly": "One row per company and year back: four quarters added up, "
-    "and the balance at the year's end. For looking only.",
-    "features.income_statement_yearly": "The income statement's numbers per year back. For looking only.",
-    "features.balance_sheet_yearly": "The balance sheet's numbers per year back. For looking only.",
-    "features.cash_flow_yearly": "The cash flow statement's numbers per year back. For looking only.",
+    "report.fundamentals_latest": "Each quarter's newest version, with how many years back it is. "
+    "For looking only: the model uses the version public on its decision date.",
+    "report.income_statement_latest": "The income statement's numbers from each quarter's newest version.",
+    "report.balance_sheet_latest": "The balance sheet's numbers from each quarter's newest version.",
+    "report.cash_flow_latest": "The cash flow statement's numbers from each quarter's newest version.",
+    "report.ratios_latest": "Each quarter's newest ratios, with how many years back it is. "
+    "For looking only: the model uses the ratios as known on its decision date.",
+    "report.fundamentals_trailing_years": "One row per company and year counted back from its newest quarter: "
+    "four quarters added up, and the balance at the year's end. Not the fiscal year.",
+    "report.income_statement_trailing_years": "The income statement's numbers per year counted back.",
+    "report.balance_sheet_trailing_years": "The balance sheet's numbers per year counted back.",
+    "report.cash_flow_trailing_years": "The cash flow statement's numbers per year counted back.",
 }
 
 # What each table is built from. An empty list says nothing in the warehouse feeds it: the raw tables hold the

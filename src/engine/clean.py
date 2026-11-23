@@ -181,60 +181,6 @@ DERIVED = {
     "gross_profit": GROSS_PROFIT,
     "operating_expenses": f"coalesce(operating_expenses.val, {GROSS_PROFIT} - operating_income.val)",
 }
-# Years back from each company's newest quarter, for the latest views: 0 for the twelve months to it, 1 for the twelve
-# months before, and so on. Counted by dates, give or take six weeks, so a missing quarter never shifts the older years.
-# A delisted company counts back from its last quarter
-YEARS_AGO = "floor((date_diff('day', quarter_end, max(quarter_end) over (partition by cik)) + 45) / 365.25)::integer"
-# The three statements of a report, each with a view of its own numbers. Every number is in exactly one
-STATEMENTS = {
-    "income_statement": [
-        "revenue",
-        "cost_of_revenue",
-        "gross_profit",
-        "research_and_development",
-        "selling_general_admin",
-        "operating_expenses",
-        "operating_income",
-        "interest_expense",
-        "pretax_income",
-        "income_tax",
-        "net_income",
-        "eps_basic",
-        "eps_diluted",
-        "shares_basic_average",
-        "shares_diluted_average",
-    ],
-    "balance_sheet": [
-        "cash",
-        "short_term_investments",
-        "receivables",
-        "inventory",
-        "current_assets",
-        "property_plant_equipment",
-        "goodwill",
-        "intangibles",
-        "total_assets",
-        "accounts_payable",
-        "current_debt",
-        "current_liabilities",
-        "long_term_debt",
-        "total_liabilities",
-        "retained_earnings",
-        "equity",
-        "shares",
-    ],
-    "cash_flow": [
-        "operating_cash_flow",
-        "depreciation_amortization",
-        "stock_compensation",
-        "capex",
-        "investing_cash_flow",
-        "financing_cash_flow",
-        "dividends_paid",
-        "buybacks",
-        "free_cash_flow",
-    ],
-}
 FORMS = "('10-K', '10-Q', '10-K/A', '10-Q/A')"
 QUARTER_DAYS = 91.31
 
@@ -439,25 +385,5 @@ def _fundamentals(con) -> None:
         {joins}""")
     # one row per company, quarter and version: a build that would double one stops here
     con.execute("create unique index fundamentals_key on clean.fundamentals (cik, quarter_end, version)")
-    latest_views(con)
     for table in ("reported", "quarter_values", "fundamentals"):
         print(f"clean.{table}  {con.execute(f'select count(*) from clean.{table}').fetchone()[0]:,} rows", flush=True)
-
-
-def latest_views(con) -> None:
-    """Each quarter's newest version with its years back, then one view per statement on top. For looking only."""
-    con.execute(f"""
-        create or replace view clean.fundamentals_latest as   -- for looking only. The model uses the version public on its date
-        with newest as (
-            select * from clean.fundamentals
-            qualify version = max(version) over (partition by cik, quarter_end)
-        )
-        select cik, name, ticker, exchange, industry, type, {YEARS_AGO} as years_ago,
-               * exclude (cik, name, ticker, exchange, industry, type)
-        from newest""")
-    # one view per statement, each quarter's newest version, for reading a company the way its report does
-    keys = "cik, name, ticker, type, industry, years_ago, quarter_end, fiscal_year, fiscal_quarter, version, public_at"
-    for statement, numbers in STATEMENTS.items():
-        con.execute(f"""
-            create or replace view clean.{statement}_latest as   -- for looking only
-            select {keys}, {", ".join(numbers)} from clean.fundamentals_latest""")
