@@ -3,14 +3,18 @@
 import shutil
 from datetime import UTC, datetime
 
-from engine import backup, clean, config, features, pool, sec, seed
+from engine import backup, catalog, clean, config, features, pool, sec, seed
 
 
 def run(job, compact: bool = False) -> None:
-    """Open the live warehouse, run the job, close it cleanly, then refresh the copy.
+    """Open the live warehouse, run the job, save the warehouse's map, close it cleanly, then refresh the copy.
     After a reload, compact first, so the space it freed goes back to the disk."""
     with config.connect() as con:
         job(con)
+        try:
+            catalog.save(con)
+        except Exception as e:  # the map is for looking: the job's own work is done and must reach the copy
+            print(f"map: not saved. {type(e).__name__}: {e}", flush=True)
         con.execute("checkpoint")
     if compact:
         config.compact()
