@@ -19,7 +19,13 @@ COMPANIES = {
     5: ("Foreign", "3674", "operating", [("10-K", "2015-02-01"), ("20-F", "2026-04-01")], [("FGN", "NYSE")]),
     6: ("Was foreign", "3674", "operating", [("20-F", "2012-04-01"), ("10-K", "2026-02-01")], [("WAS", "NYSE")]),
     7: ("A REIT", "6798", "operating", [("10-K", "2026-02-01")], [("REIT", "NYSE")]),
-    8: ("A bank", "6022", "operating", [("10-K", "2026-02-01")], [("BNK", "Nasdaq")]),
+    8: (
+        "A bank",
+        "6022",
+        "operating",
+        [("8-A12B", "2001-05-01"), ("10-K", "2002-03-01"), ("10-K", "2026-02-01")],
+        [("BNK", "Nasdaq")],
+    ),
     9: (
         "Dead",
         "7370",
@@ -44,7 +50,17 @@ COMPANIES = {
         [("10-K", "1994-09-01"), ("8-A12B", "2016-07-26")],  # the registration is for bonds, decades later
         [("OLD", "Nasdaq")],
     ),
+    15: (
+        "Dead REIT",
+        "6798",
+        "operating",
+        [("8-A12B", "2011-01-10"), ("10-K", "2021-02-20"), ("25-NSE", "2021-11-01")],
+        [],
+    ),
+    16: ("Dead bank", "6022", "operating", [("10-K", "2023-02-24"), ("25-NSE", "2023-03-28")], []),
+    17: ("Unlisted REIT", "6798", "operating", [("10-K", "2026-02-01")], []),
 }
+TICKER_TABLE = "cik integer, name varchar, ticker varchar, exchange varchar, fetched_at timestamptz"
 
 
 def tables(con, companies=COMPANIES) -> None:
@@ -83,6 +99,9 @@ def test_each_company_gets_one_type(decided):
         12: "ordinary",
         13: "ordinary",
         14: "ordinary",
+        15: "reit",
+        16: "bank",
+        17: "reit",
     }
 
 
@@ -105,13 +124,64 @@ def test_only_ordinary_companies_that_trade_or_traded_on_nasdaq_or_nyse_are_in(d
         12: (False, "trades on another exchange"),
         13: (True, "delisted, once on an exchange"),
         14: (True, "trades on Nasdaq or NYSE"),
+        15: (False, "a REIT"),  # once listed, but a REIT is never in
+        16: (False, "a bank, insurer or broker"),
+        17: (False, "a REIT"),
     }
     dates = {cik: (start, end) for cik, _, _, start, end in rows}
     assert dates[1] == (date(2015, 3, 1), None)
     assert dates[9] == (date(2013, 10, 31), date(2022, 10, 28))  # in only for the years it traded
     assert dates[13] == (date(2010, 5, 1), date(2020, 6, 1))
     assert dates[14] == (date(1994, 9, 1), None)  # from its first report, not its bonds' registration
-    assert dates[2] == (None, None)
+
+
+def test_every_company_gets_a_listing_whatever_its_type(decided):
+    rows = decided.execute("select cik, listing, listed_from, listed_until from clean.pool order by cik").fetchall()
+    assert {cik: listing for cik, listing, _, _ in rows} == {
+        1: "listed",
+        2: "listed",
+        3: "listed",
+        4: "listed",
+        5: "listed",
+        6: "listed",
+        7: "listed",
+        8: "listed",
+        9: "delisted",
+        10: "over the counter",
+        11: "never",
+        12: "another exchange",
+        13: "delisted",
+        14: "listed",
+        15: "delisted",
+        16: "delisted",
+        17: "never",
+    }
+    days = {cik: (start, end) for cik, _, start, end in rows}
+    assert days[2] == (date(2026, 2, 1), None)  # a listed SPAC: out of the pool, with its listed days all the same
+    assert days[8] == (date(2001, 5, 1), None)
+    assert days[15] == (date(2011, 1, 10), date(2021, 11, 1))  # a REIT that left, for the years it traded
+    assert days[16] == (date(2023, 2, 24), date(2023, 3, 28))  # removed, with no registration on file
+    assert days[12] == days[17] == (None, None)  # never on Nasdaq or NYSE
+
+
+def test_a_company_decided_again_keeps_what_its_full_history_showed(decided):
+    # The daily run decides from recent filings only. Here they hold one new report and nothing older
+    decided.execute(
+        "create table recent as select * from (values (8, '10-Q', date '2026-08-01'), (13, '10-Q', date '2026-08-01')) r(cik, form, filing_date)"
+    )
+    decided.execute("create table again as select * from c where cik in (8, 13)")
+    pool.save(decided, pool.decide(decided, "again", "recent", "t", known=True))
+    rows = decided.execute(
+        "select cik, type, listing, in_pool, listed_from, listed_until, reported_from, reported_until "
+        "from clean.pool where cik in (8, 13) order by cik"
+    ).fetchall()
+    assert rows == [
+        (8, "bank", "listed", False, date(2001, 5, 1), None, date(2002, 3, 1), date(2026, 8, 1)),
+        # no registration and no removal among its recent filings, yet it stays once listed, with its last day
+        (13, "ordinary", "delisted", True, date(2010, 5, 1), date(2020, 6, 1), date(2026, 2, 1), date(2026, 8, 1)),
+    ]
+    pool.save(decided, pool.decide(decided, "again", "recent", "t"))  # decided afresh, the early years are gone
+    assert decided.execute("select reported_from from clean.pool where cik = 8").fetchone() == (date(2026, 8, 1),)
 
 
 def test_every_company_keeps_its_first_and_last_report_in_the_pool_or_not(decided):
@@ -134,6 +204,21 @@ def test_a_pool_saved_before_the_report_years_takes_new_decisions(decided):
     decided.execute("alter table clean.pool drop column reported_until")
     pool.save(decided, pool.decide(decided, "c", "f", "t"))
     assert decided.execute("select reported_from from clean.pool where cik = 2").fetchone() == (date(2026, 2, 1),)
+
+
+def test_a_pool_saved_before_listings_still_follows_its_members(decided):
+    decided.execute("alter table clean.pool drop column listing")
+    decided.execute("create schema raw")
+    decided.execute(f"create table raw.sec_tickers ({TICKER_TABLE})")
+    decided.execute("create table today as select * from t where cik <> 1")  # 1 left the list today
+    pool.follow_listings(decided, "today")
+    assert decided.execute("select cik, listing from clean.pool where listing is not null order by cik").fetchall() == [
+        (1, "delisted"),
+        (6, "listed"),
+        (9, "delisted"),
+        (13, "delisted"),
+        (14, "listed"),
+    ]
 
 
 def test_no_pool_yet_says_how_to_build_one():
@@ -261,7 +346,32 @@ def test_a_member_that_leaves_the_exchange_stays_until_the_last_day_it_was_seen(
     pool.follow_listings(decided, "today")
     rows = dict(decided.execute("select cik, listed_until from clean.pool where cik in (1, 6)").fetchall())
     assert rows == {1: date(2026, 11, 10), 6: None}
-    assert decided.execute("select in_pool, reason from clean.pool where cik = 1").fetchone() == (
+    assert decided.execute("select in_pool, reason, listing from clean.pool where cik = 1").fetchone() == (
         True,
         "delisted, once on an exchange",
+        "delisted",
     )
+
+
+def test_a_reit_that_leaves_the_exchange_is_delisted_from_the_day_it_is_missing(decided):
+    decided.execute("create schema raw")
+    decided.execute(f"create table raw.sec_tickers ({TICKER_TABLE})")  # raw keeps ticker rows for the pool only
+    decided.execute("create table today as select * from t where cik <> 7")  # the REIT left the list today
+    pool.follow_listings(decided, "today")
+    today = decided.execute("select current_date").fetchone()[0]
+    row = "select listing, listed_until, in_pool, reason from clean.pool where cik = ?"
+    assert decided.execute(row, [7]).fetchone() == ("delisted", today, False, "a REIT")
+    assert decided.execute(row, [8]).fetchone() == ("listed", None, False, "a bank, insurer or broker")
+    assert decided.execute(row, [15]).fetchone() == (
+        "delisted",
+        date(2021, 11, 1),
+        False,
+        "a REIT",
+    )  # its own day stays
+    assert decided.execute("select cik, listing from clean.pool where cik in (10, 11, 12) order by cik").fetchall() == [
+        (10, "over the counter"),
+        (11, "never"),
+        (12, "another exchange"),
+    ]
+    pool.follow_listings(decided, "t")  # back on the list
+    assert decided.execute(row, [7]).fetchone() == ("listed", None, False, "a REIT")

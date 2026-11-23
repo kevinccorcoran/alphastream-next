@@ -163,7 +163,8 @@ wh: Warehouse {
       class: clean
       cik: integer {constraint: primary_key}
       "name, type, ticker, exchange": varchar
-      "listed_from, listed_until": date
+      listing: "varchar, every company"
+      "listed_from, listed_until": "date, once listed"
       in_pool: boolean
       reason: varchar
       "reported_from, reported_until": "date, every company"

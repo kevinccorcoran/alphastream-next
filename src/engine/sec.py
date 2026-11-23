@@ -318,7 +318,8 @@ def load_submissions(con: duckdb.DuckDBPyConnection, path: Path, fetched_at: dat
 def daily(con: duckdb.DuckDBPyConnection) -> None:
     """Save today's ticker list, then fetch every company that filed a report since the last run and add what is new.
     With a pool, a company on Nasdaq or NYSE that is not in it yet is decided when it reports: a new listing,
-    or a SPAC that merged, joins with its whole history. Then each member's listing follows today's list."""
+    or a SPAC that merged, joins with its whole history. Then every listing follows today's list, in the pool
+    or not."""
     _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
     con.execute("create table if not exists raw.sec_daily (day date, companies integer, fetched_at timestamptz)")
     tickers = pull_tickers()  # first, so today's copy is on disk even when something below stops the run
@@ -353,7 +354,8 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
 
 def _admit(con: duckdb.DuckDBPyConnection, folder: Path, members: set[int]) -> set[int]:
     """Decide each company in a day's pull that is not in the pool yet. Returns the ones that are in now.
-    Their decision uses the filings the SEC's API lists as recent, which reach back a year at least."""
+    Their decision uses the filings the SEC's API lists as recent, which reach back a year at least. A company
+    decided before keeps what its full history showed: its first report and its first listed day."""
     companies, filings = [], []
     for path in sorted((folder / "submissions").glob("*.json.gz")):
         cik = int(path.name[3:13])
@@ -369,7 +371,8 @@ def _admit(con: duckdb.DuckDBPyConnection, folder: Path, members: set[int]) -> s
     now = datetime.now(UTC)
     _insert(con, f"insert into candidate_companies {SELECT['sec_companies']}", COMPANIES, companies, now)
     _insert(con, f"insert into candidate_filings {SELECT['sec_filings']}", FILINGS, filings, now)
-    return pool.save(con, pool.decide(con, "candidate_companies", "candidate_filings", "today_tickers"))
+    known = pool.exists(con)
+    return pool.save(con, pool.decide(con, "candidate_companies", "candidate_filings", "today_tickers", known))
 
 
 def _targets(con: duckdb.DuckDBPyConnection) -> set[int] | None:
