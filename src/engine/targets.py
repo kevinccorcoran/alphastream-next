@@ -4,13 +4,17 @@ dev      TICKERS_SUB: a few companies with their full history, so the pipeline r
 staging  TICKERS_FULL: the pool, ordinary companies on Nasdaq or NYSE and dead ones that once were (pool.py).
 prod     TICKERS_FULL as well.
 
-An entry is a ticker, or a CIK number for a company that no longer has one. Edit, then: make seed ENV=dev"""
+An entry is a ticker, or a CIK number for a company that no longer has one. Edit, then: make seed ENV=dev
+
+The filters live here too: each choice that decides which rows the warehouse holds, as one value. The code that
+applies a filter reads its value from this file, and the Map tab's Details view shows each one as a where on the
+table it applies to (src/engine/catalog.py)."""
 
 import logging
 
 import duckdb
 
-from engine import config, pool
+from engine import config
 
 ALL = None  # every company the SEC has
 POOL = "pool"  # the companies the model may pick from: src/engine/pool.py
@@ -25,6 +29,15 @@ TICKERS_SUB = [
 
 # Tradable universe for staging and production
 TICKERS_FULL = POOL
+
+# ---- Filters ----
+# The types of company in the pool. Of: spac, fund, no_reports, foreign, reit, bank, ordinary (src/engine/pool.py).
+# A new value applies when the history is loaded again: make job JOB=sec-reload-history
+POOL_TYPES = ("ordinary",)
+# The exchanges a company in the pool trades on, or once did. Applies when the history is loaded again
+POOL_EXCHANGES = ("Nasdaq", "NYSE")
+# The reports the numbers are read from. Their amendments count too. Applies at the next build of the clean layer
+REPORT_FORMS = ("10-K", "10-Q")
 
 
 def tickers() -> list | str | None:
@@ -43,6 +56,8 @@ def resolve(con: duckdb.DuckDBPyConnection, raw: str = "raw") -> list[int] | Non
     if chosen is ALL:
         return None
     if chosen == POOL:
+        from engine import pool  # here, not at the top: the pool reads this file's filters
+
         return sorted(pool.members(con))
     known = con.execute(
         f"""select distinct upper(ticker), cik from (

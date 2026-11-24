@@ -15,7 +15,7 @@ version that was public on its decision date. Rules built in:
 
 import duckdb
 
-from . import pool
+from . import pool, targets
 
 
 def _gaap(*tags):
@@ -184,8 +184,13 @@ DERIVED = {
         "Works out operating expenses when not filed: gross profit minus operating income",
     ),
 }
-FORMS = "('10-K', '10-Q', '10-K/A', '10-Q/A')"
 QUARTER_DAYS = 91.31
+
+
+def forms(amended: bool = False) -> str:
+    """The reports numbers are read from (targets.REPORT_FORMS), as SQL reads a list. amended: their amendments too."""
+    chosen = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS if amended)]
+    return "(" + ", ".join(f"'{form}'" for form in chosen) + ")"
 
 
 def names(concept: str) -> list[tuple[str, bool]]:
@@ -280,7 +285,7 @@ def _reported(con) -> None:
                    n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at
             from kept n
             join raw.sec_filings s on s.cik = n.cik and s.accession_number = n.accn
-            where s.form in {FORMS} and (n.kind = 'stock' or n.period_start is not null)
+            where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
         ),
         best as (
             select * exclude (priority),
@@ -359,13 +364,13 @@ def _quarter_values(con) -> None:
 
 def _fundamentals(con) -> None:
     """One row per company, per quarter, per version, with every number as known at that version's public_at."""
-    con.execute("""
+    con.execute(f"""
         create or replace temp table quarter_ends as   -- the quarters each company reports, with their fiscal names
         with firsts as (
             select cik, report_date as q_end, arg_min(accession_number, acceptance_datetime || accession_number) as accn
             from raw.sec_filings
             -- rule: Lists the quarters each company reported in a 10-K or 10-Q
-            where form in ('10-K', '10-Q') and report_date is not null
+            where form in {forms()} and report_date is not null
             group by all
         )
         -- rule: Names each quarter by its fiscal year and quarter, from its first filing
