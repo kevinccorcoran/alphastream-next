@@ -9,9 +9,13 @@ version that was public on its decision date. Rules built in:
     it agrees with the total that company filed beside it, or when it never filed the two together
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A figure restated in a
-    later year's report, paired with one as first filed, never makes revenue or a cost negative (NEVER_NEGATIVE):
+    later year's report, paired with one as first filed, never makes a cost negative (NEVER_NEGATIVE):
     HP's fiscal 2014 year, restated two years on after the split, minus its nine months as first filed gave
     -26.4 billion. Such a quarter keeps the value it had
+  - revenue worked out below zero stays only when the company's own figures confirm it, as Arvinas's put its
+    fourth quarter of 2023 at -43.1 million. Otherwise it is worked out again from the largest figure each
+    report gives: BNSF's annual reports file Revenues as about 100 million beside the full 23 billion under
+    another name. Otherwise the quarter keeps the value it had, as HP's does
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
   - a re-reported number that did not change is not a new version"""
@@ -204,6 +208,11 @@ NEVER_NEGATIVE = (
     "dividends_paid",
     "buybacks",
 )
+# A revenue quarter worked out below zero is real only when the company's own figures confirm it: the months before
+# it add up from their own quarters within this share, and the quarter takes back at most this share of them.
+# More is a mismatch, as when the year's figure is only a part of the total
+QUARTERS_AGREE = 0.01
+MOST_TAKEN_BACK = 0.5
 
 
 def forms(amended: bool = False) -> str:
@@ -301,6 +310,11 @@ def _reported(con) -> None:
             -- rule: Drops a stand-in that disagrees with the company's own total
             where not c.stand_in or t.beside is null or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
         ),
+        sold as (   -- the periods each filing shows a business sold, closed or up for sale in
+            select distinct cik, accn, period_end
+            from raw.sec_facts
+            where tag ilike '%DiscontinuedOperation%' and val <> 0
+        ),
         picked as (
             -- rule: Keeps annual and quarterly reports, with when each went public
             select n.cik, n.concept, n.kind, n.priority,
@@ -312,16 +326,21 @@ def _reported(con) -> None:
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
         ),
         best as (
-            select * exclude (priority, report_date),
-                   case when kind <> 'stock' then round(date_diff('day', period_start, period_end) / {QUARTER_DAYS})::integer end as nq,
+            select p.* exclude (priority, report_date),
+                   case when p.kind <> 'stock'
+                        then round(date_diff('day', p.period_start, p.period_end) / {QUARTER_DAYS})::integer end as nq,
                    -- which year's reports showed it, counted from its own: 0 in the reports of its own fiscal year,
                    -- 1 or more when a later year's report shows it again, perhaps restated
-                   floor((date_diff('day', period_end, report_date) + 45) / 365.25)::integer as years_later
-            from picked
-            where period_end is not null
+                   floor((date_diff('day', p.period_end, p.report_date) + 45) / 365.25)::integer as years_later,
+                   -- rule: Notes the largest figure the filing gives under any name, and a business it sold
+                   max(p.val) over (partition by p.cik, p.concept, p.period_start, p.period_end, p.accn) as largest,
+                   x.cik is not null as business_sold
+            from picked p
+            left join sold x on x.cik = p.cik and x.accn = p.accn and x.period_end = p.period_end
+            where p.period_end is not null
             -- rule: Keeps one number per filing and period, from the best name, not a zero beside a figure
-            qualify row_number() over (partition by cik, concept, period_start, period_end, accn
-                                       order by concept in {_never_negative()} and val = 0, priority, val) = 1
+            qualify row_number() over (partition by p.cik, p.concept, p.period_start, p.period_end, p.accn
+                                       order by p.concept in {_never_negative()} and p.val = 0, p.priority, p.val) = 1
         )
         select * from best
         -- rule: Keeps only periods of one to four whole quarters
@@ -357,33 +376,74 @@ def _quarter_values(con) -> None:
         join clean.reported r on r.cik = q.cik and r.concept = q.concept and r.kind = 'flow'
          and ((r.period_end = q.q_end and (r.nq = 1 or r.period_start = q.s))
               or (r.period_start = q.s and r.period_end = q.prev_e))""")
-    never_negative = _never_negative()
-    con.execute(f"""
-        create or replace table clean.quarter_values as
+    con.execute("""
+        create or replace temp table flow_pairs as   -- at each moment, a quarter's own figure or the two it comes from
         with direct as (select cik, concept, period_end, val, public_at from clean.reported where kind = 'flow' and nq = 1),
         ytd as (
-            select cik, concept, period_start, period_end, val, public_at, years_later,
+            select cik, concept, period_start, period_end, val, public_at, nq, years_later, largest, business_sold,
                    -- a figure that differs from its period's first one is restated
                    val is distinct from first_value(val) over (partition by cik, concept, period_start, period_end
                                                                order by public_at, accn) as restated
             from clean.reported where kind = 'flow'
-        ),
-        flows as (
-            select ev.cik, ev.concept, ev.q_end, ev.t as public_at,
+        )
+        -- y is the year so far, ending with the quarter. p is the figure a quarter shorter, from the same start
+        select ev.cik, ev.concept, ev.q_end, ev.s, ev.prev_e, ev.t as public_at, d.val as filed,
+               y.val as y_val, y.years_later as y_later, y.restated as y_restated, y.largest as y_largest,
+               y.business_sold as y_sold,
+               p.val as p_val, p.years_later as p_later, p.restated as p_restated, p.largest as p_largest, p.nq as p_nq
+        from flow_events ev
+        -- rule: Uses only what was public at that moment
+        asof left join direct d on d.cik = ev.cik and d.concept = ev.concept and d.period_end = ev.q_end
+                               and d.public_at <= ev.t
+        asof left join ytd y on y.cik = ev.cik and y.concept = ev.concept and y.period_start = ev.s
+                            and y.period_end = ev.q_end and y.public_at <= ev.t
+        asof left join ytd p on p.cik = ev.cik and p.concept = ev.concept and p.period_start = ev.s
+                            and p.period_end = ev.prev_e and p.public_at <= ev.t""")
+    con.execute(f"""
+        create or replace temp table revenue_below_zero as   -- each moment revenue works out below zero, and what it becomes
+        with below as (select * from flow_pairs where concept = 'revenue' and filed is null and y_val < p_val),
+        own_quarters as (   -- the single quarters the months before are made of, each as known at that moment
+            select cik, q_end, public_at, count(*) as quarters, sum(val) as total
+            from (select b.cik, b.q_end, b.public_at, d.period_end, arg_max(d.val, d.public_at) as val
+                  from below b
+                  join clean.reported d on d.cik = b.cik and d.concept = 'revenue' and d.kind = 'flow' and d.nq = 1
+                   and d.period_end > b.s and d.period_end <= b.prev_e and d.public_at <= b.public_at
+                  group by all)
+            group by all
+        )
+        select b.cik, b.concept, b.q_end, b.public_at,
+               -- rule: Keeps revenue below zero only when the company's own figures confirm it
+               coalesce(b.y_val = b.y_largest and b.p_val = b.p_largest       -- each the full figure its report gives
+                        and b.y_later = b.p_later and not (b.y_restated or b.p_restated)  -- one year's, as first filed
+                        and not b.y_sold                                      -- and no business sold that year
+                        and o.quarters = b.p_nq and abs(o.total - b.p_val) <= {QUARTERS_AGREE} * b.p_val  -- they add up
+                        and b.p_val > 0 and b.y_val >= (1 - {MOST_TAKEN_BACK}) * b.p_val,  -- it takes back half at most
+                        false) as confirmed,
+               -- rule: Else works it out again from the largest figure each report gives
+               case when b.y_largest >= b.p_largest                       -- not below zero
+                         and b.y_largest - b.p_largest <= b.p_largest     -- and no bigger than the months before it
+                         and (b.y_largest > b.y_val or b.p_largest > b.p_val)
+                    then b.y_largest - b.p_largest end as full_quarter
+        from below b
+        left join own_quarters o on o.cik = b.cik and o.q_end = b.q_end and o.public_at = b.public_at""")
+    never_negative = _never_negative()
+    con.execute(f"""
+        create or replace table clean.quarter_values as
+        with flows as (
+            select f.cik, f.concept, f.q_end, f.public_at,
                    -- rule: Takes each quarter as filed, or works it out from the year so far
-                   coalesce(d.val,
-                            -- rule: A restated figure paired with one as first filed never turns revenue or a cost negative
-                            case when ev.concept in {never_negative} and y.val < p.val
-                                      and y.years_later <> p.years_later and (y.restated or p.restated)
-                                 then null else y.val - p.val end) as val
-            from flow_events ev
-            -- rule: Uses only what was public at that moment
-            asof left join direct d on d.cik = ev.cik and d.concept = ev.concept and d.period_end = ev.q_end
-                                   and d.public_at <= ev.t
-            asof left join ytd y on y.cik = ev.cik and y.concept = ev.concept and y.period_start = ev.s
-                                and y.period_end = ev.q_end and y.public_at <= ev.t
-            asof left join ytd p on p.cik = ev.cik and p.concept = ev.concept and p.period_start = ev.s
-                                and p.period_end = ev.prev_e and p.public_at <= ev.t
+                   coalesce(f.filed,
+                            case
+                                 -- rule: Revenue below zero stays only when confirmed, else comes from full figures
+                                 when f.concept = 'revenue' and f.y_val < f.p_val
+                                      then case when b.confirmed then f.y_val - f.p_val else b.full_quarter end
+                                 -- rule: A restated figure paired with one as first filed never turns a cost negative
+                                 when f.concept in {never_negative} and f.y_val < f.p_val
+                                      and f.y_later <> f.p_later and (f.y_restated or f.p_restated) then null
+                                 else f.y_val - f.p_val end) as val
+            from flow_pairs f
+            left join revenue_below_zero b on b.cik = f.cik and b.concept = f.concept and b.q_end = f.q_end
+                                          and b.public_at = f.public_at
         ),
         changes as (
             -- rule: Keeps a new version only when the number changed

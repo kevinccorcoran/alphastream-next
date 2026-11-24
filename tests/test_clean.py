@@ -210,6 +210,38 @@ def test_a_name_that_gives_zero_loses_to_one_that_gives_the_number(tmp_path):
     assert [(q, revenue) for q, _, revenue in _quarters(con, "revenue")] == [(date(2024, 12, 31), 130)]
 
 
+def _revenue_q4(tmp_path, year, **other):
+    """Q4 2024's revenue as (value, the day it went public) per version, when the annual report gives the year as
+    this under Revenues, with these other names filed beside it."""
+    rows = [row for row in REVENUE if row[0] != "A4"] + [("A4", "2024-01-01", "2024-12-31", year)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=rows, **other))
+    rows = _quarters(con, "revenue, strftime(public_at, '%Y-%m-%d')")
+    return [(revenue, day) for q, _, revenue, day in rows if q == date(2024, 12, 31)]
+
+
+def test_revenue_below_zero_stays_when_the_company_s_own_figures_confirm_it(tmp_path):
+    # Arvinas's own reports put its fourth quarter of 2023 at -43.1 million: the year below the nine months, each the
+    # full figure of its report, both from that year's reports, and the nine months adding up from their quarters
+    assert _revenue_q4(tmp_path, 300) == [(-30, "2025-02-15")]
+
+
+def test_revenue_below_zero_is_not_kept_when_the_quarter_takes_back_more_than_half(tmp_path):
+    # a year of 100 after nine months of 330: no real quarter takes back that much, so the year is only a part
+    assert _revenue_q4(tmp_path, 100) == []
+
+
+def test_revenue_below_zero_is_not_kept_when_a_business_was_sold_that_year(tmp_path):
+    # Frisch's annual report left out the restaurants it was selling, which its nine months still held
+    sold = [("A4", "2024-01-01", "2024-12-31", 5)]
+    assert _revenue_q4(tmp_path, 300, IncomeLossFromDiscontinuedOperationsNetOfTax=sold) == []
+
+
+def test_revenue_below_zero_from_a_part_is_worked_out_again_from_the_full_figure(tmp_path):
+    # BNSF's annual reports file Revenues as about 100 million beside the full 23 billion under another name
+    full = [("A3", "2024-01-01", "2024-09-30", 330), ("A4", "2024-01-01", "2024-12-31", 460)]
+    assert _revenue_q4(tmp_path, 10, RevenueFromContractWithCustomerExcludingAssessedTax=full) == [(130, "2025-02-15")]
+
+
 def test_revenue_filed_as_sales_of_goods_or_services_still_counts(tmp_path):
     # no total line: sales of goods alone in Q1, goods and services in Q2, which add up
     goods = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 110)]
