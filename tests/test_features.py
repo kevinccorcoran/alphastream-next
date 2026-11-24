@@ -59,6 +59,69 @@ def test_a_row_never_sees_a_restatement_made_public_after_it(con):
     assert _row(con, 1, date(2024, 12, 31), version=2)[0] == 60  # the restated Q4 counts from its own date
 
 
+def _growth(con, cik, quarter_end, version=1):
+    return con.execute(
+        "select round(revenue_growth, 4), round(ttm_revenue_growth, 4) from features.ratios "
+        "where cik = ? and quarter_end = ? and version = ?",
+        [cik, quarter_end, version],
+    ).fetchone()
+
+
+# Two years of quarters: 100 a quarter in the first year, then 110, 120, 130 and 140
+TWO_YEARS = [
+    ("2023-06-30", "2023-08-01", 100),
+    ("2023-09-30", "2023-11-01", 100),
+    ("2023-12-31", "2024-02-15", 100),
+    ("2024-03-31", "2024-05-01", 100),
+    ("2024-06-30", "2024-08-01", 110),
+    ("2024-09-30", "2024-11-01", 120),
+    ("2024-12-31", "2025-02-15", 130),
+    ("2025-03-31", "2025-05-01", 140),
+]
+
+
+def _add(con, cik, quarters):
+    """A company's quarters, each a first version: (quarter end, public at, revenue)."""
+    con.executemany(
+        "insert into clean.fundamentals (cik, quarter_end, version, public_at, revenue) values (?, ?, 1, ?, ?)",
+        [(cik, quarter_end, public_at, revenue) for quarter_end, public_at, revenue in quarters],
+    )
+
+
+def test_twelve_month_growth_compares_the_last_four_quarters_with_the_four_before(con):
+    _add(con, 4, TWO_YEARS)
+    features.build(con)
+    # the quarter: 140 against 100 a year earlier. The twelve months: 110 + 120 + 130 + 140 against 400
+    assert _growth(con, 4, date(2025, 3, 31)) == (0.4, 0.25)
+    assert _growth(con, 4, date(2024, 12, 31)) == (0.3, None)  # only three quarters in the year before
+
+
+def test_twelve_month_growth_uses_the_year_before_as_it_was_known_then(con):
+    _add(con, 4, [*TWO_YEARS, ("2025-06-30", "2025-08-01", 150)])
+    # the quarter to 2023-09-30 is restated from 100 to 150 after the 2025-03-31 quarter went public
+    con.execute(
+        "insert into clean.fundamentals (cik, quarter_end, version, public_at, revenue) "
+        "values (4, '2023-09-30', 2, '2025-06-01', 150)"
+    )
+    features.build(con)
+    assert _growth(con, 4, date(2025, 3, 31))[1] == 0.25  # public before the restatement: it never sees it
+    # public after it: 120 + 130 + 140 + 150 against the restated 150 + 100 + 100 + 110
+    assert _growth(con, 4, date(2025, 6, 30))[1] == round(540 / 460 - 1, 4)
+
+
+def test_twelve_month_growth_stays_empty_when_the_year_before_misses_a_quarter(con):
+    # the quarter to 2023-12-31 is missing, and an older quarter stands where the eighth would be
+    _add(con, 4, [("2023-03-31", "2023-05-01", 100), *(q for q in TWO_YEARS if q[0] != "2023-12-31")])
+    features.build(con)
+    assert _growth(con, 4, date(2025, 3, 31)) == (0.4, None)  # the quarter a year back is there: its growth holds
+
+
+def test_twelve_month_growth_stays_empty_against_a_year_of_negative_revenue(con):
+    _add(con, 4, [(end, public_at, -10 if end < "2024-06-30" else revenue) for end, public_at, revenue in TWO_YEARS])
+    features.build(con)
+    assert _growth(con, 4, date(2025, 3, 31))[1] is None  # 500 against minus 40 is no growth rate
+
+
 def test_a_missing_quarter_or_negative_equity_leaves_the_ratio_empty(con):
     assert _row(con, 2, date(2025, 3, 31))[0] is None
     assert _row(con, 3, date(2025, 3, 31))[1] is None
