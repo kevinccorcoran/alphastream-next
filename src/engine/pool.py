@@ -60,6 +60,7 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
         ),
         t as (
             select cik,
+                   -- rule: Takes each company's best exchange: Nasdaq or NYSE first
                    arg_min(exchange, case when exchange in {_sql(EXCHANGES)} then 0
                                           when exchange = 'OTC' then 1 else 2 end) as exchange
             from {tickers}
@@ -69,6 +70,7 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
             select c.cik, c.name, c.tickers[1] as ticker, t.exchange, f.registered, f.removed, f.first_report,
                    f.last_report,
                    least(f.registered, f.first_report) as first_seen,
+                   -- rule: Gives each company one type, such as fund, REIT, bank or ordinary
                    case when c.sic = '6770' then 'spac'
                         when c.entity_type = 'investment' or c.sic in ('6221', '6189') then 'fund'
                         when not coalesce(f.reports, false) then 'no_reports'
@@ -82,6 +84,7 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
         ),
         judged as (
             select *,
+                   -- rule: Says where each ordinary company trades, or once traded
                    case when type <> 'ordinary' then null
                         when exchange in {_sql(EXCHANGES)} then 'trades on Nasdaq or NYSE'
                         when exchange <> 'OTC' then 'trades on another exchange'
@@ -91,9 +94,11 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
             from typed
         )
         select cik, name, type, ticker, exchange,
+               -- rule: Keeps each delisted member for the years it traded
                case when in_pool then first_seen end as listed_from,
                case when in_pool and exchange is distinct from 'Nasdaq' and exchange is distinct from 'NYSE'
                     then coalesce(removed, last_report) end as listed_until,
+
                in_pool,
                coalesce(listing, case type when 'spac' then 'a SPAC' when 'fund' then 'a fund or trust'
                                            when 'no_reports' then 'no financial reports'
@@ -103,6 +108,7 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
                -- every company's first and last financial report, in the pool or not: how many of each type
                -- reported in a year. As of the decision
                first_report as reported_from, last_report as reported_until
+        -- rule: Takes in ordinary companies on Nasdaq or NYSE, or once on an exchange
         from (select *, coalesce(listing in ('trades on Nasdaq or NYSE', 'delisted, once on an exchange'), false) as in_pool
               from judged)""")
     return "decided"

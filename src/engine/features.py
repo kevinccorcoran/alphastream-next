@@ -24,11 +24,10 @@ QUARTERS_BACK = 7  # how many earlier quarters a row reads: three more for its t
 
 def build(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("create schema if not exists features")
-    sums = ",\n".join(
+    sums = ",\n               ".join(
         f"case when {FOUR_QUARTERS} then v.{c} + p1.{c} + p2.{c} + p3.{c} end as ttm_{c}" for c in TWELVE_MONTHS
     )
-    # each earlier quarter as it was known when this row went public
-    earlier = "\n".join(
+    earlier = "\n        ".join(
         f"asof left join q p{n} on p{n}.cik = v.cik and p{n}.seq = v.seq_{n} and p{n}.public_at <= v.public_at"
         for n in range(1, QUARTERS_BACK + 1)
     )
@@ -38,18 +37,22 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         with q as (select *, dense_rank() over (partition by cik order by quarter_end) as seq from clean.fundamentals),
         v as (select *, {back} from q)
         select v.cik, v.name, v.ticker, v.type, v.industry, v.quarter_end, v.fiscal_year, v.fiscal_quarter, v.version, v.public_at,
+               v.revenue, v.equity, v.current_assets, v.current_liabilities, v.current_debt, v.long_term_debt,
+               -- rule: Adds up the last four quarters when they span a year
                {sums},
-               v.revenue, case when {YEAR_AGO} then p4.revenue end as revenue_year_ago,
+               -- rule: Takes the quarter a year back, for growth and averages
+               case when {YEAR_AGO} then p4.revenue end as revenue_year_ago,
                case when {YEAR_BEFORE} then p4.revenue + p5.revenue + p6.revenue + p7.revenue end as ttm_revenue_year_ago,
                case when {YEAR_AGO} then (v.equity + p4.equity) / 2 end as equity_average,
-               case when {YEAR_AGO} then (v.total_assets + p4.total_assets) / 2 end as assets_average,
-               v.equity, v.current_assets, v.current_liabilities, v.current_debt, v.long_term_debt
+               case when {YEAR_AGO} then (v.total_assets + p4.total_assets) / 2 end as assets_average
         from v
+        -- rule: Uses each earlier quarter as it was known when this row went public
         {earlier}""")
     con.execute("""
         create or replace table features.ratios as
         select cik, name, ticker, type, industry, quarter_end, fiscal_year, fiscal_quarter, version, public_at,
                ttm_revenue, ttm_net_income,
+               -- rule: Works out twelve month margins, returns and interest cover
                ttm_gross_profit / nullif(ttm_revenue, 0) as gross_margin,
                ttm_operating_income / nullif(ttm_revenue, 0) as operating_margin,
                ttm_net_income / nullif(ttm_revenue, 0) as net_margin,
@@ -58,9 +61,11 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                ttm_net_income / case when assets_average > 0 then assets_average end as return_on_assets,
                ttm_revenue / case when assets_average > 0 then assets_average end as asset_turnover,
                ttm_operating_income / nullif(ttm_interest_expense, 0) as interest_coverage,
+               -- rule: Takes current ratio and debt to equity at the quarter's end
                current_assets / nullif(current_liabilities, 0) as current_ratio,
                case when coalesce(current_debt, long_term_debt) is not null and equity > 0
                     then (coalesce(current_debt, 0) + coalesce(long_term_debt, 0)) / equity end as debt_to_equity,
+               -- rule: Works out growth against a year earlier
                revenue / nullif(revenue_year_ago, 0) - 1 as revenue_growth,
                ttm_revenue / case when ttm_revenue_year_ago > 0 then ttm_revenue_year_ago end - 1 as ttm_revenue_growth
         from twelve_months""")

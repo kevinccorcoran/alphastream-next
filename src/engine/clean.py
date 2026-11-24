@@ -175,11 +175,14 @@ STAND_INS = {
 # filings where that company filed both
 STAND_IN_TOLERANCE = 0.01
 STAND_IN_AGREEMENT = 0.9
-# Worked out when a filing leaves them out
+# Worked out when a filing leaves them out: the formula, and its rule in plain words
 GROSS_PROFIT = "coalesce(gross_profit.val, revenue.val - cost_of_revenue.val)"
 DERIVED = {
-    "gross_profit": GROSS_PROFIT,
-    "operating_expenses": f"coalesce(operating_expenses.val, {GROSS_PROFIT} - operating_income.val)",
+    "gross_profit": (GROSS_PROFIT, "Works out gross profit when not filed: revenue minus cost of revenue"),
+    "operating_expenses": (
+        f"coalesce(operating_expenses.val, {GROSS_PROFIT} - operating_income.val)",
+        "Works out operating expenses when not filed: gross profit minus operating income",
+    ),
 }
 FORMS = "('10-K', '10-Q', '10-K/A', '10-Q/A')"
 QUARTER_DAYS = 91.31
@@ -203,7 +206,9 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         "taxonomy varchar, tag varchar, priority integer, stand_in boolean)"
     )
     con.executemany(
-        "insert into clean.concepts values (?, ?, ?, ?, ?, ?, ?)",
+        """insert into clean.concepts
+        -- rule: Lists each number we keep and the SEC's names for it, best name first
+        values (?, ?, ?, ?, ?, ?, ?)""",
         [
             (concept, kind, unit, *name.split(":"), priority, stand_in)
             for concept, (kind, unit, _) in CONCEPTS.items()
@@ -220,9 +225,10 @@ def _reported(con) -> None:
     an average only when it spans one."""
     con.execute(f"""
         create or replace table clean.reported as
-        with named as (   -- each number filed under one of a concept's names
+        with named as (
             select f.cik, c.concept, c.kind, c.priority, c.stand_in, c.tag as name, c.taxonomy,
                    f.period_start, f.period_end, f.val, f.accn
+            -- rule: Takes each number filed under one of our names
             from raw.sec_facts f
             join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
         ),
@@ -232,7 +238,8 @@ def _reported(con) -> None:
             from clean.concepts
             where tag like '%+%'
         ),
-        summed as (   -- the parts added up, where a filing reports every one of them for the same period
+        summed as (
+            -- rule: Adds up a number's parts when a filing gives them all for the same period
             select cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, sum(val) as val, accn
             from (select f.cik, p.concept, p.kind, p.priority, p.stand_in, p.taxonomy, p.name, f.tag,
                          f.period_start, f.period_end, f.accn, min(f.val) as val
@@ -258,13 +265,15 @@ def _reported(con) -> None:
             from beside
             group by all
         ),
-        kept as (   -- a stand-in that disagrees with a company's own total is never used for that company
+        kept as (
             select c.*
             from candidates c
             left join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
+            -- rule: Drops a stand-in that disagrees with the company's own total
             where not c.stand_in or t.beside is null or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
         ),
         picked as (
+            -- rule: Keeps annual and quarterly reports, with when each went public
             select n.cik, n.concept, n.kind, n.priority,
                    case when n.kind <> 'stock' then n.period_start end as period_start,
                    case when n.taxonomy = 'dei' then s.report_date else n.period_end end as period_end,
@@ -278,11 +287,14 @@ def _reported(con) -> None:
                    case when kind <> 'stock' then round(date_diff('day', period_start, period_end) / {QUARTER_DAYS})::integer end as nq
             from picked
             where period_end is not null
+            -- rule: Keeps one number per filing and period, from the best name
             qualify row_number() over (partition by cik, concept, period_start, period_end, accn order by priority, val) = 1
         )
         select * from best
+        -- rule: Keeps only periods of one to four whole quarters
         where kind = 'stock' or ((kind = 'flow' or nq = 1) and nq between 1 and 4
                                  and abs(date_diff('day', period_start, period_end) - nq * {QUARTER_DAYS}) <= 20)
+        -- rule: Keeps a number only when it changed
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
 
 
@@ -317,8 +329,11 @@ def _quarter_values(con) -> None:
         with direct as (select cik, concept, period_end, val, public_at from clean.reported where kind = 'flow' and nq = 1),
         ytd as (select cik, concept, period_start, period_end, val, public_at from clean.reported where kind = 'flow'),
         flows as (
-            select ev.cik, ev.concept, ev.q_end, ev.t as public_at, coalesce(d.val, y.val - p.val) as val
+            select ev.cik, ev.concept, ev.q_end, ev.t as public_at,
+                   -- rule: Takes each quarter as filed, or works it out from the year so far
+                   coalesce(d.val, y.val - p.val) as val
             from flow_events ev
+            -- rule: Uses only what was public at that moment
             asof left join direct d on d.cik = ev.cik and d.concept = ev.concept and d.period_end = ev.q_end
                                    and d.public_at <= ev.t
             asof left join ytd y on y.cik = ev.cik and y.concept = ev.concept and y.period_start = ev.s
@@ -327,15 +342,17 @@ def _quarter_values(con) -> None:
                                 and p.period_end = ev.prev_e and p.public_at <= ev.t
         ),
         changes as (
+            -- rule: Keeps a new version only when the number changed
             select * from flows where val is not null
             qualify val is distinct from lag(val) over (partition by cik, concept, q_end order by public_at)
         ),
         everything as (
             select cik, concept, q_end, val, public_at from changes
             union all
+            -- rule: Takes balance sheet and per share numbers as filed
             select cik, concept, period_end as q_end, val, public_at from clean.reported where kind <> 'flow'
         )
-        -- two filings public at the same moment keep one value, the same one on every rebuild
+        -- rule: Keeps one value when two filings went public at once, the same on every rebuild
         select * from everything
         qualify row_number() over (partition by cik, concept, q_end, public_at order by val) = 1""")
 
@@ -347,24 +364,31 @@ def _fundamentals(con) -> None:
         with firsts as (
             select cik, report_date as q_end, arg_min(accession_number, acceptance_datetime || accession_number) as accn
             from raw.sec_filings
+            -- rule: Lists the quarters each company reported in a 10-K or 10-Q
             where form in ('10-K', '10-Q') and report_date is not null
             group by all
         )
+        -- rule: Names each quarter by its fiscal year and quarter, from its first filing
         select q.cik, q.q_end, max(f.fy) as fiscal_year,
                case max(f.fp) when 'FY' then 'Q4' else max(f.fp) end as fiscal_quarter
         from firsts q
         left join raw.sec_facts f on f.cik = q.cik and f.accn = q.accn
         group by all""")
-    joins = "\n".join(
+    joins = "\n        ".join(
         f"asof left join (select * from clean.quarter_values where concept = '{c}') {c} "
         f"on {c}.cik = v.cik and {c}.q_end = v.q_end and {c}.public_at <= v.public_at"
         for c in CONCEPTS
     )
-    columns = ",\n".join(f"{DERIVED.get(c, f'{c}.val')} as {c}" for c in CONCEPTS)
+    # each column on its own line. A worked out one comes with its rule, and a blank line ends what the rule explains
+    columns = "\n               ".join(
+        f"-- rule: {DERIVED[c][1]}\n               {DERIVED[c][0]} as {c},\n" if c in DERIVED else f"{c}.val as {c},"
+        for c in CONCEPTS
+    )
     with_pool = pool.exists(con)
     con.execute(f"""
         create or replace table clean.fundamentals as
         with versions as (
+            -- rule: Makes a new version each time one of the quarter's numbers changed
             select distinct v.cik, v.q_end, v.public_at
             from clean.quarter_values v
             join quarter_ends q on q.cik = v.cik and q.q_end = v.q_end
@@ -376,12 +400,15 @@ def _fundamentals(con) -> None:
                v.q_end as quarter_end, q.fiscal_year, q.fiscal_quarter,
                row_number() over (partition by v.cik, v.q_end order by v.public_at)::integer as version,
                v.public_at,
-               {columns},
+               {columns}
+               -- rule: Works out free cash flow: operating cash flow minus capital spending
                operating_cash_flow.val - capex.val as free_cash_flow
         from versions v
         join quarter_ends q on q.cik = v.cik and q.q_end = v.q_end
+        -- rule: Adds today's name, ticker, industry and type
         left join raw.sec_companies c on c.cik = v.cik
         {"left join clean.pool p on p.cik = v.cik" if with_pool else ""}
+        -- rule: Puts every number side by side, each as known at that version
         {joins}""")
     # one row per company, quarter and version: a build that would double one stops here
     con.execute("create unique index fundamentals_key on clean.fundamentals (cik, quarter_end, version)")
