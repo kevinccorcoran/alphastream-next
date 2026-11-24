@@ -1,7 +1,11 @@
+import re
+
 import duckdb
 import pytest
 
 from engine import catalog, clean, config, features, jobs, pool, report, sec
+
+RULE = re.compile(r"^(?P<indent> *)-- rule: (?P<rule>.+?)\s*$")  # a rule in plain words, on a line of its own
 
 
 @pytest.fixture
@@ -41,6 +45,23 @@ def _steps(con) -> dict[str, list[str]]:
     """What each saved statement behind each table made, in order."""
     found = con.execute("select name, list(made order by step) from main.steps group by name").fetchall()
     return dict(found)
+
+
+def _rules(sql: str) -> list[tuple[str, list[str]]]:
+    """Each rule a statement states, with the code under it: the lines up to a blank line, the next rule, or the end of
+    its block, where a line starts further left than the rule. The Map tab's Details view reads them the same way."""
+    lines = sql.splitlines()
+    found = []
+    for i, line in enumerate(lines):
+        rule = RULE.match(line)
+        if rule:
+            code = []
+            for below in lines[i + 1 :]:
+                if not below.strip() or RULE.match(below) or len(below) - len(below.lstrip()) < len(rule["indent"]):
+                    break
+                code.append(below.strip())
+            found.append((rule["rule"], code))
+    return found
 
 
 def _held(con) -> tuple[set[str], set[str]]:
@@ -162,9 +183,39 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
     assert steps["clean.quarter_values"] == ["durations", "quarters", "flow_events", "clean.quarter_values"]
     assert steps["features.ratios"] == ["twelve_months", "features.ratios"]
     assert steps["clean.concepts"] == ["clean.concepts", "clean.concepts"]  # made, then its names put in
-    assert not {name for name in steps if name.startswith("report.")}  # a view's SQL is kept by the warehouse
+    # a view's own statement too: the SQL the warehouse keeps for it has lost the comments that hold its rules
+    assert steps["report.fundamentals_latest"] == ["report.fundamentals_latest"]
     sql = con.execute("select sql from main.steps where name = 'features.ratios' order by step desc limit 1").fetchone()
     assert "as gross_margin" in sql[0]  # the statement itself, as it ran
+
+
+def test_every_table_and_view_the_builds_make_says_its_rules_in_plain_words_beside_their_code(con):
+    def build():
+        pool.save(con, pool.decide(con, "raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"))
+        clean.build(con)
+        features.build(con)
+        report.build(con)
+
+    catalog.save(con, _ran(con, build))
+    rules: dict[str, list[tuple[str, list[str]]]] = {}
+    for name, sql in con.execute("select name, sql from main.steps order by name, step").fetchall():
+        rules.setdefault(name, []).extend(_rules(sql))
+    tables, views = _held(con)
+    assert set(rules) == {name for name in tables | views if not name.startswith("raw.")}  # views too
+    for name, said in rules.items():
+        assert said, f"{name} states no rule"
+        for rule, code in said:
+            assert code, f"{name}: no code under '{rule}'"
+            assert rule[0].isupper() and len(rule) <= 90, f"{name}: '{rule}' is not one short sentence"
+    assert ("Keeps annual and quarterly reports, with when each went public") in dict(rules["clean.reported"])
+    assert dict(rules["clean.reported"])["Keeps a number only when it changed"] == [
+        "qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end "
+        "order by public_at, accn)"
+    ]  # the lines under the rule, up to the end of its block
+    worked_out = dict(rules["clean.fundamentals"])[
+        "Works out gross profit when not filed: revenue minus cost of revenue"
+    ]
+    assert worked_out == ["coalesce(gross_profit.val, revenue.val - cost_of_revenue.val) as gross_profit,"]
 
 
 def test_a_job_that_only_adds_rows_keeps_the_steps_that_made_the_table(con):

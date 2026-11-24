@@ -120,8 +120,9 @@ TABLES = {  # the map's own tables, in the main schema
     # repeated: the rows that share their key with an earlier row, counted by this job. Empty when it could not count
     "keys": "name varchar, columns varchar[], repeated bigint",
     "links": "name varchar, columns varchar[], refers_to varchar, refers_columns varchar[]",
-    # the statements behind each table, in the order they ran: each temp table it reads, then its own. made: what
-    # that statement made. A job that only adds rows adds its statements after the ones that made the table
+    # the statements behind each table and view, in the order they ran: each temp table it reads, then its own. made:
+    # what that statement made. A job that only adds rows adds its statements after the ones that made the table.
+    # Each rule the code follows is written in it in plain words, as a comment of its own: "-- rule: Keeps ..."
     "steps": "name varchar, step integer, made varchar, sql varchar, written_at timestamptz",
 }
 # a statement that makes or fills a table or view: its name, then what it is made from
@@ -166,15 +167,16 @@ def made(
 ) -> tuple[dict[str, set[str]], dict[str, list[tuple[str, str]]], set[str]]:
     """For each table these statements make or fill: the tables it reads, and the statements behind it in the order
     they ran, each with what it made. A temp table stands for what it was made from, and its statements come along.
-    Also the tables made anew, as opposed to only added to. A view is left out: the warehouse keeps its SQL."""
+    Also the tables made anew, as opposed to only added to. A view counts as a table here: the warehouse keeps its
+    SQL too, but without the comments that hold its rules."""
     temps: dict[str, tuple[set[str], list[tuple[str, str]]]] = {}
     reads: dict[str, set[str]] = {}
     steps: dict[str, list[tuple[str, str]]] = {}
     fresh: set[str] = set()
     for sql in dict.fromkeys(statements):  # each once, in the order it first ran
         found = MAKES.match(sql)
-        if not found or found["kept"] or (found["kind"] or "").lower() == "view":
-            continue  # it makes no rows, or leaves a table that is already there as it is
+        if not found or found["kept"]:
+            continue  # it makes nothing, or leaves a table that is already there as it is
         rest = found["rest"].strip()
         if re.match(r"as\b", rest, re.I):
             query = rest[2:]
@@ -284,15 +286,16 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
     detailed = len({name for name, *_ in steps})
     print(
         f"map: {sum(1 for _, source in lineage if source)} arrows, {len(keys)} keys, {len(links)} links, "
-        f"steps for {detailed} tables, "
+        f"steps for {detailed} tables and views, "
         f"{time.monotonic() - started:.0f}s" + (f". Keys that do not hold: {', '.join(broken)}" if broken else ""),
         flush=True,
     )
 
 
 def _steps(con: duckdb.DuckDBPyConnection, ran: list[str], columns: dict[str, set[str]]) -> list[tuple]:
-    """The rows of main.steps: the statements behind each table the warehouse holds. A table this job made anew gets
-    this job's statements, one it only added to gets them after its earlier ones, and any other keeps its old rows."""
+    """The rows of main.steps: the statements behind each table and view the warehouse holds. One this job made anew
+    gets this job's statements, one it only added to gets them after its earlier ones, and any other keeps its old
+    rows."""
     chains: dict[str, list[tuple[str, str]]] = {}
     written: dict[str, object] = {}
     if con.execute(

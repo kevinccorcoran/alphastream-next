@@ -110,9 +110,12 @@ def _latest(con: duckdb.DuckDBPyConnection) -> None:
         create or replace view report.fundamentals_latest as
         with newest as (
             select * from clean.fundamentals
+            -- rule: Keeps each quarter's newest version
             qualify version = max(version) over (partition by cik, quarter_end)
         )
-        select cik, name, ticker, exchange, industry, type, {YEARS_AGO} as years_ago,
+        select cik, name, ticker, exchange, industry, type,
+               -- rule: Counts the years back from the company's newest quarter
+               {YEARS_AGO} as years_ago,
                * exclude (cik, name, ticker, exchange, industry, type)
         from newest""")
 
@@ -120,8 +123,10 @@ def _latest(con: duckdb.DuckDBPyConnection) -> None:
 def _trailing_years(con: duckdb.DuckDBPyConnection) -> None:
     """One row per company and year back from its newest quarter, then one view per statement on top. A year here is
     any twelve months counted back, so it can end in another month than the company's fiscal year."""
-    flows = ",\n".join(f"case when {FULL_YEAR} and count({c}) = 4 then sum({c}) end as {c}" for c in FLOWS)
-    stocks = ",\n".join(f"max({c}) filter (where is_year_end) as {c}" for c in STOCKS)
+    flows = ",\n               ".join(
+        f"case when {FULL_YEAR} and count({c}) = 4 then sum({c}) end as {c}" for c in FLOWS
+    )
+    stocks = ",\n               ".join(f"max({c}) filter (where is_year_end) as {c}" for c in STOCKS)
     con.execute(f"""
         create or replace view report.fundamentals_trailing_years as
         with q as (
@@ -133,15 +138,19 @@ def _trailing_years(con: duckdb.DuckDBPyConnection) -> None:
                max(fiscal_year) filter (where is_year_end) as fiscal_year,
                max(fiscal_quarter) filter (where is_year_end) as fiscal_quarter,
                count(*) as quarters, {FULL_YEAR} as complete,
+               -- rule: Adds up four quarters into one year, only when all four are there
                {flows},
+               -- rule: Takes balance sheet numbers from the year's last quarter
                {stocks}
         from q
+        -- rule: Makes one row per company and year, counted back from its newest quarter
         group by cik, years_ago""")
     keys = "cik, name, ticker, type, industry, years_ago, year_end, fiscal_year, fiscal_quarter, complete"
     for statement, numbers in STATEMENTS.items():
         kept = [n for n in numbers if n in FLOWS or n in STOCKS]
         con.execute(f"""
             create or replace view report.{statement}_trailing_years as
+            -- rule: Keeps the {statement.replace("_", " ")} numbers
             select {keys}, {", ".join(kept)} from report.fundamentals_trailing_years""")
 
 
@@ -151,8 +160,11 @@ def _ratios(con: duckdb.DuckDBPyConnection) -> None:
         create or replace view report.ratios_latest as
         with newest as (
             select * from features.ratios
+            -- rule: Keeps each quarter's newest ratios
             qualify version = max(version) over (partition by cik, quarter_end)
         )
-        select cik, name, ticker, type, industry, {YEARS_AGO} as years_ago,
+        select cik, name, ticker, type, industry,
+               -- rule: Counts the years back from the company's newest quarter
+               {YEARS_AGO} as years_ago,
                * exclude (cik, name, ticker, type, industry)
         from newest""")
