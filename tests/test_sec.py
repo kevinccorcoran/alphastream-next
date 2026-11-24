@@ -154,6 +154,46 @@ def test_filings_load_for_companies_with_numbers_and_keep_the_acceptance_time(tm
     ]
 
 
+def test_a_filing_the_sec_lists_on_two_of_its_pages_loads_once(tmp_path, con):
+    page = lambda *numbers: {  # noqa: E731
+        "accessionNumber": list(numbers),
+        "filingDate": ["1995-05-09"] * len(numbers),
+        "acceptanceDateTime": ["1995-05-09T04:00:00.000Z"] * len(numbers),
+        "form": ["10-Q"] * len(numbers),
+    }
+    files = [{"name": "CIK0000000001-submissions-001.json"}, {"name": "CIK0000000001-submissions-002.json"}]
+    path = _zip(
+        tmp_path / "submissions.zip",
+        {
+            "CIK0000000001.json": {"name": "Acme", "filings": {"recent": page("a"), "files": files}},
+            "CIK0000000001-submissions-001.json": page("b", "c"),
+            "CIK0000000001-submissions-002.json": page("c", "d"),  # c again: the pages overlap
+        },
+    )
+    sec.load_submissions(con, path, FETCHED, {1})
+    assert con.execute("select accession_number from raw.sec_filings order by 1").fetchall() == [
+        ("a",),
+        ("b",),
+        ("c",),
+        ("d",),
+    ]
+
+
+def test_a_filing_held_twice_is_kept_once(con):
+    con.execute(f"create table raw.sec_filings ({sec.TABLES['sec_filings']})")
+    con.execute(
+        """insert into raw.sec_filings (cik, accession_number, form, fetched_at) values
+           (1, 'a', '10-Q', now()), (1, 'a', '10-Q', now()), (1, 'b', '10-K', now()), (2, 'a', '10-Q', now())"""
+    )
+    assert sec.each_filing_once(con) == 1
+    assert con.execute("select cik, accession_number, form from raw.sec_filings order by 1, 2").fetchall() == [
+        (1, "a", "10-Q"),
+        (1, "b", "10-K"),
+        (2, "a", "10-Q"),  # another company's filing under the same number is its own
+    ]
+    assert sec.each_filing_once(con) == 0  # nothing left to drop
+
+
 def test_only_companies_that_filed_a_report_are_fetched():
     day_list = (
         "CIK|Company Name|Form Type|Date Filed|File Name\n-----\n"
