@@ -1,7 +1,7 @@
 """The report layer: views for looking at companies. The model never reads them.
 
-Each quarter's newest version, the three statements, the ratios, and each company's years counted back from its newest
-quarter. A view is a saved query, so it always shows what the tables under it hold now, corrections made later
+Each quarter's newest version and its ratios, and each company's years counted back from its newest quarter, also
+split by statement. A view is a saved query, so it always shows what the tables under it hold now, corrections made later
 included. That is why the model reads the clean and features tables instead, where each number is the version that
 was public on its decision date.
 
@@ -15,7 +15,7 @@ from .clean import CONCEPTS
 # on. Counted by dates, give or take six weeks, so a missing quarter never shifts the older years.
 # A delisted company counts back from its last quarter
 YEARS_AGO = "floor((date_diff('day', quarter_end, max(quarter_end) over (partition by cik)) + 45) / 365.25)::integer"
-# The three statements of a report, each with a view of its own numbers. Every number is in exactly one
+# The three statements of a report, each with a view of its years counted back. Every number is in exactly one
 STATEMENTS = {
     "income_statement": [
         "revenue",
@@ -71,8 +71,10 @@ STATEMENTS = {
 FLOWS = [c for c, (kind, _, _) in CONCEPTS.items() if kind == "flow"] + ["free_cash_flow"]
 STOCKS = [c for c, (kind, _, _) in CONCEPTS.items() if kind == "stock"]
 FULL_YEAR = "count(*) = 4 and date_diff('day', min(quarter_end), max(quarter_end)) between 250 and 290"
-# Where these views sat before they moved here on 2026-11-23. A warehouse that still has them drops them
-MOVED = [
+# Views no longer built, dropped wherever a warehouse still has them: where the views for looking sat before they
+# moved here on 2026-11-23, and each quarter's statement views, retired on 2026-11-24 because fundamentals_latest
+# shows the same numbers
+DROPPED = [
     "clean.fundamentals_latest",
     "clean.income_statement_latest",
     "clean.balance_sheet_latest",
@@ -82,11 +84,14 @@ MOVED = [
     "features.income_statement_yearly",
     "features.balance_sheet_yearly",
     "features.cash_flow_yearly",
+    "report.income_statement_latest",
+    "report.balance_sheet_latest",
+    "report.cash_flow_latest",
 ]
 
 
 def build(con: duckdb.DuckDBPyConnection) -> None:
-    for name in MOVED:
+    for name in DROPPED:
         con.execute(f"drop view if exists {name}")
     held = {name for (name,) in con.execute("select schema_name || '.' || table_name from duckdb_tables()").fetchall()}
     if not held & {"clean.fundamentals", "features.ratios"}:
@@ -100,7 +105,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
 
 
 def _latest(con: duckdb.DuckDBPyConnection) -> None:
-    """Each quarter's newest version with its years back, then one view per statement on top."""
+    """Each quarter's newest version with its years back."""
     con.execute(f"""
         create or replace view report.fundamentals_latest as
         with newest as (
@@ -110,12 +115,6 @@ def _latest(con: duckdb.DuckDBPyConnection) -> None:
         select cik, name, ticker, exchange, industry, type, {YEARS_AGO} as years_ago,
                * exclude (cik, name, ticker, exchange, industry, type)
         from newest""")
-    # one view per statement, for reading a company the way its report does
-    keys = "cik, name, ticker, type, industry, years_ago, quarter_end, fiscal_year, fiscal_quarter, version, public_at"
-    for statement, numbers in STATEMENTS.items():
-        con.execute(f"""
-            create or replace view report.{statement}_latest as
-            select {keys}, {", ".join(numbers)} from report.fundamentals_latest""")
 
 
 def _trailing_years(con: duckdb.DuckDBPyConnection) -> None:

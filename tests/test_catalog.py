@@ -110,7 +110,7 @@ def test_the_map_is_saved_into_the_warehouse(con):
     assert lineage["features.ratios"] == ["clean.fundamentals"]
     assert lineage["raw.sec_facts"] == [None]  # on the map, and nothing in the warehouse feeds it
     # a view's sources come from its own SQL
-    assert lineage["report.income_statement_latest"] == ["report.fundamentals_latest"]
+    assert lineage["report.income_statement_trailing_years"] == ["report.fundamentals_trailing_years"]
     assert lineage["report.fundamentals_trailing_years"] == ["report.fundamentals_latest"]
     assert lineage["report.ratios_latest"] == ["features.ratios"]
     tables, views = _held(con)
