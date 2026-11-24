@@ -10,14 +10,21 @@ Three things keep it true. The tests check each table's sources against the stat
 every table and view has its entries here. Every job checks each key against the data again and saves how many
 rows repeat it. And a table with no entry here gets no row in the saved map, so the Map tab flags it.
 
-Each job also saves the statements it ran to make each table, the temp tables behind it included, so the Map can show
-how each step works: its joins, filters and formulas, read from the code that really ran."""
+Each job also saves the statements it ran to make each table, the temp tables behind it included, with the rules
+its code states in plain words.
+
+And each job saves the filters: the choices that decide which rows a table holds, each one value in one file
+(src/engine/targets.py for most). The Map's Details view draws each as a where on the table it applies to. Every
+job checks each filter against the data and saves how many rows break it, so a value changed in the code but not
+yet applied to the data shows."""
 
 import json
 import re
 import time
 
 import duckdb
+
+from engine import targets
 
 LAYERS = {  # what each layer holds, said on the map
     "raw": "the SEC's data, exactly as received",
@@ -121,10 +128,25 @@ TABLES = {  # the map's own tables, in the main schema
     # repeated: the rows that share their key with an earlier row, counted by this job. Empty when it could not count
     "keys": "name varchar, columns varchar[], repeated bigint",
     "links": "name varchar, columns varchar[], refers_to varchar, refers_columns varchar[]",
-    # the statements behind each table, in the order they ran: each temp table it reads, then its own. made: what
-    # that statement made. A job that only adds rows adds its statements after the ones that made the table
+    # the statements behind each table and view, in the order they ran: each temp table it reads, then its own. made:
+    # what that statement made. A job that only adds rows adds its statements after the ones that made the table.
+    # Each rule the code follows is written in it in plain words, as a comment of its own: "-- rule: Keeps ..."
     "steps": "name varchar, step integer, made varchar, sql varchar, written_at timestamptz",
+    # the filters on each table, in the order they apply. condition: the filter as a where, in words. variable,
+    # value, set_in: the value behind it, as written, and its file. applies: when a new value takes effect.
+    # broken: the rows that break it, counted by this job. Empty when it could not count
+    "filters": "name varchar, place integer, condition varchar, variable varchar, value varchar, set_in varchar, "
+    "applies varchar, broken bigint",
 }
+TARGETS = "src/engine/targets.py"
+AT_LOAD = "A new value applies when the history is loaded again."
+AT_BUILD = "A new value applies at the next daily run."
+LOADED = (
+    "raw.sec_companies",
+    "raw.sec_filings",
+    "raw.sec_facts",
+    "raw.sec_tickers",
+)  # held for the chosen companies only
 # a statement that makes or fills a table or view: its name, then what it is made from
 MAKES = re.compile(
     r"^\s*(?:create\s+(?:or\s+replace\s+)?(?P<temp>temp(?:orary)?\s+)?(?P<kind>table|view)\s+"
@@ -167,15 +189,16 @@ def made(
 ) -> tuple[dict[str, set[str]], dict[str, list[tuple[str, str]]], set[str]]:
     """For each table these statements make or fill: the tables it reads, and the statements behind it in the order
     they ran, each with what it made. A temp table stands for what it was made from, and its statements come along.
-    Also the tables made anew, as opposed to only added to. A view is left out: the warehouse keeps its SQL."""
+    Also the tables made anew, as opposed to only added to. A view counts as a table here: the warehouse keeps its
+    SQL too, but without the comments that hold its rules."""
     temps: dict[str, tuple[set[str], list[tuple[str, str]]]] = {}
     reads: dict[str, set[str]] = {}
     steps: dict[str, list[tuple[str, str]]] = {}
     fresh: set[str] = set()
     for sql in dict.fromkeys(statements):  # each once, in the order it first ran
         found = MAKES.match(sql)
-        if not found or found["kept"] or (found["kind"] or "").lower() == "view":
-            continue  # it makes no rows, or leaves a table that is already there as it is
+        if not found or found["kept"]:
+            continue  # it makes nothing, or leaves a table that is already there as it is
         rest = found["rest"].strip()
         if re.match(r"as\b", rest, re.I):
             query = rest[2:]
@@ -204,6 +227,110 @@ def made(
             reads[name] = reads.get(name, set()) | read
             steps[name] = steps.get(name, []) + [s for s in [*behind, step] if s not in steps.get(name, [])]
     return reads, steps, fresh
+
+
+def _said(values) -> str:
+    """Values as a where reads in words: A, A or B, A, B or C. A long list names its first three."""
+    values = [str(v) for v in values]
+    if len(values) > 4:
+        return f"{', '.join(values[:3])} or {len(values) - 3} more"
+    return values[0] if len(values) == 1 else f"{', '.join(values[:-1])} or {values[-1]}"
+
+
+def _written(values) -> str:
+    """A list of values as the code writes it: ("Nasdaq", "NYSE")."""
+    inside = ", ".join(f'"{v}"' if isinstance(v, str) else str(v) for v in values)
+    return f"({inside}{',' if len(values) == 1 else ''})"
+
+
+def _sql(values) -> str:
+    return "(" + ", ".join(f"'{v}'" if isinstance(v, str) else str(v) for v in values) + ")"
+
+
+def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
+    """The filters that decide which rows each table holds, in the order they apply: the table, the filter as a
+    where in words, the value behind it and where it is set, when a new value takes effect, and a query that counts
+    the rows breaking it. Each is one value in the code, read here, so the map says what the code would do."""
+    found = []
+    chosen = targets.tickers()
+    if chosen == targets.POOL:
+        only = "select cik from clean.pool where in_pool"
+        load = ("where company in pool", "TICKERS_FULL", "POOL")
+    elif chosen is not targets.ALL:
+        only = _sql(targets.resolve(con))[1:-1] or "null"
+        load = (f"where ticker = {_said(chosen)}", "TICKERS_SUB", _written(chosen))
+    if chosen is not targets.ALL:
+        for name in LOADED:
+            found.append(
+                dict(
+                    zip(("condition", "variable", "value"), load, strict=True),
+                    name=name,
+                    set_in=TARGETS,
+                    applies=AT_LOAD,
+                    breaks=f"select count(*) from (select distinct cik from {name}) where cik not in ({only})",
+                )
+            )
+    forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
+    found += [
+        {
+            "name": "clean.pool",
+            "condition": f"where type = {_said(targets.POOL_TYPES)}",
+            "variable": "POOL_TYPES",
+            "value": _written(targets.POOL_TYPES),
+            "set_in": TARGETS,
+            "applies": AT_LOAD,
+            "breaks": f"select count(*) from clean.pool where in_pool and type not in {_sql(targets.POOL_TYPES)}",
+        },
+        {
+            "name": "clean.pool",
+            "condition": f"where exchange = {_said(targets.POOL_EXCHANGES)}, or delisted",
+            "variable": "POOL_EXCHANGES",
+            "value": _written(targets.POOL_EXCHANGES),
+            "set_in": TARGETS,
+            "applies": AT_LOAD,
+            "breaks": "select count(*) from clean.pool where in_pool and reason <> 'delisted, once on an exchange' "
+            f"and (exchange is null or exchange not in {_sql(targets.POOL_EXCHANGES)})",
+        },
+        {
+            "name": "clean.reported",
+            "condition": "where number in our list",
+            "variable": "CONCEPTS",
+            "value": "the numbers the warehouse keeps, and the SEC's names for each",
+            "set_in": "src/engine/clean.py",
+            "applies": AT_BUILD,
+            "breaks": "select count(*) from clean.reported where concept not in (select concept from clean.concepts)",
+        },
+        {
+            "name": "clean.reported",
+            "condition": f"where form = {_said(forms)}",
+            "variable": "REPORT_FORMS",
+            "value": _written(targets.REPORT_FORMS) + ", and their amendments",
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            "breaks": f"select count(*) from clean.reported where form not in {_sql(forms)}",
+        },
+        {
+            "name": "clean.fundamentals",
+            "condition": f"where form = {_said(targets.REPORT_FORMS)}",
+            "variable": "REPORT_FORMS",
+            "value": _written(targets.REPORT_FORMS),
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            "breaks": "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
+            "where not exists (select 1 from raw.sec_filings s where s.cik = f.cik "
+            f"and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",
+        },
+    ]
+    return found
+
+
+def broken(con: duckdb.DuckDBPyConnection, name: str, query: str) -> int | None:
+    """How many rows break a filter. None when the count could not run."""
+    try:
+        return con.execute(query).fetchone()[0]
+    except duckdb.Error as e:
+        print(f"map: could not check a filter of {name}: {e}", flush=True)
+        return None
 
 
 def repeated(con: duckdb.DuckDBPyConnection, name: str, key: list[str]) -> int | None:
@@ -256,6 +383,24 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
     links = [link for link in LINKS if has(link[0], link[1]) and has(link[2], link[3])]
     layers = [(layer, about) for layer, about in LAYERS.items() if any(n.startswith(layer + ".") for n in columns)]
     steps = _steps(con, ran or [], columns)
+    try:
+        chosen = [f for f in filters(con) if f["name"] in columns]
+    except (RuntimeError, duckdb.Error) as e:  # the companies chosen for this environment could not be found
+        print(f"map: the filters are left out: {e}", flush=True)
+        chosen = []
+    said = [
+        (
+            f["name"],
+            place,
+            f["condition"],
+            f["variable"],
+            f["value"],
+            f["set_in"],
+            f["applies"],
+            broken(con, f["name"], f["breaks"]),
+        )
+        for place, f in enumerate(chosen)
+    ]
     unknown = sorted(name for name in columns if name not in read_by)
     if unknown:
         print(f"map: no entry for {', '.join(unknown)}. Add each to src/engine/catalog.py", flush=True)
@@ -274,6 +419,7 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
             ("keys", keys),
             ("links", links),
             ("steps", steps),
+            ("filters", said),
         ):
             if rows:
                 con.executemany(f"insert into main.{table} values ({', '.join(['?'] * len(rows[0]))})", rows)
@@ -281,19 +427,21 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
     except Exception:
         con.execute("rollback")
         raise
-    broken = [f"{name} ({n:,} rows repeat its key)" for name, _, n in keys if n]
+    off = [f"{name} ({n:,} rows repeat its key)" for name, _, n in keys if n]
+    off += [f"{name} ({n:,} rows break '{condition}')" for name, _, condition, *_, n in said if n]
     detailed = len({name for name, *_ in steps})
     print(
         f"map: {sum(1 for _, source in lineage if source)} arrows, {len(keys)} keys, {len(links)} links, "
-        f"steps for {detailed} tables, "
-        f"{time.monotonic() - started:.0f}s" + (f". Keys that do not hold: {', '.join(broken)}" if broken else ""),
+        f"{len(said)} filters, steps for {detailed} tables and views, "
+        f"{time.monotonic() - started:.0f}s" + (f". These do not hold: {', '.join(off)}" if off else ""),
         flush=True,
     )
 
 
 def _steps(con: duckdb.DuckDBPyConnection, ran: list[str], columns: dict[str, set[str]]) -> list[tuple]:
-    """The rows of main.steps: the statements behind each table the warehouse holds. A table this job made anew gets
-    this job's statements, one it only added to gets them after its earlier ones, and any other keeps its old rows."""
+    """The rows of main.steps: the statements behind each table and view the warehouse holds. One this job made anew
+    gets this job's statements, one it only added to gets them after its earlier ones, and any other keeps its old
+    rows."""
     chains: dict[str, list[tuple[str, str]]] = {}
     written: dict[str, object] = {}
     if con.execute(

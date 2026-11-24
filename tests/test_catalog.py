@@ -1,7 +1,11 @@
+import re
+
 import duckdb
 import pytest
 
-from engine import catalog, clean, config, features, jobs, pool, report, sec
+from engine import catalog, clean, config, features, jobs, pool, report, sec, targets
+
+RULE = re.compile(r"^(?P<indent> *)-- rule: (?P<rule>.+?)\s*$")  # a rule in plain words, on a line of its own
 
 
 @pytest.fixture
@@ -41,6 +45,23 @@ def _steps(con) -> dict[str, list[str]]:
     """What each saved statement behind each table made, in order."""
     found = con.execute("select name, list(made order by step) from main.steps group by name").fetchall()
     return dict(found)
+
+
+def _rules(sql: str) -> list[tuple[str, list[str]]]:
+    """Each rule a statement states, with the code under it: the lines up to a blank line, the next rule, or the end of
+    its block, where a line starts further left than the rule. The Map tab's Details view reads them the same way."""
+    lines = sql.splitlines()
+    found = []
+    for i, line in enumerate(lines):
+        rule = RULE.match(line)
+        if rule:
+            code = []
+            for below in lines[i + 1 :]:
+                if not below.strip() or RULE.match(below) or len(below) - len(below.lstrip()) < len(rule["indent"]):
+                    break
+                code.append(below.strip())
+            found.append((rule["rule"], code))
+    return found
 
 
 def _held(con) -> tuple[set[str], set[str]]:
@@ -162,9 +183,39 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
     assert steps["clean.quarter_values"] == ["durations", "quarters", "flow_events", "clean.quarter_values"]
     assert steps["features.ratios"] == ["twelve_months", "features.ratios"]
     assert steps["clean.concepts"] == ["clean.concepts", "clean.concepts"]  # made, then its names put in
-    assert not {name for name in steps if name.startswith("report.")}  # a view's SQL is kept by the warehouse
+    # a view's own statement too: the SQL the warehouse keeps for it has lost the comments that hold its rules
+    assert steps["report.fundamentals_latest"] == ["report.fundamentals_latest"]
     sql = con.execute("select sql from main.steps where name = 'features.ratios' order by step desc limit 1").fetchone()
     assert "as gross_margin" in sql[0]  # the statement itself, as it ran
+
+
+def test_every_table_and_view_the_builds_make_says_its_rules_in_plain_words_beside_their_code(con):
+    def build():
+        pool.save(con, pool.decide(con, "raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"))
+        clean.build(con)
+        features.build(con)
+        report.build(con)
+
+    catalog.save(con, _ran(con, build))
+    rules: dict[str, list[tuple[str, list[str]]]] = {}
+    for name, sql in con.execute("select name, sql from main.steps order by name, step").fetchall():
+        rules.setdefault(name, []).extend(_rules(sql))
+    tables, views = _held(con)
+    assert set(rules) == {name for name in tables | views if not name.startswith("raw.")}  # views too
+    for name, said in rules.items():
+        assert said, f"{name} states no rule"
+        for rule, code in said:
+            assert code, f"{name}: no code under '{rule}'"
+            assert rule[0].isupper() and len(rule) <= 90, f"{name}: '{rule}' is not one short sentence"
+    assert ("Keeps annual and quarterly reports, with when each went public") in dict(rules["clean.reported"])
+    assert dict(rules["clean.reported"])["Keeps a number only when it changed"] == [
+        "qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end "
+        "order by public_at, accn)"
+    ]  # the lines under the rule, up to the end of its block
+    worked_out = dict(rules["clean.fundamentals"])[
+        "Works out gross profit when not filed: revenue minus cost of revenue"
+    ]
+    assert worked_out == ["coalesce(gross_profit.val, revenue.val - cost_of_revenue.val) as gross_profit,"]
 
 
 def test_a_job_that_only_adds_rows_keeps_the_steps_that_made_the_table(con):
@@ -200,3 +251,90 @@ def test_a_query_s_own_steps_are_not_sources():
     con = duckdb.connect()
     query = "with a as (select * from raw.x) select * from a join clean.y using (cik) where cik in (select cik from t)"
     assert catalog.sources(con, query) == {"raw.x", "clean.y", "t"}
+
+
+def _filters(con) -> dict[str, list[tuple]]:
+    """Each table's filters on the saved map, in order: the where in words, the value behind it, its file and the
+    rows that break it."""
+    found: dict[str, list[tuple]] = {}
+    for name, *said in con.execute(
+        "select name, condition, variable, value, set_in, broken from main.filters order by place"
+    ).fetchall():
+        found.setdefault(name, []).append(tuple(said))
+    return found
+
+
+def test_the_map_says_each_filter_as_a_where_on_its_table_with_the_value_behind_it(con):
+    clean.build(con)
+    catalog.save(con)
+    said = _filters(con)
+    assert set(said) == {*catalog.LOADED, "clean.pool", "clean.reported", "clean.fundamentals"}
+    for name in catalog.LOADED:  # production holds the pool's companies only, from its first tables on
+        assert said[name] == [("where company in pool", "TICKERS_FULL", "POOL", "src/engine/targets.py", 0)]
+    assert said["clean.pool"] == [
+        ("where type = ordinary", "POOL_TYPES", '("ordinary",)', "src/engine/targets.py", 0),
+        ("where exchange = Nasdaq or NYSE, or delisted", "POOL_EXCHANGES", '("Nasdaq", "NYSE")', catalog.TARGETS, 0),
+    ]
+    assert [(where, variable) for where, variable, *_ in said["clean.reported"]] == [
+        ("where number in our list", "CONCEPTS"),
+        ("where form = 10-K, 10-Q, 10-K/A or 10-Q/A", "REPORT_FORMS"),
+    ]
+    assert said["clean.fundamentals"][0][:3] == ("where form = 10-K or 10-Q", "REPORT_FORMS", '("10-K", "10-Q")')
+    applies = dict(con.execute("select variable, applies from main.filters").fetchall())
+    assert "history is loaded again" in applies["POOL_TYPES"] and "next daily run" in applies["REPORT_FORMS"]
+
+
+def test_the_code_that_applies_a_filter_reads_its_value_from_targets(con, monkeypatch):
+    monkeypatch.setattr(targets, "POOL_TYPES", ("ordinary", "reit"))
+    monkeypatch.setattr(targets, "REPORT_FORMS", ("10-K",))
+    decide = lambda: pool.decide(con, "raw.sec_companies", "raw.sec_filings", "raw.sec_tickers")  # noqa: E731
+    code = "\n".join(_ran(con, lambda: (decide(), clean.build(con))))
+    assert "type not in ('ordinary', 'reit')" in code  # the pool's rule
+    assert "s.form in ('10-K', '10-K/A')" in code and "where form in ('10-K')" in code  # the clean layer's
+    catalog.save(con)
+    said = _filters(con)
+    assert said["clean.pool"][0][:3] == ("where type = ordinary or reit", "POOL_TYPES", '("ordinary", "reit")')
+    assert said["clean.reported"][1][0] == "where form = 10-K or 10-K/A"
+    assert said["clean.fundamentals"][0][0] == "where form = 10-K"
+
+
+def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsys):
+    con.execute(
+        """insert into clean.pool (cik, type, exchange, in_pool, reason) values
+           (1, 'ordinary', 'NYSE', true, 'trades on Nasdaq or NYSE'),
+           (2, 'reit', 'NYSE', true, 'trades on Nasdaq or NYSE'),
+           (3, 'ordinary', 'OTC', true, 'trades on Nasdaq or NYSE'),
+           (4, 'ordinary', null, true, 'delisted, once on an exchange'),
+           (5, 'bank', 'NYSE', false, 'a bank, insurer or broker')"""
+    )
+    con.execute("insert into raw.sec_filings (cik, accession_number, form) values (1, 'a', '10-K'), (5, 'b', '10-K')")
+    catalog.save(con)
+    said = _filters(con)
+    assert [broken for *_, broken in said["clean.pool"]] == [1, 1]  # a REIT is in, and a member trades elsewhere
+    assert said["raw.sec_filings"][0][-1] == 1  # a company outside the pool has a filing here
+    assert said["raw.sec_companies"][0][-1] == 0
+    out = capsys.readouterr().out
+    assert "clean.pool (1 rows break 'where type = ordinary')" in out
+    assert "raw.sec_filings (1 rows break 'where company in pool')" in out
+
+
+def test_dev_s_filter_names_its_own_companies(con, monkeypatch):
+    monkeypatch.setenv("ENGINE_ENV", "dev")
+    monkeypatch.setattr(targets, "TICKERS_SUB", ["AAPL", 5])
+    con.execute("insert into raw.sec_companies (cik, name, tickers) values (1, 'Apple', ['AAPL']), (5, 'Gone', [])")
+    con.execute("insert into raw.sec_filings (cik, accession_number) values (1, 'a'), (9, 'b')")
+    catalog.save(con)
+    said = _filters(con)
+    assert said["raw.sec_companies"] == [("where ticker = AAPL or 5", "TICKERS_SUB", '("AAPL", 5)', catalog.TARGETS, 0)]
+    assert said["raw.sec_filings"][0][-1] == 1  # one company here is not on dev's list
+    assert said["clean.pool"][0][0] == "where type = ordinary"  # the pool's own filters read the same everywhere
+
+
+def test_a_list_too_long_for_a_line_names_its_first_three(con, monkeypatch, capsys):
+    assert catalog._said(["A", "B", "C", "D", "E"]) == "A, B, C or 2 more"
+    monkeypatch.setenv("ENGINE_ENV", "dev")
+    monkeypatch.setattr(targets, "TICKERS_SUB", ["NOPE"])  # matches no company
+    catalog.save(con)
+    assert con.execute("select count(*) from main.filters").fetchone() == (0,)  # left out, and the map still saved
+    assert con.execute("select count(*) from main.keys").fetchone()[0] > 0
+    assert "the filters are left out" in capsys.readouterr().out

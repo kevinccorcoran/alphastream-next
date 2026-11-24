@@ -8,7 +8,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from engine import config, pool, sec
+from engine import config, pool, sec, targets
 
 # cik: (name, sic, entity type, [(form, filing date) or (form, filing date, an 8-K's items)],
 #       [(ticker, exchange)] on today's list)
@@ -243,6 +243,18 @@ def test_a_company_decided_again_keeps_what_its_full_history_showed(decided):
     ]
     pool.save(decided, pool.decide(decided, "again", "recent", "t"))  # decided afresh, the early years are gone
     assert decided.execute("select reported_from from clean.pool where cik = 8").fetchone() == (date(2026, 8, 1),)
+
+
+def test_the_pool_takes_the_types_named_in_targets(monkeypatch):
+    monkeypatch.setattr(targets, "POOL_TYPES", ("ordinary", "reit"))
+    con = duckdb.connect()
+    tables(con)
+    pool.save(con, pool.decide(con, "c", "f", "t"), replace=True)
+    members = {
+        cik: reason for cik, reason in con.execute("select cik, reason from clean.pool where in_pool").fetchall()
+    }
+    assert members[7] == "trades on Nasdaq or NYSE"  # the REIT is in now
+    assert 1 in members and 8 not in members  # ordinary ones as before, and a bank stays out
 
 
 def test_every_company_keeps_its_first_and_last_report_in_the_pool_or_not(decided):

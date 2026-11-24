@@ -29,7 +29,9 @@ Ask Kevin before building on any of them. Do not guess.
 - The warehouse has one schema per layer. `raw` holds each source's data as received. Then come `clean`, `features`, `predictions` and `backtest`.
   `report` holds views for looking only, such as each quarter's newest numbers. They show corrections made later, so the model never reads them.
   `main` holds the warehouse's map of itself (`src/engine/catalog.py`): what each table and view is built from, each table's key and the columns that point at another table. What each one holds is saved as its own comment.
-  Each job also saves the statements it ran to make each table (`main.steps`), read from DuckDB's query log. The Map tab's Details view reads them back clause by clause.
+  Each job also saves the statements it ran to make each table and view (`main.steps`), read from DuckDB's query log.
+  Each rule a table's or view's code follows is written beside that code in plain words, on a comment line of its own: `-- rule: Keeps only annual and quarterly reports`. It explains the lines under it, up to a blank line, the next rule or the end of its block. The tests check every table and view has them.
+  The filters, the choices that decide which rows a table holds, are each one value in `src/engine/targets.py`: the pool's types and exchanges, the reports the numbers come from, each environment's companies. The code that applies a filter reads its value there. Every job saves them (`main.filters`) and counts the rows that break each one. The Map tab's Details view draws each as a where on the table it applies to. A new filter needs its entry in `catalog.filters`.
   Every job saves the map and counts the rows that repeat each key, so each copy carries a checked map. The dashboard's Map tab draws it.
   A new table or view needs its entries there, and the tests say so. One without them is flagged on the Map tab. A map that cannot be saved never fails its job.
 - This one repo holds loading, features, the model, checks and reports.

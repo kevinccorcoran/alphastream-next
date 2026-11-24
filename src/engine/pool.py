@@ -39,7 +39,9 @@ The pool is decided while loading, because the companies it leaves out never rea
 
 import duckdb
 
-EXCHANGES = ("Nasdaq", "NYSE")
+from engine import targets
+
+EXCHANGES = targets.POOL_EXCHANGES  # a filter, set in src/engine/targets.py
 REPORTS = ("10-K", "10-Q", "20-F", "40-F", "10-K/A", "10-Q/A", "20-F/A", "40-F/A")
 ANNUAL = ("10-K", "20-F", "40-F")
 LISTED = ("8-A12B", "8-A12B/A", "10-12B", "10-12B/A")  # a share class registered on an exchange
@@ -117,6 +119,7 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
         ),
         t as (
             select cik,
+                   -- rule: Takes each company's best exchange: Nasdaq or NYSE first
                    arg_min(exchange, case when exchange in {_sql(EXCHANGES)} then 0
                                           when exchange = 'OTC' then 1 else 2 end) as exchange
             from {tickers}
@@ -130,6 +133,7 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
                    least(f.registered, f.first_report, k.reported_from, k.listed_from) as first_seen,
                    (f.registered is not null or f.removed is not null or k.listed_from is not null) as once_listed,
                    k.why_left as known_why,
+                   -- rule: Gives each company one type, such as fund, REIT, bank or ordinary
                    case when c.sic = '6770' or regexp_matches(c.name, '{SPAC_NAME}') then 'spac'
                         when c.entity_type = 'investment' or c.sic in ('6221', '6189') then 'fund'
                         when not coalesce(f.reports, false) and k.reported_from is null then 'no_reports'
@@ -144,6 +148,7 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
         ),
         judged as (
             select *,
+                   -- rule: Says where each company trades or once traded, whatever its type
                    case when exchange in {_sql(EXCHANGES)} then 'listed'
                         when exchange <> 'OTC' then 'another exchange'
                         when once_listed then 'delisted'
@@ -152,19 +157,22 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
             from typed
         )
         select cik, name, type, ticker, exchange,
-               -- the listed days of every company once listed, whatever its type. A member is in the pool for them
+               -- rule: Keeps each company's listed days, so a delisted member counts for the years it traded
                case when listing in {_sql(ONCE_LISTED)} then first_seen end as listed_from,
                case when listing = 'delisted' then coalesce(removed, last_report) end as listed_until,
-               type = 'ordinary' and listing in {_sql(ONCE_LISTED)} as in_pool,
-               case when type = 'ordinary' then {_case("listing", LISTINGS)}
-                    else {_case("type", OTHER_TYPES)} end as reason,
+               in_pool,
+               -- rule: Says why each company is in or out, by its listing or by its type
+               case when type not in {_sql(targets.POOL_TYPES)} then {_case("type", OTHER_TYPES)}
+                    else {_case("listing", LISTINGS)} end as reason,
                now() as decided_at,
                -- every company's first and last financial report, in the pool or not: how many of each type
                -- reported in a year. As of the decision
                first_report as reported_from, last_report as reported_until,
                listing,
                case when listing = 'delisted' then known_why end as why_left
-        from judged""")
+        -- rule: Takes in ordinary companies on Nasdaq or NYSE, or once on an exchange
+        from (select *, type in {_sql(targets.POOL_TYPES)} and listing in {_sql(ONCE_LISTED)} as in_pool
+              from judged)""")
     explain_exits(con, filings, "decided")
     return "decided"
 
@@ -250,7 +258,7 @@ def follow_listings(con: duckdb.DuckDBPyConnection, tickers: str) -> None:
             listed_until = case when t.listed then null
                                 else coalesce(p.listed_until, s.last_seen, current_date) end,
             why_left = case when t.listed then null else p.why_left end,
-            reason = case when p.type <> 'ordinary' then p.reason
+            reason = case when p.type not in {_sql(targets.POOL_TYPES)} then p.reason
                           when t.listed then '{LISTINGS["listed"]}' else '{LISTINGS["delisted"]}' end
         from (
             select m.cik, coalesce(bool_or(l.exchange in {_sql(EXCHANGES)}), false) as listed,
