@@ -29,6 +29,7 @@ Ask Kevin before building on any of them. Do not guess.
 - The warehouse has one schema per layer. `raw` holds each source's data as received. Then come `clean`, `features`, `predictions` and `backtest`.
   `report` holds views for looking only, such as each quarter's newest numbers. They show corrections made later, so the model never reads them.
   `main` holds the warehouse's map of itself (`src/engine/catalog.py`): what each table and view is built from, each table's key and the columns that point at another table. What each one holds is saved as its own comment.
+  Each job also saves the statements it ran to make each table (`main.steps`), read from DuckDB's query log. The Map tab's Details view reads them back clause by clause.
   Every job saves the map and counts the rows that repeat each key, so each copy carries a checked map. The dashboard's Map tab draws it.
   A new table or view needs its entries there, and the tests say so. One without them is flagged on the Map tab. A map that cannot be saved never fails its job.
 - This one repo holds loading, features, the model, checks and reports.

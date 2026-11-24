@@ -1,16 +1,7 @@
-import re
-
 import duckdb
 import pytest
 
 from engine import catalog, clean, config, features, jobs, pool, report, sec
-
-# the statements that make or fill a table or view: its name, then what it is made from
-MAKES = re.compile(
-    r"^\s*(?:create\s+(?:or\s+replace\s+)?(?P<temp>temp(?:orary)?\s+)?(?:table|view)\s+(?:if\s+not\s+exists\s+)?"
-    r"|insert\s+into\s+)(?P<name>[\w.]+)\s*(?:by\s+name\s+)?(?P<rest>.*)$",
-    re.I | re.S,
-)
 
 
 @pytest.fixture
@@ -25,37 +16,31 @@ def con():
     return con
 
 
-def _read_by(con, build) -> dict[str, set[str]]:
-    """What each table or view the build makes reads, from the statements it runs. A temp table stands for
-    what it was made from."""
+def _ran(con, build) -> list[str]:
+    """The statements the build runs, in order, as a job logs them."""
     con.execute("call enable_logging('QueryLog')")
     build()
-    statements = [m for (m,) in con.execute("select message from duckdb_logs() where type = 'QueryLog'").fetchall()]
+    ran = [
+        m
+        for (m,) in con.execute(
+            "select message from duckdb_logs() where type = 'QueryLog' order by timestamp, context_id"
+        ).fetchall()
+    ]
     con.execute("call disable_logging()")
     con.execute("call truncate_duckdb_logs()")
-    temps, made = {}, {}
-    for sql in dict.fromkeys(statements):  # each once, in the order they ran
-        found = MAKES.match(sql)
-        if not found:
-            continue
-        rest = found["rest"].strip()
-        if re.match(r"as\b", rest, re.I):
-            query = rest[2:]
-        elif re.match(r"(select|with|from)\b", rest, re.I):
-            query = rest
-        else:
-            query = ""  # a list of columns, or values
-        read = set()
-        for name in catalog.sources(con, query) if query else ():
-            read |= {name} if "." in name else temps.get(name, set())
-        name = found["name"]
-        if found["temp"] or "." not in name:
-            temps[name] = read
-        elif sql.lstrip().lower().startswith("create"):
-            made[name] = read  # made anew: what it read before no longer counts
-        else:
-            made[name] = made.get(name, set()) | read
-    return made
+    return ran
+
+
+def _read_by(con, build) -> dict[str, set[str]]:
+    """What each table the build makes reads, from the statements it runs. A temp table stands for what it was made
+    from."""
+    return catalog.made(con, _ran(con, build))[0]
+
+
+def _steps(con) -> dict[str, list[str]]:
+    """What each saved statement behind each table made, in order."""
+    found = con.execute("select name, list(made order by step) from main.steps group by name").fetchall()
+    return dict(found)
 
 
 def _held(con) -> tuple[set[str], set[str]]:
@@ -168,6 +153,47 @@ def test_a_save_that_fails_halfway_leaves_the_old_map(con, monkeypatch):
     with pytest.raises(duckdb.Error):
         catalog.save(con)
     assert con.execute("select count(*) from main.keys").fetchone() == before
+
+
+def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behind_it(con):
+    ran = _ran(con, lambda: (clean.build(con), features.build(con), report.build(con)))
+    catalog.save(con, ran)
+    steps = _steps(con)
+    assert steps["clean.quarter_values"] == ["durations", "quarters", "flow_events", "clean.quarter_values"]
+    assert steps["features.ratios"] == ["twelve_months", "features.ratios"]
+    assert steps["clean.concepts"] == ["clean.concepts", "clean.concepts"]  # made, then its names put in
+    assert not {name for name in steps if name.startswith("report.")}  # a view's SQL is kept by the warehouse
+    sql = con.execute("select sql from main.steps where name = 'features.ratios' order by step desc limit 1").fetchone()
+    assert "as gross_margin" in sql[0]  # the statement itself, as it ran
+
+
+def test_a_job_that_only_adds_rows_keeps_the_steps_that_made_the_table(con):
+    make = "create or replace table raw.sec_daily (day date, companies integer, fetched_at timestamptz)"
+    add = "insert into raw.sec_daily select current_date, 1, now()"
+    catalog.save(con, [make, add])
+    catalog.save(con, ["create table if not exists raw.sec_daily (day date)", add, add])
+    assert _steps(con)["raw.sec_daily"] == ["raw.sec_daily", "raw.sec_daily"]  # each statement once
+    catalog.save(con, [make])  # made anew: what came before no longer counts
+    assert _steps(con)["raw.sec_daily"] == ["raw.sec_daily"]
+
+
+def test_a_table_no_job_touched_keeps_its_steps_and_when_they_were_written(con):
+    clean.build(con)
+    catalog.save(con, ["create or replace table clean.pool as select * from raw.sec_companies"])
+    before = con.execute("select * from main.steps").fetchall()
+    catalog.save(con, ["insert into raw.sec_daily select current_date, 1, now()"])
+    assert [row for row in con.execute("select * from main.steps").fetchall() if row[0] == "clean.pool"] == before
+    con.execute("drop table clean.pool")
+    catalog.save(con)
+    assert "clean.pool" not in _steps(con)  # a table the warehouse no longer holds loses its steps
+
+
+def test_a_job_saves_the_statements_it_ran(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("LIVE_DIR", str(tmp_path / "live"))
+    jobs.run(lambda con: con.execute("create schema raw; create table raw.t as select 42 as x"))
+    with config.connect_copy() as con:
+        assert con.execute("select name, made from main.steps").fetchall() == [("raw.t", "raw.t")]
 
 
 def test_a_query_s_own_steps_are_not_sources():
