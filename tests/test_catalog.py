@@ -180,7 +180,14 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
     ran = _ran(con, lambda: (clean.build(con), features.build(con), report.build(con)))
     catalog.save(con, ran)
     steps = _steps(con)
-    assert steps["clean.quarter_values"] == ["durations", "quarters", "flow_events", "clean.quarter_values"]
+    assert steps["clean.quarter_values"] == [
+        "durations",
+        "quarters",
+        "flow_events",
+        "flow_pairs",
+        "revenue_below_zero",
+        "clean.quarter_values",
+    ]
     assert steps["features.ratios"] == ["twelve_months", "features.ratios"]
     assert steps["clean.concepts"] == ["clean.concepts", "clean.concepts"]  # made, then its names put in
     # a view's own statement too: the SQL the warehouse keeps for it has lost the comments that hold its rules
