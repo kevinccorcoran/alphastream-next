@@ -7,6 +7,9 @@ quarters before it, the latest version public by then. The ratios known on a dat
 latest row public on or before it.
   - twelve month figures add up the last four quarters, and only when those span a year
   - returns divide by the average of the figure now and a year earlier, and stay empty when that is not positive
+  - growth compares revenue with a year earlier, twice: the quarter with the same quarter (revenue_growth), and
+    the last four quarters with the four before them (ttm_revenue_growth), which one odd quarter moves less.
+    The twelve month one stays empty when the year before had no revenue or a negative one: no rate means anything then
 Ratios that need a share price wait for a price source."""
 
 import duckdb
@@ -14,6 +17,9 @@ import duckdb
 TWELVE_MONTHS = ["revenue", "gross_profit", "operating_income", "net_income", "free_cash_flow", "interest_expense"]
 FOUR_QUARTERS = "date_diff('day', p3.quarter_end, v.quarter_end) between 250 and 290"  # the last four span a year
 YEAR_AGO = "date_diff('day', p4.quarter_end, v.quarter_end) between 340 and 390"  # the quarter a year back
+# the four quarters before the last four: they end a year back and span a year themselves
+YEAR_BEFORE = f"{YEAR_AGO} and date_diff('day', p7.quarter_end, p4.quarter_end) between 250 and 290"
+QUARTERS_BACK = 7  # how many earlier quarters a row reads: three more for its twelve months, then the four before
 
 
 def build(con: duckdb.DuckDBPyConnection) -> None:
@@ -24,15 +30,17 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     # each earlier quarter as it was known when this row went public
     earlier = "\n".join(
         f"asof left join q p{n} on p{n}.cik = v.cik and p{n}.seq = v.seq_{n} and p{n}.public_at <= v.public_at"
-        for n in range(1, 5)
+        for n in range(1, QUARTERS_BACK + 1)
     )
+    back = ", ".join(f"seq - {n} as seq_{n}" for n in range(1, QUARTERS_BACK + 1))
     con.execute(f"""
         create or replace temp table twelve_months as
         with q as (select *, dense_rank() over (partition by cik order by quarter_end) as seq from clean.fundamentals),
-        v as (select *, seq - 1 as seq_1, seq - 2 as seq_2, seq - 3 as seq_3, seq - 4 as seq_4 from q)
+        v as (select *, {back} from q)
         select v.cik, v.name, v.ticker, v.type, v.industry, v.quarter_end, v.fiscal_year, v.fiscal_quarter, v.version, v.public_at,
                {sums},
                v.revenue, case when {YEAR_AGO} then p4.revenue end as revenue_year_ago,
+               case when {YEAR_BEFORE} then p4.revenue + p5.revenue + p6.revenue + p7.revenue end as ttm_revenue_year_ago,
                case when {YEAR_AGO} then (v.equity + p4.equity) / 2 end as equity_average,
                case when {YEAR_AGO} then (v.total_assets + p4.total_assets) / 2 end as assets_average,
                v.equity, v.current_assets, v.current_liabilities, v.current_debt, v.long_term_debt
@@ -53,7 +61,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                current_assets / nullif(current_liabilities, 0) as current_ratio,
                case when coalesce(current_debt, long_term_debt) is not null and equity > 0
                     then (coalesce(current_debt, 0) + coalesce(long_term_debt, 0)) / equity end as debt_to_equity,
-               revenue / nullif(revenue_year_ago, 0) - 1 as revenue_growth
+               revenue / nullif(revenue_year_ago, 0) - 1 as revenue_growth,
+               ttm_revenue / case when ttm_revenue_year_ago > 0 then ttm_revenue_year_ago end - 1 as ttm_revenue_growth
         from twelve_months""")
     # one row per company, quarter and version: a build that would double one stops here
     con.execute("create unique index ratios_key on features.ratios (cik, quarter_end, version)")
