@@ -16,6 +16,11 @@ version that was public on its decision date. Rules built in:
     fourth quarter of 2023 at -43.1 million. Otherwise it is worked out again from the largest figure each
     report gives: BNSF's annual reports file Revenues as about 100 million beside the full 23 billion under
     another name. Otherwise the quarter keeps the value it had, as HP's does
+  - revenue below zero beside the same figure above zero is a slipped sign, as in ARKO's 2023 reports. Revenue below
+    zero under a name that is only a part for the company, as Mohawk's Revenues beside its sales of goods, gives way
+    to the largest figure the report gives. And a filed quarter below zero that mirrors what the year so far gives
+    takes the year's: Uni-Pixel's annual reports gave its quarters below zero, its year so far the same above zero.
+    A filed quarter above zero always stays: Movado's year so far once mirrored a quarter it filed rightly
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
   - a re-reported number that did not change is not a new version"""
@@ -213,6 +218,11 @@ NEVER_NEGATIVE = (
 # More is a mismatch, as when the year's figure is only a part of the total
 QUARTERS_AGREE = 0.01
 MOST_TAKEN_BACK = 0.5
+# Two revenue figures of one quarter this close in size but opposite in sign are one figure with a slipped sign
+SIGN_SLIP = 0.005
+# A company's revenue name whose figure is under this share of another revenue name's figure, in nearly all
+# (STAND_IN_AGREEMENT) of its reports giving both, is only a part for that company: Mohawk's Revenues beside its sales
+PART_SHARE = 0.2
 
 
 def forms(amended: bool = False) -> str:
@@ -288,6 +298,18 @@ def _reported(con) -> None:
             having count(*) = len(string_split(name, '+'))
         ),
         candidates as (select * from named union all by name select * from summed),
+        part as (   -- a company's revenue name under a fifth of another name's figure in nearly all its reports giving
+                    -- both: only a part, as Mohawk's Revenues beside its sales of goods
+            select a.cik, a.concept, a.name
+            from candidates a
+            join candidates b on b.cik = a.cik and b.concept = a.concept and b.accn = a.accn and b.period_end = a.period_end
+                             and b.period_start is not distinct from a.period_start and b.name <> a.name
+            where a.concept = 'revenue' and not a.stand_in
+            group by a.cik, a.concept, a.name
+            having count(distinct concat_ws('|', a.accn, a.period_start, a.period_end))
+                       filter (where abs(a.val) < {PART_SHARE} * b.val)
+                   >= {STAND_IN_AGREEMENT} * count(distinct concat_ws('|', a.accn, a.period_start, a.period_end))
+        ),
         beside as (   -- each stand-in next to the total its filing gives under the concept's own names ranked above it
             select s.cik, s.concept, s.name, s.val, first(m.val order by m.priority, m.val) as total
             from candidates s
@@ -295,6 +317,8 @@ def _reported(con) -> None:
                              and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
                              and not m.stand_in and m.priority < s.priority
             where s.stand_in
+              -- a part is no total to test a stand-in against
+              and not exists (select 1 from part x where x.cik = m.cik and x.concept = m.concept and x.name = m.name)
             group by s.cik, s.concept, s.name, s.accn, s.period_start, s.period_end, s.val
         ),
         trust as (   -- how often each company's stand-in agreed with the total it filed beside it
@@ -317,7 +341,7 @@ def _reported(con) -> None:
         ),
         picked as (
             -- rule: Keeps annual and quarterly reports, with when each went public
-            select n.cik, n.concept, n.kind, n.priority,
+            select n.cik, n.concept, n.kind, n.priority, n.name,
                    case when n.kind <> 'stock' then n.period_start end as period_start,
                    case when n.taxonomy = 'dei' then s.report_date else n.period_end end as period_end,
                    n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at, s.report_date
@@ -325,22 +349,35 @@ def _reported(con) -> None:
             join raw.sec_filings s on s.cik = n.cik and s.accession_number = n.accn
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
         ),
+        ranked as (
+            select p.*,
+                   -- the largest figure the filing gives for the number and period, under any of its names
+                   max(p.val) over (partition by p.cik, p.concept, p.period_start, p.period_end, p.accn) as largest,
+                   x.cik is not null as part
+            from picked p
+            left join part x on x.cik = p.cik and x.concept = p.concept and x.name = p.name
+        ),
         best as (
-            select p.* exclude (priority, report_date),
-                   case when p.kind <> 'stock'
-                        then round(date_diff('day', p.period_start, p.period_end) / {QUARTER_DAYS})::integer end as nq,
+            select r.cik, r.concept, r.kind, r.period_start, r.period_end,
+                   -- rule: Takes a positive revenue figure over one below zero that is a sign slip or a part
+                   case when r.concept = 'revenue' and r.val < 0 and r.largest > 0
+                             and (r.part or abs(r.largest + r.val) <= {SIGN_SLIP} * r.largest)
+                        then r.largest else r.val end as val,
+
+                   r.accn, r.form, r.public_at,
+                   case when r.kind <> 'stock'
+                        then round(date_diff('day', r.period_start, r.period_end) / {QUARTER_DAYS})::integer end as nq,
                    -- which year's reports showed it, counted from its own: 0 in the reports of its own fiscal year,
                    -- 1 or more when a later year's report shows it again, perhaps restated
-                   floor((date_diff('day', p.period_end, p.report_date) + 45) / 365.25)::integer as years_later,
+                   floor((date_diff('day', r.period_end, r.report_date) + 45) / 365.25)::integer as years_later,
                    -- rule: Notes the largest figure the filing gives under any name, and a business it sold
-                   max(p.val) over (partition by p.cik, p.concept, p.period_start, p.period_end, p.accn) as largest,
-                   x.cik is not null as business_sold
-            from picked p
-            left join sold x on x.cik = p.cik and x.accn = p.accn and x.period_end = p.period_end
-            where p.period_end is not null
+                   r.largest, x.cik is not null as business_sold
+            from ranked r
+            left join sold x on x.cik = r.cik and x.accn = r.accn and x.period_end = r.period_end
+            where r.period_end is not null
             -- rule: Keeps one number per filing and period, from the best name, not a zero beside a figure
-            qualify row_number() over (partition by p.cik, p.concept, p.period_start, p.period_end, p.accn
-                                       order by p.concept in {_never_negative()} and p.val = 0, p.priority, p.val) = 1
+            qualify row_number() over (partition by r.cik, r.concept, r.period_start, r.period_end, r.accn
+                                       order by r.concept in {_never_negative()} and r.val = 0, r.priority, r.val) = 1
         )
         select * from best
         -- rule: Keeps only periods of one to four whole quarters
@@ -432,7 +469,12 @@ def _quarter_values(con) -> None:
         with flows as (
             select f.cik, f.concept, f.q_end, f.public_at,
                    -- rule: Takes each quarter as filed, or works it out from the year so far
-                   coalesce(f.filed,
+                   coalesce(
+                            -- rule: Takes the year so far over a filed revenue quarter below zero that mirrors it
+                            case when f.concept = 'revenue' and f.filed < 0 and f.y_val - f.p_val > 0
+                                      and abs(f.filed + f.y_val - f.p_val) <= {SIGN_SLIP} * (f.y_val - f.p_val)
+                                 then f.y_val - f.p_val else f.filed end,
+
                             case
                                  -- rule: Revenue below zero stays only when confirmed, else comes from full figures
                                  when f.concept = 'revenue' and f.y_val < f.p_val
