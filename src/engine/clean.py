@@ -9,9 +9,9 @@ version that was public on its decision date. Rules built in:
     it agrees with the total that company filed beside it, or when it never filed the two together
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A figure restated in a
-    later year's report, paired with one as first filed, never makes a quarter negative: HP's fiscal 2014 year,
-    restated two years on after the split, minus its nine months as first filed gave -26.4 billion. Such a
-    quarter keeps the value it had
+    later year's report, paired with one as first filed, never makes revenue or a cost negative (NEVER_NEGATIVE):
+    HP's fiscal 2014 year, restated two years on after the split, minus its nine months as first filed gave
+    -26.4 billion. Such a quarter keeps the value it had
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
   - a re-reported number that did not change is not a new version"""
@@ -188,6 +188,21 @@ DERIVED = {
     ),
 }
 QUARTER_DAYS = 91.31
+# Numbers that are never below zero: revenue, costs and payments. A quarter of one worked out below zero from a
+# restated figure and one as first filed is a mismatch, not a number
+NEVER_NEGATIVE = (
+    "revenue",
+    "cost_of_revenue",
+    "research_and_development",
+    "selling_general_admin",
+    "operating_expenses",
+    "depreciation_amortization",
+    "stock_compensation",
+    "interest_expense",
+    "capex",
+    "dividends_paid",
+    "buybacks",
+)
 
 
 def forms(amended: bool = False) -> str:
@@ -336,7 +351,8 @@ def _quarter_values(con) -> None:
         join clean.reported r on r.cik = q.cik and r.concept = q.concept and r.kind = 'flow'
          and ((r.period_end = q.q_end and (r.nq = 1 or r.period_start = q.s))
               or (r.period_start = q.s and r.period_end = q.prev_e))""")
-    con.execute("""
+    never_negative = "(" + ", ".join(f"'{c}'" for c in NEVER_NEGATIVE) + ")"
+    con.execute(f"""
         create or replace table clean.quarter_values as
         with direct as (select cik, concept, period_end, val, public_at from clean.reported where kind = 'flow' and nq = 1),
         ytd as (
@@ -350,8 +366,9 @@ def _quarter_values(con) -> None:
             select ev.cik, ev.concept, ev.q_end, ev.t as public_at,
                    -- rule: Takes each quarter as filed, or works it out from the year so far
                    coalesce(d.val,
-                            -- rule: A restated figure paired with one as first filed never makes a quarter negative
-                            case when y.val < p.val and y.years_later <> p.years_later and (y.restated or p.restated)
+                            -- rule: A restated figure paired with one as first filed never turns revenue or a cost negative
+                            case when ev.concept in {never_negative} and y.val < p.val
+                                      and y.years_later <> p.years_later and (y.restated or p.restated)
                                  then null else y.val - p.val end) as val
             from flow_events ev
             -- rule: Uses only what was public at that moment
