@@ -8,7 +8,10 @@ version that was public on its decision date. Rules built in:
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never filed the two together
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
-    as cash flow is reported, become single quarters by subtracting the period before
+    as cash flow is reported, become single quarters by subtracting the period before. A figure restated in a
+    later year's report, paired with one as first filed, never makes revenue or a cost negative (NEVER_NEGATIVE):
+    HP's fiscal 2014 year, restated two years on after the split, minus its nine months as first filed gave
+    -26.4 billion. Such a quarter keeps the value it had
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
   - a re-reported number that did not change is not a new version"""
@@ -185,12 +188,33 @@ DERIVED = {
     ),
 }
 QUARTER_DAYS = 91.31
+# Numbers that are never below zero: revenue, costs and payments. A quarter of one worked out below zero from a
+# restated figure and one as first filed is a mismatch, not a number. And a filing that gives one of them as zero
+# under one name and as a figure under another means the figure: Dow's annual reports file Revenues as 0
+NEVER_NEGATIVE = (
+    "revenue",
+    "cost_of_revenue",
+    "research_and_development",
+    "selling_general_admin",
+    "operating_expenses",
+    "depreciation_amortization",
+    "stock_compensation",
+    "interest_expense",
+    "capex",
+    "dividends_paid",
+    "buybacks",
+)
 
 
 def forms(amended: bool = False) -> str:
     """The reports numbers are read from (targets.REPORT_FORMS), as SQL reads a list. amended: their amendments too."""
     chosen = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS if amended)]
     return "(" + ", ".join(f"'{form}'" for form in chosen) + ")"
+
+
+def _never_negative() -> str:
+    """NEVER_NEGATIVE as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in NEVER_NEGATIVE) + ")"
 
 
 def names(concept: str) -> list[tuple[str, bool]]:
@@ -282,18 +306,22 @@ def _reported(con) -> None:
             select n.cik, n.concept, n.kind, n.priority,
                    case when n.kind <> 'stock' then n.period_start end as period_start,
                    case when n.taxonomy = 'dei' then s.report_date else n.period_end end as period_end,
-                   n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at
+                   n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at, s.report_date
             from kept n
             join raw.sec_filings s on s.cik = n.cik and s.accession_number = n.accn
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
         ),
         best as (
-            select * exclude (priority),
-                   case when kind <> 'stock' then round(date_diff('day', period_start, period_end) / {QUARTER_DAYS})::integer end as nq
+            select * exclude (priority, report_date),
+                   case when kind <> 'stock' then round(date_diff('day', period_start, period_end) / {QUARTER_DAYS})::integer end as nq,
+                   -- which year's reports showed it, counted from its own: 0 in the reports of its own fiscal year,
+                   -- 1 or more when a later year's report shows it again, perhaps restated
+                   floor((date_diff('day', period_end, report_date) + 45) / 365.25)::integer as years_later
             from picked
             where period_end is not null
-            -- rule: Keeps one number per filing and period, from the best name
-            qualify row_number() over (partition by cik, concept, period_start, period_end, accn order by priority, val) = 1
+            -- rule: Keeps one number per filing and period, from the best name, not a zero beside a figure
+            qualify row_number() over (partition by cik, concept, period_start, period_end, accn
+                                       order by concept in {_never_negative()} and val = 0, priority, val) = 1
         )
         select * from best
         -- rule: Keeps only periods of one to four whole quarters
@@ -329,14 +357,25 @@ def _quarter_values(con) -> None:
         join clean.reported r on r.cik = q.cik and r.concept = q.concept and r.kind = 'flow'
          and ((r.period_end = q.q_end and (r.nq = 1 or r.period_start = q.s))
               or (r.period_start = q.s and r.period_end = q.prev_e))""")
-    con.execute("""
+    never_negative = _never_negative()
+    con.execute(f"""
         create or replace table clean.quarter_values as
         with direct as (select cik, concept, period_end, val, public_at from clean.reported where kind = 'flow' and nq = 1),
-        ytd as (select cik, concept, period_start, period_end, val, public_at from clean.reported where kind = 'flow'),
+        ytd as (
+            select cik, concept, period_start, period_end, val, public_at, years_later,
+                   -- a figure that differs from its period's first one is restated
+                   val is distinct from first_value(val) over (partition by cik, concept, period_start, period_end
+                                                               order by public_at, accn) as restated
+            from clean.reported where kind = 'flow'
+        ),
         flows as (
             select ev.cik, ev.concept, ev.q_end, ev.t as public_at,
                    -- rule: Takes each quarter as filed, or works it out from the year so far
-                   coalesce(d.val, y.val - p.val) as val
+                   coalesce(d.val,
+                            -- rule: A restated figure paired with one as first filed never turns revenue or a cost negative
+                            case when ev.concept in {never_negative} and y.val < p.val
+                                      and y.years_later <> p.years_later and (y.restated or p.restated)
+                                 then null else y.val - p.val end) as val
             from flow_events ev
             -- rule: Uses only what was public at that moment
             asof left join direct d on d.cik = ev.cik and d.concept = ev.concept and d.period_end = ev.q_end
