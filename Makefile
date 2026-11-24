@@ -13,7 +13,7 @@ ifeq ($(ENV),prod)
 COMPOSE = docker compose
 else
 include envs/$(ENV).env
-COMPOSE = docker compose -p engine-$(ENV) --env-file .env --env-file envs/$(ENV).env
+COMPOSE = docker compose -p next-$(ENV) --env-file .env --env-file envs/$(ENV).env
 endif
 ENGINE_IMAGE ?= engine:local
 # Dev and staging always run this folder's code, so their seed and jobs build first. Production runs what was deployed

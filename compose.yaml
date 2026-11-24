@@ -1,13 +1,14 @@
 # The engine runs the same way on this Mac and on a server.
-#   docker compose up -d                   starts the daemon, which runs the pipeline on schedule, the page of runs
-#                                          at http://localhost:3000 and the dashboard at http://localhost:8060
+#   docker compose up -d                   starts three containers: the scheduler, which runs the pipeline on schedule,
+#                                          the runs page at http://localhost:3000 and the status page at http://localhost:8060
 #   docker compose run --rm engine <job>   runs one job by hand
 # The live warehouse sits in Docker's own storage and only the engine opens it. After each job
 # the engine swaps a fresh copy into the data folder, which DBeaver and the dashboard open.
 # What differs between machines comes from .env. Unset means no limit.
 # Production is the default. Dev and staging run beside it, each with its own warehouse, data folder, run log,
 # ports and image, from envs/<env>.env through make: make deploy ENV=staging, make job ENV=dev JOB=status
-name: engine   # one project whatever the folder is called, so a second checkout replaces containers, never doubles them
+name: next-prod   # one project whatever the folder is called, so a second checkout replaces containers, never doubles them.
+                  # Staging and dev are next-staging and next-dev (Makefile). Docker shows each as its own group
 
 x-engine: &engine
   build: .
@@ -37,7 +38,7 @@ services:
       - ${DATA_DIR:-./data}:/data
       - warehouse:/warehouse
 
-  daemon:   # keeps the schedule and the catch-up, and runs every job, one at a time
+  scheduler:   # Dagster's daemon: keeps the schedule and the catch-up, and runs every job, one at a time
     <<: *engine
     entrypoint: ["dagster-daemon", "run", "-m", "engine.pipeline"]
     restart: unless-stopped
@@ -52,7 +53,7 @@ services:
       retries: 3
       start_period: 60s
 
-  webserver:   # the page of runs. It queues runs for the daemon and never opens the warehouse
+  runs-page:   # Dagster's page of runs. It queues runs for the scheduler and never opens the warehouse
     <<: *engine
     entrypoint: ["dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-m", "engine.pipeline"]
     restart: unless-stopped
@@ -71,7 +72,7 @@ services:
       retries: 3
       start_period: 60s
 
-  app:   # the dashboard. It reads only the copy, so it never holds up a job
+  status-page:   # the engine's own status page. It reads only the copy, so it never holds up a job
     <<: *engine
     entrypoint: ["gunicorn", "-w", "2", "-b", "0.0.0.0:8060", "--timeout", "120", "app.main:server"]
     restart: unless-stopped

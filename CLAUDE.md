@@ -33,14 +33,14 @@ Ask Kevin before building on any of them. Do not guess.
   A new table or view needs its entries there, and the tests say so. One without them is flagged on the Map tab. A map that cannot be saved never fails its job.
 - This one repo holds loading, features, the model, checks and reports.
 - Dagster runs the pipeline, chosen 2026-11-03 instead of Airflow. `src/engine/pipeline.py` makes each layer an asset built by one engine job.
-  `docker compose up -d` starts it in two containers from one image: the daemon keeps the schedule and the catch-up and runs the jobs; the webserver shows them at http://localhost:3000 and never opens the warehouse.
+  `docker compose up -d` starts it in two containers from one image: `scheduler` (Dagster's daemon) keeps the schedule and the catch-up and runs the jobs; `runs-page` shows them at http://localhost:3000 and never opens the warehouse.
   A run still going after 4 hours is cancelled, so a run cut off by a restart cannot hold the one slot forever.
   All of as-next's data is in DuckDB. Dagster keeps only its own run log, a small SQLite file in the `engine_dagster` volume. No Postgres.
   It runs one job at a time, because DuckDB allows one writer. `sec-fetch-daily` runs at 13:00 Amsterdam time.
   When the machine was off at 13:00 or the run failed, the `catch_up` sensor starts it once the machine is back, never inside the quiet hours (`QUIET_HOURS`). One run fetches every day missed since the last one. The ticker list can't be caught up, so a missed day loses that day's copy.
-- The dashboard is the `app` package (Dash) at http://localhost:8060, its own service on the same image.
+- The status page is the `app` package (Dash) at http://localhost:8060, its own container (`status-page`) on the same image.
   It reads only the copy, opened fresh after each swap, and the raw folder. It never opens the live warehouse.
-- The compose project is always named `engine`, so an `up` from any checkout replaces the containers instead of doubling them. Both volumes are external, so no compose command can delete them.
+- The compose projects are always named `next-prod`, `next-staging` and `next-dev`, so an `up` from any checkout replaces the containers instead of doubling them. Docker shows each as its own group. Both volumes are external, so no compose command can delete them.
 - The containers run as a plain user, uid 1000, which owns the data folder, the live warehouse and Dagster's run log.
 
 ## Environments

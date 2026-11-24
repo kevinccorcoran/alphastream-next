@@ -63,7 +63,7 @@ through an SSH tunnel or Tailscale, never an open port.
    - The data folder owned by uid 1000, the user inside the image: `sudo install -d -o 1000 -g 1000 <DATA_DIR>`.
    - The two volumes: `docker volume create engine_warehouse && docker volume create engine_dagster`.
    - `docker login ghcr.io` with a classic token that has only `read:packages`.
-3. Move, with never two schedulers at once: stop the Mac's daemon (`docker compose stop daemon`), copy the data
+3. Move, with never two schedulers at once: stop the Mac's scheduler (`docker compose stop scheduler`), copy the data
    folder over (`rsync -a data/ <server>:<DATA_DIR>/`), then on the server pull the image, seed the live warehouse
    from the copy and start:
 

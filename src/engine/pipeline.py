@@ -1,6 +1,7 @@
 """The pipeline Dagster runs. Each asset is one layer of the warehouse, built by one engine job.
 Dagster runs one step at a time in one process, because DuckDB allows one writer.
-In Docker, the daemon keeps the schedule and the catch-up and runs the jobs; the webserver shows them at localhost:3000.
+In Docker, the scheduler container (Dagster's daemon) keeps the schedule and the catch-up and runs the jobs; the runs-page
+container shows them at localhost:3000.
 
 A run fetches every day it missed since the last one, so a single run after the machine was off fills every gap.
 The catch-up makes sure that run starts once the machine is back, outside its quiet hours.
