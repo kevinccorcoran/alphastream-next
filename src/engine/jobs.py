@@ -3,6 +3,8 @@
 import shutil
 from datetime import UTC, datetime
 
+import duckdb
+
 from engine import backup, catalog, clean, config, features, pool, report, sec, seed
 
 
@@ -10,9 +12,19 @@ def run(job, compact: bool = False) -> None:
     """Open the live warehouse, run the job, save the warehouse's map, close it cleanly, then refresh the copy.
     After a reload, compact first, so the space it freed goes back to the disk."""
     with config.connect() as con:
+        try:  # each statement the job runs, so the map can show how each table was made
+            con.execute("call enable_logging('QueryLog')")
+        except duckdb.Error as e:
+            print(f"map: the job's statements are not logged. {e}", flush=True)
         job(con)
         try:
-            catalog.save(con)
+            ran = [
+                m
+                for (m,) in con.execute(
+                    "select message from duckdb_logs() where type = 'QueryLog' order by timestamp, context_id"
+                ).fetchall()
+            ]
+            catalog.save(con, ran)
         except Exception as e:  # the map is for looking: the job's own work is done and must reach the copy
             print(f"map: not saved. {type(e).__name__}: {e}", flush=True)
         con.execute("checkpoint")

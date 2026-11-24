@@ -8,7 +8,10 @@ what it holds: each description as the table's or view's own comment, the rest i
 
 Three things keep it true. The tests check each table's sources against the statements that built it, and that
 every table and view has its entries here. Every job checks each key against the data again and saves how many
-rows repeat it. And a table with no entry here gets no row in the saved map, so the Map tab flags it."""
+rows repeat it. And a table with no entry here gets no row in the saved map, so the Map tab flags it.
+
+Each job also saves the statements it ran to make each table, the temp tables behind it included, so the Map can show
+how each step works: its joins, filters and formulas, read from the code that really ran."""
 
 import json
 import re
@@ -117,7 +120,16 @@ TABLES = {  # the map's own tables, in the main schema
     # repeated: the rows that share their key with an earlier row, counted by this job. Empty when it could not count
     "keys": "name varchar, columns varchar[], repeated bigint",
     "links": "name varchar, columns varchar[], refers_to varchar, refers_columns varchar[]",
+    # the statements behind each table, in the order they ran: each temp table it reads, then its own. made: what
+    # that statement made. A job that only adds rows adds its statements after the ones that made the table
+    "steps": "name varchar, step integer, made varchar, sql varchar, written_at timestamptz",
 }
+# a statement that makes or fills a table or view: its name, then what it is made from
+MAKES = re.compile(
+    r"^\s*(?:create\s+(?:or\s+replace\s+)?(?P<temp>temp(?:orary)?\s+)?(?P<kind>table|view)\s+"
+    r"(?P<kept>if\s+not\s+exists\s+)?|insert\s+into\s+)(?P<name>[\w.]+)\s*(?:by\s+name\s+)?(?P<rest>.*)$",
+    re.I | re.S,
+)
 # a view's stored SQL: its name, maybe its column names, then the query
 VIEW_SQL = re.compile(
     r"^\s*create\s+(?:or\s+replace\s+)?view\s+\S+?\s*(?:\([^)]*\))?\s+as\s+(?P<query>.*)$", re.I | re.S
@@ -149,6 +161,50 @@ def sources(con: duckdb.DuckDBPyConnection, query: str) -> set[str]:
     return read - steps
 
 
+def made(
+    con: duckdb.DuckDBPyConnection, statements: list[str]
+) -> tuple[dict[str, set[str]], dict[str, list[tuple[str, str]]], set[str]]:
+    """For each table these statements make or fill: the tables it reads, and the statements behind it in the order
+    they ran, each with what it made. A temp table stands for what it was made from, and its statements come along.
+    Also the tables made anew, as opposed to only added to. A view is left out: the warehouse keeps its SQL."""
+    temps: dict[str, tuple[set[str], list[tuple[str, str]]]] = {}
+    reads: dict[str, set[str]] = {}
+    steps: dict[str, list[tuple[str, str]]] = {}
+    fresh: set[str] = set()
+    for sql in dict.fromkeys(statements):  # each once, in the order it first ran
+        found = MAKES.match(sql)
+        if not found or found["kept"] or (found["kind"] or "").lower() == "view":
+            continue  # it makes no rows, or leaves a table that is already there as it is
+        rest = found["rest"].strip()
+        if re.match(r"as\b", rest, re.I):
+            query = rest[2:]
+        elif re.match(r"(select|with|from)\b", rest, re.I):
+            query = rest
+        else:
+            query = ""  # a list of columns, or values
+        try:
+            names = sources(con, query) if query else set()
+        except (ValueError, duckdb.Error):
+            names = set()
+        read, behind = set(), []
+        for source in names:
+            if "." in source:
+                read.add(source)
+            elif source in temps:
+                read |= temps[source][0]
+                behind += [s for s in temps[source][1] if s not in behind]
+        name, step = found["name"], (found["name"], sql)
+        if found["temp"] or "." not in name:
+            temps[name] = (read, [*behind, step])
+        elif sql.lstrip()[:6].lower() == "create":
+            reads[name], steps[name] = read, [*behind, step]  # made anew: what came before no longer counts
+            fresh.add(name)
+        else:
+            reads[name] = reads.get(name, set()) | read
+            steps[name] = steps.get(name, []) + [s for s in [*behind, step] if s not in steps.get(name, [])]
+    return reads, steps, fresh
+
+
 def repeated(con: duckdb.DuckDBPyConnection, name: str, key: list[str]) -> int | None:
     """How many rows of the table share their key with an earlier row. None when the count could not run."""
     columns = ", ".join(f'"{column}"' for column in key)
@@ -162,11 +218,12 @@ def repeated(con: duckdb.DuckDBPyConnection, name: str, key: list[str]) -> int |
         return None
 
 
-def save(con: duckdb.DuckDBPyConnection) -> None:
+def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
     """Write the map of what this warehouse holds: each description as its table's or view's comment, and
-    main.layers, main.lineage, main.keys and main.links. All of it or none of it.
+    main.layers, main.lineage, main.keys, main.links and main.steps. All of it or none of it.
     A table the warehouse does not hold yet, like a pool before the first history load, is left out.
-    A column the map names but its table lacks is left out too, and said. Each key is counted against the data."""
+    A column the map names but its table lacks is left out too, and said. Each key is counted against the data.
+    ran: the statements this job ran. The tables they made get their steps saved anew; the others keep theirs."""
     started = time.monotonic()
     columns: dict[str, set[str]] = {}
     for name, column in con.execute(
@@ -197,6 +254,7 @@ def save(con: duckdb.DuckDBPyConnection) -> None:
     keys = [(name, key, repeated(con, name, key)) for name, key in KEYS.items() if has(name, key)]
     links = [link for link in LINKS if has(link[0], link[1]) and has(link[2], link[3])]
     layers = [(layer, about) for layer, about in LAYERS.items() if any(n.startswith(layer + ".") for n in columns)]
+    steps = _steps(con, ran or [], columns)
     unknown = sorted(name for name in columns if name not in read_by)
     if unknown:
         print(f"map: no entry for {', '.join(unknown)}. Add each to src/engine/catalog.py", flush=True)
@@ -209,7 +267,13 @@ def save(con: duckdb.DuckDBPyConnection) -> None:
                 con.execute(f"comment on {kind} {name} is '{about.replace(chr(39), chr(39) * 2)}'")
         for table, definition in TABLES.items():
             con.execute(f"create or replace table main.{table} ({definition})")
-        for table, rows in (("layers", layers), ("lineage", lineage), ("keys", keys), ("links", links)):
+        for table, rows in (
+            ("layers", layers),
+            ("lineage", lineage),
+            ("keys", keys),
+            ("links", links),
+            ("steps", steps),
+        ):
             if rows:
                 con.executemany(f"insert into main.{table} values ({', '.join(['?'] * len(rows[0]))})", rows)
         con.execute("commit")
@@ -217,8 +281,37 @@ def save(con: duckdb.DuckDBPyConnection) -> None:
         con.execute("rollback")
         raise
     broken = [f"{name} ({n:,} rows repeat its key)" for name, _, n in keys if n]
+    detailed = len({name for name, *_ in steps})
     print(
         f"map: {sum(1 for _, source in lineage if source)} arrows, {len(keys)} keys, {len(links)} links, "
+        f"steps for {detailed} tables, "
         f"{time.monotonic() - started:.0f}s" + (f". Keys that do not hold: {', '.join(broken)}" if broken else ""),
         flush=True,
     )
+
+
+def _steps(con: duckdb.DuckDBPyConnection, ran: list[str], columns: dict[str, set[str]]) -> list[tuple]:
+    """The rows of main.steps: the statements behind each table the warehouse holds. A table this job made anew gets
+    this job's statements, one it only added to gets them after its earlier ones, and any other keeps its old rows."""
+    chains: dict[str, list[tuple[str, str]]] = {}
+    written: dict[str, object] = {}
+    if con.execute(
+        "select count(*) from duckdb_tables() where schema_name = 'main' and table_name = 'steps'"
+    ).fetchone()[0]:
+        for name, made_, sql, at in con.execute(
+            "select name, made, sql, written_at from main.steps order by name, step"
+        ).fetchall():
+            chains.setdefault(name, []).append((made_, sql))
+            written[name] = at
+    _, now, fresh = made(con, ran)
+    stamp = con.execute("select now()").fetchone()[0]
+    for name, chain in now.items():
+        base = [] if name in fresh else chains.get(name, [])
+        chains[name] = base + [step for step in chain if step not in base]
+        written[name] = stamp
+    return [
+        (name, i, made_, sql, written[name])
+        for name in sorted(chains)
+        if name in columns
+        for i, (made_, sql) in enumerate(chains[name])
+    ]
