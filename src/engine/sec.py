@@ -303,8 +303,12 @@ def load_submissions(con: duckdb.DuckDBPyConnection, path: Path, fetched_at: dat
             pages = [doc["filings"]["recent"]] + [
                 json.loads(z.read(f["name"])) for f in doc["filings"].get("files", []) if f["name"] in names
             ]
+            listed = set()  # the SEC's pages can overlap: a filing listed on two of them is one filing
             for page in pages:
-                filings.extend(_filing_rows(cik, page))
+                for row in _filing_rows(cik, page):
+                    if row[1] not in listed:
+                        listed.add(row[1])
+                        filings.append(row)
             if len(filings) >= BATCH:
                 _insert(con, insert, FILINGS, filings, fetched_at)
                 filings = []
@@ -324,6 +328,9 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
     _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
     con.execute(f"create table if not exists raw.sec_daily ({TABLES['sec_daily']})")
     tickers = pull_tickers()  # first, so today's copy is on disk even when something below stops the run
+    dropped = each_filing_once(con)
+    if dropped:
+        print(f"{dropped:,} filings were listed twice and are kept once now", flush=True)
     in_pool = targets.tickers() == targets.POOL
     if in_pool:
         keep = pool.members(con)
@@ -351,6 +358,23 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
         load_day(con, folder, day, keep)
     if in_pool:
         pool.follow_listings(con, "today_tickers")
+
+
+def each_filing_once(con: duckdb.DuckDBPyConnection) -> int:
+    """Keep one row of each filing a company has more than once, and say how many rows went. A history loaded
+    before 2026-11-24 holds a filing twice where two of the SEC's pages overlapped: Motorola's from 1995."""
+    held = con.execute(
+        "select count(*) from duckdb_tables() where schema_name = 'raw' and table_name = 'sec_filings'"
+    ).fetchone()[0]
+    doubled = "select cik, accession_number from raw.sec_filings group by all having count(*) > 1"
+    if not held or not con.execute(f"select count(*) from ({doubled})").fetchone()[0]:
+        return 0
+    return con.execute(f"""
+        delete from raw.sec_filings where rowid in (
+            select rowid from (
+                select rowid, row_number() over (partition by cik, accession_number order by fetched_at, rowid) as n
+                from raw.sec_filings where (cik, accession_number) in ({doubled}))
+            where n > 1)""").fetchone()[0]
 
 
 def _admit(con: duckdb.DuckDBPyConnection, folder: Path, members: set[int]) -> set[int]:
