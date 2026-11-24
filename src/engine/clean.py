@@ -189,7 +189,8 @@ DERIVED = {
 }
 QUARTER_DAYS = 91.31
 # Numbers that are never below zero: revenue, costs and payments. A quarter of one worked out below zero from a
-# restated figure and one as first filed is a mismatch, not a number
+# restated figure and one as first filed is a mismatch, not a number. And a filing that gives one of them as zero
+# under one name and as a figure under another means the figure: Dow's annual reports file Revenues as 0
 NEVER_NEGATIVE = (
     "revenue",
     "cost_of_revenue",
@@ -209,6 +210,11 @@ def forms(amended: bool = False) -> str:
     """The reports numbers are read from (targets.REPORT_FORMS), as SQL reads a list. amended: their amendments too."""
     chosen = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS if amended)]
     return "(" + ", ".join(f"'{form}'" for form in chosen) + ")"
+
+
+def _never_negative() -> str:
+    """NEVER_NEGATIVE as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in NEVER_NEGATIVE) + ")"
 
 
 def names(concept: str) -> list[tuple[str, bool]]:
@@ -313,9 +319,9 @@ def _reported(con) -> None:
                    floor((date_diff('day', period_end, report_date) + 45) / 365.25)::integer as years_later
             from picked
             where period_end is not null
-            -- rule: Keeps one number per filing and period, from the best name that does not give zero
+            -- rule: Keeps one number per filing and period, from the best name, not a zero beside a figure
             qualify row_number() over (partition by cik, concept, period_start, period_end, accn
-                                       order by val = 0, priority, val) = 1
+                                       order by concept in {_never_negative()} and val = 0, priority, val) = 1
         )
         select * from best
         -- rule: Keeps only periods of one to four whole quarters
@@ -351,7 +357,7 @@ def _quarter_values(con) -> None:
         join clean.reported r on r.cik = q.cik and r.concept = q.concept and r.kind = 'flow'
          and ((r.period_end = q.q_end and (r.nq = 1 or r.period_start = q.s))
               or (r.period_start = q.s and r.period_end = q.prev_e))""")
-    never_negative = "(" + ", ".join(f"'{c}'" for c in NEVER_NEGATIVE) + ")"
+    never_negative = _never_negative()
     con.execute(f"""
         create or replace table clean.quarter_values as
         with direct as (select cik, concept, period_end, val, public_at from clean.reported where kind = 'flow' and nq = 1),
