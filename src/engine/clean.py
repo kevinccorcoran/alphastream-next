@@ -8,10 +8,10 @@ version that was public on its decision date. Rules built in:
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never filed the two together
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
-    as cash flow is reported, become single quarters by subtracting the period before. Two figures are
-    subtracted only when one year's reports showed both, or when neither was ever restated: a year restated two
-    years later is never paired with the nine months as first filed (HP's fiscal 2014). Such a quarter keeps
-    the value it had
+    as cash flow is reported, become single quarters by subtracting the period before. A figure restated in a
+    later year's report, paired with one as first filed, never makes a quarter negative: HP's fiscal 2014 year,
+    restated two years on after the split, minus its nine months as first filed gave -26.4 billion. Such a
+    quarter keeps the value it had
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
   - a re-reported number that did not change is not a new version"""
@@ -306,10 +306,8 @@ def _reported(con) -> None:
         -- rule: Keeps only periods of one to four whole quarters
         where kind = 'stock' or ((kind = 'flow' or nq = 1) and nq between 1 and 4
                                  and abs(date_diff('day', period_start, period_end) - nq * {QUARTER_DAYS}) <= 20)
-        -- rule: Keeps a number when it changed, and a flow each time a later year's report shows it again
-        qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)
-             or (kind = 'flow' and years_later is distinct from
-                 lag(years_later) over (partition by cik, concept, period_start, period_end order by public_at, accn))""")
+        -- rule: Keeps a number only when it changed
+        qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
 
 
 def _quarter_values(con) -> None:
@@ -345,20 +343,16 @@ def _quarter_values(con) -> None:
             select cik, concept, period_start, period_end, val, public_at, years_later,
                    -- a figure that differs from its period's first one is restated
                    val is distinct from first_value(val) over (partition by cik, concept, period_start, period_end
-                                                               order by public_at, accn) as restated,
-                   -- the years whose reports showed this value so far
-                   list(years_later) over (partition by cik, concept, period_start, period_end, val
-                                           order by public_at, accn) as shown_in
+                                                               order by public_at, accn) as restated
             from clean.reported where kind = 'flow'
         ),
         flows as (
             select ev.cik, ev.concept, ev.q_end, ev.t as public_at,
                    -- rule: Takes each quarter as filed, or works it out from the year so far
                    coalesce(d.val,
-                            -- rule: Subtracts two figures only if one year's reports showed both, or neither is restated
-                            case when list_has_any(y.shown_in, p.shown_in)
-                                   or (not y.restated and not p.restated and abs(y.years_later - p.years_later) <= 1)
-                                 then y.val - p.val end) as val
+                            -- rule: A restated figure paired with one as first filed never makes a quarter negative
+                            case when y.val < p.val and y.years_later <> p.years_later and (y.restated or p.restated)
+                                 then null else y.val - p.val end) as val
             from flow_events ev
             -- rule: Uses only what was public at that moment
             asof left join direct d on d.cik = ev.cik and d.concept = ev.concept and d.period_end = ev.q_end

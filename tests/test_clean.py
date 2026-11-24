@@ -174,16 +174,17 @@ def test_a_company_new_to_the_market_gets_its_first_q4_from_next_year_s_reports(
     assert _q4_revenue(tmp_path, monkeypatch, later, [("E1", "2024-01-01", "2024-09-30", 330)]) == [(130, "2025-11-01")]
 
 
-def test_a_quarter_restated_in_next_year_s_reports_changes_once_both_figures_are_restated(tmp_path, monkeypatch):
-    # a spin-off: next year's Q3 report shows this year's nine months on the new footing, its annual report the year
+def test_a_later_year_s_report_that_corrects_a_figure_still_changes_the_quarter(tmp_path, monkeypatch):
+    # L & L Energy: an amended report gives the year a million times too big, a later year's report corrects it
     later = [
-        ("C1", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3"),
-        ("C2", "10-K", "2025-12-31", "2026-02-15T20:00:00.000Z", "FY"),
+        ("F1", "10-K/A", "2024-12-31", "2025-04-01T20:00:00.000Z", "FY"),
+        ("F2", "10-K", "2025-12-31", "2026-02-15T20:00:00.000Z", "FY"),
     ]
-    revenue = [("C1", "2024-01-01", "2024-09-30", 160), ("C2", "2024-01-01", "2024-12-31", 220)]
+    revenue = [("F1", "2024-01-01", "2024-12-31", 460_000_000), ("F2", "2024-01-01", "2024-12-31", 470)]
     assert _q4_revenue(tmp_path, monkeypatch, later, revenue) == [
         (130, "2025-02-15"),
-        (60, "2026-02-15"),  # 220 - 160, not 460 - 160 in between
+        (459_999_670, "2025-04-01"),  # as filed: the company's own amended report
+        (140, "2026-02-15"),  # the correction counts: it makes no quarter negative
     ]
 
 
