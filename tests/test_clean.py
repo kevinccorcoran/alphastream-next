@@ -242,6 +242,57 @@ def test_revenue_below_zero_from_a_part_is_worked_out_again_from_the_full_figure
     assert _revenue_q4(tmp_path, 10, RevenueFromContractWithCustomerExcludingAssessedTax=full) == [(130, "2025-02-15")]
 
 
+Q1 = ("2024-01-01", "2024-03-31")
+Q2 = ("2024-04-01", "2024-06-30")
+
+
+def _revenue(con):
+    return {q: revenue for q, _, revenue in _quarters(con, "revenue")}
+
+
+def test_revenue_below_zero_beside_the_same_figure_above_zero_is_a_slipped_sign(tmp_path):
+    # ARKO's 2023 reports give its 2022 quarters under Revenues with a minus sign, and as they were under another name
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(Revenues=[("A2", *Q2, -110)], RevenueFromContractWithCustomerIncludingAssessedTax=[("A2", *Q2, 110)]),
+    )
+    assert _revenue(con)[date(2024, 6, 30)] == 110
+
+
+def test_revenue_below_zero_under_a_name_that_is_only_a_part_takes_the_report_s_largest_figure(tmp_path):
+    # Mohawk's reports give a small line under Revenues, below zero some quarters, beside its sales of goods
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(Revenues=[("A1", *Q1, 4), ("A2", *Q2, -5)], SalesRevenueGoodsNet=[("A1", *Q1, 100), ("A2", *Q2, 110)]),
+    )
+    assert _revenue(con)[date(2024, 6, 30)] == 110
+
+
+def test_revenue_below_zero_stays_when_its_name_is_the_company_s_total(tmp_path):
+    # EQT's total revenue counts its hedging losses: below zero one quarter, beside its sales of gas
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[("A1", *Q1, 95), ("A2", *Q2, -50)],
+            RevenueFromContractWithCustomerExcludingAssessedTax=[("A1", *Q1, 100), ("A2", *Q2, 100)],
+        ),
+    )
+    assert _revenue(con)[date(2024, 6, 30)] == -50
+
+
+def test_a_filed_quarter_below_zero_that_mirrors_the_year_so_far_takes_the_year_s(tmp_path):
+    # Uni-Pixel's annual reports gave its quarters below zero, while its year so far gives the same above zero
+    con = _warehouse(tmp_path, _us_gaap(Revenues=REVENUE + [("A4", "2024-10-01", "2024-12-31", -130)]))
+    assert _revenue(con)[date(2024, 12, 31)] == 130
+
+
+def test_a_filed_quarter_above_zero_stays_when_the_year_so_far_mirrors_it(tmp_path):
+    # Movado filed a quarter rightly while its year so far, minus the months before, gave the same below zero
+    year = [row for row in REVENUE if row[0] != "A4"] + [("A4", "2024-01-01", "2024-12-31", 200)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=year + [("A4", "2024-10-01", "2024-12-31", 130)]))
+    assert _revenue(con)[date(2024, 12, 31)] == 130
+
+
 def test_revenue_filed_as_sales_of_goods_or_services_still_counts(tmp_path):
     # no total line: sales of goods alone in Q1, goods and services in Q2, which add up
     goods = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 110)]
