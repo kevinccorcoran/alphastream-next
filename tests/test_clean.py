@@ -229,18 +229,16 @@ def test_a_company_quarter_and_version_is_one_row(con):
         )
 
 
-def test_each_statement_has_a_report_view_and_every_number_is_in_one(con):
+def test_every_number_belongs_to_exactly_one_statement():
     numbers = [n for statement in report.STATEMENTS.values() for n in statement]
-    assert sorted(numbers) == sorted([*clean.CONCEPTS, "free_cash_flow"])  # each exactly once
+    assert sorted(numbers) == sorted([*clean.CONCEPTS, "free_cash_flow"])
+
+
+def test_the_report_layer_shows_each_quarter_s_newest_version(con):
     report.build(con)
-    assert con.execute("select count(*) from report.fundamentals_latest").fetchone() == (4,)  # each quarter's newest
-    q1 = "where quarter_end = '2024-03-31'"
-    assert con.execute(f"select revenue from report.income_statement_latest {q1}").fetchone() == (100,)
-    assert con.execute(f"select total_assets from report.balance_sheet_latest {q1}").fetchone() == (1000,)
-    assert con.execute(f"select operating_cash_flow from report.cash_flow_latest {q1}").fetchone() == (10,)
-    for view in ("fundamentals_latest", "income_statement_latest", "balance_sheet_latest", "cash_flow_latest"):
-        # one year so far
-        assert con.execute(f"select distinct years_ago from report.{view}").fetchall() == [(0,)], view
+    newest = "select quarter_end, version, revenue from report.fundamentals_latest order by 1"
+    assert con.execute(newest).fetchall()[:2] == [(date(2024, 3, 31), 1, 100), (date(2024, 6, 30), 2, 105)]
+    assert con.execute("select distinct years_ago from report.fundamentals_latest").fetchall() == [(0,)]  # one year
 
 
 def test_earnings_per_share_comes_only_from_a_quarter_s_own_figure(con):

@@ -28,10 +28,11 @@ def test_each_view_waits_for_the_table_it_reads():
     assert "report.ratios_latest" not in _views(con)  # no ratios built yet
 
 
-def test_the_views_that_moved_here_are_dropped_where_they_were():
+def test_views_no_longer_built_are_dropped_wherever_a_warehouse_has_them():
     con = _with_fundamentals()
-    con.execute("create schema features")
-    for name in report.MOVED:
+    con.execute("create schema features; create schema report")
+    for name in report.DROPPED:
         con.execute(f"create view {name} as select 1 as x")
     report.build(con)
+    assert not _views(con) & set(report.DROPPED)
     assert {name.split(".")[0] for name in _views(con)} == {"report"}
