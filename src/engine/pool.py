@@ -24,7 +24,9 @@ The pool is decided while loading, because the companies it leaves out never rea
 
 import duckdb
 
-EXCHANGES = ("Nasdaq", "NYSE")
+from engine import targets
+
+EXCHANGES = targets.POOL_EXCHANGES  # a filter, set in src/engine/targets.py
 REPORTS = ("10-K", "10-Q", "20-F", "40-F", "10-K/A", "10-Q/A", "20-F/A", "40-F/A")
 ANNUAL = ("10-K", "20-F", "40-F")
 LISTED = ("8-A12B", "8-A12B/A", "10-12B", "10-12B/A")  # a share class registered on an exchange
@@ -85,7 +87,7 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
         judged as (
             select *,
                    -- rule: Says where each ordinary company trades, or once traded
-                   case when type <> 'ordinary' then null
+                   case when type not in {_sql(targets.POOL_TYPES)} then null
                         when exchange in {_sql(EXCHANGES)} then 'trades on Nasdaq or NYSE'
                         when exchange <> 'OTC' then 'trades on another exchange'
                         when registered is not null or removed is not null then 'delisted, once on an exchange'

@@ -8,7 +8,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from engine import config, pool, sec
+from engine import config, pool, sec, targets
 
 # cik: (name, sic, entity type, [(form, filing date)], [(ticker, exchange)] on today's list)
 COMPANIES = {
@@ -112,6 +112,18 @@ def test_only_ordinary_companies_that_trade_or_traded_on_nasdaq_or_nyse_are_in(d
     assert dates[13] == (date(2010, 5, 1), date(2020, 6, 1))
     assert dates[14] == (date(1994, 9, 1), None)  # from its first report, not its bonds' registration
     assert dates[2] == (None, None)
+
+
+def test_the_pool_takes_the_types_named_in_targets(monkeypatch):
+    monkeypatch.setattr(targets, "POOL_TYPES", ("ordinary", "reit"))
+    con = duckdb.connect()
+    tables(con)
+    pool.save(con, pool.decide(con, "c", "f", "t"), replace=True)
+    members = {
+        cik: reason for cik, reason in con.execute("select cik, reason from clean.pool where in_pool").fetchall()
+    }
+    assert members[7] == "trades on Nasdaq or NYSE"  # the REIT is in now
+    assert 1 in members and 8 not in members  # ordinary ones as before, and a bank stays out
 
 
 def test_every_company_keeps_its_first_and_last_report_in_the_pool_or_not(decided):

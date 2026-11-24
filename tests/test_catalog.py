@@ -3,7 +3,7 @@ import re
 import duckdb
 import pytest
 
-from engine import catalog, clean, config, features, jobs, pool, report, sec
+from engine import catalog, clean, config, features, jobs, pool, report, sec, targets
 
 RULE = re.compile(r"^(?P<indent> *)-- rule: (?P<rule>.+?)\s*$")  # a rule in plain words, on a line of its own
 
@@ -251,3 +251,90 @@ def test_a_query_s_own_steps_are_not_sources():
     con = duckdb.connect()
     query = "with a as (select * from raw.x) select * from a join clean.y using (cik) where cik in (select cik from t)"
     assert catalog.sources(con, query) == {"raw.x", "clean.y", "t"}
+
+
+def _filters(con) -> dict[str, list[tuple]]:
+    """Each table's filters on the saved map, in order: the where in words, the value behind it, its file and the
+    rows that break it."""
+    found: dict[str, list[tuple]] = {}
+    for name, *said in con.execute(
+        "select name, condition, variable, value, set_in, broken from main.filters order by place"
+    ).fetchall():
+        found.setdefault(name, []).append(tuple(said))
+    return found
+
+
+def test_the_map_says_each_filter_as_a_where_on_its_table_with_the_value_behind_it(con):
+    clean.build(con)
+    catalog.save(con)
+    said = _filters(con)
+    assert set(said) == {*catalog.LOADED, "clean.pool", "clean.reported", "clean.fundamentals"}
+    for name in catalog.LOADED:  # production holds the pool's companies only, from its first tables on
+        assert said[name] == [("where company in pool", "TICKERS_FULL", "POOL", "src/engine/targets.py", 0)]
+    assert said["clean.pool"] == [
+        ("where type = ordinary", "POOL_TYPES", '("ordinary",)', "src/engine/targets.py", 0),
+        ("where exchange = Nasdaq or NYSE, or delisted", "POOL_EXCHANGES", '("Nasdaq", "NYSE")', catalog.TARGETS, 0),
+    ]
+    assert [(where, variable) for where, variable, *_ in said["clean.reported"]] == [
+        ("where number in our list", "CONCEPTS"),
+        ("where form = 10-K, 10-Q, 10-K/A or 10-Q/A", "REPORT_FORMS"),
+    ]
+    assert said["clean.fundamentals"][0][:3] == ("where form = 10-K or 10-Q", "REPORT_FORMS", '("10-K", "10-Q")')
+    applies = dict(con.execute("select variable, applies from main.filters").fetchall())
+    assert "history is loaded again" in applies["POOL_TYPES"] and "next daily run" in applies["REPORT_FORMS"]
+
+
+def test_the_code_that_applies_a_filter_reads_its_value_from_targets(con, monkeypatch):
+    monkeypatch.setattr(targets, "POOL_TYPES", ("ordinary", "reit"))
+    monkeypatch.setattr(targets, "REPORT_FORMS", ("10-K",))
+    decide = lambda: pool.decide(con, "raw.sec_companies", "raw.sec_filings", "raw.sec_tickers")  # noqa: E731
+    code = "\n".join(_ran(con, lambda: (decide(), clean.build(con))))
+    assert "type not in ('ordinary', 'reit')" in code  # the pool's rule
+    assert "s.form in ('10-K', '10-K/A')" in code and "where form in ('10-K')" in code  # the clean layer's
+    catalog.save(con)
+    said = _filters(con)
+    assert said["clean.pool"][0][:3] == ("where type = ordinary or reit", "POOL_TYPES", '("ordinary", "reit")')
+    assert said["clean.reported"][1][0] == "where form = 10-K or 10-K/A"
+    assert said["clean.fundamentals"][0][0] == "where form = 10-K"
+
+
+def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsys):
+    con.execute(
+        """insert into clean.pool (cik, type, exchange, in_pool, reason) values
+           (1, 'ordinary', 'NYSE', true, 'trades on Nasdaq or NYSE'),
+           (2, 'reit', 'NYSE', true, 'trades on Nasdaq or NYSE'),
+           (3, 'ordinary', 'OTC', true, 'trades on Nasdaq or NYSE'),
+           (4, 'ordinary', null, true, 'delisted, once on an exchange'),
+           (5, 'bank', 'NYSE', false, 'a bank, insurer or broker')"""
+    )
+    con.execute("insert into raw.sec_filings (cik, accession_number, form) values (1, 'a', '10-K'), (5, 'b', '10-K')")
+    catalog.save(con)
+    said = _filters(con)
+    assert [broken for *_, broken in said["clean.pool"]] == [1, 1]  # a REIT is in, and a member trades elsewhere
+    assert said["raw.sec_filings"][0][-1] == 1  # a company outside the pool has a filing here
+    assert said["raw.sec_companies"][0][-1] == 0
+    out = capsys.readouterr().out
+    assert "clean.pool (1 rows break 'where type = ordinary')" in out
+    assert "raw.sec_filings (1 rows break 'where company in pool')" in out
+
+
+def test_dev_s_filter_names_its_own_companies(con, monkeypatch):
+    monkeypatch.setenv("ENGINE_ENV", "dev")
+    monkeypatch.setattr(targets, "TICKERS_SUB", ["AAPL", 5])
+    con.execute("insert into raw.sec_companies (cik, name, tickers) values (1, 'Apple', ['AAPL']), (5, 'Gone', [])")
+    con.execute("insert into raw.sec_filings (cik, accession_number) values (1, 'a'), (9, 'b')")
+    catalog.save(con)
+    said = _filters(con)
+    assert said["raw.sec_companies"] == [("where ticker = AAPL or 5", "TICKERS_SUB", '("AAPL", 5)', catalog.TARGETS, 0)]
+    assert said["raw.sec_filings"][0][-1] == 1  # one company here is not on dev's list
+    assert said["clean.pool"][0][0] == "where type = ordinary"  # the pool's own filters read the same everywhere
+
+
+def test_a_list_too_long_for_a_line_names_its_first_three(con, monkeypatch, capsys):
+    assert catalog._said(["A", "B", "C", "D", "E"]) == "A, B, C or 2 more"
+    monkeypatch.setenv("ENGINE_ENV", "dev")
+    monkeypatch.setattr(targets, "TICKERS_SUB", ["NOPE"])  # matches no company
+    catalog.save(con)
+    assert con.execute("select count(*) from main.filters").fetchone() == (0,)  # left out, and the map still saved
+    assert con.execute("select count(*) from main.keys").fetchone()[0] > 0
+    assert "the filters are left out" in capsys.readouterr().out
