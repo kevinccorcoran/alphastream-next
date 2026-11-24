@@ -208,9 +208,13 @@ def test_every_table_and_view_the_builds_make_says_its_rules_in_plain_words_besi
             assert code, f"{name}: no code under '{rule}'"
             assert rule[0].isupper() and len(rule) <= 90, f"{name}: '{rule}' is not one short sentence"
     assert ("Keeps annual and quarterly reports, with when each went public") in dict(rules["clean.reported"])
-    assert dict(rules["clean.reported"])["Keeps a number only when it changed"] == [
+    assert dict(rules["clean.reported"])[
+        "Keeps a number when it changed, and a flow each time a later year's report shows it again"
+    ] == [
         "qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end "
-        "order by public_at, accn)"
+        "order by public_at, accn)",
+        "or (kind = 'flow' and years_later is distinct from",
+        "lag(years_later) over (partition by cik, concept, period_start, period_end order by public_at, accn))",
     ]  # the lines under the rule, up to the end of its block
     worked_out = dict(rules["clean.fundamentals"])[
         "Works out gross profit when not filed: revenue minus cost of revenue"

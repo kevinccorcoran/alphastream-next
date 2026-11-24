@@ -134,6 +134,52 @@ def test_a_correction_is_a_new_version_public_when_it_was_filed(con):
     assert [tuple(r[1:]) for r in q2] == [(1, 110, 15, "2024-08-01"), (2, 105, 15, "2025-03-01")]
 
 
+def _q4_revenue(tmp_path, monkeypatch, later_filings, later_revenue):
+    """Q4 2024's revenue versions, as (value, the day it went public), with these filings and figures added."""
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + later_filings)
+    facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": _entries(REVENUE + later_revenue)}}}}}
+    con = _warehouse(tmp_path, facts)
+    rows = _quarters(con, "revenue, strftime(public_at, '%Y-%m-%d')")
+    return [(revenue, day) for q, _, revenue, day in rows if q == date(2024, 12, 31)]
+
+
+def test_a_year_restated_years_later_is_never_paired_with_the_nine_months_as_first_filed(tmp_path, monkeypatch):
+    # HP's fiscal 2014: an amended annual report corrects the year, then two years later a 10-K shows the year
+    # restated after a split. No report ever restates the nine months, so the year minus them would be negative
+    later = [
+        ("B1", "10-K/A", "2024-12-31", "2025-04-01T20:00:00.000Z", "FY"),
+        ("B2", "10-K", "2026-12-31", "2027-02-15T20:00:00.000Z", "FY"),
+    ]
+    revenue = [("B1", "2024-01-01", "2024-12-31", 470), ("B2", "2024-01-01", "2024-12-31", 230)]
+    assert _q4_revenue(tmp_path, monkeypatch, later, revenue) == [
+        (130, "2025-02-15"),  # the year minus the nine months, both as first filed
+        (140, "2025-04-01"),  # a correction in the year's own report counts
+    ]  # and the restated year two years on does not: 230 - 330 would be -100
+
+
+def test_a_year_restated_beside_nine_months_shown_again_unchanged_changes_the_quarter(tmp_path, monkeypatch):
+    # next year's reports show this year's nine months again as they were, and the year restated: Q4 alone changed
+    later = [
+        ("D1", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3"),
+        ("D2", "10-K", "2025-12-31", "2026-02-15T20:00:00.000Z", "FY"),
+    ]
+    revenue = [("D1", "2024-01-01", "2024-09-30", 330), ("D2", "2024-01-01", "2024-12-31", 470)]
+    assert _q4_revenue(tmp_path, monkeypatch, later, revenue) == [(130, "2025-02-15"), (140, "2026-02-15")]
+
+
+def test_a_quarter_restated_in_next_year_s_reports_changes_once_both_figures_are_restated(tmp_path, monkeypatch):
+    # a spin-off: next year's Q3 report shows this year's nine months on the new footing, its annual report the year
+    later = [
+        ("C1", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3"),
+        ("C2", "10-K", "2025-12-31", "2026-02-15T20:00:00.000Z", "FY"),
+    ]
+    revenue = [("C1", "2024-01-01", "2024-09-30", 160), ("C2", "2024-01-01", "2024-12-31", 220)]
+    assert _q4_revenue(tmp_path, monkeypatch, later, revenue) == [
+        (130, "2025-02-15"),
+        (60, "2026-02-15"),  # 220 - 160, not 460 - 160 in between
+    ]
+
+
 def test_revenue_filed_as_sales_of_goods_or_services_still_counts(tmp_path):
     # no total line: sales of goods alone in Q1, goods and services in Q2, which add up
     goods = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 110)]
