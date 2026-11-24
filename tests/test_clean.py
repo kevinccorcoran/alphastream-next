@@ -167,6 +167,13 @@ def test_a_year_restated_beside_nine_months_shown_again_unchanged_changes_the_qu
     assert _q4_revenue(tmp_path, monkeypatch, later, revenue) == [(130, "2025-02-15"), (140, "2026-02-15")]
 
 
+def test_a_company_new_to_the_market_gets_its_first_q4_from_next_year_s_reports(tmp_path, monkeypatch):
+    # listed after its third quarter: its own reports give only the year, next year's Q3 report its nine months
+    monkeypatch.setitem(globals(), "REVENUE", [row for row in REVENUE if row[0] == "A4"])
+    later = [("E1", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3")]
+    assert _q4_revenue(tmp_path, monkeypatch, later, [("E1", "2024-01-01", "2024-09-30", 330)]) == [(130, "2025-11-01")]
+
+
 def test_a_quarter_restated_in_next_year_s_reports_changes_once_both_figures_are_restated(tmp_path, monkeypatch):
     # a spin-off: next year's Q3 report shows this year's nine months on the new footing, its annual report the year
     later = [
@@ -178,6 +185,18 @@ def test_a_quarter_restated_in_next_year_s_reports_changes_once_both_figures_are
         (130, "2025-02-15"),
         (60, "2026-02-15"),  # 220 - 160, not 460 - 160 in between
     ]
+
+
+def test_a_name_that_gives_zero_loses_to_one_that_gives_the_number(tmp_path):
+    # Dow's annual reports file Revenues as 0 beside the real figure under an older name
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[("A4", "2024-01-01", "2024-12-31", 0)],
+            SalesRevenueNet=[("A3", "2024-01-01", "2024-09-30", 330), ("A4", "2024-01-01", "2024-12-31", 460)],
+        ),
+    )
+    assert [(q, revenue) for q, _, revenue in _quarters(con, "revenue")] == [(date(2024, 12, 31), 130)]
 
 
 def test_revenue_filed_as_sales_of_goods_or_services_still_counts(tmp_path):

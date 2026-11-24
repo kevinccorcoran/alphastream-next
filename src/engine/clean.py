@@ -8,9 +8,10 @@ version that was public on its decision date. Rules built in:
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never filed the two together
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
-    as cash flow is reported, become single quarters by subtracting the period before. Both figures come from
-    the same round of reports, counted in years after their period: a year restated two years later is never
-    paired with the nine months as first filed (HP's fiscal 2014). Such a quarter keeps the value it had
+    as cash flow is reported, become single quarters by subtracting the period before. Two figures are
+    subtracted only when one year's reports showed both, or when neither was ever restated: a year restated two
+    years later is never paired with the nine months as first filed (HP's fiscal 2014). Such a quarter keeps
+    the value it had
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
   - a re-reported number that did not change is not a new version"""
@@ -292,13 +293,14 @@ def _reported(con) -> None:
         best as (
             select * exclude (priority, report_date),
                    case when kind <> 'stock' then round(date_diff('day', period_start, period_end) / {QUARTER_DAYS})::integer end as nq,
-                   -- how many years after its period the report it came from ends: 0 in the period's own report,
+                   -- which year's reports showed it, counted from its own: 0 in the reports of its own fiscal year,
                    -- 1 or more when a later year's report shows it again, perhaps restated
-                   round(date_diff('day', period_end, report_date) / 365.25)::integer as years_later
+                   floor((date_diff('day', period_end, report_date) + 45) / 365.25)::integer as years_later
             from picked
             where period_end is not null
-            -- rule: Keeps one number per filing and period, from the best name
-            qualify row_number() over (partition by cik, concept, period_start, period_end, accn order by priority, val) = 1
+            -- rule: Keeps one number per filing and period, from the best name that does not give zero
+            qualify row_number() over (partition by cik, concept, period_start, period_end, accn
+                                       order by val = 0, priority, val) = 1
         )
         select * from best
         -- rule: Keeps only periods of one to four whole quarters
@@ -339,13 +341,24 @@ def _quarter_values(con) -> None:
     con.execute("""
         create or replace table clean.quarter_values as
         with direct as (select cik, concept, period_end, val, public_at from clean.reported where kind = 'flow' and nq = 1),
-        ytd as (select cik, concept, period_start, period_end, val, public_at, years_later from clean.reported where kind = 'flow'),
+        ytd as (
+            select cik, concept, period_start, period_end, val, public_at, years_later,
+                   -- a figure that differs from its period's first one is restated
+                   val is distinct from first_value(val) over (partition by cik, concept, period_start, period_end
+                                                               order by public_at, accn) as restated,
+                   -- the years whose reports showed this value so far
+                   list(years_later) over (partition by cik, concept, period_start, period_end, val
+                                           order by public_at, accn) as shown_in
+            from clean.reported where kind = 'flow'
+        ),
         flows as (
             select ev.cik, ev.concept, ev.q_end, ev.t as public_at,
                    -- rule: Takes each quarter as filed, or works it out from the year so far
                    coalesce(d.val,
-                            -- rule: Subtracts only figures shown in the same year's reports, never restated from original
-                            case when y.years_later = p.years_later then y.val - p.val end) as val
+                            -- rule: Subtracts two figures only if one year's reports showed both, or neither is restated
+                            case when list_has_any(y.shown_in, p.shown_in)
+                                   or (not y.restated and not p.restated and abs(y.years_later - p.years_later) <= 1)
+                                 then y.val - p.val end) as val
             from flow_events ev
             -- rule: Uses only what was public at that moment
             asof left join direct d on d.cik = ev.cik and d.concept = ev.concept and d.period_end = ev.q_end
