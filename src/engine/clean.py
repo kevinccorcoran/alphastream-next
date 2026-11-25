@@ -26,6 +26,11 @@ version that was public on its decision date. Rules built in:
   - a filing that gives a period's revenue and every cost below zero has turned its signs, as Genta's quarterly reports
     and one each of L3's and lululemon's did. Its revenue, costs, gross profit and operating income are turned back.
     Its profit below operating income is not read, since its sign cannot be told: lululemon's gave net income both ways
+  - an annual report can give its quarters under the wrong year's dates: AT&T's for 2019 gave its 2018 quarters as
+    2017's, and Amazon's for 2012 swapped its two years. When two or more of a report's quarters match no quarterly
+    report's figure for that quarter, but match one for the same quarter a year later or a year before, the report's
+    single quarters are not read, by every number. A report that dates them a year early still gives its own last
+    quarter rightly, so that one is read
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
   - a re-reported number that did not change is not a new version"""
@@ -228,6 +233,12 @@ SIGN_SLIP = 0.005
 # A company's revenue name whose figure is under this share of another revenue name's figure, in nearly all
 # (STAND_IN_AGREEMENT) of its reports giving both, is only a part for that company: Mohawk's Revenues beside its sales
 PART_SHARE = 0.2
+# An annual report gives quarters under the wrong year when at least MISDATED of its single quarters' net incomes are
+# further than OWN_QUARTER from every earlier quarterly report's figure for that quarter, and within OTHER_YEAR of one
+# for the same quarter a year later or a year before. One could be chance
+OWN_QUARTER = 0.005
+OTHER_YEAR = 0.001
+MISDATED = 2
 
 
 def forms(amended: bool = False) -> str:
@@ -278,7 +289,38 @@ def _reported(con) -> None:
     an average only when it spans one."""
     con.execute(f"""
         create or replace table clean.reported as
-        with named as (
+        with quarter_income as (   -- net income for one quarter, as each report gave it
+            select cik, accn, form, filed, period_start, period_end, val
+            from raw.sec_facts
+            where taxonomy = 'us-gaap' and tag = 'NetIncomeLoss' and unit = 'USD'
+              and abs(date_diff('day', period_start, period_end) - {QUARTER_DAYS}) <= 20
+              and form in {forms(amended=True)}
+        ),
+        other_year as (   -- an annual report's quarter that no earlier quarterly report gave for that quarter, but one
+                          -- gave for the same quarter a year later (early) or a year before (late)
+            select k.cik, k.accn, k.period_end,
+                   exists (select 1 from quarter_income q where q.cik = k.cik and q.form like '10-Q%' and q.filed <= k.filed
+                             and q.period_end between k.period_end + 350 and k.period_end + 380
+                             and abs(q.val - k.val) <= {OTHER_YEAR} * abs(q.val)) as early,
+                   exists (select 1 from quarter_income q where q.cik = k.cik and q.form like '10-Q%' and q.filed <= k.filed
+                             and q.period_end between k.period_end - 380 and k.period_end - 350
+                             and abs(q.val - k.val) <= {OTHER_YEAR} * abs(q.val)) as late
+            from quarter_income k
+            where k.form like '10-K%' and k.val <> 0
+              and exists (select 1 from quarter_income q where q.cik = k.cik and q.form like '10-Q%' and q.filed <= k.filed
+                            and q.period_start = k.period_start and q.period_end = k.period_end)
+              and not exists (select 1 from quarter_income q where q.cik = k.cik and q.form like '10-Q%' and q.filed <= k.filed
+                                and q.period_start = k.period_start and q.period_end = k.period_end
+                                and abs(q.val - k.val) <= {OWN_QUARTER} * abs(q.val))
+        ),
+        misdated as (   -- annual reports that give quarters under the wrong year, and whether a year late
+            select cik, accn, count(distinct period_end) filter (where late) >= {MISDATED} as late
+            from other_year
+            group by cik, accn
+            having count(distinct period_end) filter (where early) >= {MISDATED}
+                or count(distinct period_end) filter (where late) >= {MISDATED}
+        ),
+        named as (
             select f.cik, c.concept, c.kind, c.priority, c.stand_in, c.tag as name, c.taxonomy,
                    f.period_start, f.period_end, f.val, f.accn
             -- rule: Takes each number filed under one of our names
@@ -378,6 +420,11 @@ def _reported(con) -> None:
             from kept n
             join raw.sec_filings s on s.cik = n.cik and s.accession_number = n.accn
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
+              -- rule: Reads only its own last quarter from an annual report that misdates two or more quarters
+              and not (n.period_start is not null
+                       and abs(date_diff('day', n.period_start, n.period_end) - {QUARTER_DAYS}) <= 20
+                       and exists (select 1 from misdated m where m.cik = n.cik and m.accn = n.accn
+                                     and (m.late or n.period_end <> s.report_date)))
         ),
         ranked as (
             select p.*,

@@ -335,6 +335,63 @@ def test_revenue_below_zero_beside_a_cost_above_zero_is_not_turned(tmp_path):
     assert first == (-110, 66, -30, -44, -14, 14)
 
 
+NEXT_YEAR = [
+    ("G1", "10-Q", "2025-03-31", "2025-05-01T20:00:00.000Z", "Q1"),
+    ("G2", "10-Q", "2025-06-30", "2025-08-01T20:00:00.000Z", "Q2"),
+    ("G3", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3"),
+    ("G4", "10-K", "2025-12-31", "2026-02-15T20:00:00.000Z", "FY"),
+]
+Q1_2025 = ("2025-01-01", "2025-03-31")
+Q2_2025 = ("2025-04-01", "2025-06-30")
+Q4_2025 = ("2025-10-01", "2025-12-31")
+
+
+def _annual_quarters(tmp_path, monkeypatch, annual):
+    """Each quarter's revenue versions as (value, the day it went public), when the quarterly reports of 2024 give
+    revenue of 100, 110 and 120, those of 2025 give 200, 210 and 220, net income is a tenth of revenue, and the annual
+    report for 2025 gives these quarters as (start, end, revenue)."""
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + NEXT_YEAR)
+    quarterly = [
+        ("A1", *Q1, 100),
+        ("A2", *Q2, 110),
+        ("A3", "2024-07-01", "2024-09-30", 120),
+        ("G1", *Q1_2025, 200),
+        ("G2", *Q2_2025, 210),
+        ("G3", "2025-07-01", "2025-09-30", 220),
+    ]
+    rows = quarterly + [("G4", start, end, val) for start, end, val in annual]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=rows, NetIncomeLoss=[(*row[:3], row[3] / 10) for row in rows]))
+    versions = {}
+    for q, _, revenue, day in _quarters(con, "revenue, strftime(public_at, '%Y-%m-%d')"):
+        versions.setdefault(q, []).append((revenue, day))
+    return versions
+
+
+def test_an_annual_report_that_dates_quarters_a_year_early_gives_only_its_own_last_quarter(tmp_path, monkeypatch):
+    # AT&T's annual report for 2019 gave its 2018 quarters under 2017's dates, and its fourth quarter of 2019 rightly
+    versions = _annual_quarters(tmp_path, monkeypatch, [(*Q1, 200), (*Q2, 210), (*Q4_2025, 231)])
+    assert versions[date(2024, 3, 31)] == [(100, "2024-05-01")]
+    assert versions[date(2024, 6, 30)] == [(110, "2024-08-01")]
+    assert versions[date(2025, 12, 31)] == [(231, "2026-02-15")]
+
+
+def test_an_annual_report_that_swaps_its_two_years_gives_no_single_quarter(tmp_path, monkeypatch):
+    # Amazon's annual report for 2012 gave its 2012 quarters under 2011's dates and the other way round, its fourth
+    # quarter too
+    swapped = [(*Q1, 200), (*Q2, 210), (*Q1_2025, 100), (*Q2_2025, 110), (*Q4_2025, 999)]
+    versions = _annual_quarters(tmp_path, monkeypatch, swapped)
+    assert versions[date(2024, 3, 31)] == [(100, "2024-05-01")]
+    assert versions[date(2025, 3, 31)] == [(200, "2025-05-01")]
+    assert date(2025, 12, 31) not in versions
+
+
+def test_an_annual_report_s_restated_quarter_and_a_single_odd_one_are_still_read(tmp_path, monkeypatch):
+    # a quarter the annual report restates is a new version. One quarter that matches another year's could be chance
+    versions = _annual_quarters(tmp_path, monkeypatch, [(*Q1, 200), (*Q2_2025, 215), (*Q4_2025, 231)])
+    assert versions[date(2025, 6, 30)] == [(210, "2025-08-01"), (215, "2026-02-15")]
+    assert versions[date(2024, 3, 31)] == [(100, "2024-05-01"), (200, "2026-02-15")]
+
+
 def test_revenue_filed_as_sales_of_goods_or_services_still_counts(tmp_path):
     # no total line: sales of goods alone in Q1, goods and services in Q2, which add up
     goods = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 110)]
