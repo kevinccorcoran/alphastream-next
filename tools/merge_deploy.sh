@@ -8,6 +8,7 @@
 # About 10 minutes, and the Mac is slower meanwhile. Its steps sit in data/deploy/status.json for the Issues tab.
 set -euo pipefail
 export PATH="/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1  # launchd runs it: nobody to answer a question
 dry=
 if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
 
@@ -23,6 +24,8 @@ main=$(cd "$(git -C "$code" rev-parse --path-format=absolute --git-common-dir)/.
 out=$main/data/deploy
 work=$main/.trials
 tree=$work/deploy
+err=$(mktemp)  # what gh says when it fails
+cd "$main"  # gh finds the repository from the folder it runs in, and launchd starts this in /
 
 say() {  # the one line the dashboard reads: which pull request and rows, the step, when, and whether it is over
   echo "$(date +%H:%M:%S) $1"
@@ -35,7 +38,7 @@ say() {  # the one line the dashboard reads: which pull request and rows, the st
 step="starting"
 why=""
 owned=
-trap 'ended=$?; [ -z "$owned" ] || rm -rf "$work/lock"; [ $ended -eq 0 ] || say "${why:-stopped while $step}" true' EXIT
+trap 'ended=$?; rm -f "$err"; [ -z "$owned" ] || rm -rf "$work/lock"; [ $ended -eq 0 ] || say "${why:-stopped while $step}" true' EXIT
 refuse() { why="refused: $1"; echo "$why" >&2; exit 5; }
 
 if [ -z "$dry" ]; then  # one trial or deploy at a time: they share the lock
@@ -57,8 +60,8 @@ reason=$(env -u VIRTUAL_ENV uv run -q --project "$code" --locked python -m engin
 for _ in 1 2 3 4 5 6; do
   info=$(gh pr view "$pr" --json state,baseRefName,headRefOid,mergeable,statusCheckRollup --jq '[.state,
     .baseRefName, .headRefOid, .mergeable, ([.statusCheckRollup[]? | (.conclusion // .state // "")]
-      | map(select(. != "SUCCESS" and . != "SKIPPED" and . != "NEUTRAL")) | length)] | map(tostring) | join(" ")') \
-    || refuse "GitHub did not answer about #$pr"
+      | map(select(. != "SUCCESS" and . != "SKIPPED" and . != "NEUTRAL")) | length)] | map(tostring) | join(" ")' \
+    2>"$err") || refuse "GitHub did not answer about #$pr: $(head -n 1 "$err")"
   read -r state base head mergeable unsettled <<<"$info"
   [ "$mergeable" = UNKNOWN ] || break
   sleep 5
@@ -80,7 +83,8 @@ runs=$(curl -s -m 10 -H 'Content-Type: application/json' -d "$query" http://loca
 if [ -n "$dry" ]; then echo "Ready: #$pr can be merged and deployed."; exit 0; fi
 
 step="merging #$pr"; say "$step"
-gh pr merge "$pr" --merge --match-head-commit "$sha"
+gh pr merge "$pr" --merge --match-head-commit "$sha" 2>"$err" \
+  || { why="stopped: GitHub did not merge #$pr: $(head -n 1 "$err")"; exit 6; }
 git -C "$main" fetch -q origin main
 git -C "$main" merge-base --is-ancestor "$sha" origin/main || { why="stopped: main does not hold #$pr"; exit 6; }
 
