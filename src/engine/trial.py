@@ -2,10 +2,12 @@
 
 tools/try_fix.sh copies production into staging, keeps that copy as the before, rebuilds staging with a pull
 request's code and calls this on the two copies. Both start from the same raw files, so every difference comes from
-the fix. Each difference lands in one of three groups:
+the fix, or from a tie. Each difference lands in one of four groups:
   ticket   a number in the columns the fix's tickets name, or a version of a quarter that held only such numbers
   built    a ratio of a company the fix changed, from the quarter it changed to two years on: a ratio reads up to
            seven quarters back
+  tie      a quarter a rebuild may take either way, fix or no fix: one filing gives two three month figures for it,
+           with different starts and values, and the build takes either. 336 in production on 2026-11-24
   outside  everything else. A fix that changes anything outside does more than its tickets say
 Tables or columns only one side has are listed apart: a fix may add one, such as the list of bad figures it found.
 And 20 changed figures, picked at random, each with a link to its filing, to check by eye against the statement as
@@ -41,7 +43,8 @@ LAYERS = ("clean", "features", "predictions", "backtest")  # what a build makes.
 REACH_DAYS = 2 * 366 + 45  # a ratio reads up to seven quarters back
 SAME = 1e-9  # two numbers this close, for their size, are one: a sum may round differently from one run to the next
 SAMPLE = 20
-GROUPS = ("ticket", "built", "outside")
+GROUPS = ("ticket", "built", "tie", "outside")
+TIE_DAYS = (80, 100)  # a three month figure's length in days
 
 
 def filing_url(cik: int, accn: str) -> str:
@@ -133,13 +136,27 @@ def compare(
         paired[table] = _pair(con, table, KEYS[table], common[table])
     changes = report["changes"]
 
+    # the quarters a rebuild may take either way: two three month figures for one quarter in one filing
+    ties = "create temp table ties (cik integer, concept varchar, q_end date)"
+    if "clean.reported" in common:
+        ties = f"""create temp table ties as select distinct cik, concept, period_end as q_end from b.clean.reported
+                   where date_diff('day', period_start, period_end) between {TIE_DAYS[0]} and {TIE_DAYS[1]}
+                   group by cik, concept, period_end, accn
+                   having count(distinct period_start) > 1 and count(distinct val) > 1"""
+    con.execute(ties)
+
+    def tied(d: str, concept: str, end: str) -> str:
+        return f"exists (select 1 from ties t where t.cik = {d}.cik and t.concept = {concept} and t.q_end = {d}.{end})"
+
     # numbers one a row: in the ticket when their concept is one of its columns
     for table in [t for t in LONG if t in paired]:
         d, _ = paired[table]
+        end = "q_end" if table == "clean.quarter_values" else "period_end"
         changes += _rows(
             con,
-            f"""select case when concept in (select c from ticket) then 'ticket' else 'outside' end, concept,
-                       {_what(d)}, count(*) from {d} group by all""",
+            f"""select case when concept in (select c from ticket) then 'ticket'
+                            when {tied(d, "concept", end)} then 'tie' else 'outside' end,
+                       concept, {_what(d)}, count(*) from {d} group by all""",
             table,
         )
     if "clean.quarter_values" not in paired:  # nothing to place the ticket's numbers by: every version is outside
@@ -154,37 +171,48 @@ def compare(
     if WIDE in paired:
         d, rest = paired[WIDE]
         for column in rest:
-            group = "ticket" if column in columns else "outside"
-            n = con.execute(
-                f"select count(*) from {d} where had and has and {_differs(column, common[WIDE][column])}"
-            ).fetchone()[0]
-            if n:
-                changes.append({"table": WIDE, "column": column, "what": "changed", "group": group, "n": n})
+            group = (
+                "'ticket'"
+                if column in columns
+                else f"case when {tied(d, repr(column), 'quarter_end')} then 'tie' else 'outside' end"
+            )
+            changes += _rows(
+                con,
+                f"""select {group}, '{column}', 'changed', count(*) from {d}
+                    where had and has and {_differs(column, common[WIDE][column])} group by all""",
+                WIDE,
+            )
         # a version that comes or goes: in the ticket when only the ticket's numbers changed at that moment
         changes += _rows(
             con,
             f"""with qv as (select cik, q_end, public_at, bool_and(concept in (select c from ticket)) as only_ticket
                            from d_clean_quarter_values group by all)
-                select case when qv.only_ticket then 'ticket' else 'outside' end, '(whole version)', {_what(d)}, count(*)
+                select case when qv.only_ticket then 'ticket'
+                            when exists (select 1 from ties t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)
+                            then 'tie' else 'outside' end,
+                       '(whole version)', {_what(d)}, count(*)
                 from {d} left join qv on {d}.cik = qv.cik and {d}.quarter_end = qv.q_end and {d}.public_at = qv.public_at
                 where not ({d}.had and {d}.has) group by all""",
             WIDE,
         )
     for table in [t for t in BUILT if t in paired]:
         d, rest = paired[table]
-        near = f"""exists (select 1 from touched t where t.cik = {d}.cik
-                   and {d}.quarter_end between t.q_end and t.q_end + interval {REACH_DAYS} day)"""
+        near = """exists (select 1 from {t} t where t.cik = {d}.cik
+                  and {d}.quarter_end between t.q_end and t.q_end + interval {days} day)"""
+        group = (
+            f"case when {near.format(t='touched', d=d, days=REACH_DAYS)} then 'built' "
+            f"when {near.format(t='ties', d=d, days=REACH_DAYS)} then 'tie' else 'outside' end"
+        )
         for column in rest:
             changes += _rows(
                 con,
-                f"""select case when {near} then 'built' else 'outside' end, '{column}', 'changed', count(*)
+                f"""select {group}, '{column}', 'changed', count(*)
                     from {d} where had and has and {_differs(column, common[table][column])} group by all""",
                 table,
             )
         changes += _rows(
             con,
-            f"""select case when {near} then 'built' else 'outside' end, '(whole row)', {_what(d)}, count(*)
-                from {d} where not (had and has) group by all""",
+            f"select {group}, '(whole row)', {_what(d)}, count(*) from {d} where not (had and has) group by all",
             table,
         )
     for table in [t for t in paired if t not in LONG and t != WIDE and t not in BUILT]:

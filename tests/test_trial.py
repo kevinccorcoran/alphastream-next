@@ -10,7 +10,8 @@ from engine import trial
 
 BEFORE = """
     create schema clean; create schema features;
-    create table clean.pool as select * from (values (1, 'Turned Co'), (2, 'Copy Co'), (3, 'Other Co')) t(cik, name);
+    create table clean.pool as select * from (values (1, 'Turned Co'), (2, 'Copy Co'), (3, 'Other Co'), (4, 'Tie Co'))
+        t(cik, name);
     create table clean.concepts as select * from (values ('net_income', 1), ('revenue', 1)) t(concept, priority);
     create table clean.reported as select cik, concept, period_start::date as period_start, period_end::date as period_end,
         val::double as val, accn, form, public_at::timestamptz as public_at from (values
@@ -19,23 +20,29 @@ BEFORE = """
         (2, 'net_income', '2020-01-01', '2020-03-31', 7e9, '0000000002-20-000001', '10-Q', '2020-05-02 12:00'),
         (2, 'net_income', '2020-01-01', '2020-03-31', 7e6, '0000000002-21-000001', '10-Q', '2021-05-02 12:00'),
         (3, 'revenue', '2020-01-01', '2020-03-31', 9e6, '0000000003-20-000001', '10-Q', '2020-05-03 12:00'),
-        (3, 'net_income', '2020-01-01', '2020-03-31', 1e6, '0000000003-20-000001', '10-Q', '2020-05-03 12:00')
+        (3, 'net_income', '2020-01-01', '2020-03-31', 1e6, '0000000003-20-000001', '10-Q', '2020-05-03 12:00'),
+        -- one filing gives two three month figures for the same quarter: the build may take either
+        (4, 'revenue', '2020-04-01', '2020-06-30', 4e6, '0000000004-20-000001', '10-Q', '2020-08-04 12:00'),
+        (4, 'revenue', '2020-04-02', '2020-06-30', 4.1e6, '0000000004-20-000001', '10-Q', '2020-08-04 12:00')
     ) t(cik, concept, period_start, period_end, val, accn, form, public_at);
-    create table clean.quarter_values as select cik, concept, period_end as q_end, val, public_at from clean.reported;
+    create table clean.quarter_values as select cik, concept, period_end as q_end, val, public_at from clean.reported
+        where period_start <> date '2020-04-02';
     create table clean.fundamentals as select cik, name, quarter_end::date as quarter_end, version,
         public_at::timestamptz as public_at, revenue::double as revenue, net_income::double as net_income,
         operating_cash_flow::double as operating_cash_flow from (values
         (1, 'Turned Co', '2020-03-31', 1, '2020-05-01 12:00', 50e6, -5e6, 1e6),
         (2, 'Copy Co', '2020-03-31', 1, '2020-05-02 12:00', null, 7e9, null),
         (2, 'Copy Co', '2020-03-31', 2, '2021-05-02 12:00', null, 7e6, null),
-        (3, 'Other Co', '2020-03-31', 1, '2020-05-03 12:00', 9e6, 1e6, 0.1)
+        (3, 'Other Co', '2020-03-31', 1, '2020-05-03 12:00', 9e6, 1e6, 0.1),
+        (4, 'Tie Co', '2020-06-30', 1, '2020-08-04 12:00', 4e6, null, null)
     ) t(cik, name, quarter_end, version, public_at, revenue, net_income, operating_cash_flow);
     create table features.ratios as select cik, quarter_end::date as quarter_end, version,
         public_at::timestamptz as public_at, ttm_net_income::double as ttm_net_income, net_margin::double as net_margin
         from (values
         (1, '2020-06-30', 1, '2020-08-01 12:00', 10e6, 0.1),
         (1, '2023-06-30', 1, '2023-08-01 12:00', 10e6, 0.1),
-        (3, '2020-06-30', 1, '2020-08-03 12:00', 5e6, 0.2)
+        (3, '2020-06-30', 1, '2020-08-03 12:00', 5e6, 0.2),
+        (4, '2020-09-30', 1, '2020-11-04 12:00', 1e6, 0.3)
     ) t(cik, quarter_end, version, public_at, ttm_net_income, net_margin)"""
 
 # the fix: Turned Co's net income turned back, Copy Co's wrong copy left out, and two things it should not do:
@@ -54,6 +61,10 @@ AFTER = """;
     update features.ratios set ttm_net_income = 20e6 where cik = 1 and quarter_end = '2020-06-30';
     update features.ratios set ttm_net_income = 11e6 where cik = 1 and quarter_end = '2023-06-30';
     update features.ratios set net_margin = 0.21 where cik = 3;
+    -- this rebuild took Tie Co's other figure: no fix did that
+    update clean.quarter_values set val = 4.1e6 where cik = 4;
+    update clean.fundamentals set revenue = 4.1e6 where cik = 4;
+    update features.ratios set net_margin = 0.31 where cik = 4;
     create table clean.bad_figures as select * from (values (1, 'net_income', 'wrong sign', 'turned back'),
         (2, 'net_income', 'wrong scale', 'left out')) t(cik, concept, kind, fix)"""
 
@@ -89,8 +100,11 @@ def test_each_difference_lands_in_the_ticket_in_what_is_built_from_it_or_outside
         ("features.ratios", "ttm_net_income", "changed", "built", 1),  # a quarter after the one turned back
         ("features.ratios", "ttm_net_income", "changed", "outside", 1),  # three years on: out of a ratio's reach
         ("features.ratios", "net_margin", "changed", "outside", 1),  # a company the ticket never touched
+        ("clean.quarter_values", "revenue", "changed", "tie", 1),  # Tie Co: the other of two figures, no fix
+        ("clean.fundamentals", "revenue", "changed", "tie", 1),
+        ("features.ratios", "net_margin", "changed", "tie", 1),
     }
-    assert report["totals"] == {"ticket": 6, "built": 1, "outside": 5}
+    assert report["totals"] == {"ticket": 6, "built": 1, "tie": 3, "outside": 5}
     assert report["tables_new"] == [{"table": "clean.bad_figures", "rows": 2}]
     assert report["tables_gone"] == [] and report["columns_new"] == [] and report["columns_gone"] == []
 
@@ -122,7 +136,7 @@ def test_the_same_warehouse_twice_has_no_difference(tmp_path):
     same = make(tmp_path / "same.duckdb", BEFORE)
     report = trial.compare(before, same, ["net_income"])
     assert report["changes"] == [] and report["sample"] == []
-    assert report["totals"] == {"ticket": 0, "built": 0, "outside": 0}
+    assert report["totals"] == {"ticket": 0, "built": 0, "tie": 0, "outside": 0}
 
 
 def test_the_report_is_saved_whole_with_the_after_copy_it_read(tmp_path):
