@@ -50,10 +50,11 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
     "clean.reported": "Every reported number the warehouse uses, under the number it stands for, "
     "with the time it became public.",
-    "clean.bad_figures": "Each figure a check found that cannot be right, with its kind and the figure it was "
-    "tested against. The clean layer leaves it out, so the model never reads it.",
+    "clean.bad_figures": "Each figure a check found that cannot be right, with its kind, the figure it was "
+    "tested against and what the clean layer does with it: turned back, left out or emptied. "
+    "So the model never reads it as filed.",
     "clean.quarter_values": "Each number for one single quarter, every version: "
-    "year to date figures turned into quarters.",
+    "year to date figures turned into quarters. A quarter is empty from the moment a figure behind it cannot be known.",
     "clean.fundamentals": "One row per company, quarter and version, with every number as known "
     "when that version became public.",
     "features.ratios": "Margins, returns and growth per company, quarter and version, "

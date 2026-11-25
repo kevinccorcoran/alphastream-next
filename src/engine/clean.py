@@ -31,11 +31,14 @@ version that was public on its decision date. Rules built in:
     report's figure for that quarter, but match one for the same quarter a year later or a year before, the report's
     single quarters are not read, by every number. A report that dates them a year early still gives its own last
     quarter rightly, so that one is read
-  - a figure that cannot be right is left out before the quarters are built (src/engine/checks.py): one filed
-    again with its sign turned or a thousand times smaller, one far above the company's assets, a quarter that is
-    the year so far, or a zero over a figure. Each one is kept in clean.bad_figures, with its kind. A quarter filed
-    again with its sign turned is worked out from the year so far, as Interpublic's fourth quarter of 2016 comes
-    to 317.6 million: its report for 2016 gave it as -336.9 million, the next year's as 336.9 million
+  - a figure that cannot be right is dealt with before the quarters are built (src/engine/checks.py): one whose
+    own report's cash totals add up only with its sign turned, one filed again with its sign turned or a thousand
+    times off, one far above the company's assets, a quarter that is the year so far, or a zero over a figure. Each
+    one is kept in clean.bad_figures, with its kind and what is done with it. A sign its own report shows is turned
+    back, as PVH's cash from operations for the nine months to October 2021 is. A copy that is plainly the wrong one
+    is left out. A figure no report can settle is emptied from then on, and so is each quarter worked out from it. A
+    quarter filed again with its sign turned is worked out from the year so far, as Interpublic's fourth quarter
+    of 2016 comes to 317.6 million: its report for 2016 gave it as -336.9 million, the next year's as 336.9 million
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
   - a re-reported number that did not change is not a new version"""
@@ -472,20 +475,25 @@ def _reported(con) -> None:
 
 
 def _leave_out(con) -> None:
-    """clean.reported: every reported number we use, one row per change, without the figures the checks found bad.
-    A quarter filed again with its sign turned stays as an empty version, so the year so far gives that quarter."""
-    con.execute("""
+    """clean.reported: every reported number we use, one row per change, after what the checks found: a sign its own
+    report shows turned is turned back, a copy that is plainly the wrong one is left out, and a figure no report can
+    settle stays as an empty version, so every quarter worked out from it is empty from then on."""
+    con.execute(f"""
         create or replace table clean.reported as
         with checked as (
             select r.* replace (
-                       -- rule: Empties a quarter filed again with its sign turned, for the year so far to give
-                       case when b.kind = 'wrong sign' and r.nq = 1 then null else r.val end as val)
+                       case b.fix
+                            -- rule: Turns back a sign its own report's cash totals show turned
+                            when '{checks.TURNED_BACK}' then -r.val
+                            -- rule: Empties a figure no report can settle, from then on
+                            when '{checks.EMPTIED}' then null
+                            else r.val end as val)
             from reported_all r
             left join clean.bad_figures b on b.cik = r.cik and b.concept = r.concept and b.accn = r.accn
                                          and b.period_start is not distinct from r.period_start
                                          and b.period_end = r.period_end
             -- rule: Leaves out each other figure a check found bad
-            where b.cik is null or (b.kind = 'wrong sign' and r.nq = 1)
+            where b.fix is distinct from '{checks.LEFT_OUT}'
         )
         select * from checked
         -- rule: Keeps a number only when it changed
@@ -533,7 +541,10 @@ def _quarter_values(con) -> None:
         select ev.cik, ev.concept, ev.q_end, ev.s, ev.prev_e, ev.t as public_at, d.val as filed,
                y.val as y_val, y.years_later as y_later, y.restated as y_restated, y.largest as y_largest,
                y.business_sold as y_sold,
-               p.val as p_val, p.years_later as p_later, p.restated as p_restated, p.largest as p_largest, p.nq as p_nq
+               p.val as p_val, p.years_later as p_later, p.restated as p_restated, p.largest as p_largest, p.nq as p_nq,
+               -- a figure the checks emptied is there, with no value: it cannot be known from that moment on
+               (d.public_at is not null and d.val is null) or (y.public_at is not null and y.val is null)
+               or (p.public_at is not null and p.val is null) as in_doubt
         from flow_events ev
         -- rule: Uses only what was public at that moment
         asof left join direct d on d.cik = ev.cik and d.concept = ev.concept and d.period_end = ev.q_end
@@ -593,14 +604,17 @@ def _quarter_values(con) -> None:
                                  -- rule: A restated figure paired with one as first filed never turns a cost negative
                                  when f.concept in {never_negative} and f.y_val < f.p_val
                                       and f.y_later <> f.p_later and (f.y_restated or f.p_restated) then null
-                                 else f.y_val - f.p_val end) as val
+                                 else f.y_val - f.p_val end) as val,
+                   f.in_doubt
             from flow_pairs f
             left join revenue_below_zero b on b.cik = f.cik and b.concept = f.concept and b.q_end = f.q_end
                                           and b.public_at = f.public_at
         ),
         changes as (
+            select * from flows
+            -- rule: Empties a quarter from the moment a figure it is worked out from cannot be known
+            where val is not null or in_doubt
             -- rule: Keeps a new version only when the number changed
-            select * from flows where val is not null
             qualify val is distinct from lag(val) over (partition by cik, concept, q_end order by public_at)
         ),
         everything as (
