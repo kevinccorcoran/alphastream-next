@@ -74,3 +74,19 @@ def test_compacting_gives_freed_space_back_and_keeps_everything(monkeypatch, tmp
     with duckdb.connect(str(live), read_only=True) as con:
         assert con.execute("select count(*) from raw.big").fetchone() == (10,)
         assert con.execute("select count(*) from raw.small").fetchone() == (10,)
+
+
+def test_duckdb_takes_half_a_container_s_memory_cap_and_at_most_3gb(tmp_path):
+    cap = tmp_path / "memory.max"
+    cap.write_text("4294967296\n")  # this Mac's 4g
+    assert config.memory(cap) == "2147MB"
+    cap.write_text(f"{16 * 2**30}\n")
+    assert config.memory(cap) == "3GB"
+    cap.write_text("max\n")  # no cap
+    assert config.memory(cap) == "3GB"
+    assert config.memory(tmp_path / "none") == "3GB"  # not in a container
+
+
+def test_a_memory_setting_wins_over_the_cap(monkeypatch):
+    monkeypatch.setenv("ENGINE_MEMORY", "1GB")
+    assert config.duckdb_settings()["memory_limit"] == "1GB"
