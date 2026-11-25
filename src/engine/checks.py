@@ -1,0 +1,325 @@
+"""The checks: figures in the filings that cannot be right, found before the quarters are built. Each bad figure gets
+one row in clean.bad_figures, with its kind and what the clean layer does with it (fix): the figure is turned back,
+left out or emptied. So every table and view built from clean.reported does without it. A bad figure never drops the
+company.
+
+Each check uses only what was public when the figure went public: its own filing, and what the company filed before
+it. A figure first filed wrong was used until a later one replaced it, as it was then, unless its own filing shows it.
+  - wrong sign, shown by its own report: a cash flow statement adds up. Cash from operations, investing and financing,
+    the effect of exchange rates and the cash of businesses sold come to the change in cash. PVH's report for the nine
+    months to October 2021 gave its cash from operations as -583.2 million, and its other lines add up only with 583.2
+    million. Such a figure is turned back. So is Nuvation Bio's first figure for the first quarter of 2021, 14.7
+    million where its report's lines add up to -14.7 million, as the next year's report gave it. And Edgewell's for
+    2023, which its annual report for 2025 gave as -216.1 million after 216.1 million. Of every hundred figures
+    tested on staging, ninety-nine add up as filed
+  - wrong sign, filed again: a figure filed again with its sign turned, when the later copy's own report does not show
+    its sign. Where the earlier copy's report bears the earlier copy out, the later one is left out: Spirit
+    AeroSystems' annual report for 2022 gave -394.6 million, which its lines add up to, and a quarterly report of 2024
+    gave that year as 394.6 million with no lines to test it by. A later copy its own report bears out is the
+    correction, never bad, as Heidrick & Struggles' -165.6 million for the first quarter of 2020 was a year after its
+    165.6 million. Where no report shows either copy, the figure cannot be known: it is emptied from then on, and so
+    is each quarter worked out from it. The first copy is no safer a guess. Of the cash flow figures filed both ways
+    that a report settles, the first copy was the wrong one in four of ten. A single quarter is worked out from the
+    year so far instead: Interpublic's report for 2016 gave its fourth quarter's net income as -336.9 million and the
+    next year's as 336.9 million, and the year less nine months gives 317.6 million. Net income has no lines that
+    show its sign, since the lines around it are too often filed with the wrong sign themselves, so its turned
+    figures are all emptied: Centrus Energy's annual report for 2012 gave a loss of 1,200.6 million, and a quarterly
+    report of 2013 gave that year as 1,200 million above zero
+  - wrong scale, filed again: a figure filed again a thousand times smaller, a figure in thousands read as dollars.
+    Magnachip's reports for 2026 gave its cash from operations for the first quarter of 2025 as a thousandth of the 4.7
+    million it first filed. The figure as first filed stands. A figure filed again a thousand times larger is the
+    correction, as Harley-Davidson's was: far more reports give a figure a thousand times too small than too big. The
+    size each number had in the company's later years bears this rule out for nine pairs in ten on staging. The
+    company's usual size and its total assets were both tried as the judge instead, and both did worse
+  - wrong scale, too big: a figure above ten times the total assets its own filing gives, and above a billion dollars.
+    L & L Energy's amended annual report gave its cash from operations as 30 trillion dollars. A report that is a
+    thousand times too big throughout gives its assets too big as well, as Dyadic's for the first quarter of 2022
+    did: total assets of 18.5 billion dollars after 21 million the quarter before, and cash from operations of -2,850
+    million. So a figure from a report whose assets are about a thousand times those of the company's report before
+    is held against the assets of the report before. A figure found too big is no yardstick for the copies that come
+    after it: Dyadic's next report gave -2.85 million, which stands
+  - wrong dates: a quarter's figure that is the year so far, as Spirit AeroSystems filed its second and third quarters
+    of 2016. The quarter is worked out from the year so far instead
+  - zero over a figure: a zero filed over a figure that was not zero. Dentsply Sirona's amended annual report for 2021
+    gave its first quarter's cash from operations as zero, after 49 million. The figure stands
+A version that gives the figure as first filed again is never bad: Edgewell's report for 2026 turned 2024's back.
+Only cash from operations and net income are checked so far."""
+
+import duckdb
+
+CHECKED = ("operating_cash_flow", "net_income")  # the numbers checked so far
+# Two figures this close in size but opposite in sign are one figure with its sign turned
+FLIPPED = 0.005
+# A cash flow statement adds up when its other lines give cash from operations within this share of the figure
+ADDS_UP = 0.005
+# A figure filed again this many times smaller than an earlier one is in thousands, read as dollars
+THOUSANDTH = (900, 1100)
+# A cash flow or profit above this many times the total assets its own filing gives, and above this many dollars
+ABOVE_ASSETS = 10
+TOO_BIG = 1e9
+# A report whose total assets are this many times those of the company's report before is a thousand times too big
+THOUSANDFOLD_REPORT = (300, 3000)
+# The other lines of a cash flow statement by the SEC's names, a filing's first of each: the total, else the part
+# from the businesses it keeps
+INVESTING = (
+    "NetCashProvidedByUsedInInvestingActivities",
+    "NetCashProvidedByUsedInInvestingActivitiesContinuingOperations",
+)
+FINANCING = (
+    "NetCashProvidedByUsedInFinancingActivities",
+    "NetCashProvidedByUsedInFinancingActivitiesContinuingOperations",
+)
+RATES = (
+    "EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations",
+    "EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+    "EffectOfExchangeRateOnCashAndCashEquivalents",
+    "EffectOfExchangeRateOnCash",
+    "EffectOfExchangeRateOnCashAndCashEquivalentsContinuingOperations",
+    "EffectOfExchangeRateOnCashContinuingOperations",
+)
+# The cash of businesses sold, closed or up for sale: one line for all of it, or one per kind of activity
+SOLD = ("NetCashProvidedByUsedInDiscontinuedOperations",)
+SOLD_OPERATING = (
+    "CashProvidedByUsedInOperatingActivitiesDiscontinuedOperations",
+    "CashProvidedByUsedInDiscontinuedOperationsOperatingActivities",
+)
+SOLD_INVESTING = (
+    "CashProvidedByUsedInInvestingActivitiesDiscontinuedOperations",
+    "CashProvidedByUsedInDiscontinuedOperationsInvestingActivities",
+)
+SOLD_FINANCING = (
+    "CashProvidedByUsedInFinancingActivitiesDiscontinuedOperations",
+    "CashProvidedByUsedInDiscontinuedOperationsFinancingActivities",
+)
+# The change in cash the lines add up to: after the effect of exchange rates, or before it
+CHANGE = (
+    "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsPeriodIncreaseDecreaseIncludingExchangeRateEffect",
+    "CashAndCashEquivalentsPeriodIncreaseDecrease",
+    "CashPeriodIncreaseDecrease",
+)
+CHANGE_BEFORE_RATES = (
+    "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsPeriodIncreaseDecreaseExcludingExchangeRateEffect",
+    "CashAndCashEquivalentsPeriodIncreaseDecreaseExcludingExchangeRateEffect",
+    "CashPeriodIncreaseDecreaseExcludingExchangeRateEffect",
+)
+# The cash a filing gives at a date. The cash at a period's end less the cash at its start is the change in cash too
+CASH = (
+    "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+    "CashAndCashEquivalentsAtCarryingValue",
+    "Cash",
+)
+# What the clean layer does with a bad figure
+TURNED_BACK = "turned back"  # its sign is turned back
+LEFT_OUT = "left out"  # it is not read: an earlier version stands, or the quarter is worked out from the year so far
+EMPTIED = "emptied"  # it cannot be known: the figure is empty from then on
+# Each kind of bad figure and what the clean layer does with it, in the order a figure takes them when several apply
+KINDS = {
+    "wrong scale": "Filed again a thousand times smaller, or above ten times the company's assets and a billion "
+    "dollars. An earlier version stands.",
+    "wrong sign": "Its own report's cash totals add up only with the sign turned: turned back. Or filed again with "
+    "its sign turned: left out when the first copy's report bears it out, else emptied, and a quarter is worked out "
+    "from the year so far.",
+    "zero over a figure": "A zero filed over a figure that was not zero. The figure stands.",
+    "wrong dates": "A quarter's figure that is the year so far. The quarter is worked out from the year so far.",
+}
+
+
+def _listed(values) -> str:
+    """Values as SQL reads a list."""
+    return "(" + ", ".join(f"'{v}'" for v in values) + ")"
+
+
+def _first(names) -> str:
+    """The first of these names a filing gives a period's figure under, as SQL."""
+    return "coalesce(" + ", ".join(f"max(val) filter (where tag = '{name}')" for name in names) + ")"
+
+
+def _own_report(con: duckdb.DuckDBPyConnection, source: str) -> None:
+    """The temp table own_report: for each cash from operations figure, whether its own filing's cash flow statement
+    adds up with it as filed (adds_up) and with its sign turned (adds_up_turned)."""
+    lines = (
+        *INVESTING,
+        *FINANCING,
+        *RATES,
+        *SOLD,
+        *SOLD_OPERATING,
+        *SOLD_INVESTING,
+        *SOLD_FINANCING,
+        *CHANGE,
+        *CHANGE_BEFORE_RATES,
+    )
+    con.execute(f"""
+        create or replace temp table own_report as
+        with figures as (
+            select distinct cik, accn, period_start, period_end, val
+            from {source}
+            where concept = 'operating_cash_flow' and period_start is not null and val <> 0
+        ),
+        lines as (   -- the other lines of each filing's cash flow statement, for each period it gives
+            select cik, accn, period_start, period_end,
+                   {_first(INVESTING)} as investing, {_first(FINANCING)} as financing, {_first(RATES)} as rates,
+                   {_first(SOLD)} as sold, {_first(SOLD_OPERATING)} as sold_operating,
+                   {_first(SOLD_INVESTING)} as sold_investing, {_first(SOLD_FINANCING)} as sold_financing,
+                   {_first(CHANGE)} as change, {_first(CHANGE_BEFORE_RATES)} as change_before_rates
+            from raw.sec_facts
+            where taxonomy = 'us-gaap' and unit = 'USD' and period_start is not null and tag in {_listed(lines)}
+            group by all
+        ),
+        cash as (   -- the cash each filing gives at each date, under each name
+            select cik, accn, period_end as at, tag, max(val) as val
+            from raw.sec_facts
+            where taxonomy = 'us-gaap' and unit = 'USD' and period_start is null and tag in {_listed(CASH)}
+            group by all
+        ),
+        changes as (   -- each change in cash a filing gives for a period, and whether exchange rates are in it
+            select cik, accn, period_start, period_end, change, true as after_rates from lines where change is not null
+            union all
+            select cik, accn, period_start, period_end, change_before_rates, false from lines
+            where change_before_rates is not null
+            union all
+            -- rule: Takes the cash at a period's end less the cash at its start as its change in cash too
+            select f.cik, f.accn, f.period_start, f.period_end, e.val - s.val, true
+            from figures f
+            join cash e on e.cik = f.cik and e.accn = f.accn and e.at = f.period_end
+            join cash s on s.cik = f.cik and s.accn = f.accn and s.tag = e.tag and s.at = f.period_start - 1
+        ),
+        must_be as (
+            -- rule: Works out what cash from operations must be for the filing's own statement to add up
+            select f.cik, f.accn, f.period_start, f.period_end, f.val,
+                   c.change - coalesce(l.investing, 0) - coalesce(l.financing, 0)
+                   - case when c.after_rates then coalesce(l.rates, 0) else 0 end
+                   -- with the cash of businesses sold left out, on one line, or on a line per kind of activity
+                   - unnest([0, coalesce(l.sold, 0),
+                             coalesce(l.sold_investing, 0) + coalesce(l.sold_financing, 0),
+                             coalesce(l.sold_operating, 0) + coalesce(l.sold_investing, 0)
+                             + coalesce(l.sold_financing, 0)]) as needed
+            from figures f
+            join changes c using (cik, accn, period_start, period_end)
+            left join lines l using (cik, accn, period_start, period_end)
+        )
+        select cik, accn, period_start, period_end,
+               bool_or(abs(needed - val) <= {ADDS_UP} * abs(val)) as adds_up,
+               bool_or(abs(needed + val) <= {ADDS_UP} * abs(val)) as adds_up_turned
+        from must_be
+        group by all""")
+
+
+def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
+    """Write clean.bad_figures: one row per bad figure in source, every reported number one row per change, with the
+    kind that found it, what the clean layer does with it and the figure it was tested against. Prints how many each
+    kind found."""
+    low, high = THOUSANDTH
+    least, most = THOUSANDFOLD_REPORT
+    order = "[" + ", ".join(f"'{kind}'" for kind in KINDS) + "]"
+    fixes = f"['{LEFT_OUT}', '{TURNED_BACK}', '{EMPTIED}']"
+    _own_report(con, source)
+    con.execute(f"""
+        create or replace table clean.bad_figures as
+        with checked as (
+            -- rule: Checks cash from operations and net income, each version in the order it went public
+            select r.cik, r.concept, r.period_start, r.period_end, r.nq, r.accn, r.form, r.public_at, r.val as filed,
+                   -- its own report's cash totals add up only with the sign turned
+                   coalesce(o.adds_up_turned and not o.adds_up, false) as turned,
+                   -- its own report's cash totals show its sign, as filed or turned back
+                   coalesce(o.adds_up <> o.adds_up_turned, false) as shown,
+                   -- rule: Turns back a figure its own report's cash totals add up to only with the sign turned
+                   case when o.adds_up_turned and not o.adds_up then -r.val else r.val end as val
+            from {source} r
+            left join own_report o on r.concept = 'operating_cash_flow' and o.cik = r.cik and o.accn = r.accn
+                                  and o.period_start = r.period_start and o.period_end = r.period_end
+            where r.concept in {_listed(CHECKED)} and r.period_start is not null
+        ),
+        versions as (
+            select *, row_number() over w as n, first_value(val) over w as first_val
+            from checked
+            window w as (partition by cik, concept, period_start, period_end order by public_at, accn)
+        ),
+        assets as (   -- the total assets each filing gives, at the latest date it gives them
+            select cik, accn, arg_max(val, period_end) as assets, min(public_at) as public_at
+            from {source}
+            where concept = 'total_assets'
+            group by all
+        ),
+        sized as (   -- each filing's total assets beside those of the company's filing before
+            select *, lag(assets) over (partition by cik order by public_at, accn) as before from assets
+        ),
+        too_big as (
+            select c.cik, c.concept, c.period_start, c.period_end, c.nq, c.accn, c.form, c.public_at, c.filed as val,
+                   case when abs(c.val) > {ABOVE_ASSETS} * a.assets then a.assets else a.before end as against,
+                   'wrong scale' as kind, '{LEFT_OUT}' as fix
+            from versions c
+            join sized a on a.cik = c.cik and a.accn = c.accn
+            -- rule: Finds a figure above ten times its filing's total assets and above a billion dollars
+            where abs(c.val) > {TOO_BIG} and a.assets > 0
+              and (abs(c.val) > {ABOVE_ASSETS} * a.assets
+                   -- rule: Holds it against the assets of the filing before when its own are a thousand times those
+                   or (a.before > 0 and a.assets / a.before between {least} and {most}
+                       and abs(c.val) > {ABOVE_ASSETS} * a.before))
+        ),
+        again as (   -- each version beside each version of the same period filed before it
+            select b.*, a.val as before, a.shown as before_shown,
+                   -- a version that gives the figure as first filed again
+                   abs(b.val - b.first_val) <= {FLIPPED} * abs(b.first_val) as as_first_filed
+            from versions b
+            join versions a on a.cik = b.cik and a.concept = b.concept and a.period_start = b.period_start
+                           and a.period_end = b.period_end and a.n < b.n
+            -- rule: Holds no figure against an earlier one found too big
+            where not exists (select 1 from too_big t
+                               where t.cik = a.cik and t.concept = a.concept and t.accn = a.accn
+                                 and t.period_start = a.period_start and t.period_end = a.period_end)
+        ),
+        turned_back as (
+            select cik, concept, period_start, period_end, nq, accn, form, public_at, filed as val, val as against,
+                   'wrong sign' as kind, '{TURNED_BACK}' as fix
+            from versions
+            where turned
+        ),
+        filed_again as (
+            select cik, concept, period_start, period_end, nq, accn, form, public_at, filed as val, before as against,
+                   case
+                        -- rule: Finds a figure filed again with its sign turned that its own report does not show
+                        when before <> 0 and abs(val + before) <= {FLIPPED} * abs(before) and not shown then 'wrong sign'
+                        -- rule: Finds a figure filed again a thousand times smaller
+                        when val <> 0 and abs(before / val) between {low} and {high} then 'wrong scale'
+                        -- rule: Finds a zero filed over a figure that was not zero
+                        when val = 0 and before <> 0 then 'zero over a figure'
+                   end as kind,
+                   -- rule: Empties a turned figure unless the earlier copy's own report shows that copy
+                   case when before <> 0 and abs(val + before) <= {FLIPPED} * abs(before) and not before_shown
+                        then '{EMPTIED}' else '{LEFT_OUT}' end as fix
+            from again
+            -- rule: Never finds bad a version that gives the figure as first filed again
+            where not as_first_filed
+        ),
+        year_so_far as (
+            select q.cik, q.concept, q.period_start, q.period_end, q.nq, q.accn, q.form, q.public_at, q.filed as val,
+                   y.val as against, 'wrong dates' as kind, '{LEFT_OUT}' as fix
+            from versions q
+            join versions y on y.cik = q.cik and y.concept = q.concept and y.accn = q.accn
+                           and y.period_end = q.period_end and y.nq > 1
+            -- rule: Finds a quarter's figure that is the year so far its own filing gives
+            where q.nq = 1 and q.val <> 0 and q.val = y.val
+              -- rule: Only when the months before that quarter were not zero, as known then
+              and exists (select 1 from versions p
+                           where p.cik = y.cik and p.concept = y.concept and p.period_start = y.period_start
+                             and p.nq = y.nq - 1 and p.public_at <= q.public_at and p.val <> 0)
+        ),
+        found as (
+            select * from turned_back
+            union all by name
+            select * from filed_again where kind is not null
+            union all by name
+            select * from too_big
+            union all by name
+            select * from year_so_far
+        )
+        select cik, concept, kind, fix, period_start, period_end, nq, accn, form, public_at, val, against
+        from found
+        -- rule: Gives each bad figure one row, under the first kind that finds it
+        qualify row_number() over (partition by cik, concept, accn, period_start, period_end
+                                   order by list_position({order}, kind), list_position({fixes}, fix),
+                                            abs(against) desc, against) = 1""")
+    con.execute("drop table own_report")
+    counts = dict(con.execute("select kind, count(*) from clean.bad_figures group by kind").fetchall())
+    said = ", ".join(f"{counts.get(kind, 0):,} {kind}" for kind in KINDS)
+    print(f"clean.bad_figures  {sum(counts.values()):,} rows: {said}", flush=True)
