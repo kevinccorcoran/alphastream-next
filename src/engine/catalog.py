@@ -24,7 +24,7 @@ import time
 
 import duckdb
 
-from engine import targets
+from engine import clean, targets
 
 LAYERS = {  # what each layer holds, said on the map
     "raw": "the SEC's data, exactly as received",
@@ -315,8 +315,9 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "value": _written(targets.REPORT_FORMS),
             "set_in": TARGETS,
             "applies": AT_BUILD,
+            # each report dated as the clean layer dates it: by the day its own figures end
             "breaks": "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
-            "where not exists (select 1 from raw.sec_filings s where s.cik = f.cik "
+            f"where not exists (select 1 from ({clean.report_dates()}) s where s.cik = f.cik "
             f"and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",
         },
     ]

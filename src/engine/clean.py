@@ -3,6 +3,12 @@
 Each version is what was known about that quarter at the moment it went public (public_at, the SEC's
 acceptance time). A later filing that changes any number adds a version, so the model can use the
 version that was public on its decision date. Rules built in:
+  - each report is dated by the day its own figures end. The SEC's index gives most reports that day, but some the
+    day they were signed or a slip: Kadant's third quarter report of 2011 is indexed 2011-10-26, while its figures
+    end 2011-10-01. A report dated on a day no figure of the company ends takes the last day of the period it covers,
+    at most a quarter back and never a day another report holds: a few reports carry only the quarter before's figures
+  - a flow is kept when it spans one to four whole quarters, within 20 days. A nine months of 36 weeks counts as
+    three: PepsiCo's and Costco's years are three 12 week quarters and one of 16, 23 days short of whole quarters
   - each number uses the highest priority name its filing reported (CONCEPTS). A name joined by +
     is the sum of its parts, for a filing that reports every part
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
@@ -207,6 +213,13 @@ DERIVED = {
     ),
 }
 QUARTER_DAYS = 91.31
+# A year of three 12 week quarters and one of 16, as PepsiCo's and Costco's, gives a nine months of 36 weeks: 251 days
+# from its first day to its last, 23 short of three quarters. It counts as three
+NINE_MONTHS_OF_WEEKS = 36 * 7 - 1
+# A report its index misdates moves at most this many days back to the last day its figures cover: a report signed
+# some weeks after its quarter, as Kadant's was. One whose figures all end further back has wrong dates on its
+# figures, as Taylor Devices' report for its quarter to 2012-02-29 gives only figures for 2011-05-31
+MOVED_BACK_AT_MOST = 92
 # Numbers that are never below zero: revenue, costs and payments. A quarter of one worked out below zero from a
 # restated figure and one as first filed is a mismatch, not a number. And a filing that gives one of them as zero
 # under one name and as a figure under another means the figure: Dow's annual reports file Revenues as 0
@@ -247,6 +260,41 @@ def forms(amended: bool = False) -> str:
     return "(" + ", ".join(f"'{form}'" for form in chosen) + ")"
 
 
+def report_dates() -> str:
+    """Each report the numbers are read from, with its own date (report_date), as SQL: the date the SEC's index gives
+    it, unless no figure of the company ends that day. Then the last day of the period the report covers: the last day,
+    up to the day it was filed, that both a flow and a balance of the report end."""
+    return f"""
+        with ends as (   -- each day a report's figures end, up to the day it was filed, and whether a flow and a
+                         -- balance both end that day, as on the last day of the period a report covers
+            select f.cik, f.accn, f.period_end as day,
+                   bool_or(f.period_start is not null) and bool_or(f.period_start is null) as both
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            where s.form in {forms(amended=True)} and f.taxonomy = 'us-gaap' and f.period_end <= s.filing_date
+            group by all
+        ),
+        indexed as (
+            select s.cik, s.accession_number, s.form, s.filing_date, s.acceptance_datetime, s.report_date,
+                   max(e.day) filter (where e.both) as last_day
+            from raw.sec_filings s
+            left join ends e on e.cik = s.cik and e.accn = s.accession_number
+            where s.form in {forms(amended=True)}
+            group by s.cik, s.accession_number, s.form, s.filing_date, s.acceptance_datetime, s.report_date
+        )
+        select i.cik, i.accession_number, i.form, i.filing_date, i.acceptance_datetime,
+               case
+                    -- rule: Dates a report by its period's last day when no company figure ends on its index date
+                    when not exists (select 1 from ends e where e.cik = i.cik and e.day = i.report_date)
+                         and i.last_day is not null
+                         -- rule: Moves it a quarter back at most, and never onto a day another report holds
+                         and i.last_day >= i.report_date - {MOVED_BACK_AT_MOST}
+                         and not exists (select 1 from indexed x where x.cik = i.cik and x.form in {forms()}
+                                           and x.report_date = i.last_day and x.accession_number <> i.accession_number)
+                    then i.last_day else i.report_date end as report_date
+        from indexed i"""
+
+
 def _never_negative() -> str:
     """NEVER_NEGATIVE as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in NEVER_NEGATIVE) + ")"
@@ -279,14 +327,17 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             for priority, (name, stand_in) in enumerate(names(concept))
         ],
     )
+    con.execute(f"""
+        create or replace temp table report_dates as   -- each report with its own date
+        {report_dates()}""")
     _reported(con)
     _quarter_values(con)
     _fundamentals(con)
 
 
 def _reported(con) -> None:
-    """Every reported number we use, one row per change. A flow is kept only when it spans whole quarters,
-    an average only when it spans one."""
+    """Every reported number we use, one row per change. A flow is kept only when it spans whole quarters, or the
+    nine months of a year of 12 and 16 week quarters, an average only when it spans one. Reads report_dates."""
     con.execute(f"""
         create or replace table clean.reported as
         with quarter_income as (   -- net income for one quarter, as each report gave it
@@ -418,7 +469,7 @@ def _reported(con) -> None:
                    case when n.taxonomy = 'dei' then s.report_date else n.period_end end as period_end,
                    n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at, s.report_date
             from kept n
-            join raw.sec_filings s on s.cik = n.cik and s.accession_number = n.accn
+            join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
               -- rule: Reads only its own last quarter from an annual report that misdates two or more quarters
               and not (n.period_start is not null
@@ -460,6 +511,8 @@ def _reported(con) -> None:
         -- rule: Keeps only periods of one to four whole quarters
         where kind = 'stock' or ((kind = 'flow' or nq = 1) and nq between 1 and 4
                                  and abs(date_diff('day', period_start, period_end) - nq * {QUARTER_DAYS}) <= 20)
+              -- rule: Keeps a nine months of 36 weeks, from a year of 12 week quarters and one of 16
+              or (kind = 'flow' and date_diff('day', period_start, period_end) = {NINE_MONTHS_OF_WEEKS})
         -- rule: Keeps a number only when it changed
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
 
@@ -591,7 +644,7 @@ def _fundamentals(con) -> None:
         create or replace temp table quarter_ends as   -- the quarters each company reports, with their fiscal names
         with firsts as (
             select cik, report_date as q_end, arg_min(accession_number, acceptance_datetime || accession_number) as accn
-            from raw.sec_filings
+            from report_dates
             -- rule: Lists the quarters each company reported in a 10-K or 10-Q
             where form in {forms()} and report_date is not null
             group by all
