@@ -23,8 +23,13 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
     year so far instead: Interpublic's report for 2016 gave its fourth quarter's net income as -336.9 million and the
     next year's as 336.9 million, and the year less nine months gives 317.6 million. Net income has no lines that
     show its sign, since the lines around it are too often filed with the wrong sign themselves, so its turned
-    figures are all emptied: Centrus Energy's annual report for 2012 gave a loss of 1,200.6 million, and a quarterly
-    report of 2013 gave that year as 1,200 million above zero
+    figures are all emptied: Cinemark's report for the third quarter of 2023 gave its net income for the nine months
+    as -206.2 million, and the next year's report gave 206.2 million
+  - wrong sign, a rounded copy: a figure that rounds an earlier one to two digits with its sign turned. It comes from
+    a report's notes, where a loss is written as a number above zero. Energy Focus's annual report gave a loss of
+    1,027,000 dollars for 2025, and its next quarterly report gave that year as 1,000,000 above zero. The exact figure
+    stands, and no later copy is held against the rounded one. In each of the 33 cases a later exact copy settles,
+    the exact figure was the right one
   - wrong scale, filed again: a figure filed again a thousand times smaller, a figure in thousands read as dollars.
     Magnachip's reports for 2026 gave its cash from operations for the first quarter of 2025 as a thousandth of the 4.7
     million it first filed. The figure as first filed stands. A figure filed again a thousand times larger is the
@@ -117,8 +122,8 @@ KINDS = {
     "wrong scale": "Filed again a thousand times smaller, or above ten times the company's assets and a billion "
     "dollars. An earlier version stands.",
     "wrong sign": "Its own report's cash totals add up only with the sign turned: turned back. Or filed again with "
-    "its sign turned: left out when the first copy's report bears it out, else emptied, and a quarter is worked out "
-    "from the year so far.",
+    "its sign turned: left out when the first copy's report bears it out or when it only rounds the first copy, else "
+    "emptied, and a quarter is worked out from the year so far.",
     "zero over a figure": "A zero filed over a figure that was not zero. The figure stands.",
     "wrong dates": "A quarter's figure that is the year so far. The quarter is worked out from the year so far.",
 }
@@ -132,6 +137,11 @@ def _listed(values) -> str:
 def _first(names) -> str:
     """The first of these names a filing gives a period's figure under, as SQL."""
     return "coalesce(" + ", ".join(f"max(val) filter (where tag = '{name}')" for name in names) + ")"
+
+
+def _two_digits(figure: str) -> str:
+    """A figure's size rounded to two digits, as SQL: 1,027,000 gives 1,000,000. A zero gives none."""
+    return f"round(abs({figure}), 1 - cast(floor(log10(nullif(abs({figure}), 0))) as integer))"
 
 
 def _own_report(con: duckdb.DuckDBPyConnection, source: str) -> None:
@@ -256,6 +266,17 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
                    or (a.before > 0 and a.assets / a.before between {least} and {most}
                        and abs(c.val) > {ABOVE_ASSETS} * a.before))
         ),
+        rounded as (   -- a round figure filed after the exact one it rounds, with its sign turned
+            select b.cik, b.concept, b.period_start, b.period_end, b.nq, b.accn, b.form, b.public_at, b.filed as val,
+                   arg_max(a.val, a.n) as against, 'wrong sign' as kind, '{LEFT_OUT}' as fix
+            from versions b
+            join versions a on a.cik = b.cik and a.concept = b.concept and a.period_start = b.period_start
+                           and a.period_end = b.period_end and a.n < b.n
+            -- rule: Finds a figure that rounds an earlier one to two digits with its sign turned
+            where b.val * a.val < 0 and abs(b.val) <> abs(a.val) and abs(b.val) = {_two_digits("a.val")}
+              and not b.shown
+            group by all
+        ),
         again as (   -- each version beside each version of the same period filed before it
             select b.*, a.val as before, a.shown as before_shown,
                    -- a version that gives the figure as first filed again
@@ -263,8 +284,8 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
             from versions b
             join versions a on a.cik = b.cik and a.concept = b.concept and a.period_start = b.period_start
                            and a.period_end = b.period_end and a.n < b.n
-            -- rule: Holds no figure against an earlier one found too big
-            where not exists (select 1 from too_big t
+            -- rule: Holds no figure against an earlier one found too big, or one that only rounds a figure
+            where not exists (select 1 from (select * from too_big union all by name select * from rounded) t
                                where t.cik = a.cik and t.concept = a.concept and t.accn = a.accn
                                  and t.period_start = a.period_start and t.period_end = a.period_end)
         ),
@@ -310,6 +331,8 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
             select * from filed_again where kind is not null
             union all by name
             select * from too_big
+            union all by name
+            select * from rounded
             union all by name
             select * from year_so_far
         )
