@@ -1,0 +1,213 @@
+"""A fix tried on staging: every difference between the warehouse before and after it lands in the ticket, in what is
+built from it, or outside, and a sample of the changed figures links each to its filing."""
+
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+
+import duckdb
+
+from engine import clean, trial
+
+BEFORE = """
+    create schema clean; create schema features;
+    create table clean.pool as select * from (values (1, 'Turned Co'), (2, 'Copy Co'), (3, 'Other Co'), (4, 'Tie Co'))
+        t(cik, name);
+    create table clean.concepts as select * from (values ('net_income', 1), ('revenue', 1)) t(concept, priority);
+    create table clean.reported as select cik, concept, period_start::date as period_start, period_end::date as period_end,
+        val::double as val, accn, form, public_at::timestamptz as public_at, 1 as nq from (values
+        (1, 'net_income', '2020-01-01', '2020-03-31', -5e6, '0000000001-20-000001', '10-Q', '2020-05-01 12:00'),
+        (1, 'revenue', '2020-01-01', '2020-03-31', 50e6, '0000000001-20-000001', '10-Q', '2020-05-01 12:00'),
+        (2, 'net_income', '2020-01-01', '2020-03-31', 7e9, '0000000002-20-000001', '10-Q', '2020-05-02 12:00'),
+        (2, 'net_income', '2020-01-01', '2020-03-31', 7e6, '0000000002-21-000001', '10-Q', '2021-05-02 12:00'),
+        (3, 'revenue', '2020-01-01', '2020-03-31', 9e6, '0000000003-20-000001', '10-Q', '2020-05-03 12:00'),
+        (3, 'net_income', '2020-01-01', '2020-03-31', 1e6, '0000000003-20-000001', '10-Q', '2020-05-03 12:00'),
+        -- one filing gives two three month figures for the same quarter: the build may take either
+        (4, 'revenue', '2020-04-01', '2020-06-30', 4e6, '0000000004-20-000001', '10-Q', '2020-08-04 12:00'),
+        (4, 'revenue', '2020-03-17', '2020-06-30', 4.1e6, '0000000004-20-000001', '10-Q', '2020-08-04 12:00')
+    ) t(cik, concept, period_start, period_end, val, accn, form, public_at);
+    create table clean.quarter_values as select cik, concept, period_end as q_end, val, public_at from clean.reported
+        where period_start <> date '2020-03-17';
+    create table clean.fundamentals as select cik, name, quarter_end::date as quarter_end, version,
+        public_at::timestamptz as public_at, revenue::double as revenue, net_income::double as net_income,
+        operating_cash_flow::double as operating_cash_flow, (operating_cash_flow - 0.5e6)::double as free_cash_flow,
+        (revenue - 1e6)::double as gross_profit
+        from (values
+        (1, 'Turned Co', '2020-03-31', 1, '2020-05-01 12:00', 50e6, -5e6, 1e6),
+        (2, 'Copy Co', '2020-03-31', 1, '2020-05-02 12:00', null, 7e9, null),
+        (2, 'Copy Co', '2020-03-31', 2, '2021-05-02 12:00', null, 7e6, null),
+        (3, 'Other Co', '2020-03-31', 1, '2020-05-03 12:00', 9e6, 1e6, 0.1),
+        (4, 'Tie Co', '2020-06-30', 1, '2020-08-04 12:00', 4e6, null, null)
+    ) t(cik, name, quarter_end, version, public_at, revenue, net_income, operating_cash_flow);
+    create table features.ratios as select cik, quarter_end::date as quarter_end, version,
+        public_at::timestamptz as public_at, ttm_net_income::double as ttm_net_income, net_margin::double as net_margin
+        from (values
+        (1, '2020-06-30', 1, '2020-08-01 12:00', 10e6, 0.1),
+        (1, '2023-06-30', 1, '2023-08-01 12:00', 10e6, 0.1),
+        (3, '2020-06-30', 1, '2020-08-03 12:00', 5e6, 0.2),
+        (4, '2020-09-30', 1, '2020-11-04 12:00', 1e6, 0.3)
+    ) t(cik, quarter_end, version, public_at, ttm_net_income, net_margin)"""
+
+# the fix: Turned Co's net income turned back, Copy Co's wrong copy left out, and two things it should not do:
+# Other Co's revenue moved, and a ratio of Turned Co three years on. Plus a list of what its checks found
+AFTER = """;
+    update clean.reported set val = 5e6 where cik = 1 and concept = 'net_income';
+    delete from clean.reported where accn = '0000000002-20-000001';
+    update clean.reported set val = 9.5e6 where cik = 3 and concept = 'revenue';
+    update clean.quarter_values set val = 5e6 where cik = 1 and concept = 'net_income';
+    delete from clean.quarter_values where val = 7e9;
+    update clean.quarter_values set val = 9.5e6 where cik = 3 and concept = 'revenue';
+    update clean.fundamentals set net_income = 5e6 where cik = 1;
+    delete from clean.fundamentals where net_income = 7e9;
+    update clean.fundamentals set version = 1 where cik = 2;
+    update clean.fundamentals set revenue = 9.5e6, operating_cash_flow = 0.1 + 1e-12 where cik = 3;
+    update features.ratios set ttm_net_income = 20e6 where cik = 1 and quarter_end = '2020-06-30';
+    update features.ratios set ttm_net_income = 11e6 where cik = 1 and quarter_end = '2023-06-30';
+    update features.ratios set net_margin = 0.21 where cik = 3;
+    -- this rebuild took Tie Co's other figure: no fix did that
+    update clean.quarter_values set val = 4.1e6 where cik = 4;
+    update clean.fundamentals set revenue = 4.1e6, gross_profit = 3.1e6 where cik = 4;
+    update features.ratios set net_margin = 0.31 where cik = 4;
+    create table clean.bad_figures as select * from (values (1, 'net_income', 'wrong sign', 'turned back'),
+        (2, 'net_income', 'wrong scale', 'left out')) t(cik, concept, kind, fix)"""
+
+
+def make(path: Path, sql: str) -> Path:
+    with duckdb.connect(str(path)) as con:
+        con.execute(sql)
+    return path
+
+
+def copies(tmp_path: Path) -> tuple[Path, Path]:
+    return make(tmp_path / "before.duckdb", BEFORE), make(tmp_path / "after.duckdb", BEFORE + AFTER)
+
+
+def grouped(report: dict) -> set[tuple]:
+    return {(c["table"], c["column"], c["what"], c["group"], c["n"]) for c in report["changes"]}
+
+
+def test_each_difference_lands_in_the_ticket_in_what_is_built_from_it_or_outside(tmp_path):
+    before, after = copies(tmp_path)
+    report = trial.compare(before, after, ["net_income"], seed="abc")
+    assert grouped(report) == {
+        ("clean.reported", "net_income", "changed", "ticket", 1),  # Turned Co's sign turned back
+        ("clean.reported", "net_income", "removed", "ticket", 1),  # Copy Co's wrong copy left out
+        ("clean.reported", "revenue", "changed", "outside", 1),  # a number no ticket names
+        ("clean.quarter_values", "net_income", "changed", "ticket", 1),
+        ("clean.quarter_values", "net_income", "removed", "ticket", 1),
+        ("clean.quarter_values", "revenue", "changed", "outside", 1),
+        ("clean.fundamentals", "net_income", "changed", "ticket", 1),
+        # the version that held only the wrong copy goes; the next one's number moves up and is not a change
+        ("clean.fundamentals", "(whole version)", "removed", "ticket", 1),
+        ("clean.fundamentals", "revenue", "changed", "outside", 1),  # cash flow off by rounding is no change
+        ("features.ratios", "ttm_net_income", "changed", "built", 1),  # a quarter after the one turned back
+        ("features.ratios", "ttm_net_income", "changed", "outside", 1),  # three years on: out of a ratio's reach
+        ("features.ratios", "net_margin", "changed", "outside", 1),  # a company the ticket never touched
+        ("clean.quarter_values", "revenue", "changed", "tie", 1),  # Tie Co: the other of two figures, no fix
+        ("clean.fundamentals", "revenue", "changed", "tie", 1),
+        ("clean.fundamentals", "gross_profit", "changed", "tie", 1),  # worked out from the tied revenue
+        ("features.ratios", "net_margin", "changed", "tie", 1),
+    }
+    assert report["totals"] == {"ticket": 6, "built": 1, "tie": 4, "outside": 5}
+    assert report["tables_new"] == [{"table": "clean.bad_figures", "rows": 2}]
+    assert report["tables_gone"] == [] and report["columns_new"] == [] and report["columns_gone"] == []
+
+
+def test_the_sample_is_the_tickets_figures_as_filed_each_with_its_filing(tmp_path):
+    before, after = copies(tmp_path)
+    sample = trial.compare(before, after, ["net_income"], seed="abc")["sample"]
+    assert {(s["company"], s["column"], s["before"], s["after"], s["what"]) for s in sample} == {
+        ("Turned Co", "net_income", -5e6, 5e6, "changed"),
+        ("Copy Co", "net_income", 7e9, None, "removed"),
+    }
+    copy = next(s for s in sample if s["cik"] == 2)
+    assert copy["url"] == "https://www.sec.gov/Archives/edgar/data/2/000000000220000001/0000000002-20-000001-index.htm"
+    assert (copy["from"], copy["to"], copy["form"]) == ("2020-01-01", "2020-03-31", "10-Q")
+    assert trial.compare(before, after, ["net_income"], seed="abc")["sample"] == sample  # the same fix, the same pick
+
+
+def test_a_fix_whose_tickets_name_every_column_it_moves_has_nothing_outside(tmp_path):
+    before, after = copies(tmp_path)
+    report = trial.compare(before, after, ["net_income", "revenue"])
+    outside = {(c["table"], c["column"]) for c in report["changes"] if c["group"] == "outside"}
+    # revenue is the ticket's now; what is left outside is the ratios the ticket's numbers cannot reach
+    assert outside == {("features.ratios", "ttm_net_income")}
+    assert report["totals"]["outside"] == 1
+
+
+def test_a_number_worked_out_from_the_tickets_is_built_from_them(tmp_path):
+    before = make(tmp_path / "before.duckdb", BEFORE)
+    after = make(
+        tmp_path / "after.duckdb",
+        BEFORE
+        + AFTER
+        + "; update clean.fundamentals set operating_cash_flow = 2e6, free_cash_flow = 1.5e6 where cik = 1",
+    )
+    found = grouped(trial.compare(before, after, ["net_income", "operating_cash_flow"]))
+    assert ("clean.fundamentals", "operating_cash_flow", "changed", "ticket", 1) in found
+    assert ("clean.fundamentals", "free_cash_flow", "changed", "built", 1) in found  # cash from operations less capex
+    found = grouped(trial.compare(before, after, ["net_income"]))
+    assert ("clean.fundamentals", "free_cash_flow", "changed", "outside", 1) in found  # not worked out from net income
+
+
+def test_every_number_the_clean_step_works_out_names_its_inputs_here():
+    assert set(clean.DERIVED) | {"free_cash_flow"} <= set(trial.DERIVED)
+
+
+def test_the_same_warehouse_twice_has_no_difference(tmp_path):
+    before = make(tmp_path / "before.duckdb", BEFORE)
+    same = make(tmp_path / "same.duckdb", BEFORE)
+    report = trial.compare(before, same, ["net_income"])
+    assert report["changes"] == [] and report["sample"] == []
+    assert report["totals"] == {"ticket": 0, "built": 0, "tie": 0, "outside": 0}
+
+
+def test_the_report_is_saved_whole_with_the_after_copy_it_read(tmp_path):
+    before, after = copies(tmp_path)
+    out = tmp_path / "trial" / "pr-68.json"
+    assert (
+        trial.main(
+            [str(before), str(after), "--columns", "net_income", "--pr", "68", "--sha", "abc", "--out", str(out)]
+        )
+        == 0
+    )
+    saved = json.loads(out.read_text())
+    assert (saved["pr"], saved["sha"], saved["columns"], saved["totals"]["ticket"]) == (68, "abc", ["net_income"], 6)
+    assert saved["after_file"]["inode"] == after.stat().st_ino
+    assert not list(out.parent.glob("*.tmp"))
+
+
+def tried(tmp_path: Path) -> tuple[Path, Path]:
+    """A trial's report of pull request 68 at code abc, with nothing outside, and the staging copy it compared."""
+    before, after = copies(tmp_path)
+    out = tmp_path / "trial" / "pr-68.json"
+    trial.main([str(before), str(after), "--columns", "net_income", "--pr", "68", "--sha", "abc", "--out", str(out)])
+    saved = json.loads(out.read_text())
+    out.write_text(json.dumps({**saved, "totals": {**saved["totals"], "outside": 0}}))
+    return out, after
+
+
+def test_a_tried_fix_may_go_to_production_only_as_tried_and_outside_the_quiet_hours(tmp_path, monkeypatch):
+    monkeypatch.setenv("QUIET_HOURS", "4-12")
+    out, after = tried(tmp_path)
+    report = json.loads(out.read_text())
+    evening, morning = datetime(2026, 11, 25, 19, tzinfo=UTC), datetime(2026, 11, 26, 8, tzinfo=UTC)  # 20:00, 09:00
+    assert trial.ready(report, "abc", after, evening) is None
+    assert trial.ready(None, "abc", after, evening) == "it has not been tried"
+    assert trial.ready(report, "abd", after, evening) == "its pull request has new code since the try"
+    assert trial.ready(report, "abc", after, morning) == "it is inside the quiet hours"
+    moved = {**report, "totals": {**report["totals"], "outside": 2}}
+    assert trial.ready(moved, "abc", after, evening) == "the try changed figures outside the tickets' columns"
+    then = after.stat()
+    os.utime(after, ns=(then.st_atime_ns, then.st_mtime_ns + 10**9))  # a job on staging since swapped in a copy
+    assert trial.ready(report, "abc", after, evening) == "staging has changed since the try"
+
+
+def test_ready_on_the_command_line_says_why_not(tmp_path, capsys):
+    out, after = tried(tmp_path)
+    capsys.readouterr()  # the trial's own line
+    assert trial.ready_main([str(out), "abd", str(after)]) == 1
+    assert capsys.readouterr().out.strip() == "its pull request has new code since the try"
+    assert trial.ready_main([str(tmp_path / "none.json"), "abc", str(after)]) == 1
+    assert capsys.readouterr().out.strip() == "it has not been tried"

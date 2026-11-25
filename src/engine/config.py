@@ -116,7 +116,7 @@ def publish_copy() -> Path:
     if live.with_name(live.name + ".wal").exists():
         raise RuntimeError(f"{live} is still open or was not closed cleanly")
     copy.parent.mkdir(parents=True, exist_ok=True)
-    tmp = copy.with_name(copy.name + ".tmp")
+    tmp = copy.with_name(copy.name + ".new")  # never .tmp: DuckDB names its spill folder for a database that way
     shutil.copyfile(live, tmp)
     copy.with_name(copy.name + ".wal").unlink(
         missing_ok=True
