@@ -39,7 +39,12 @@ WIDE = "clean.fundamentals"  # one column per number
 BUILT = {"features.ratios"}  # built from clean.fundamentals: follows the numbers it reads
 NUMBERED = {"version"}  # each version's number in turn: one taken away renumbers the rest, so it is not compared
 FOUND = {"clean.bad_figures"}  # what a fix's own checks found: listed, never outside
-DERIVED = {"free_cash_flow": ["operating_cash_flow", "capex"]}  # worked out in clean.fundamentals from these (clean.py)
+# the numbers clean.fundamentals works out from others (clean.py): a change in one follows its inputs
+DERIVED = {
+    "free_cash_flow": ["operating_cash_flow", "capex"],
+    "gross_profit": ["revenue", "cost_of_revenue"],
+    "operating_expenses": ["revenue", "cost_of_revenue", "gross_profit", "operating_income"],
+}
 LAYERS = ("clean", "features", "predictions", "backtest")  # what a build makes. Raw stays as received
 REACH_DAYS = 2 * 366 + 45  # a ratio reads up to seven quarters back
 SAME = 1e-9  # two numbers this close, for their size, are one: a sum may round differently from one run to the next
@@ -151,8 +156,10 @@ def compare(
                    having count(distinct period_start) > 1 and count(distinct val) > 1"""
     con.execute(ties)
 
-    def tied(d: str, concept: str, end: str) -> str:
-        return f"exists (select 1 from ties t where t.cik = {d}.cik and t.concept = {concept} and t.q_end = {d}.{end})"
+    def tied(d: str, concepts: str, end: str) -> str:
+        return (
+            f"exists (select 1 from ties t where t.cik = {d}.cik and t.concept in ({concepts}) and t.q_end = {d}.{end})"
+        )
 
     # numbers one a row: in the ticket when their concept is one of its columns
     for table in [t for t in LONG if t in paired]:
@@ -161,7 +168,7 @@ def compare(
         changes += _rows(
             con,
             f"""select case when concept in (select c from ticket) then 'ticket'
-                            when {tied(d, "concept", end)} then 'tie' else 'outside' end,
+                            when {tied(d, f"{d}.concept", end)} then 'tie' else 'outside' end,
                        concept, {_what(d)}, count(*) from {d} group by all""",
             table,
         )
@@ -183,7 +190,8 @@ def compare(
                 "'ticket'"
                 if column in columns
                 else f"case {f'when {same_quarter} then ' + repr('built') if from_ticket else ''} "
-                f"when {tied(d, repr(column), 'quarter_end')} then 'tie' else 'outside' end"
+                f"when {tied(d, ', '.join(map(repr, [column, *DERIVED.get(column, [])])), 'quarter_end')} "
+                "then 'tie' else 'outside' end"
             )
             changes += _rows(
                 con,

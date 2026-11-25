@@ -6,7 +6,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import trial
+from engine import clean, trial
 
 BEFORE = """
     create schema clean; create schema features;
@@ -29,7 +29,8 @@ BEFORE = """
         where period_start <> date '2020-03-17';
     create table clean.fundamentals as select cik, name, quarter_end::date as quarter_end, version,
         public_at::timestamptz as public_at, revenue::double as revenue, net_income::double as net_income,
-        operating_cash_flow::double as operating_cash_flow, (operating_cash_flow - 0.5e6)::double as free_cash_flow
+        operating_cash_flow::double as operating_cash_flow, (operating_cash_flow - 0.5e6)::double as free_cash_flow,
+        (revenue - 1e6)::double as gross_profit
         from (values
         (1, 'Turned Co', '2020-03-31', 1, '2020-05-01 12:00', 50e6, -5e6, 1e6),
         (2, 'Copy Co', '2020-03-31', 1, '2020-05-02 12:00', null, 7e9, null),
@@ -64,7 +65,7 @@ AFTER = """;
     update features.ratios set net_margin = 0.21 where cik = 3;
     -- this rebuild took Tie Co's other figure: no fix did that
     update clean.quarter_values set val = 4.1e6 where cik = 4;
-    update clean.fundamentals set revenue = 4.1e6 where cik = 4;
+    update clean.fundamentals set revenue = 4.1e6, gross_profit = 3.1e6 where cik = 4;
     update features.ratios set net_margin = 0.31 where cik = 4;
     create table clean.bad_figures as select * from (values (1, 'net_income', 'wrong sign', 'turned back'),
         (2, 'net_income', 'wrong scale', 'left out')) t(cik, concept, kind, fix)"""
@@ -103,9 +104,10 @@ def test_each_difference_lands_in_the_ticket_in_what_is_built_from_it_or_outside
         ("features.ratios", "net_margin", "changed", "outside", 1),  # a company the ticket never touched
         ("clean.quarter_values", "revenue", "changed", "tie", 1),  # Tie Co: the other of two figures, no fix
         ("clean.fundamentals", "revenue", "changed", "tie", 1),
+        ("clean.fundamentals", "gross_profit", "changed", "tie", 1),  # worked out from the tied revenue
         ("features.ratios", "net_margin", "changed", "tie", 1),
     }
-    assert report["totals"] == {"ticket": 6, "built": 1, "tie": 3, "outside": 5}
+    assert report["totals"] == {"ticket": 6, "built": 1, "tie": 4, "outside": 5}
     assert report["tables_new"] == [{"table": "clean.bad_figures", "rows": 2}]
     assert report["tables_gone"] == [] and report["columns_new"] == [] and report["columns_gone"] == []
 
@@ -145,6 +147,10 @@ def test_a_number_worked_out_from_the_tickets_is_built_from_them(tmp_path):
     assert ("clean.fundamentals", "free_cash_flow", "changed", "built", 1) in found  # cash from operations less capex
     found = grouped(trial.compare(before, after, ["net_income"]))
     assert ("clean.fundamentals", "free_cash_flow", "changed", "outside", 1) in found  # not worked out from net income
+
+
+def test_every_number_the_clean_step_works_out_names_its_inputs_here():
+    assert set(clean.DERIVED) | {"free_cash_flow"} <= set(trial.DERIVED)
 
 
 def test_the_same_warehouse_twice_has_no_difference(tmp_path):
