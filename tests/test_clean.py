@@ -293,6 +293,48 @@ def test_a_filed_quarter_above_zero_stays_when_the_year_so_far_mirrors_it(tmp_pa
     assert _revenue(con)[date(2024, 12, 31)] == 130
 
 
+def test_a_filed_quarter_above_zero_that_mirrors_a_year_below_zero_takes_the_year_s(tmp_path):
+    # Plug Power's first annual report for 2020 gave its fourth quarter as 309 million beside a year of -93 million
+    year = [row for row in REVENUE if row[0] != "A4"] + [("A4", "2024-01-01", "2024-12-31", -100)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=year + [("A4", "2024-10-01", "2024-12-31", 430)]))
+    assert _revenue(con)[date(2024, 12, 31)] == -430
+
+
+def _flipped(tmp_path, **other):
+    """Q2 2024 as (revenue, cost of revenue, R&D, gross profit, operating income, net income) per version, when the
+    Q2 report gives its quarter with every sign turned and the corrected Q2 report gives it again with the right ones."""
+    turned = {
+        "Revenues": -110,
+        "CostOfRevenue": -66,
+        "ResearchAndDevelopmentExpense": -30,
+        "GrossProfit": -44,
+        "OperatingIncomeLoss": -14,
+        "NetIncomeLoss": 14,
+    }
+    turned.update(other)
+    right = {"Revenues": 105, "CostOfRevenue": 63, "ResearchAndDevelopmentExpense": 30, "GrossProfit": 42}
+    right |= {"OperatingIncomeLoss": 12, "NetIncomeLoss": 10}
+    tags = {
+        tag: [("A2", *Q2, val)] + ([("A5", *Q2, right[tag])] if tag in right else []) for tag, val in turned.items()
+    }
+    con = _warehouse(tmp_path, _us_gaap(**tags))
+    columns = "revenue, cost_of_revenue, research_and_development, gross_profit, operating_income, net_income"
+    return [tuple(rest) for q, _, *rest in _quarters(con, columns) if q == date(2024, 6, 30)]
+
+
+def test_a_filing_that_gives_revenue_and_every_cost_below_zero_is_turned_back(tmp_path):
+    # Genta's quarterly reports gave the whole income statement with its signs turned, profit included
+    first, corrected = _flipped(tmp_path)
+    assert first == (110, 66, 30, 44, 14, None)  # turned back, and net income not read: its sign cannot be told
+    assert corrected == (105, 63, 30, 42, 12, 10)
+
+
+def test_revenue_below_zero_beside_a_cost_above_zero_is_not_turned(tmp_path):
+    # EQT's revenue goes below zero from hedging losses beside costs above zero: one cost above zero turns nothing
+    first, _ = _flipped(tmp_path, CostOfRevenue=66)
+    assert first == (-110, 66, -30, -44, -14, 14)
+
+
 def test_revenue_filed_as_sales_of_goods_or_services_still_counts(tmp_path):
     # no total line: sales of goods alone in Q1, goods and services in Q2, which add up
     goods = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 110)]
