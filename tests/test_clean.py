@@ -675,6 +675,16 @@ def test_a_figure_filed_again_with_its_sign_turned_that_no_report_settles_is_emp
     assert _bad(con) == [("wrong sign", "emptied", "G3", -70, 70)]
 
 
+def test_an_emptied_half_year_empties_the_two_quarters_worked_out_from_it(tmp_path, monkeypatch):
+    # the second quarter is the half year less the first quarter, and the third is the nine months less the half year
+    con, income = _cash_flow(tmp_path, monkeypatch, [("G2", "2024-01-01", "2024-06-30", -25)], "NetIncomeLoss")
+    assert income[date(2024, 3, 31)] == [(10, "2024-05-01")]
+    assert income[date(2024, 6, 30)] == [(15, "2024-08-01"), (None, "2025-08-01")]
+    assert income[date(2024, 9, 30)] == [(20, "2024-11-01"), (None, "2025-08-01")]
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]  # the year less the nine months: neither is in doubt
+    assert _bad(con) == [("wrong sign", "emptied", "G2", -25, 25)]
+
+
 def test_a_quarter_filed_again_with_its_sign_turned_is_worked_out_from_the_year_so_far(tmp_path, monkeypatch):
     # Interpublic's report for 2016 gave its fourth quarter's net income as -336.9 million, the next year's as
     # 336.9 million. The year less nine months says which: 317.6 million
