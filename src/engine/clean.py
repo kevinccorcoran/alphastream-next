@@ -20,7 +20,12 @@ version that was public on its decision date. Rules built in:
     zero under a name that is only a part for the company, as Mohawk's Revenues beside its sales of goods, gives way
     to the largest figure the report gives. And a filed quarter below zero that mirrors what the year so far gives
     takes the year's: Uni-Pixel's annual reports gave its quarters below zero, its year so far the same above zero.
-    A filed quarter above zero always stays: Movado's year so far once mirrored a quarter it filed rightly
+    A filed quarter above zero stays, as Movado's did when its year so far mirrored it, unless the year so far is
+    itself below zero: Plug Power's first annual report for 2020 gave its fourth quarter as 309 million, its year as
+    -93 million and its nine months as 216 million
+  - a filing that gives a period's revenue and every cost below zero has turned its signs, as Genta's quarterly reports
+    and one each of L3's and lululemon's did. Its revenue, costs, gross profit and operating income are turned back.
+    Its profit below operating income is not read, since its sign cannot be told: lululemon's gave net income both ways
   - an annual report can give its quarters under the wrong year's dates: AT&T's for 2019 gave its 2018 quarters as
     2017's, and Amazon's for 2012 swapped its two years. When two or more of a report's quarters match no quarterly
     report's figure for that quarter, but match one for the same quarter a year later or a year before, the report's
@@ -339,7 +344,32 @@ def _reported(con) -> None:
             group by cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, accn
             having count(*) = len(string_split(name, '+'))
         ),
-        candidates as (select * from named union all by name select * from summed),
+        filed as (select * from named union all by name select * from summed),
+        flipped as (   -- a filing's period that gives revenue and every cost we read below zero: its signs are turned
+            select cik, accn, period_start, period_end
+            from filed
+            where concept in ('revenue', 'cost_of_revenue', 'research_and_development', 'selling_general_admin',
+                              'operating_expenses')
+              and period_start is not null
+            group by all
+            having bool_or(concept = 'revenue' and val < 0) and not bool_or(concept = 'revenue' and val > 0)
+               and bool_or(concept <> 'revenue' and val < 0) and not bool_or(concept <> 'revenue' and val > 0)
+        ),
+        candidates as (
+            select c.* replace (
+                       -- rule: Turns back the signs of a filing that gives a period's revenue and costs all below zero
+                       case when x.cik is null then c.val
+                            when c.concept in ('revenue', 'cost_of_revenue', 'research_and_development',
+                                               'selling_general_admin', 'operating_expenses', 'interest_expense')
+                                 then abs(c.val)
+                            when c.concept in ('gross_profit', 'operating_income') then -c.val
+                            else c.val end as val)
+            from filed c
+            left join flipped x on x.cik = c.cik and x.accn = c.accn and x.period_start = c.period_start
+                               and x.period_end = c.period_end
+            -- rule: Reads no profit below operating income from such a filing, whose sign it cannot tell
+            where x.cik is null or c.concept not in ('pretax_income', 'income_tax', 'net_income')
+        ),
         part as (   -- a company's revenue name under a fifth of another name's figure in nearly all its reports giving
                     -- both: only a part, as Mohawk's Revenues beside its sales of goods
             select a.cik, a.concept, a.name
@@ -520,7 +550,12 @@ def _quarter_values(con) -> None:
                             -- rule: Takes the year so far over a filed revenue quarter below zero that mirrors it
                             case when f.concept = 'revenue' and f.filed < 0 and f.y_val - f.p_val > 0
                                       and abs(f.filed + f.y_val - f.p_val) <= {SIGN_SLIP} * (f.y_val - f.p_val)
-                                 then f.y_val - f.p_val else f.filed end,
+                                 then f.y_val - f.p_val
+                                 -- rule: Takes a year so far below zero over a filed quarter above zero that mirrors it
+                                 when f.concept = 'revenue' and f.filed > 0 and f.y_val < 0
+                                      and abs(f.filed + f.y_val - f.p_val) <= {SIGN_SLIP} * f.filed
+                                 then f.y_val - f.p_val
+                                 else f.filed end,
 
                             case
                                  -- rule: Revenue below zero stays only when confirmed, else comes from full figures
