@@ -508,6 +508,84 @@ def test_gross_profit_is_worked_out_when_the_filing_leaves_it_out(con):
     assert _quarters(con, "gross_profit")[0] == (date(2024, 3, 31), 1, 40)
 
 
+# PepsiCo's year: three 12 week quarters and a fourth of 16. Its nine months, 36 weeks, is 23 days short of three
+# quarters of 91 days
+WEEKS = [
+    ("W1", "10-Q", "2024-03-23", "2024-04-20T20:00:00.000Z", "Q1"),
+    ("W2", "10-Q", "2024-06-15", "2024-07-13T20:00:00.000Z", "Q2"),
+    ("W3", "10-Q", "2024-09-07", "2024-10-05T20:00:00.000Z", "Q3"),
+    ("W4", "10-K", "2024-12-28", "2025-02-15T20:00:00.000Z", "FY"),
+]
+
+
+def test_a_year_of_12_week_quarters_and_one_of_16_gets_its_fourth_quarter_and_third_quarter_cash_flow(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setitem(globals(), "FILINGS", WEEKS)
+    start = "2023-12-31"
+    revenue = [
+        ("W1", start, "2024-03-23", 100),
+        ("W2", "2024-03-24", "2024-06-15", 110),
+        ("W2", start, "2024-06-15", 210),
+        ("W3", "2024-06-16", "2024-09-07", 120),
+        ("W3", start, "2024-09-07", 330),  # 36 weeks
+        ("W4", start, "2024-12-28", 490),
+    ]
+    cash_flow = [
+        ("W1", start, "2024-03-23", 10),
+        ("W2", start, "2024-06-15", 25),
+        ("W3", start, "2024-09-07", 45),
+        ("W4", start, "2024-12-28", 80),
+    ]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=revenue, NetCashProvidedByUsedInOperatingActivities=cash_flow))
+    assert _quarters(con, "revenue, operating_cash_flow") == [
+        (date(2024, 3, 23), 1, 100, 10),
+        (date(2024, 6, 15), 1, 110, 15),
+        (date(2024, 9, 7), 1, 120, 20),  # the nine months minus the half year
+        (date(2024, 12, 28), 1, 160, 35),  # the year minus the nine months: the 16 week quarter
+    ]
+
+
+def _share_count_row(tmp_path, monkeypatch, indexed, figures_end, elsewhere=()):
+    """The quarter end of the row that holds Q3's report's cover page share count, when the SEC's index dates that
+    report at indexed and its balance sheet and quarter's revenue end on figures_end. elsewhere: more revenue rows."""
+    filings = [(accn, form, indexed if accn == "A3" else day, at, fp) for accn, form, day, at, fp in FILINGS]
+    monkeypatch.setitem(globals(), "FILINGS", filings)
+    end = date.fromisoformat(figures_end)
+    start = date(end.year, end.month - 2, 1).isoformat()
+    facts = _us_gaap(
+        Revenues=[row for row in REVENUE if row[0] != "A3"] + [("A3", start, figures_end, 120), *elsewhere],
+        Assets=[("A3", None, figures_end, 1100)],
+    )
+    facts["facts"]["dei"] = {
+        "EntityCommonStockSharesOutstanding": {"units": {"shares": _entries([("A3", None, "2024-10-25", 48)])}}
+    }
+    con = _warehouse(tmp_path, facts)
+    return sorted({q for q, _, shares in _quarters(con, "shares") if shares == 48})
+
+
+def test_a_report_the_index_misdates_takes_the_day_its_own_figures_end(tmp_path, monkeypatch):
+    # Kadant's third quarter report of 2011 is indexed 2011-10-26, the day it was signed. Its figures end 2011-10-01
+    assert _share_count_row(tmp_path, monkeypatch, "2024-10-26", "2024-09-30") == [date(2024, 9, 30)]
+
+
+def test_a_report_keeps_its_index_date_when_its_figures_end_on_another_report_s_day(tmp_path, monkeypatch):
+    # a few third quarter reports carry only the second quarter's figures, under that quarter's dates
+    assert _share_count_row(tmp_path, monkeypatch, "2024-09-30", "2024-06-30") == [date(2024, 9, 30)]
+
+
+def test_a_report_keeps_its_index_date_when_its_figures_end_over_a_quarter_back(tmp_path, monkeypatch):
+    # Taylor Devices' report for its quarter to 2012-02-29 gives only figures dated 2011-05-31
+    assert _share_count_row(tmp_path, monkeypatch, "2024-09-30", "2023-12-31") == [date(2024, 9, 30)]
+
+
+def test_a_report_keeps_its_index_date_when_the_company_s_other_figures_end_that_day(tmp_path, monkeypatch):
+    # Tallgrass's report for its first quarter of 2013 gives figures to its listing day, 2013-05-17, while its other
+    # reports give the quarter to 2013-03-31 its index names
+    elsewhere = [("A4", "2024-07-01", "2024-09-30", 120)]
+    assert _share_count_row(tmp_path, monkeypatch, "2024-09-30", "2024-10-15", elsewhere) == [date(2024, 9, 30)]
+
+
 INVESTING = "NetCashProvidedByUsedInInvestingActivities"
 FINANCING = "NetCashProvidedByUsedInFinancingActivities"
 CHANGE = (
