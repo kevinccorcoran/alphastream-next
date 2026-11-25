@@ -5,9 +5,9 @@ request's code and calls this on the two copies. Both start from the same raw fi
 the fix, or from a tie. Each difference lands in one of four groups:
   ticket   a number in the columns the fix's tickets name, or a version of a quarter that held only such numbers
   built    a ratio of a company the fix changed, from the quarter it changed to two years on: a ratio reads up to
-           seven quarters back
-  tie      a quarter a rebuild may take either way, fix or no fix: one filing gives two three month figures for it,
-           with different starts and values, and the build takes either. 336 in production on 2026-11-24
+           seven quarters back. Or a number the clean step works out from the ticket's, such as free cash flow
+  tie      a quarter a rebuild may take either way, fix or no fix: one filing gives two single quarter figures for
+           it, with different starts and values, and the build takes either. 336 in production on 2026-11-24
   outside  everything else. A fix that changes anything outside does more than its tickets say
 Tables or columns only one side has are listed apart: a fix may add one, such as the list of bad figures it found.
 And 20 changed figures, picked at random, each with a link to its filing, to check by eye against the statement as
@@ -39,12 +39,13 @@ WIDE = "clean.fundamentals"  # one column per number
 BUILT = {"features.ratios"}  # built from clean.fundamentals: follows the numbers it reads
 NUMBERED = {"version"}  # each version's number in turn: one taken away renumbers the rest, so it is not compared
 FOUND = {"clean.bad_figures"}  # what a fix's own checks found: listed, never outside
+DERIVED = {"free_cash_flow": ["operating_cash_flow", "capex"]}  # worked out in clean.fundamentals from these (clean.py)
 LAYERS = ("clean", "features", "predictions", "backtest")  # what a build makes. Raw stays as received
 REACH_DAYS = 2 * 366 + 45  # a ratio reads up to seven quarters back
 SAME = 1e-9  # two numbers this close, for their size, are one: a sum may round differently from one run to the next
 SAMPLE = 20
 GROUPS = ("ticket", "built", "tie", "outside")
-TIE_DAYS = (80, 100)  # a three month figure's length in days
+TIE_DAYS = (80, 100)  # a single quarter's length in days, for a copy whose figures do not count their quarters
 
 
 def filing_url(cik: int, accn: str) -> str:
@@ -136,11 +137,16 @@ def compare(
         paired[table] = _pair(con, table, KEYS[table], common[table])
     changes = report["changes"]
 
-    # the quarters a rebuild may take either way: two three month figures for one quarter in one filing
+    # the quarters a rebuild may take either way: two single quarter figures for one quarter in one filing
     ties = "create temp table ties (cik integer, concept varchar, q_end date)"
     if "clean.reported" in common:
+        single = (
+            "nq = 1"
+            if "nq" in common["clean.reported"]
+            else f"date_diff('day', period_start, period_end) between {TIE_DAYS[0]} and {TIE_DAYS[1]}"
+        )
         ties = f"""create temp table ties as select distinct cik, concept, period_end as q_end from b.clean.reported
-                   where date_diff('day', period_start, period_end) between {TIE_DAYS[0]} and {TIE_DAYS[1]}
+                   where {single}
                    group by cik, concept, period_end, accn
                    having count(distinct period_start) > 1 and count(distinct val) > 1"""
     con.execute(ties)
@@ -170,11 +176,14 @@ def compare(
 
     if WIDE in paired:
         d, rest = paired[WIDE]
+        same_quarter = f"exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)"
         for column in rest:
+            from_ticket = set(DERIVED.get(column, [])) & set(columns)
             group = (
                 "'ticket'"
                 if column in columns
-                else f"case when {tied(d, repr(column), 'quarter_end')} then 'tie' else 'outside' end"
+                else f"case {f'when {same_quarter} then ' + repr('built') if from_ticket else ''} "
+                f"when {tied(d, repr(column), 'quarter_end')} then 'tie' else 'outside' end"
             )
             changes += _rows(
                 con,

@@ -14,7 +14,7 @@ BEFORE = """
         t(cik, name);
     create table clean.concepts as select * from (values ('net_income', 1), ('revenue', 1)) t(concept, priority);
     create table clean.reported as select cik, concept, period_start::date as period_start, period_end::date as period_end,
-        val::double as val, accn, form, public_at::timestamptz as public_at from (values
+        val::double as val, accn, form, public_at::timestamptz as public_at, 1 as nq from (values
         (1, 'net_income', '2020-01-01', '2020-03-31', -5e6, '0000000001-20-000001', '10-Q', '2020-05-01 12:00'),
         (1, 'revenue', '2020-01-01', '2020-03-31', 50e6, '0000000001-20-000001', '10-Q', '2020-05-01 12:00'),
         (2, 'net_income', '2020-01-01', '2020-03-31', 7e9, '0000000002-20-000001', '10-Q', '2020-05-02 12:00'),
@@ -23,13 +23,14 @@ BEFORE = """
         (3, 'net_income', '2020-01-01', '2020-03-31', 1e6, '0000000003-20-000001', '10-Q', '2020-05-03 12:00'),
         -- one filing gives two three month figures for the same quarter: the build may take either
         (4, 'revenue', '2020-04-01', '2020-06-30', 4e6, '0000000004-20-000001', '10-Q', '2020-08-04 12:00'),
-        (4, 'revenue', '2020-04-02', '2020-06-30', 4.1e6, '0000000004-20-000001', '10-Q', '2020-08-04 12:00')
+        (4, 'revenue', '2020-03-17', '2020-06-30', 4.1e6, '0000000004-20-000001', '10-Q', '2020-08-04 12:00')
     ) t(cik, concept, period_start, period_end, val, accn, form, public_at);
     create table clean.quarter_values as select cik, concept, period_end as q_end, val, public_at from clean.reported
-        where period_start <> date '2020-04-02';
+        where period_start <> date '2020-03-17';
     create table clean.fundamentals as select cik, name, quarter_end::date as quarter_end, version,
         public_at::timestamptz as public_at, revenue::double as revenue, net_income::double as net_income,
-        operating_cash_flow::double as operating_cash_flow from (values
+        operating_cash_flow::double as operating_cash_flow, (operating_cash_flow - 0.5e6)::double as free_cash_flow
+        from (values
         (1, 'Turned Co', '2020-03-31', 1, '2020-05-01 12:00', 50e6, -5e6, 1e6),
         (2, 'Copy Co', '2020-03-31', 1, '2020-05-02 12:00', null, 7e9, null),
         (2, 'Copy Co', '2020-03-31', 2, '2021-05-02 12:00', null, 7e6, null),
@@ -129,6 +130,21 @@ def test_a_fix_whose_tickets_name_every_column_it_moves_has_nothing_outside(tmp_
     # revenue is the ticket's now; what is left outside is the ratios the ticket's numbers cannot reach
     assert outside == {("features.ratios", "ttm_net_income")}
     assert report["totals"]["outside"] == 1
+
+
+def test_a_number_worked_out_from_the_tickets_is_built_from_them(tmp_path):
+    before = make(tmp_path / "before.duckdb", BEFORE)
+    after = make(
+        tmp_path / "after.duckdb",
+        BEFORE
+        + AFTER
+        + "; update clean.fundamentals set operating_cash_flow = 2e6, free_cash_flow = 1.5e6 where cik = 1",
+    )
+    found = grouped(trial.compare(before, after, ["net_income", "operating_cash_flow"]))
+    assert ("clean.fundamentals", "operating_cash_flow", "changed", "ticket", 1) in found
+    assert ("clean.fundamentals", "free_cash_flow", "changed", "built", 1) in found  # cash from operations less capex
+    found = grouped(trial.compare(before, after, ["net_income"]))
+    assert ("clean.fundamentals", "free_cash_flow", "changed", "outside", 1) in found  # not worked out from net income
 
 
 def test_the_same_warehouse_twice_has_no_difference(tmp_path):
