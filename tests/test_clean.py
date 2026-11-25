@@ -506,3 +506,110 @@ def test_earnings_per_share_comes_only_from_a_quarter_s_own_figure(con):
 
 def test_gross_profit_is_worked_out_when_the_filing_leaves_it_out(con):
     assert _quarters(con, "gross_profit")[0] == (date(2024, 3, 31), 1, 40)
+
+
+def _cash_flow(tmp_path, monkeypatch, later, number="NetCashProvidedByUsedInOperatingActivities", rows=CASH_FLOW):
+    """The warehouse, and each quarter's versions of the number as (value, the day it went public), when 2024's
+    reports give these rows and the reports of 2025 (NEXT_YEAR) give these later ones."""
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + NEXT_YEAR)
+    con = _warehouse(tmp_path, _us_gaap(**{number: rows + later}, Assets=ASSETS))
+    versions = {}
+    column = {"NetIncomeLoss": "net_income", "Revenues": "revenue"}.get(number, "operating_cash_flow")
+    for q, _, value, day in _quarters(con, f"{column}, strftime(public_at, '%Y-%m-%d')"):
+        versions.setdefault(q, []).append((value, day))
+    return con, versions
+
+
+def _bad(con):
+    return con.execute("select kind, accn, val, against from clean.bad_figures order by all").fetchall()
+
+
+def test_a_figure_filed_again_with_its_sign_turned_is_left_out(tmp_path, monkeypatch):
+    # Edgewell's annual report for 2025 gave its cash from operations for 2023 as -216.1 million, after 216.1 million
+    con, cash = _cash_flow(tmp_path, monkeypatch, [("G4", "2024-01-01", "2024-12-31", -70)])
+    assert cash[date(2024, 12, 31)] == [(25, "2025-02-15")]  # the year as first filed, minus its nine months
+    assert _bad(con) == [("wrong sign", "G4", -70, 70)]
+
+
+def test_a_quarter_filed_again_with_its_sign_turned_is_worked_out_from_the_year_so_far(tmp_path, monkeypatch):
+    # Interpublic's report for 2016 gave its fourth quarter's net income as -336.9 million, the next year's as
+    # 336.9 million. The year less nine months says which: 317.6 million
+    income = CASH_FLOW + [("A4", "2024-10-01", "2024-12-31", -30)]
+    con, q4 = _cash_flow(tmp_path, monkeypatch, [("G4", "2024-10-01", "2024-12-31", 30)], "NetIncomeLoss", income)
+    assert q4[date(2024, 12, 31)] == [(-30, "2025-02-15"), (25, "2026-02-15")]  # as filed, then from the year
+    assert _bad(con) == [("wrong sign", "G4", 30, -30)]
+
+
+def test_a_figure_filed_again_as_it_was_first_filed_is_never_bad(tmp_path, monkeypatch):
+    # Edgewell's report for 2026 turned 2024's cash from operations back to the figure it first filed
+    year = [("G3", "2024-01-01", "2024-12-31", -70), ("G4", "2024-01-01", "2024-12-31", 70)]
+    con, cash = _cash_flow(tmp_path, monkeypatch, year)
+    assert cash[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == [("wrong sign", "G3", -70, 70)]
+
+
+def test_a_figure_filed_again_a_thousand_times_smaller_is_left_out(tmp_path, monkeypatch):
+    # Magnachip's reports for 2026 gave its cash from operations for the first quarter of 2025 as a thousandth
+    con, cash = _cash_flow(tmp_path, monkeypatch, [("G1", "2024-01-01", "2024-03-31", 0.01)])
+    assert cash[date(2024, 3, 31)] == [(10, "2024-05-01")]
+    assert cash[date(2024, 6, 30)] == [(15, "2024-08-01")]  # the half year still less the first quarter as filed
+    assert _bad(con) == [("wrong scale", "G1", 0.01, 10)]
+
+
+def test_a_figure_filed_again_a_thousand_times_larger_is_the_correction(tmp_path, monkeypatch):
+    # Harley-Davidson's annual report for 2013 gave its fourth quarter of 2012's net income as 70.6 million,
+    # a thousand times the figure filed the year before
+    first = [("A4", "2024-10-01", "2024-12-31", 0.07)]
+    con, income = _cash_flow(tmp_path, monkeypatch, [("G4", "2024-10-01", "2024-12-31", 70)], "NetIncomeLoss", first)
+    assert income[date(2024, 12, 31)] == [(0.07, "2025-02-15"), (70, "2026-02-15")]  # used as filed, then corrected
+    assert _bad(con) == []
+
+
+def test_a_figure_far_above_the_company_s_assets_is_left_out(tmp_path, monkeypatch):
+    # L & L Energy's amended annual report gave its cash from operations as 30 trillion dollars
+    year = [row for row in CASH_FLOW if row[0] != "A4"] + [("A4", "2024-01-01", "2024-12-31", 30e12)]
+    con, cash = _cash_flow(tmp_path, monkeypatch, [], rows=year)
+    assert cash[date(2024, 12, 31)] == [(None, "2025-02-15")]  # the quarter stays empty
+    assert _bad(con) == [("wrong scale", "A4", 30e12, 1200)]
+
+
+def test_a_small_company_s_loss_above_its_assets_is_not_bad(tmp_path, monkeypatch):
+    # many small companies lose more in a year than they own: only a figure above a billion dollars is checked
+    year = [row for row in CASH_FLOW if row[0] != "A4"] + [("A4", "2024-01-01", "2024-12-31", -5e6)]
+    con, cash = _cash_flow(tmp_path, monkeypatch, [], rows=year)
+    assert cash[date(2024, 12, 31)] == [(-5e6 - 45, "2025-02-15")]
+    assert _bad(con) == []
+
+
+def test_a_quarter_filed_as_the_year_so_far_is_worked_out_from_the_year_so_far(tmp_path, monkeypatch):
+    # Spirit AeroSystems filed its second and third quarters of 2016 as the six and nine months
+    quarters = [("A2", "2024-04-01", "2024-06-30", 25), ("A3", "2024-07-01", "2024-09-30", 45)]
+    con, cash = _cash_flow(tmp_path, monkeypatch, [], rows=CASH_FLOW + quarters)
+    assert {q: versions for q, versions in cash.items()} == {
+        date(2024, 3, 31): [(10, "2024-05-01")],
+        date(2024, 6, 30): [(15, "2024-08-01")],
+        date(2024, 9, 30): [(20, "2024-11-01")],
+        date(2024, 12, 31): [(25, "2025-02-15")],
+    }
+    assert _bad(con) == [("wrong dates", "A2", 25, 25), ("wrong dates", "A3", 45, 45)]
+
+
+def test_a_quarter_that_is_the_year_so_far_after_months_of_zero_is_not_bad(tmp_path, monkeypatch):
+    # a company with no cash moving in its first quarter has a second quarter equal to its half year
+    rows = [("A1", "2024-01-01", "2024-03-31", 0), ("A2", "2024-01-01", "2024-06-30", 25)]
+    con, cash = _cash_flow(tmp_path, monkeypatch, [], rows=rows + [("A2", "2024-04-01", "2024-06-30", 25)])
+    assert cash[date(2024, 6, 30)] == [(25, "2024-08-01")]
+    assert _bad(con) == []
+
+
+def test_a_zero_filed_over_a_figure_is_left_out(tmp_path, monkeypatch):
+    # Dentsply Sirona's amended annual report for 2021 gave its first quarter's cash from operations as zero,
+    # after 49 million
+    con, cash = _cash_flow(tmp_path, monkeypatch, [("G1", "2024-01-01", "2024-03-31", 0)])
+    assert cash[date(2024, 3, 31)] == [(10, "2024-05-01")]
+    assert _bad(con) == [("zero over a figure", "G1", 0, 10)]
+
+
+def test_numbers_not_checked_yet_are_never_found_bad(tmp_path, monkeypatch):
+    con, revenue = _cash_flow(tmp_path, monkeypatch, [("G4", "2024-01-01", "2024-12-31", -460)], "Revenues", REVENUE)
+    assert _bad(con) == []

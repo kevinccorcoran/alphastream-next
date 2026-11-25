@@ -3,7 +3,7 @@ import re
 import duckdb
 import pytest
 
-from engine import catalog, clean, config, features, jobs, pool, report, sec, targets
+from engine import catalog, checks, clean, config, features, jobs, pool, report, sec, targets
 
 RULE = re.compile(r"^(?P<indent> *)-- rule: (?P<rule>.+?)\s*$")  # a rule in plain words, on a line of its own
 
@@ -345,3 +345,19 @@ def test_a_list_too_long_for_a_line_names_its_first_three(con, monkeypatch, caps
     assert con.execute("select count(*) from main.filters").fetchone() == (0,)  # left out, and the map still saved
     assert con.execute("select count(*) from main.keys").fetchone()[0] > 0
     assert "the filters are left out" in capsys.readouterr().out
+
+
+def test_each_job_saves_how_many_bad_figures_each_check_found_beside_the_build_before(con):
+    def checks_saved():
+        rows = con.execute("select kind, figures, companies, figures_before from main.checks").fetchall()
+        return {kind: rest for kind, *rest in rows}
+
+    catalog.save(con, _ran(con, lambda: clean.build(con)))
+    assert checks_saved() == {kind: [0, 0, None] for kind in checks.KINDS}  # every kind, even with none found
+    con.execute("insert into clean.bad_figures (cik, concept, kind) values (1, 'net_income', 'wrong sign')")
+    catalog.save(con, [])  # a job that did not build them again
+    assert checks_saved()["wrong sign"] == [1, 1, None]
+    catalog.save(con, _ran(con, lambda: clean.build(con)))  # built again, and the figure is gone: a jump shows
+    assert checks_saved()["wrong sign"] == [0, 0, 1]
+    catalog.save(con, [])
+    assert checks_saved()["wrong sign"] == [0, 0, 1]

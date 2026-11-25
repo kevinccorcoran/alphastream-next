@@ -16,7 +16,10 @@ its code states in plain words.
 And each job saves the filters: the choices that decide which rows a table holds, each one value in one file
 (src/engine/targets.py for most). The Map's Details view draws each as a where on the table it applies to. Every
 job checks each filter against the data and saves how many rows break it, so a value changed in the code but not
-yet applied to the data shows."""
+yet applied to the data shows.
+
+And each job saves how many bad figures the checks found, per kind (src/engine/checks.py), beside the count at the
+build before, so a jump shows."""
 
 import json
 import re
@@ -24,7 +27,7 @@ import time
 
 import duckdb
 
-from engine import targets
+from engine import checks, targets
 
 LAYERS = {  # what each layer holds, said on the map
     "raw": "the SEC's data, exactly as received",
@@ -47,6 +50,8 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
     "clean.reported": "Every reported number the warehouse uses, under the number it stands for, "
     "with the time it became public.",
+    "clean.bad_figures": "Each figure a check found that cannot be right, with its kind and the figure it was "
+    "tested against. The clean layer leaves it out, so the model never reads it.",
     "clean.quarter_values": "Each number for one single quarter, every version: "
     "year to date figures turned into quarters.",
     "clean.fundamentals": "One row per company, quarter and version, with every number as known "
@@ -76,7 +81,8 @@ BUILT_FROM = {
     "clean.concepts": [],
     # decided from the SEC's company records, their filings and the day's ticker list, also saved in raw.sec_tickers
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
-    "clean.reported": ["raw.sec_facts", "raw.sec_filings", "clean.concepts"],
+    "clean.bad_figures": ["raw.sec_facts", "raw.sec_filings", "clean.concepts"],
+    "clean.reported": ["raw.sec_facts", "raw.sec_filings", "clean.concepts", "clean.bad_figures"],
     "clean.quarter_values": ["clean.reported"],
     "clean.fundamentals": [
         "clean.quarter_values",
@@ -99,6 +105,7 @@ KEYS = {
     "clean.pool": ["cik"],
     "clean.concepts": ["concept", "priority"],
     "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
+    "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "version"],
     "features.ratios": ["cik", "quarter_end", "version"],
@@ -114,6 +121,8 @@ LINKS = [
     ("clean.concepts", ["taxonomy", "tag"], "raw.sec_tags", ["taxonomy", "tag"]),
     ("clean.reported", ["cik", "accn"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.reported", ["concept"], "clean.concepts", ["concept"]),
+    ("clean.bad_figures", ["cik", "accn"], "raw.sec_filings", ["cik", "accession_number"]),
+    ("clean.bad_figures", ["concept"], "clean.concepts", ["concept"]),
     ("clean.quarter_values", ["concept"], "clean.concepts", ["concept"]),
     ("clean.fundamentals", ["cik"], "clean.pool", ["cik"]),
     ("features.ratios", ["cik", "quarter_end", "version"], "clean.fundamentals", ["cik", "quarter_end", "version"]),
@@ -136,6 +145,9 @@ TABLES = {  # the map's own tables, in the main schema
     # broken: the rows that break it, counted by this job. Empty when it could not count
     "filters": "name varchar, place integer, condition varchar, variable varchar, value varchar, set_in varchar, "
     "applies varchar, broken bigint",
+    # the bad figures the checks found, per kind, and the companies they are in. figures_before: the count the build
+    # before found, so a jump shows. Empty at the first build
+    "checks": "kind varchar, about varchar, figures bigint, companies bigint, figures_before bigint",
 }
 TARGETS = "src/engine/targets.py"
 AT_LOAD = "A new value applies when the history is loaded again."
@@ -400,6 +412,7 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
         )
         for place, f in enumerate(chosen)
     ]
+    found = _checks(con, ran or [], columns)
     unknown = sorted(name for name in columns if name not in read_by)
     if unknown:
         print(f"map: no entry for {', '.join(unknown)}. Add each to src/engine/catalog.py", flush=True)
@@ -419,6 +432,7 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
             ("links", links),
             ("steps", steps),
             ("filters", said),
+            ("checks", found),
         ):
             if rows:
                 con.executemany(f"insert into main.{table} values ({', '.join(['?'] * len(rows[0]))})", rows)
@@ -431,10 +445,35 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
     detailed = len({name for name, *_ in steps})
     print(
         f"map: {sum(1 for _, source in lineage if source)} arrows, {len(keys)} keys, {len(links)} links, "
-        f"{len(said)} filters, steps for {detailed} tables and views, "
+        f"{len(said)} filters, {sum(n for _, _, n, *_ in found):,} bad figures, steps for {detailed} tables and views, "
         f"{time.monotonic() - started:.0f}s" + (f". These do not hold: {', '.join(off)}" if off else ""),
         flush=True,
     )
+
+
+def _checks(con: duckdb.DuckDBPyConnection, ran: list[str], columns: dict[str, set[str]]) -> list[tuple]:
+    """The rows of main.checks: per kind, the bad figures clean.bad_figures holds and the companies they are in, with
+    the count the build before found. A job that did not build them again keeps the count before as it was.
+    Empty when the warehouse has no clean.bad_figures yet."""
+    if "clean.bad_figures" not in columns:
+        return []
+    counts = {
+        kind: (figures, companies)
+        for kind, figures, companies in con.execute(
+            "select kind, count(*), count(distinct cik) from clean.bad_figures group by kind"
+        ).fetchall()
+    }
+    before: dict[str, int | None] = {}
+    if con.execute(
+        "select count(*) from duckdb_tables() where database_name = current_database() "
+        "and schema_name = 'main' and table_name = 'checks'"
+    ).fetchone()[0]:
+        built = "clean.bad_figures" in made(con, ran)[2]
+        for kind, figures, figures_before in con.execute(
+            "select kind, figures, figures_before from main.checks"
+        ).fetchall():
+            before[kind] = figures if built else figures_before
+    return [(kind, about, *counts.get(kind, (0, 0)), before.get(kind)) for kind, about in checks.KINDS.items()]
 
 
 def _steps(con: duckdb.DuckDBPyConnection, ran: list[str], columns: dict[str, set[str]]) -> list[tuple]:

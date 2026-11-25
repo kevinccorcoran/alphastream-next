@@ -31,13 +31,18 @@ version that was public on its decision date. Rules built in:
     report's figure for that quarter, but match one for the same quarter a year later or a year before, the report's
     single quarters are not read, by every number. A report that dates them a year early still gives its own last
     quarter rightly, so that one is read
+  - a figure that cannot be right is left out before the quarters are built (src/engine/checks.py): one filed
+    again with its sign turned or a thousand times smaller, one far above the company's assets, a quarter that is
+    the year so far, or a zero over a figure. Each one is kept in clean.bad_figures, with its kind. A quarter filed
+    again with its sign turned is worked out from the year so far, as Interpublic's fourth quarter of 2016 comes
+    to 317.6 million: its report for 2016 gave it as -336.9 million, the next year's as 336.9 million
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
   - a re-reported number that did not change is not a new version"""
 
 import duckdb
 
-from . import pool, targets
+from . import checks, pool, targets
 
 
 def _gaap(*tags):
@@ -280,15 +285,17 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         ],
     )
     _reported(con)
+    checks.find(con)
+    _leave_out(con)
     _quarter_values(con)
     _fundamentals(con)
 
 
 def _reported(con) -> None:
-    """Every reported number we use, one row per change. A flow is kept only when it spans whole quarters,
-    an average only when it spans one."""
+    """Every reported number we use, one row per change, before the checks: the temp table reported_all.
+    A flow is kept only when it spans whole quarters, an average only when it spans one."""
     con.execute(f"""
-        create or replace table clean.reported as
+        create or replace temp table reported_all as
         with quarter_income as (   -- net income for one quarter, as each report gave it
             select cik, accn, form, filed, period_start, period_end, val
             from raw.sec_facts
@@ -460,6 +467,27 @@ def _reported(con) -> None:
         -- rule: Keeps only periods of one to four whole quarters
         where kind = 'stock' or ((kind = 'flow' or nq = 1) and nq between 1 and 4
                                  and abs(date_diff('day', period_start, period_end) - nq * {QUARTER_DAYS}) <= 20)
+        -- rule: Keeps a number only when it changed
+        qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
+
+
+def _leave_out(con) -> None:
+    """clean.reported: every reported number we use, one row per change, without the figures the checks found bad.
+    A quarter filed again with its sign turned stays as an empty version, so the year so far gives that quarter."""
+    con.execute("""
+        create or replace table clean.reported as
+        with checked as (
+            select r.* replace (
+                       -- rule: Empties a quarter filed again with its sign turned, for the year so far to give
+                       case when b.kind = 'wrong sign' and r.nq = 1 then null else r.val end as val)
+            from reported_all r
+            left join clean.bad_figures b on b.cik = r.cik and b.concept = r.concept and b.accn = r.accn
+                                         and b.period_start is not distinct from r.period_start
+                                         and b.period_end = r.period_end
+            -- rule: Leaves out each other figure a check found bad
+            where b.cik is null or (b.kind = 'wrong sign' and r.nq = 1)
+        )
+        select * from checked
         -- rule: Keeps a number only when it changed
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
 
