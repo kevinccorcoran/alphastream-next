@@ -53,6 +53,9 @@ Ask Kevin before building on any of them. Do not guess.
 - Both are filled from production's copy with `make seed ENV=<env>`, never from its live warehouse. In them the daily job rebuilds only clean and features, and an SEC pull needs `ALLOW_SEC=1` while production is not pulling.
 - The pool (`src/engine/pool.py`, table `clean.pool`) is what the model picks from: ordinary companies on Nasdaq or NYSE, which Kevin can trade, and dead ones that once were, for the years they traded. Production and staging hold only those companies. The raw files on disk stay whole, so a change of rule needs only `sec-reload-history`.
 - Production deploys only from main: `make deploy`. Try a risky change first with `make deploy ENV=staging`.
+- A fix is tried before production with `tools/try_fix.sh <pull request> <columns>`: staging becomes a copy of production, is rebuilt with the pull request's code, and the two copies are compared cell by cell (`src/engine/trial.py`).
+  Each change lands in the ticket's columns, in what is built from them, or outside. A fix with anything outside does more than its tickets say.
+  The dashboard's Try fix button asks for one by a file in `.trials/requests`, which launchd watches (`tools/launchd`).
 - The raw pulls go off site each night after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
 - The Python packages are `engine` and `app`. Neither carries the repo name, so a rename touches nothing in the code.
