@@ -80,7 +80,8 @@ def _dev(source: Path) -> None:
 def _swap_in(make, live: Path) -> None:
     """Build the new warehouse beside the old one, then swap it in whole."""
     live.parent.mkdir(parents=True, exist_ok=True)
-    tmp = live.with_name(live.name + ".tmp")
+    # never .tmp: DuckDB names its spill folder for a database that way, and a build that spilled leaves it behind
+    tmp = live.with_name(live.name + ".new")
     tmp.unlink(missing_ok=True)
     make(tmp)
     live.with_name(live.name + ".wal").unlink(missing_ok=True)

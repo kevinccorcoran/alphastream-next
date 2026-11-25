@@ -44,6 +44,12 @@ ln -sf "$main/.env" "$tree/.env"
 run() { make -s -C "$tree" ENV=staging DATA_DIR="$staging" PROD_DATA_DIR="$main/data" "$@"; }
 
 step="copying production into staging"; say "$step"
+run build >/dev/null
+image=$(. "$tree/envs/staging.env" && echo "$ENGINE_IMAGE")
+volume=$(. "$tree/envs/staging.env" && echo "$WAREHOUSE_VOLUME")
+# A build that spills to disk leaves DuckDB's spill folder, warehouse.duckdb.tmp, beside staging's warehouse, and a
+# seed from before 2026-11-25 names its own file that way. Staging is about to be replaced, so the folder can go
+docker run --rm --user 0 --entrypoint rm -v "$volume:/warehouse" "$image" -rf /warehouse/warehouse.duckdb.tmp
 run seed
 ln -f "$staging/warehouse.duckdb" "$out/before.duckdb"  # the rebuild swaps in a new copy, so this one stays as it is
 rm -f "$out/pr-$pr.json"
