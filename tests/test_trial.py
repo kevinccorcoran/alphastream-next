@@ -2,6 +2,8 @@
 built from it, or outside, and a sample of the changed figures links each to its filing."""
 
 import json
+import os
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
@@ -174,3 +176,38 @@ def test_the_report_is_saved_whole_with_the_after_copy_it_read(tmp_path):
     assert (saved["pr"], saved["sha"], saved["columns"], saved["totals"]["ticket"]) == (68, "abc", ["net_income"], 6)
     assert saved["after_file"]["inode"] == after.stat().st_ino
     assert not list(out.parent.glob("*.tmp"))
+
+
+def tried(tmp_path: Path) -> tuple[Path, Path]:
+    """A trial's report of pull request 68 at code abc, with nothing outside, and the staging copy it compared."""
+    before, after = copies(tmp_path)
+    out = tmp_path / "trial" / "pr-68.json"
+    trial.main([str(before), str(after), "--columns", "net_income", "--pr", "68", "--sha", "abc", "--out", str(out)])
+    saved = json.loads(out.read_text())
+    out.write_text(json.dumps({**saved, "totals": {**saved["totals"], "outside": 0}}))
+    return out, after
+
+
+def test_a_tried_fix_may_go_to_production_only_as_tried_and_outside_the_quiet_hours(tmp_path, monkeypatch):
+    monkeypatch.setenv("QUIET_HOURS", "4-12")
+    out, after = tried(tmp_path)
+    report = json.loads(out.read_text())
+    evening, morning = datetime(2026, 11, 25, 19, tzinfo=UTC), datetime(2026, 11, 26, 8, tzinfo=UTC)  # 20:00, 09:00
+    assert trial.ready(report, "abc", after, evening) is None
+    assert trial.ready(None, "abc", after, evening) == "it has not been tried"
+    assert trial.ready(report, "abd", after, evening) == "its pull request has new code since the try"
+    assert trial.ready(report, "abc", after, morning) == "it is inside the quiet hours"
+    moved = {**report, "totals": {**report["totals"], "outside": 2}}
+    assert trial.ready(moved, "abc", after, evening) == "the try changed figures outside the tickets' columns"
+    then = after.stat()
+    os.utime(after, ns=(then.st_atime_ns, then.st_mtime_ns + 10**9))  # a job on staging since swapped in a copy
+    assert trial.ready(report, "abc", after, evening) == "staging has changed since the try"
+
+
+def test_ready_on_the_command_line_says_why_not(tmp_path, capsys):
+    out, after = tried(tmp_path)
+    capsys.readouterr()  # the trial's own line
+    assert trial.ready_main([str(out), "abd", str(after)]) == 1
+    assert capsys.readouterr().out.strip() == "its pull request has new code since the try"
+    assert trial.ready_main([str(tmp_path / "none.json"), "abc", str(after)]) == 1
+    assert capsys.readouterr().out.strip() == "it has not been tried"

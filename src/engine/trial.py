@@ -332,5 +332,45 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def ready(report: dict | None, sha: str, after: Path, now: datetime | None = None) -> str | None:
+    """Why a tried fix may not go to production now, in words, or None when it may. Its trial must have tried exactly
+    this code, on the staging copy still there, and changed nothing outside the tickets' columns. No deploy starts
+    inside the quiet hours, when another system's heavy jobs run on this Mac (tools/merge_deploy.sh)."""
+    from engine import pipeline  # Dagster's: only when asked
+
+    if not report:
+        return "it has not been tried"
+    if report.get("sha") != sha:
+        return "its pull request has new code since the try"
+    try:
+        copy = after.stat()
+    except OSError:
+        return "staging's copy is gone"
+    tried = report.get("after_file") or {}
+    if (tried.get("inode"), tried.get("mtime_ns")) != (copy.st_ino, copy.st_mtime_ns):
+        return "staging has changed since the try"
+    if int((report.get("totals") or {}).get("outside", 0)):
+        return "the try changed figures outside the tickets' columns"
+    if pipeline.in_quiet_hours(now or datetime.now(UTC)):
+        return "it is inside the quiet hours"
+    return None
+
+
+def ready_main(argv: list[str]) -> int:
+    """python -m engine.trial ready <report> <sha> <staging copy>: says why not and fails, or passes in silence."""
+    report_file, sha, after = argv
+    try:
+        report = json.loads(Path(report_file).read_text())
+    except (OSError, ValueError):
+        report = None
+    why = ready(report, sha, Path(after))
+    if why:
+        print(why, flush=True)
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    import sys
+
+    raise SystemExit(ready_main(sys.argv[2:]) if sys.argv[1:2] == ["ready"] else main())
