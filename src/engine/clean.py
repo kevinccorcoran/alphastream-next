@@ -490,6 +490,7 @@ def _leave_out(con) -> None:
         select * from checked
         -- rule: Keeps a number only when it changed
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
+    con.execute("drop table reported_all")  # its rows now live in clean.reported: free the memory before the quarters
 
 
 def _quarter_values(con) -> None:
