@@ -56,6 +56,9 @@ Ask Kevin before building on any of them. Do not guess.
 - A fix is tried before production with `tools/try_fix.sh <pull request> <columns>`: staging becomes a copy of production, is rebuilt with the pull request's code, and the two copies are compared cell by cell (`src/engine/trial.py`).
   Each change lands in the ticket's columns, in what is built from them, or outside. A fix with anything outside does more than its tickets say.
   The dashboard's Try fix button asks for one by a file in `.trials/requests`, which launchd watches (`tools/launchd`).
+  Its Merge and deploy button then puts a tried fix in production, after Kevin confirms: `tools/merge_deploy.sh` merges it,
+  deploys main and rebuilds production's numbers. It refuses code its trial did not try, a trial with anything outside,
+  a busy production and the quiet hours.
 - The raw pulls go off site each night after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
 - The Python packages are `engine` and `app`. Neither carries the repo name, so a rename touches nothing in the code.

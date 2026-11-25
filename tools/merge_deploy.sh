@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Put a tried fix in production: merge its pull request, deploy main and rebuild production's numbers with it.
+#   tools/merge_deploy.sh <pull request> <sha> [rows]     sha: the code its trial tried. rows: the Issues tab's rows
+#   tools/merge_deploy.sh --dry-run <pull request> <sha>   checks only, changes nothing
+# The Issues tab's Merge and deploy button asks for it, after Kevin confirms. It refuses unless the last trial tried
+# exactly this code on the staging copy still there and changed nothing outside the tickets' columns, the pull request
+# goes into main with its checks passed, and production is free: outside the quiet hours, no run and no job going.
+# About 10 minutes, and the Mac is slower meanwhile. Its steps sit in data/deploy/status.json for the Issues tab.
+set -euo pipefail
+export PATH="/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+dry=
+if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
+
+pr=${1:?usage: tools/merge_deploy.sh <pull request> <sha> [rows]}
+sha=${2:?usage: tools/merge_deploy.sh <pull request> <sha> [rows]}
+rows=${3:-}
+[[ $pr =~ ^[0-9]+$ ]] || { echo "Not a pull request number: $pr" >&2; exit 2; }
+[[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "Not a commit: $sha" >&2; exit 2; }
+[[ -z $rows || $rows =~ ^[a-z0-9,]+$ ]] || { echo "Rows are the Issues tab's ids, like t71, split by commas" >&2; exit 2; }
+
+code=$(cd "$(dirname "$0")/.." && pwd)  # this script's checkout: the check's code
+main=$(cd "$(git -C "$code" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)  # the real data folders
+out=$main/data/deploy
+work=$main/.trials
+tree=$work/deploy
+
+say() {  # the one line the dashboard reads: which pull request and rows, the step, when, and whether it is over
+  echo "$(date +%H:%M:%S) $1"
+  [ -z "$dry" ] || return 0
+  mkdir -p "$out"
+  printf '{"pr": %s, "rows": "%s", "step": "%s", "at": "%s", "over": %s}\n' "$pr" "$rows" "$1" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${2:-false}" >"$out/status.json.tmp"
+  mv "$out/status.json.tmp" "$out/status.json"
+}
+step="starting"
+why=""
+owned=
+trap 'ended=$?; [ -z "$owned" ] || rm -rf "$work/lock"; [ $ended -eq 0 ] || say "${why:-stopped while $step}" true' EXIT
+refuse() { why="refused: $1"; echo "$why" >&2; exit 5; }
+
+if [ -z "$dry" ]; then  # one trial or deploy at a time: they share the lock
+  mkdir -p "$work"
+  find "$work" -maxdepth 1 -name lock -mmin +120 -exec rm -rf {} +  # left by one the Mac stopped: none runs this long
+  mkdir "$work/lock" 2>/dev/null || refuse "a trial or another deploy is running"
+  owned=1
+fi
+
+step="checking #$pr"; say "$step"
+# The trial: exactly this code, on the staging copy still there, nothing outside the tickets' columns; and not inside
+# the quiet hours, when the old system's heavy jobs run on this Mac
+reason=$(env -u VIRTUAL_ENV uv run -q --project "$code" --locked python -m engine.trial ready \
+  "$main/data-staging/trial/pr-$pr.json" "$sha" "$main/data-staging/warehouse.duckdb") \
+  || refuse "${reason:-its trial could not be read}"
+
+# The pull request: open, into main, at the code tried, no conflict, every check passed. GitHub may need a moment to
+# work out whether it merges
+for _ in 1 2 3 4 5 6; do
+  info=$(gh pr view "$pr" --json state,baseRefName,headRefOid,mergeable,statusCheckRollup --jq '[.state,
+    .baseRefName, .headRefOid, .mergeable, ([.statusCheckRollup[]? | (.conclusion // .state // "")]
+      | map(select(. != "SUCCESS" and . != "SKIPPED" and . != "NEUTRAL")) | length)] | map(tostring) | join(" ")') \
+    || refuse "GitHub did not answer about #$pr"
+  read -r state base head mergeable unsettled <<<"$info"
+  [ "$mergeable" = UNKNOWN ] || break
+  sleep 5
+done
+[ "$state" = OPEN ] || refuse "#$pr is not open"
+[ "$base" = main ] || refuse "#$pr goes into $base, not main"
+[ "$head" = "$sha" ] || refuse "#$pr has new code since its try"
+[ "$mergeable" = MERGEABLE ] || refuse "#$pr cannot be merged as it stands"
+[ "$unsettled" = 0 ] || refuse "#$pr's checks have not all passed"
+
+# Production: no Dagster run going or waiting, and no job by hand
+query='{"query": "{ runsOrError(filter: {statuses: [QUEUED, NOT_STARTED, STARTING, STARTED, CANCELING]}) { ... on Runs { results { runId } } } }"}'
+runs=$(curl -s -m 10 -H 'Content-Type: application/json' -d "$query" http://localhost:3000/graphql) \
+  || refuse "production's Dagster did not answer"
+[[ $runs == *'"results":[]'* ]] || refuse "a production run is going"
+[ -z "$(docker ps -q --filter label=com.docker.compose.project=engine --filter label=com.docker.compose.oneoff=True)" ] \
+  || refuse "a production job is running"
+
+if [ -n "$dry" ]; then echo "Ready: #$pr can be merged and deployed."; exit 0; fi
+
+step="merging #$pr"; say "$step"
+gh pr merge "$pr" --merge --match-head-commit "$sha"
+git -C "$main" fetch -q origin main
+git -C "$main" merge-base --is-ancestor "$sha" origin/main || { why="stopped: main does not hold #$pr"; exit 6; }
+
+step="deploying main to production"; say "$step"
+git -C "$main" worktree remove --force "$tree" 2>/dev/null || rm -rf "$tree"
+git -C "$main" worktree add -q --detach "$tree" origin/main
+ln -sf "$main/.env" "$tree/.env"
+prod() { make -s -C "$tree" ENV=prod DATA_DIR="$main/data" PROD_DATA_DIR="$main/data" "$@"; }
+prod deploy
+step="rebuilding production's clean numbers"; say "$step"
+prod job JOB=clean-build
+step="rebuilding production's ratios"; say "$step"
+prod job JOB=features-build
+git -C "$main" worktree remove --force "$tree"
+say "done" true
