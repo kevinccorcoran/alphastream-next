@@ -9,3 +9,4 @@ __pycache__/
 .tmp_dagster_home_*/
 CLAUDE.local.md
 .claude/settings.local.json
+.trials/

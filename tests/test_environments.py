@@ -82,6 +82,18 @@ def test_staging_is_a_full_copy_of_production(env, tmp_path):
     assert (tmp_path / "data" / "warehouse.duckdb").exists()  # its own copy, for its own dashboard
 
 
+def test_a_spill_folder_left_beside_a_warehouse_never_stops_a_seed_or_a_copy(env, tmp_path):
+    """A build that spills to disk leaves DuckDB's spill folder, warehouse.duckdb.tmp, beside its database. On
+    2026-11-25 one in staging's volume stopped the next seed, which named its own file that way."""
+    env("staging")
+    prod_copy(tmp_path, [1, 2, 3])
+    for folder in ("warehouse", "data"):
+        (tmp_path / folder / "warehouse.duckdb.tmp").mkdir(parents=True)
+    seed.seed()  # it swaps in the warehouse, then publishes the copy beside the data folder's own spill folder
+    with duckdb.connect(str(tmp_path / "data" / "warehouse.duckdb"), read_only=True) as con:
+        assert con.execute("select count(*) from raw.sec_facts").fetchone() == (3,)
+
+
 def dev_list(tmp_path, monkeypatch, *entries) -> None:
     monkeypatch.setattr(targets, "TICKERS_SUB", list(entries))
 
