@@ -31,12 +31,16 @@ KEYS = {
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "public_at"],
     "features.ratios": ["cik", "quarter_end", "public_at"],
+    "features.ranks": ["cik", "decision_date"],
     "clean.pool": ["cik"],
     "clean.concepts": ["concept", "priority"],
 }
 LONG = {"clean.reported", "clean.quarter_values"}  # one number a row, named in its concept column
 WIDE = "clean.fundamentals"  # one column per number
 BUILT = {"features.ratios"}  # built from clean.fundamentals: follows the numbers it reads
+# each company's place in the pool on a date: one company's change moves every rank that day, so a change follows
+# from any change in the ratios public by then, or in the pool
+RANKS = "features.ranks"
 NUMBERED = {"version"}  # each version's number in turn: one taken away renumbers the rest, so it is not compared
 FOUND = {"clean.bad_figures"}  # what a fix's own checks found: listed, never outside
 # the numbers clean.fundamentals works out from others (clean.py): a change in one follows its inputs
@@ -232,7 +236,31 @@ def compare(
             f"select {group}, '(whole row)', {_what(d)}, count(*) from {d} where not (had and has) group by all",
             table,
         )
-    for table in [t for t in paired if t not in LONG and t != WIDE and t not in BUILT]:
+    if RANKS in paired:
+        d, rest = paired[RANKS]
+        pool_moved = (
+            "clean.pool" in paired and con.execute(f"select count(*) from {paired['clean.pool'][0]}").fetchone()[0]
+        )
+        first = None
+        if "features.ratios" in paired:
+            first = con.execute(
+                f"select min(timezone('America/New_York', public_at))::date from {paired['features.ratios'][0]}"
+            ).fetchone()[0]
+        reach = "true" if pool_moved else (f"{d}.decision_date >= date '{first}'" if first else "false")
+        group = f"case when {reach} then 'built' else 'outside' end"
+        for column in rest:
+            changes += _rows(
+                con,
+                f"""select {group}, '{column}', 'changed', count(*)
+                    from {d} where had and has and {_differs(column, common[RANKS][column])} group by all""",
+                RANKS,
+            )
+        changes += _rows(
+            con,
+            f"select {group}, '(whole row)', {_what(d)}, count(*) from {d} where not (had and has) group by all",
+            RANKS,
+        )
+    for table in [t for t in paired if t not in LONG and t != WIDE and t not in BUILT and t != RANKS]:
         d, _ = paired[table]
         changes += _rows(con, f"select 'outside', '(whole row)', {_what(d)}, count(*) from {d} group by all", table)
     # tables with no key written down: whole rows, counted both ways

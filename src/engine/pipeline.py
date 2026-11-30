@@ -55,7 +55,8 @@ def clean_fundamentals() -> None:
     group_name="features",
     deps=[clean_fundamentals],
     description="Margins, returns, debt and growth for each company, per quarter, per version, "
-    "from only the numbers public at that moment.",
+    "from only the numbers public at that moment. Then each company's place in the pool at each month's end, "
+    "for each figure, from only the numbers public by then.",
 )
 def features_ratios() -> None:
     jobs.features_build()
