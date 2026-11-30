@@ -1,5 +1,7 @@
-# alphastream-next as it runs today, drawn with D2 in the style of the AlphaStream diagram
-# (elt-canonical-data tools/alphastream_system_architecture.png): the warehouse opens up to show its layers.
+# alphastream-next as it runs today. The dashboard draws it live: its Map tab's System view reads this file each
+# time, so a change here shows there. No picture file is kept beside it (Kevin's choice, 2026-11-30).
+# Drawn with D2 in the style of the AlphaStream diagram (elt-canonical-data tools/alphastream_system_architecture.png):
+# the warehouse opens up to show its layers.
 # Boxes confirmed by Kevin on 2026-11-11. Only what runs today. A part goes in once it is built.
 #   Source           the SEC: its history loaded once from bulk files, then a daily fetch
 #   This Mac
@@ -8,54 +10,54 @@
 #     Data folder    raw files kept as received, and the copy each job swaps in
 #     How you see it DBeaver and the dashboard, both opening the copy, and the run history (Dagster's UI)
 #   Off-site backup  each night the raw files go to Backblaze B2, encrypted and versioned. Live since 2026-11-11 (#11)
-# Same conventions as the AlphaStream diagram: its cluster colors and its four edge kinds.
-# Group names are bold and each arrow's label takes its line's color, so it reads at README width.
-# Run from the repo root: d2 tools/system_architecture.d2 tools/system_architecture.png
+# Same conventions as the AlphaStream diagram: its group hues and its four edge kinds, on the dashboard's dark card.
+# Group names are bold and each arrow's label takes its line's color.
+# The dashboard's key under the drawing reads the colors of the four line classes below: orchestrate, ingest,
+# transform and serve. The plain gray icons, the cloud and the person, have light copies (icons/*-light.png).
+# To look at it alone, from the repo root: d2 tools/system_architecture.d2 system.svg
 
 vars: {
   d2-config: {
     layout-engine: elk
     pad: 40
+    theme-id: 200
   }
 }
 
 direction: right
+style.fill: "#111a2e"
 
-title: alphastream-next System Architecture {
-  near: bottom-center
-  shape: text
-  style: {font-size: 32; font-color: "#263238"}
-}
 
 classes: {
   icon: {
     shape: image
-    width: 96
-    height: 96
+    width: 72
+    height: 72
     style.font-size: 22
+    style.font-color: "#e2e8f0"
   }
-  orchestrate: {style: {stroke: "#D32F2F"; stroke-dash: 5; font-size: 20; font-color: "#D32F2F"; italic: false}}
-  ingest: {style: {stroke: "#2E7D32"; stroke-width: 2; font-size: 20; font-color: "#2E7D32"; italic: false}}
-  transform: {style: {stroke: "#1565C0"; stroke-width: 2; font-size: 20; font-color: "#1565C0"; italic: false}}
-  serve: {style: {stroke: "#7B1FA2"; stroke-width: 4; font-size: 20; font-color: "#7B1FA2"; italic: false}}
+  orchestrate: {style: {stroke: "#f87171"; stroke-dash: 5; font-size: 20; font-color: "#f87171"; italic: false}}
+  ingest: {style: {stroke: "#4ade80"; stroke-width: 2; font-size: 20; font-color: "#4ade80"; italic: false}}
+  transform: {style: {stroke: "#60a5fa"; stroke-width: 2; font-size: 20; font-color: "#60a5fa"; italic: false}}
+  serve: {style: {stroke: "#c084fc"; stroke-width: 4; font-size: 20; font-color: "#c084fc"; italic: false}}
 }
 
 apis: External APIs {
-  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
-  sec: SEC (EDGAR) {class: icon; icon: icons/internet.png}
+  style: {fill: "#1b2539"; stroke: "#64748b"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#e2e8f0"}
+  sec: SEC (EDGAR) {class: icon; icon: icons/internet-light.png}
 }
 
 mac: This Mac {
-  style: {fill: "#E1F5FE"; stroke: "#0288D1"; stroke-width: 2; font-size: 26; bold: true; font-color: "#01579B"}
+  style: {fill: "#0f2c48"; stroke: "#0288D1"; stroke-width: 2; font-size: 26; bold: true; font-color: "#7dd3fc"}
 
   docker: Docker {
     label.near: bottom-center   # the Save arrow leaves along the top, so the name sits at the bottom
-    style: {fill: white; stroke: "#455A64"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
+    style: {fill: "#111a2e"; stroke: "#94a3b8"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#e2e8f0"}
     dagster: "Scheduler\n(Dagster daemon)" {class: icon; icon: icons/dagster.png}
     engine: engine {class: icon; icon: icons/python.png}
 
     live: Live warehouse  |  DuckDB {
-      style: {fill: "#E8EAF6"; stroke: "#3F51B5"; stroke-width: 2; font-size: 22; bold: true; font-color: "#37474F"}
+      style: {fill: "#242d4a"; stroke: "#7986CB"; stroke-width: 2; font-size: 22; bold: true; font-color: "#e2e8f0"}
       raw: raw {class: icon; icon: icons/database.png}
       clean: clean {class: icon; icon: icons/database.png}
       features: features {class: icon; icon: icons/database.png}
@@ -63,24 +65,24 @@ mac: This Mac {
   }
 
   data: Data folder {
-    style: {fill: "#E8EAF6"; stroke: "#3F51B5"; stroke-width: 2; font-size: 22; bold: true; font-color: "#37474F"}
+    style: {fill: "#242d4a"; stroke: "#7986CB"; stroke-width: 2; font-size: 22; bold: true; font-color: "#e2e8f0"}
     files: Raw files {class: icon; icon: icons/files.png}
     copy: Warehouse copy {class: icon; icon: icons/duckdb.png}
   }
 
   see: How you see it {
-    style: {fill: "#F3E5F5"; stroke: "#7B1FA2"; stroke-width: 2; font-size: 22; bold: true; font-color: "#37474F"}
+    style: {fill: "#2f284a"; stroke: "#BA68C8"; stroke-width: 2; font-size: 22; bold: true; font-color: "#e2e8f0"}
     dbeaver: DBeaver {class: icon; icon: icons/dbeaver.png}
     dashboard: Dashboard {class: icon; icon: icons/dashboard.png}
     page: "Run history\n(Dagster UI)" {class: icon; icon: icons/dagster.png}
   }
 }
 
-kevin: Kevin {class: icon; icon: icons/user.png}
+kevin: Kevin {class: icon; icon: icons/user-light.png}
 
 backup: Off-site backup {
-  style: {fill: white; stroke: "#BDBDBD"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#37474F"}
-  b2: Backblaze B2 {class: icon; icon: icons/internet.png}
+  style: {fill: "#1b2539"; stroke: "#64748b"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#e2e8f0"}
+  b2: Backblaze B2 {class: icon; icon: icons/internet-light.png}
 }
 
 # Orchestrate: Dagster's daemon starts the daily run, one job at a time
@@ -89,7 +91,7 @@ mac.docker.dagster -> mac.docker.engine: Daily 13:00 {class: orchestrate}
 # Ingest: the history came once, then each day adds new filings. Every pull lands as received
 # ELK puts a label at its line's middle, which here falls on the borders of This Mac and Docker.
 # A thin green joint just outside This Mac splits the line, so the label sits clear between the boxes
-joint: "" {shape: rectangle; width: 12; height: 2; style: {fill: "#2E7D32"; stroke-width: 0}}
+joint: "" {shape: rectangle; width: 12; height: 2; style: {fill: "#4ade80"; stroke-width: 0}}
 apis.sec -- joint: History once, then daily {class: ingest}
 joint -> mac.docker.engine: {class: ingest}
 mac.docker.engine -> mac.data.files: Save {class: ingest}
@@ -108,7 +110,7 @@ mac.see.dashboard -> kevin: {class: serve}
 
 # The page shows the daemon's run log. It never opens the warehouse
 # A thin purple joint inside Docker keeps the label off Docker's border
-mac.docker.logjoint: "" {shape: rectangle; width: 12; height: 4; style: {fill: "#7B1FA2"; stroke-width: 0}}
+mac.docker.logjoint: "" {shape: rectangle; width: 12; height: 4; style: {fill: "#c084fc"; stroke-width: 0}}
 mac.docker.dagster -- mac.docker.logjoint: Run log {class: serve}
 mac.docker.logjoint -> mac.see.page: {class: serve}
 mac.see.page -> kevin: {class: serve}
