@@ -3,7 +3,7 @@ import re
 import duckdb
 import pytest
 
-from engine import catalog, checks, clean, config, features, jobs, pool, report, sec, targets
+from engine import catalog, checks, clean, config, features, jobs, pool, price_index, report, sec, targets
 
 RULE = re.compile(r"^(?P<indent> *)-- rule: (?P<rule>.+?)\s*$")  # a rule in plain words, on a line of its own
 
@@ -15,6 +15,7 @@ def con():
     con.execute("create schema raw")
     for table, columns in sec.TABLES.items():
         con.execute(f"create table raw.{table} ({columns})")
+    con.execute(f"create table raw.price_index ({price_index.TABLE})")
     con.execute("create schema clean")
     con.execute(f"create table clean.pool ({pool.TABLE})")
     return con
@@ -116,7 +117,12 @@ def test_the_map_is_saved_into_the_warehouse(con):
     assert lineage["features.ratios"] == ["clean.fundamentals"]
     assert lineage["raw.sec_facts"] == [None]  # on the map, and nothing in the warehouse feeds it
     # a view's sources come from its own SQL
-    assert lineage["report.income_statement_trailing_years"] == ["report.fundamentals_trailing_years"]
+    assert lineage["report.income_statement_trailing_years"] == [
+        "report.fundamentals_trailing_years",
+        "report.price_rise",  # today's dollars beside each money line
+    ]
+    assert lineage["report.price_rise"] == ["raw.price_index"]
+    assert lineage["raw.price_index"] == [None]
     assert lineage["report.fundamentals_trailing_years"] == ["report.fundamentals_latest"]
     assert lineage["report.ratios_latest"] == ["features.ratios"]
     tables, views = _held(con)

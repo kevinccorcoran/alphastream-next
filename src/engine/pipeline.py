@@ -63,6 +63,17 @@ def features_ratios() -> None:
 
 
 @dg.asset(
+    key=["raw", "price_index"],
+    group_name="raw",
+    retry_policy=dg.RetryPolicy(max_retries=2, delay=600),
+    description="The US consumer price index each month: what the same basket of everyday goods costs. "
+    "It turns the statements' old dollars into today's dollars, for looking only.",
+)
+def raw_price_index() -> None:
+    jobs.price_index_fetch()
+
+
+@dg.asset(
     key=["backup", "raw"],
     group_name="backup",
     deps=[raw_sec],
@@ -152,7 +163,7 @@ def catch_up(context: dg.SensorEvaluationContext):
 
 
 defs = dg.Definitions(
-    assets=[raw_sec, clean_fundamentals, features_ratios, backup_raw],
+    assets=[raw_sec, raw_price_index, clean_fundamentals, features_ratios, backup_raw],
     jobs=[daily],
     schedules=[daily_schedule],
     sensors=[catch_up],

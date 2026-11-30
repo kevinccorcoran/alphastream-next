@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import duckdb
 
-from engine import backup, catalog, clean, config, features, history, pool, report, sec, seed
+from engine import backup, catalog, clean, config, features, history, pool, price_index, report, sec, seed
 
 
 def run(job, compact: bool = False) -> None:
@@ -127,6 +127,18 @@ def features_build() -> None:
     run(job)
 
 
+def price_index_fetch() -> None:
+    """Fetch the US consumer price index and add each month that is new or changed. Then the report views, so the
+    statements show today's dollars at the newest prices at once. FRED is not the SEC, so every environment may."""
+    path = price_index.pull()
+
+    def job(con):
+        price_index.load(con, path)
+        report.build(con)
+
+    run(job)
+
+
 def compact() -> None:
     """Give the space freed inside the warehouse back to the disk. The history jobs do this on their own."""
     run(lambda con: None, compact=True)
@@ -158,6 +170,7 @@ JOBS = {
     "sec-fetch-daily": sec_fetch_daily,
     "clean-build": clean_build,
     "features-build": features_build,
+    "price-index-fetch": price_index_fetch,
     "backup": backup_raw,
     "backup-init": backup_init,
     "seed": seed_env,

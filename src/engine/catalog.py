@@ -30,7 +30,7 @@ import duckdb
 from engine import checks, clean, targets
 
 LAYERS = {  # what each layer holds, said on the map
-    "raw": "the SEC's data, exactly as received",
+    "raw": "the SEC's data and the price index, exactly as received",
     "clean": "each company's quarters, every version as it went public",
     "features": "ratios as they could be known at each moment, and each company's place in the pool",
     "report": "views for looking only, with each quarter's newest numbers. The model never reads them",
@@ -45,6 +45,8 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "raw.sec_tickers": "A dated copy of the SEC's ticker list for each day fetched: "
     "which company held which ticker, on which exchange.",
     "raw.sec_daily": "Each day the daily job has fetched, and how many companies filed a report that day.",
+    "raw.price_index": "The US consumer price index each month, from FRED: what the same basket of everyday goods "
+    "costs, with 1982 to 1984 at 100. A month is added again only when its value changes.",
     "clean.concepts": "The numbers the warehouse keeps, such as revenue, and the SEC names each one is read from, "
     "in priority order.",
     "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
@@ -67,9 +69,14 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "For looking only: the model uses the ratios as known on its decision date.",
     "report.fundamentals_trailing_years": "One row per company and year counted back from its newest quarter: "
     "four quarters added up, and the balance at the year's end. Not the fiscal year.",
-    "report.income_statement_trailing_years": "The income statement's numbers per year counted back.",
-    "report.balance_sheet_trailing_years": "The balance sheet's numbers per year counted back.",
-    "report.cash_flow_trailing_years": "The cash flow statement's numbers per year counted back.",
+    "report.income_statement_trailing_years": "The income statement's numbers per year counted back, "
+    "each in today's dollars beside it.",
+    "report.balance_sheet_trailing_years": "The balance sheet's numbers per year counted back, "
+    "each in today's dollars beside it.",
+    "report.cash_flow_trailing_years": "The cash flow statement's numbers per year counted back, "
+    "each in today's dollars beside it.",
+    "report.price_rise": "How much prices have risen from each month to the newest one, for a month and for "
+    "its twelve months on average. It turns old dollars into today's.",
 }
 
 # What each table is built from. An empty list says nothing in the warehouse feeds it: the raw tables hold the
@@ -81,6 +88,7 @@ BUILT_FROM = {
     "raw.sec_tags": [],
     "raw.sec_tickers": [],
     "raw.sec_daily": [],
+    "raw.price_index": [],
     "clean.concepts": [],
     # decided from the SEC's company records, their filings and the day's ticker list, also saved in raw.sec_tickers
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
@@ -106,6 +114,7 @@ KEYS = {
     "raw.sec_tags": ["taxonomy", "tag"],
     "raw.sec_tickers": ["fetched_at", "ticker"],  # one copy of the ticker list a day
     "raw.sec_daily": ["day"],
+    "raw.price_index": ["month", "fetched_at"],  # a month again only when its value changed
     "clean.pool": ["cik"],
     "clean.concepts": ["concept", "priority"],
     "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],

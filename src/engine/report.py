@@ -1,7 +1,9 @@
 """The report layer: views for looking at companies. The model never reads them.
 
 Each quarter's newest version and its ratios, and each company's years counted back from its newest quarter, also
-split by statement. A view is a saved query, so it always shows what the tables under it hold now, corrections made later
+split by statement. Each statement shows every money line twice: as filed, and in today's dollars beside it, raised by
+how much prices have risen since (the US consumer price index, price_index.py). Today's dollars are for looking only:
+on a past decision date nobody knew today's prices. A view is a saved query, so it always shows what the tables under it hold now, corrections made later
 included. That is why the model reads the clean and features tables instead, where each number is the version that
 was public on its decision date.
 
@@ -70,6 +72,8 @@ STATEMENTS = {
 # stay out: they do not add up across quarters, and the quarter that ends a fiscal year has none of its own
 FLOWS = [c for c, (kind, _, _) in CONCEPTS.items() if kind == "flow"] + ["free_cash_flow"]
 STOCKS = [c for c, (kind, _, _) in CONCEPTS.items() if kind == "stock"]
+# The lines in dollars, which today's dollars apply to. A count of shares stays as it is
+MONEY = [c for c, (_, unit, _) in CONCEPTS.items() if unit == "USD"] + ["free_cash_flow"]
 FULL_YEAR = "count(*) = 4 and date_diff('day', min(quarter_end), max(quarter_end)) between 250 and 290"
 # Views no longer built, dropped wherever a warehouse still has them: where the views for looking sat before they
 # moved here on 2026-11-23, and each quarter's statement views, retired on 2026-11-24 because fundamentals_latest
@@ -99,7 +103,10 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("create schema if not exists report")
     if "clean.fundamentals" in held:
         _latest(con)
-        _trailing_years(con)
+        prices = "raw.price_index" in held
+        if prices:
+            _price_rise(con)
+        _trailing_years(con, prices)
     if "features.ratios" in held:
         _ratios(con)
 
@@ -120,9 +127,28 @@ def _latest(con: duckdb.DuckDBPyConnection) -> None:
         from newest""")
 
 
-def _trailing_years(con: duckdb.DuckDBPyConnection) -> None:
+def _price_rise(con: duckdb.DuckDBPyConnection) -> None:
+    """How much prices have risen from each month to the newest one the price index has."""
+    con.execute("""
+        create or replace view report.price_rise as
+        with months as (
+            -- rule: Takes each month's newest value
+            select month, arg_max(value, fetched_at) as value from raw.price_index group by month
+        ),
+        newest as (select max(month) as month, arg_max(value, month) as value from months)
+        select m.month, m.value, n.month as todays_dollars_month,
+               -- rule: Divides the newest month's prices by that month's
+               n.value / m.value as since_month,
+               -- rule: Divides the newest month's prices by the average of that month's twelve months
+               n.value / avg(m.value) over (order by m.month range between interval 11 month preceding and current row)
+                   as since_year
+        from months m, newest n""")
+
+
+def _trailing_years(con: duckdb.DuckDBPyConnection, prices: bool = False) -> None:
     """One row per company and year back from its newest quarter, then one view per statement on top. A year here is
-    any twelve months counted back, so it can end in another month than the company's fiscal year."""
+    any twelve months counted back, so it can end in another month than the company's fiscal year.
+    prices: whether the warehouse holds the price index, so each statement can show today's dollars too."""
     flows = ",\n               ".join(
         f"case when {FULL_YEAR} and count({c}) = 4 then sum({c}) end as {c}" for c in FLOWS
     )
@@ -145,13 +171,33 @@ def _trailing_years(con: duckdb.DuckDBPyConnection) -> None:
         from q
         -- rule: Makes one row per company and year, counted back from its newest quarter
         group by cik, years_ago""")
-    keys = "cik, name, ticker, type, industry, years_ago, year_end, fiscal_year, fiscal_quarter, complete"
+    keys = ", ".join(
+        f"y.{k}"
+        for k in ("cik", "name", "ticker", "type", "industry", "years_ago", "year_end", "fiscal_year", "fiscal_quarter")
+    )
+    keys += ", y.complete"
     for statement, numbers in STATEMENTS.items():
         kept = [n for n in numbers if n in FLOWS or n in STOCKS]
+        if not prices:
+            con.execute(f"""
+                create or replace view report.{statement}_trailing_years as
+                -- rule: Keeps the {statement.replace("_", " ")} numbers
+                select {keys}, {", ".join(f"y.{n}" for n in kept)} from report.fundamentals_trailing_years y""")
+            continue
+        lines = ",\n                       ".join(
+            f"y.{n}, y.{n} * p.{'since_year' if n in FLOWS else 'since_month'} as {n}_today" if n in MONEY else f"y.{n}"
+            for n in kept
+        )
         con.execute(f"""
             create or replace view report.{statement}_trailing_years as
             -- rule: Keeps the {statement.replace("_", " ")} numbers
-            select {keys}, {", ".join(kept)} from report.fundamentals_trailing_years""")
+            select {keys},
+                   -- rule: Adds today's dollars: flows at the year's average prices, balances at its last month's
+                       {lines},
+                   p.todays_dollars_month
+            from report.fundamentals_trailing_years y
+            -- rule: Takes the prices of the year's last month, or the last month published before it
+            asof left join report.price_rise p on date_trunc('month', y.year_end) >= p.month""")
 
 
 def _ratios(con: duckdb.DuckDBPyConnection) -> None:
