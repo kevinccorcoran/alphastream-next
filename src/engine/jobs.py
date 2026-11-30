@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import duckdb
 
-from engine import backup, catalog, clean, config, features, pool, report, sec, seed
+from engine import backup, catalog, clean, config, features, history, pool, report, sec, seed
 
 
 def run(job, compact: bool = False) -> None:
@@ -27,6 +27,10 @@ def run(job, compact: bool = False) -> None:
             catalog.save(con, ran)
         except Exception as e:  # the map is for looking: the job's own work is done and must reach the copy
             print(f"map: not saved. {type(e).__name__}: {e}", flush=True)
+        try:  # a dated version of the map when the pictures it draws changed, so the dashboard can show it as it was
+            history.keep(con)
+        except Exception as e:  # for looking too, so it never fails the job
+            print(f"map: no version kept. {type(e).__name__}: {e}", flush=True)
         con.execute("checkpoint")
     if compact:
         config.compact()
