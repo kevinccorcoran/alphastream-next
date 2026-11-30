@@ -60,6 +60,10 @@ Ask Kevin before building on any of them. Do not guess.
   Its Merge and deploy button then puts a tried fix in production, after Kevin confirms: `tools/merge_deploy.sh` merges it,
   deploys main and rebuilds production's numbers. It refuses code its trial did not try, a trial with anything outside,
   a busy production and the quiet hours.
+- The Issues tab's Refresh tickets button asks Claude, through the same folder, to bring the tickets up to date
+  (`src/engine/refresh.py`). It reads what happened since the last refresh: the conversations with Claude, the commits
+  and pull requests of both repos, and the tickets. It changes tickets by `tools/refresh_tickets.md`, with a comment on
+  each, and the tab lists what changed.
 - The raw pulls and the map's versions go off site each night after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
 - The Python packages are `engine` and `app`. Neither carries the repo name, so a rename touches nothing in the code.
