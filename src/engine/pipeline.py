@@ -50,28 +50,16 @@ def clean_fundamentals() -> None:
     jobs.clean_build()
 
 
-@dg.multi_asset(
-    specs=[
-        dg.AssetSpec(
-            ["features", "ratios"],
-            group_name="features",
-            deps=[clean_fundamentals],
-            description="Margins, returns, debt and growth for each company, per quarter, per version, "
-            "from only the numbers public at that moment.",
-        ),
-        dg.AssetSpec(
-            ["features", "ranks"],
-            group_name="features",
-            deps=[["features", "ratios"]],
-            description="Each company's place in the pool at each month's end, for each figure, "
-            "from only the numbers public by then. Built in the same job, right after the ratios.",
-        ),
-    ]
+@dg.asset(
+    key=["features", "ratios"],
+    group_name="features",
+    deps=[clean_fundamentals],
+    description="Margins, returns, debt and growth for each company, per quarter, per version, "
+    "from only the numbers public at that moment. Then each company's place in the pool at each month's end, "
+    "for each figure, from only the numbers public by then.",
 )
-def features_layer():
+def features_ratios() -> None:
     jobs.features_build()
-    yield dg.MaterializeResult(asset_key=["features", "ratios"])
-    yield dg.MaterializeResult(asset_key=["features", "ranks"])
 
 
 @dg.asset(
@@ -164,7 +152,7 @@ def catch_up(context: dg.SensorEvaluationContext):
 
 
 defs = dg.Definitions(
-    assets=[raw_sec, clean_fundamentals, features_layer, backup_raw],
+    assets=[raw_sec, clean_fundamentals, features_ratios, backup_raw],
     jobs=[daily],
     schedules=[daily_schedule],
     sensors=[catch_up],

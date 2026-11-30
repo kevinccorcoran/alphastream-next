@@ -148,19 +148,13 @@ def test_outside_production_nothing_runs_on_its_own_and_the_daily_job_only_rebui
         assert dev.daily_schedule.default_status.value == "STOPPED"
         assert dev.catch_up.default_status.value == "STOPPED"
         keys = dev.daily.selection.resolve(dev.defs.resolve_asset_graph())
-        assert {k.to_user_string() for k in keys} == {"clean/fundamentals", "features/ratios", "features/ranks"}
+        assert {k.to_user_string() for k in keys} == {"clean/fundamentals", "features/ratios"}
     finally:
         monkeypatch.delenv("ENGINE_ENV")
         prod = importlib.reload(pipeline)
     assert prod.daily_schedule.default_status.value == "RUNNING"
     keys = prod.daily.selection.resolve(prod.defs.resolve_asset_graph())
-    assert {k.to_user_string() for k in keys} == {
-        "raw/sec",
-        "clean/fundamentals",
-        "features/ratios",
-        "features/ranks",
-        "backup/raw",
-    }
+    assert {k.to_user_string() for k in keys} == {"raw/sec", "clean/fundamentals", "features/ratios", "backup/raw"}
 
 
 def test_staging_and_production_hold_the_pool_and_dev_its_own_list(monkeypatch):
