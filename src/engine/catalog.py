@@ -60,8 +60,9 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "clean.fundamentals": "One row per company, quarter and version, with every number as known "
     "when that version became public, and each figure in dollars again in August 2012 dollars beside it, "
     "the same size in every year.",
-    "features.ratios": "Margins, returns and growth per company, quarter and version, "
-    "as they could be known at that moment. Size and growth also in August 2012 dollars.",
+    "features.ratios_as_known": "Margins, returns and growth per company, quarter and version, "
+    "as they could be known at that moment. Size and growth also in August 2012 dollars. "
+    "Try fix and later tests read it. For looking at the newest numbers, use report.ratios_latest.",
     "features.ranks": "Each company's place in the pool at each month's end, from 0 to 1 for each figure, "
     "against that day's pool and inside its size group, from the numbers public by then.",
     "report.fundamentals_latest": "Each quarter's newest version, with how many years back it is. "
@@ -104,8 +105,8 @@ BUILT_FROM = {
         "raw.sec_filings",
         "raw.sec_facts",
     ],
-    "features.ratios": ["clean.fundamentals"],
-    "features.ranks": ["features.ratios", "clean.pool"],
+    "features.ratios_as_known": ["clean.fundamentals"],
+    "features.ranks": ["features.ratios_as_known", "clean.pool"],
 }
 
 # The columns that name one row of each table. Only clean.fundamentals and the features tables enforce theirs, with an
@@ -123,7 +124,7 @@ KEYS = {
     "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "version"],
-    "features.ratios": ["cik", "quarter_end", "version"],
+    "features.ratios_as_known": ["cik", "quarter_end", "version"],
     "features.ranks": ["cik", "decision_date"],
 }
 
@@ -141,9 +142,19 @@ LINKS = [
     ("clean.bad_figures", ["concept"], "clean.concepts", ["concept"]),
     ("clean.quarter_values", ["concept"], "clean.concepts", ["concept"]),
     ("clean.fundamentals", ["cik"], "clean.pool", ["cik"]),
-    ("features.ratios", ["cik", "quarter_end", "version"], "clean.fundamentals", ["cik", "quarter_end", "version"]),
+    (
+        "features.ratios_as_known",
+        ["cik", "quarter_end", "version"],
+        "clean.fundamentals",
+        ["cik", "quarter_end", "version"],
+    ),
     ("features.ranks", ["cik"], "clean.pool", ["cik"]),
-    ("features.ranks", ["cik", "quarter_end", "version"], "features.ratios", ["cik", "quarter_end", "version"]),
+    (
+        "features.ranks",
+        ["cik", "quarter_end", "version"],
+        "features.ratios_as_known",
+        ["cik", "quarter_end", "version"],
+    ),
 ]
 
 TABLES = {  # the map's own tables, in the main schema

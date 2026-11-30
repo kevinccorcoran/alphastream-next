@@ -114,7 +114,7 @@ def test_the_map_is_saved_into_the_warehouse(con):
     assert links == [tuple(link) for link in catalog.LINKS]
     assert dict(con.execute("select * from main.layers").fetchall()) == catalog.LAYERS
     lineage = dict(con.execute("select name, list(source order by source) from main.lineage group by name").fetchall())
-    assert lineage["features.ratios"] == ["clean.fundamentals"]
+    assert lineage["features.ratios_as_known"] == ["clean.fundamentals"]
     assert lineage["raw.sec_facts"] == [None]  # on the map, and nothing in the warehouse feeds it
     # a view's sources come from its own SQL
     assert lineage["report.income_statement_trailing_years"] == ["report.fundamentals_trailing_years"]
@@ -144,7 +144,7 @@ def test_a_table_not_built_yet_is_left_off_the_map(con):
     clean.build(con)
     catalog.save(con)
     names = {n for (n,) in con.execute("select name from main.lineage union all select name from main.keys").fetchall()}
-    assert "clean.pool" not in names and "features.ratios" not in names
+    assert "clean.pool" not in names and "features.ratios_as_known" not in names
     assert "clean.fundamentals" in names
     assert not con.execute("select * from main.links where 'clean.pool' in (name, refers_to)").fetchall()
 
@@ -191,11 +191,13 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
         "revenue_below_zero",
         "clean.quarter_values",
     ]
-    assert steps["features.ratios"] == ["twelve_months", "features.ratios"]
+    assert steps["features.ratios_as_known"] == ["twelve_months", "features.ratios_as_known"]
     assert steps["clean.concepts"] == ["clean.concepts", "clean.concepts"]  # made, then its names put in
     # a view's own statement too: the SQL the warehouse keeps for it has lost the comments that hold its rules
     assert steps["report.fundamentals_latest"] == ["report.fundamentals_latest"]
-    sql = con.execute("select sql from main.steps where name = 'features.ratios' order by step desc limit 1").fetchone()
+    sql = con.execute(
+        "select sql from main.steps where name = 'features.ratios_as_known' order by step desc limit 1"
+    ).fetchone()
     assert "as gross_margin" in sql[0]  # the statement itself, as it ran
 
 

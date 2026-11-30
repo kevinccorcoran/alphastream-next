@@ -46,7 +46,7 @@ def con():
 def _row(con, cik, quarter_end, version=1):
     return con.execute(
         "select ttm_net_income, round(return_on_equity, 4), round(revenue_growth, 4) "
-        "from features.ratios where cik = ? and quarter_end = ? and version = ?",
+        "from features.ratios_as_known where cik = ? and quarter_end = ? and version = ?",
         [cik, quarter_end, version],
     ).fetchone()
 
@@ -63,7 +63,7 @@ def test_a_row_never_sees_a_restatement_made_public_after_it(con):
 
 def _growth(con, cik, quarter_end, version=1):
     return con.execute(
-        "select round(revenue_growth, 4), round(ttm_revenue_growth, 4) from features.ratios "
+        "select round(revenue_growth, 4), round(ttm_revenue_growth, 4) from features.ratios_as_known "
         "where cik = ? and quarter_end = ? and version = ?",
         [cik, quarter_end, version],
     ).fetchone()
@@ -121,7 +121,7 @@ def test_twelve_month_growth_stays_empty_when_the_year_before_misses_a_quarter(c
 def _real(con, cik, quarter_end):
     return con.execute(
         "select ttm_revenue_real, round(revenue_growth_real, 4), round(ttm_revenue_growth_real, 4) "
-        "from features.ratios where cik = ? and quarter_end = ?",
+        "from features.ratios_as_known where cik = ? and quarter_end = ?",
         [cik, quarter_end],
     ).fetchone()
 
@@ -182,7 +182,7 @@ def test_each_row_shows_the_company_type_and_industry(con):
         "industry = case cik when 3 then 'Real Estate Investment Trusts' else 'Semiconductors & Related Devices' end"
     )
     features.build(con)
-    assert con.execute("select distinct cik, type, industry from features.ratios order by cik").fetchall() == [
+    assert con.execute("select distinct cik, type, industry from features.ratios_as_known order by cik").fetchall() == [
         (1, "ordinary", "Semiconductors & Related Devices"),
         (2, "ordinary", "Semiconductors & Related Devices"),
         (3, "reit", "Real Estate Investment Trusts"),
@@ -374,3 +374,13 @@ def test_the_latest_ratios_use_every_quarter_s_newest_numbers(con):
     assert _row(con, 1, date(2025, 3, 31))[0] == 50  # the model's row: Q4 as known then, 20 + 10 + 10 + 10
     latest = "select ttm_net_income from report.ratios_latest where cik = 1 and quarter_end = '2025-03-31'"
     assert con.execute(latest).fetchone() == (70,)  # for looking: Q4's newest, 20 + 30 + 10 + 10
+
+
+def test_the_table_s_old_name_is_dropped_wherever_a_warehouse_still_has_it(con):
+    con.execute("create table features.ratios as select 1 as x")  # its name until 2026-11-30
+    features.build(con)
+    held = {
+        name
+        for (name,) in con.execute("select table_name from duckdb_tables() where schema_name = 'features'").fetchall()
+    }
+    assert held == {"ratios_as_known", "ranks"}

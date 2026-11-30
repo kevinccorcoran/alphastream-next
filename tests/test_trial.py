@@ -40,7 +40,7 @@ BEFORE = """
         (3, 'Other Co', '2020-03-31', 1, '2020-05-03 12:00', 9e6, 1e6, 0.1),
         (4, 'Tie Co', '2020-06-30', 1, '2020-08-04 12:00', 4e6, null, null)
     ) t(cik, name, quarter_end, version, public_at, revenue, net_income, operating_cash_flow);
-    create table features.ratios as select cik, quarter_end::date as quarter_end, version,
+    create table features.ratios_as_known as select cik, quarter_end::date as quarter_end, version,
         public_at::timestamptz as public_at, ttm_net_income::double as ttm_net_income, net_margin::double as net_margin
         from (values
         (1, '2020-06-30', 1, '2020-08-01 12:00', 10e6, 0.1),
@@ -62,13 +62,13 @@ AFTER = """;
     delete from clean.fundamentals where net_income = 7e9;
     update clean.fundamentals set version = 1 where cik = 2;
     update clean.fundamentals set revenue = 9.5e6, operating_cash_flow = 0.1 + 1e-12 where cik = 3;
-    update features.ratios set ttm_net_income = 20e6 where cik = 1 and quarter_end = '2020-06-30';
-    update features.ratios set ttm_net_income = 11e6 where cik = 1 and quarter_end = '2023-06-30';
-    update features.ratios set net_margin = 0.21 where cik = 3;
+    update features.ratios_as_known set ttm_net_income = 20e6 where cik = 1 and quarter_end = '2020-06-30';
+    update features.ratios_as_known set ttm_net_income = 11e6 where cik = 1 and quarter_end = '2023-06-30';
+    update features.ratios_as_known set net_margin = 0.21 where cik = 3;
     -- this rebuild took Tie Co's other figure: no fix did that
     update clean.quarter_values set val = 4.1e6 where cik = 4;
     update clean.fundamentals set revenue = 4.1e6, gross_profit = 3.1e6 where cik = 4;
-    update features.ratios set net_margin = 0.31 where cik = 4;
+    update features.ratios_as_known set net_margin = 0.31 where cik = 4;
     create table clean.bad_figures as select * from (values (1, 'net_income', 'wrong sign', 'turned back'),
         (2, 'net_income', 'wrong scale', 'left out')) t(cik, concept, kind, fix)"""
 
@@ -101,13 +101,19 @@ def test_each_difference_lands_in_the_ticket_in_what_is_built_from_it_or_outside
         # the version that held only the wrong copy goes; the next one's number moves up and is not a change
         ("clean.fundamentals", "(whole version)", "removed", "ticket", 1),
         ("clean.fundamentals", "revenue", "changed", "outside", 1),  # cash flow off by rounding is no change
-        ("features.ratios", "ttm_net_income", "changed", "built", 1),  # a quarter after the one turned back
-        ("features.ratios", "ttm_net_income", "changed", "outside", 1),  # three years on: out of a ratio's reach
-        ("features.ratios", "net_margin", "changed", "outside", 1),  # a company the ticket never touched
+        ("features.ratios_as_known", "ttm_net_income", "changed", "built", 1),  # a quarter after the one turned back
+        (
+            "features.ratios_as_known",
+            "ttm_net_income",
+            "changed",
+            "outside",
+            1,
+        ),  # three years on: out of a ratio's reach
+        ("features.ratios_as_known", "net_margin", "changed", "outside", 1),  # a company the ticket never touched
         ("clean.quarter_values", "revenue", "changed", "tie", 1),  # Tie Co: the other of two figures, no fix
         ("clean.fundamentals", "revenue", "changed", "tie", 1),
         ("clean.fundamentals", "gross_profit", "changed", "tie", 1),  # worked out from the tied revenue
-        ("features.ratios", "net_margin", "changed", "tie", 1),
+        ("features.ratios_as_known", "net_margin", "changed", "tie", 1),
     }
     assert report["totals"] == {"ticket": 6, "built": 1, "tie": 4, "outside": 5}
     assert report["tables_new"] == [{"table": "clean.bad_figures", "rows": 2}]
@@ -132,7 +138,7 @@ def test_a_fix_whose_tickets_name_every_column_it_moves_has_nothing_outside(tmp_
     report = trial.compare(before, after, ["net_income", "revenue"])
     outside = {(c["table"], c["column"]) for c in report["changes"] if c["group"] == "outside"}
     # revenue is the ticket's now; what is left outside is the ratios the ticket's numbers cannot reach
-    assert outside == {("features.ratios", "ttm_net_income")}
+    assert outside == {("features.ratios_as_known", "ttm_net_income")}
     assert report["totals"]["outside"] == 1
 
 
@@ -216,7 +222,7 @@ def test_ready_on_the_command_line_says_why_not(tmp_path, capsys):
 def test_a_rank_moves_with_the_ratios_public_by_its_date_and_otherwise_is_outside(tmp_path):
     tables = """
         create schema features;
-        create table features.ratios as select * from (values
+        create table features.ratios_as_known as select * from (values
             (1, date '2021-03-31', timestamptz '2021-05-02 12:00', 0.1),
             (2, date '2021-03-31', timestamptz '2021-05-03 12:00', 0.2)) t(cik, quarter_end, public_at, net_margin);
         create table features.ranks as select * from (values
@@ -227,7 +233,7 @@ def test_a_rank_moves_with_the_ratios_public_by_its_date_and_otherwise_is_outsid
         tmp_path / "after.duckdb",
         tables
         + """
-        update features.ratios set net_margin = 0.3 where cik = 1;
+        update features.ratios_as_known set net_margin = 0.3 where cik = 1;
         update features.ranks set net_margin_rank = 1 - net_margin_rank;  -- both dates move""",
     )
     changes = grouped(trial.compare(before, after, ["net_income"]))
