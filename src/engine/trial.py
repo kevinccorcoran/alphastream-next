@@ -9,6 +9,8 @@ the fix, or from a tie. Each difference lands in one of four groups:
   tie      a quarter a rebuild may take either way, fix or no fix: one filing gives two single quarter figures for
            it, with different starts and values, and the build takes either. 336 in production on 2026-11-24
   outside  everything else. A fix that changes anything outside does more than its tickets say
+A figure's twin in 2012 dollars, such as revenue_real, lands with its figure when both moved. One that moved alone is
+outside: the prices it reads changed, which no ticket names.
 Tables or columns only one side has are listed apart: a fix may add one, such as the list of bad figures it found.
 And 20 changed figures, picked at random, each with a link to its filing, to check by eye against the statement as
 printed. The fix reads the filing's tagged numbers, never the page as printed, so that is a fair test.
@@ -49,6 +51,9 @@ DERIVED = {
     "gross_profit": ["revenue", "cost_of_revenue"],
     "operating_expenses": ["revenue", "cost_of_revenue", "gross_profit", "operating_income"],
 }
+# each money figure's twin in 2012 dollars beside it in clean.fundamentals (clean.py): it moves with its figure, and
+# on its own only when the prices it reads change
+TWIN = "_real"
 LAYERS = ("clean", "features", "predictions", "backtest")  # what a build makes. Raw stays as received
 REACH_DAYS = 2 * 366 + 45  # a ratio reads up to seven quarters back
 SAME = 1e-9  # two numbers this close, for their size, are one: a sum may round differently from one run to the next
@@ -60,6 +65,12 @@ TIE_DAYS = (80, 100)  # a single quarter's length in days, for a copy whose figu
 def filing_url(cik: int, accn: str) -> str:
     """The filing's page on the SEC's site, which links its documents."""
     return f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accn.replace('-', '')}/{accn}-index.htm"
+
+
+def _figure(column: str, columns: list[str]) -> str:
+    """The figure a twin in 2012 dollars belongs to, or the column itself when it is no twin."""
+    figure = column.removesuffix(TWIN)
+    return figure if figure != column and figure in columns else column
 
 
 def _q(name: str) -> str:
@@ -189,14 +200,17 @@ def compare(
         d, rest = paired[WIDE]
         same_quarter = f"exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)"
         for column in rest:
-            from_ticket = set(DERIVED.get(column, [])) & set(columns)
+            figure = _figure(column, rest)
+            from_ticket = set(DERIVED.get(figure, [])) & set(columns)
             group = (
                 "'ticket'"
-                if column in columns
+                if figure in columns
                 else f"case {f'when {same_quarter} then ' + repr('built') if from_ticket else ''} "
-                f"when {tied(d, ', '.join(map(repr, [column, *DERIVED.get(column, [])])), 'quarter_end')} "
+                f"when {tied(d, ', '.join(map(repr, [figure, *DERIVED.get(figure, [])])), 'quarter_end')} "
                 "then 'tie' else 'outside' end"
             )
+            if figure != column and column not in columns:
+                group = f"case when {_differs(figure, common[WIDE][figure])} then {group} else 'outside' end"
             changes += _rows(
                 con,
                 f"""select {group}, '{column}', 'changed', count(*) from {d}
