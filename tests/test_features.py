@@ -3,7 +3,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from engine import clean, features, pool, report
+from engine import clean, features, pool, report, targets
 
 COLUMNS = ["cik", "quarter_end", "version", "public_at", "revenue", "net_income", "equity", "total_assets"]
 # Five quarters, then Q4 2024's net income is restated after Q1 2025 went public
@@ -304,3 +304,11 @@ def test_a_quarter_dated_after_the_day_it_went_public_is_never_the_newest_one(co
     assert _rank(con, 7, date(2024, 6, 30))[0] == "2024-03-31"
     assert _rank(con, 7, date(2025, 5, 31))[:3] == ("2025-03-31", 1, 400)  # its real quarters still count
     assert con.execute("select count(*) from features.ranks where quarter_end > decision_date").fetchone()[0] == 0
+
+
+def test_the_ranks_start_at_the_first_month_set_in_targets(con, monkeypatch):
+    monkeypatch.setattr(targets, "RANKS_FROM", "2024-09-30")
+    features.build(con)
+    first = con.execute("select min(decision_date) from features.ranks").fetchone()[0]
+    assert first == date(2024, 9, 30)  # the numbers start in April 2024, the ranks only from the month set
+    assert _rank(con, 1, date(2024, 9, 30)) is not None

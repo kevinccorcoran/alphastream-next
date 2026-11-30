@@ -339,6 +339,15 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             f"where not exists (select 1 from ({clean.report_dates()}) s where s.cik = f.cik "
             f"and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",
         },
+        {
+            "name": "features.ranks",
+            "condition": f"where decision date is {targets.RANKS_FROM} or later",
+            "variable": "RANKS_FROM",
+            "value": f'"{targets.RANKS_FROM}"',
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            "breaks": f"select count(*) from features.ranks where decision_date < date '{targets.RANKS_FROM}'",
+        },
     ]
     return found
 

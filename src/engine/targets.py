@@ -38,6 +38,10 @@ POOL_TYPES = ("ordinary",)
 POOL_EXCHANGES = ("Nasdaq", "NYSE")
 # The reports the numbers are read from. Their amendments count too. Applies at the next build of the clean layer
 REPORT_FORMS = ("10-K", "10-Q")
+# The first month end the ranks take. Before it most of the pool had no numbers yet: the SEC's own tables began with
+# the biggest companies in 2009 and reached the rest in 2011, so an earlier rank compares big companies only.
+# Move it back once older numbers fill the pool. Applies at the next build of the features layer
+RANKS_FROM = "2012-09-30"
 
 
 def tickers() -> list | str | None:

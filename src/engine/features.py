@@ -12,8 +12,8 @@ latest row public on or before it.
     The twelve month one stays empty when the year before had no revenue or a negative one: no rate means anything then
 Ratios that need a share price wait for a price source.
 
-features.ranks places each company in the pool on each decision date: each month's end, from the first month with
-numbers to today. Old dollars and today's are not the same size, and companies outgrew prices, so a figure is
+features.ranks places each company in the pool on each decision date: each month's end, from RANKS_FROM in
+targets.py to today. Before September 2012 most of the pool had no numbers yet, so a rank compared big companies only. Old dollars and today's are not the same size, and companies outgrew prices, so a figure is
 compared only with the pool on the same day.
   - the pool on a date is the companies listed that day. Dead ones count for the years they traded
   - each company's figures are its newest quarter public by the end of that day in New York, in its latest version
@@ -25,6 +25,8 @@ compared only with the pool on the same day.
   - five size groups by twelve month revenue, 1 the smallest, and each figure's rank again inside its group"""
 
 import duckdb
+
+from engine import targets
 
 TWELVE_MONTHS = ["revenue", "gross_profit", "operating_income", "net_income", "free_cash_flow", "interest_expense"]
 FOUR_QUARTERS = "date_diff('day', p3.quarter_end, v.quarter_end) between 250 and 290"  # the last four span a year
@@ -117,11 +119,12 @@ def rank(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(f"""
         create or replace temp table decision_dates as
         with first as (select min(timezone('{ZONE}', public_at))::date as day from features.ratios)
-        -- rule: Takes each month's end, from the first month with numbers to today
+        -- rule: Takes each month's end, from the first month ranked to today
         select last_day(m)::date as decision_date,
                timezone('{ZONE}', (last_day(m)::date + 1)::timestamp) as known_by
-        from first, unnest(generate_series(date_trunc('month', first.day), current_date, interval 1 month)) as t(m)
-        where last_day(m) <= current_date""")
+        from first, unnest(generate_series(date_trunc('month', greatest(first.day, date '{targets.RANKS_FROM}')),
+                                           current_date, interval 1 month)) as t(m)
+        where first.day is not null and last_day(m) <= current_date""")
     con.execute(f"""
         create or replace temp table known as
         -- rule: As each filing goes public, picks the company's newest quarter in its latest version
