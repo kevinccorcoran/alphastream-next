@@ -143,9 +143,11 @@ def user_agent() -> str:
     return agent
 
 
-def download(url: str, dest: Path, notes: Path = None) -> dict:
+def download(url: str, dest: Path, notes: Path = None, opener=None) -> dict:
     """Save one file exactly as received, with a note of where and when it came from. Never overwrites.
-    The note goes beside the file, or onto a day's list of notes. Busy or failing servers get three retries."""
+    The note goes beside the file, or onto a day's list of notes. Busy or failing servers get three retries.
+    opener: how to make the request, for a source other than the SEC. The SEC's own spaces its requests and names
+    the program as the SEC asks."""
     if dest.exists():
         raise FileExistsError(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -153,7 +155,10 @@ def download(url: str, dest: Path, notes: Path = None) -> dict:
     for attempt in range(4):
         digest, received = hashlib.sha256(), 0
         try:
-            with _open(url) as response, gzip.open(part, "wb") if dest.suffix == ".gz" else open(part, "wb") as out:
+            with (
+                (opener or _open)(url) as response,
+                gzip.open(part, "wb") if dest.suffix == ".gz" else open(part, "wb") as out,
+            ):
                 while chunk := response.read(1 << 20):
                     digest.update(chunk)
                     received += len(chunk)

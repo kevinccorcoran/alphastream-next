@@ -26,6 +26,7 @@ SERVICES = {
 # rule: Each step the daily run builds, and its box
 STEPS = {
     "raw/sec": "mac.docker.live.raw",
+    "raw/price_index": "mac.docker.live.raw",
     "clean/fundamentals": "mac.docker.live.clean",
     "features/ratios": "mac.docker.live.features",
     "backup/raw": "backup.b2",
