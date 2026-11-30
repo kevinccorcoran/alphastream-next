@@ -206,6 +206,9 @@ STAND_INS = {
         "SellingAndMarketingExpense+GeneralAndAdministrativeExpense", "SellingExpense+GeneralAndAdministrativeExpense"
     ),
     "income_tax": _gaap("IncomeTaxExpenseBenefitContinuingOperations"),
+    # the name most used before 2018 for securities to sell within a year. Apple filed only it, 2008 to 2017. Tested
+    # 2026-11-30: it agreed with the total beside it in half the reports giving both, as often as other names here
+    "short_term_investments": _gaap("AvailableForSaleSecuritiesCurrent"),
     "receivables": _gaap("AccountsReceivableNet"),
     # the name since 2019 when the equipment line includes finance leases
     "property_plant_equipment": _gaap(

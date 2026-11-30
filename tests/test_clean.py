@@ -433,6 +433,26 @@ def test_a_stand_in_counts_only_for_a_company_whose_total_it_agrees_with(tmp_pat
     assert q2_revenue(goods_in_q1=60) is None  # it was only part of the total, so it is never used
 
 
+def test_short_term_investments_filed_under_the_older_name_still_count(tmp_path):
+    # Apple filed its securities to sell within a year only under the older name, 2008 to 2017
+    def held(older_in_q1):
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)],
+                ShortTermInvestments=[("A1", None, "2024-03-31", 200)],
+                AvailableForSaleSecuritiesCurrent=[
+                    ("A1", None, "2024-03-31", older_in_q1),
+                    ("A2", None, "2024-06-30", 250),
+                ],
+            ),
+        )
+        return [held for _, _, held in _quarters(con, "short_term_investments")]
+
+    assert held(older_in_q1=200) == [200, 250]  # the usual name where filed, the older one where it is all there is
+    assert held(older_in_q1=80) == [200, None]  # only a part of this company's total, so it is never used
+
+
 def test_split_lines_add_up_and_operating_expenses_are_worked_out(tmp_path):
     q1 = "2024-01-01", "2024-03-31"
     con = _warehouse(
