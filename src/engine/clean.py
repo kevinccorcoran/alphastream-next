@@ -12,7 +12,8 @@ version that was public on its decision date. Rules built in:
   - each number uses the highest priority name its filing reported (CONCEPTS). A name joined by +
     is the sum of its parts, for a filing that reports every part
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
-    it agrees with the total that company filed beside it, or when it never filed the two together
+    it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
+    date. A stand-in of a number in FILLS_ONLY only fills a date its own names have not given, and only above zero
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A figure restated in a
     later year's report, paired with one as first filed, never makes a cost negative (NEVER_NEGATIVE):
@@ -194,8 +195,10 @@ CONCEPTS = {
     "shares": ("stock", "shares", _gaap("CommonStockSharesOutstanding") + ["dei:EntityCommonStockSharesOutstanding"]),
 }
 # Stand-ins: names that hold the number for some companies and only part of it for others. Each was tested against
-# the totals companies filed beside it (2026-11-21), and only names that mostly agreed are here. They rank after the
-# concept's own names, except that a sum ranks above any of its parts.
+# the totals companies filed beside it in the same filing for the same date (2026-11-21 and 2026-11-30). A company
+# keeps one only where it agreed (STAND_IN_AGREEMENT), or where it never gave the two in one filing for the same date.
+# That is decided from all its filings, later ones too, so a version can depend on filings after it. They rank after
+# the concept's own names, except that a sum ranks above any of its parts.
 STAND_INS = {
     # the names before 2018 for sales of goods and of services. Handy & Harman filed only sales of goods, 2010 to 2017
     "revenue": _gaap("SalesRevenueGoodsNet+SalesRevenueServicesNet", "SalesRevenueGoodsNet", "SalesRevenueServicesNet"),
@@ -206,8 +209,9 @@ STAND_INS = {
         "SellingAndMarketingExpense+GeneralAndAdministrativeExpense", "SellingExpense+GeneralAndAdministrativeExpense"
     ),
     "income_tax": _gaap("IncomeTaxExpenseBenefitContinuingOperations"),
-    # the name most used before 2018 for securities to sell within a year. Apple filed only it, 2008 to 2017. Tested
-    # 2026-11-30: it agreed with the total beside it in half the reports giving both, as often as other names here
+    # the name before 2018 for available-for-sale securities held as current assets, replaced by the debt-only name.
+    # Apple filed it for most quarters from 2008 to its 2018 annual report. Tested 2026-11-30: it agreed with the
+    # total beside it on half the filing dates giving both, so it only fills a date (FILLS_ONLY)
     "short_term_investments": _gaap("AvailableForSaleSecuritiesCurrent"),
     "receivables": _gaap("AccountsReceivableNet"),
     # the name since 2019 when the equipment line includes finance leases
@@ -217,9 +221,15 @@ STAND_INS = {
     "intangibles": _gaap("OtherIntangibleAssetsNet"),
 }
 # A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
-# filings where that company filed both
+# filing dates where that company gave both in one filing
 STAND_IN_TOLERANCE = 0.01
 STAND_IN_AGREEMENT = 0.9
+# Numbers whose stand-in only fills a date that has no figure: it is read until one of the number's own names gives
+# that date, only above zero, and never for a day after its filing went public. Short-term investments' older name
+# agreed on only half the dates giving both, and read without this it put Motorola's 2014 year end at 0 over the
+# 246 million its own name gave, HCA's below zero and Penumbra's September a quarter early. Graded 2026-12-01 for
+# this number only
+FILLS_ONLY = ("short_term_investments",)
 # Worked out when a filing leaves them out: the formula, and its rule in plain words
 GROSS_PROFIT = "coalesce(gross_profit.val, revenue.val - cost_of_revenue.val)"
 DERIVED = {
@@ -323,6 +333,11 @@ def report_dates() -> str:
 def _never_negative() -> str:
     """NEVER_NEGATIVE as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in NEVER_NEGATIVE) + ")"
+
+
+def _fills_only() -> str:
+    """FILLS_ONLY as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in FILLS_ONLY) + ")"
 
 
 def names(concept: str) -> list[tuple[str, bool]]:
@@ -519,6 +534,14 @@ def _reported(con) -> None:
             -- rule: Drops a stand-in that disagrees with the company's own total
             where not c.stand_in or t.beside is null or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
         ),
+        given as (
+            -- rule: Notes when one of a number's own names first gave each date, in a report we read
+            select n.cik, n.concept, n.period_end, min(s.acceptance_datetime::timestamptz) as public_at
+            from candidates n
+            join report_dates s on s.cik = n.cik and s.accession_number = n.accn
+            where n.concept in {_fills_only()} and not n.stand_in and s.form in {forms(amended=True)}
+            group by all
+        ),
         sold as (   -- the periods each filing shows a business sold, closed or up for sale in
             select distinct cik, accn, period_end
             from raw.sec_facts
@@ -532,7 +555,13 @@ def _reported(con) -> None:
                    n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at, s.report_date
             from kept n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
+            left join given g on g.cik = n.cik and g.concept = n.concept and g.period_end = n.period_end
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
+              -- rule: Reads a FILLS_ONLY stand-in for a date only until the number's own names give it
+              and (not n.stand_in or g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
+              -- rule: Reads a FILLS_ONLY stand-in only above zero, never for a day after it went public
+              and (not n.stand_in or n.concept not in {_fills_only()}
+                   or (n.val > 0 and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date))
               -- rule: Reads only its own last quarter from an annual report that misdates two or more quarters
               and not (n.period_start is not null
                        and abs(date_diff('day', n.period_start, n.period_end) - {QUARTER_DAYS}) <= 20
