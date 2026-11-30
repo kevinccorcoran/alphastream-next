@@ -1,4 +1,5 @@
-"""The nightly backup of the raw pulls, the one part of the data that cannot be fetched again.
+"""The nightly backup of the raw pulls, the one part of the data that cannot be fetched again, and of the map's
+versions, which cannot be made again (engine.history).
 
 restic keeps each night as a snapshot: encrypted, versioned, and only new files travel. Nothing is ever pruned,
 so a raw file deleted by mistake stays in older snapshots. The warehouse is left out: it can be rebuilt from raw.
@@ -13,7 +14,7 @@ Only production backs up. Dev and staging hold copies of it, and would mix their
 import os
 import subprocess
 
-from engine import config
+from engine import config, history
 
 KEYS = (
     "RESTIC_REPOSITORY",
@@ -55,10 +56,13 @@ def init() -> None:
 
 
 def backup() -> bool:
-    """Send the raw folder as tonight's snapshot, then check the repository. False when no backup is set up."""
+    """Send the raw folder as tonight's snapshot, then the map's versions as their own, then check the repository.
+    False when no backup is set up."""
     if not configured():
         return False
     raw = config.data_dir() / "raw"
     _restic("backup", str(raw), "--host", HOST, "--tag", "raw")
+    if history.folder().exists():  # each version of the map the jobs kept. Nothing could make them again
+        _restic("backup", str(history.folder()), "--host", HOST, "--tag", "map")
     _restic("check")
     return True
