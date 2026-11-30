@@ -1,7 +1,7 @@
 """The report layer: views for looking at companies. The model never reads them.
 
-Each quarter's newest version and its ratios, and each company's years counted back from its newest quarter, also
-split by statement. Each year shows every money line twice: as filed, and in today's dollars beside it: each quarter's
+Each quarter's newest version and the ratios worked out from the newest numbers, and each company's years counted
+back from its newest quarter, also split by statement. Each year shows every money line twice: as filed, and in today's dollars beside it: each quarter's
 twin in clean.fundamentals, in August 2012 dollars, raised to today's prices (price_index.py). The statements show the
 same pairs. Today's dollars are for looking only: no decision date knew today's prices. A view is a saved query, so
 it always shows what the tables under it hold now, corrections made later included. That is why the model reads the clean and features tables instead, where each number is the version that
@@ -12,6 +12,7 @@ The clean and features jobs end by building these views again. Each view is buil
 import duckdb
 
 from .clean import CONCEPTS, FLOWS, MONEY
+from .features import RATIOS, twelve_months
 from .price_index import BASE_OF, DOLLARS_OF
 
 # Years back from each company's newest quarter: 0 for the twelve months to it, 1 for the twelve months before, and so
@@ -97,13 +98,12 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     for name in DROPPED:
         con.execute(f"drop view if exists {name}")
     held = {name for (name,) in con.execute("select schema_name || '.' || table_name from duckdb_tables()").fetchall()}
-    if not held & {"clean.fundamentals", "features.ratios"}:
+    if "clean.fundamentals" not in held:
         return
     con.execute("create schema if not exists report")
     if "clean.fundamentals" in held:
         _latest(con)
         _trailing_years(con, "raw.price_index" in held)
-    if "features.ratios" in held:
         _ratios(con)
 
 
@@ -188,16 +188,12 @@ def _trailing_years(con: duckdb.DuckDBPyConnection, prices: bool = False) -> Non
 
 
 def _ratios(con: duckdb.DuckDBPyConnection) -> None:
-    """Each quarter's newest ratios with their years back."""
+    """The ratios worked out from each quarter's newest numbers, with their years back. A later correction of an
+    earlier quarter shows here, where features.ratios keeps it out of every row that went public before it."""
     con.execute(f"""
         create or replace view report.ratios_latest as
-        with newest as (
-            select * from features.ratios
-            -- rule: Keeps each quarter's newest ratios
-            qualify version = max(version) over (partition by cik, quarter_end)
-        )
-        select cik, name, ticker, type, industry,
-               -- rule: Counts the years back from the company's newest quarter
-               {YEARS_AGO} as years_ago,
-               * exclude (cik, name, ticker, type, industry)
-        from newest""")
+        with twelve_months as ({twelve_months("report.fundamentals_latest", as_known=False, extra="v.years_ago,")})
+        select cik, name, ticker, type, industry, years_ago, quarter_end, fiscal_year, fiscal_quarter, version,
+               public_at,
+               {RATIOS}
+        from twelve_months""")

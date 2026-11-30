@@ -27,7 +27,7 @@ def test_each_view_waits_for_the_table_it_reads():
     con = _with_fundamentals()
     report.build(con)
     assert {"report.fundamentals_latest", "report.fundamentals_trailing_years"} <= _views(con)
-    assert "report.ratios_latest" not in _views(con)  # no ratios built yet
+    assert "report.ratios_latest" in _views(con)  # worked out from the newest numbers, no ratios table needed
 
 
 def test_views_no_longer_built_are_dropped_wherever_a_warehouse_has_them():

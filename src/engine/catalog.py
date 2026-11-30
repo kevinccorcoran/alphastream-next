@@ -66,8 +66,9 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "against that day's pool and inside its size group, from the numbers public by then.",
     "report.fundamentals_latest": "Each quarter's newest version, with how many years back it is. "
     "For looking only: the model uses the version public on its decision date.",
-    "report.ratios_latest": "Each quarter's newest ratios, with how many years back it is. "
-    "For looking only: the model uses the ratios as known on its decision date.",
+    "report.ratios_latest": "The ratios worked out from each quarter's newest numbers, corrections made later "
+    "included, with how many years back it is. For looking only: the model uses the ratios as known on its "
+    "decision date.",
     "report.fundamentals_trailing_years": "One row per company and year counted back from its newest quarter: "
     "four quarters added up, and the balance at the year's end, each money line in today's dollars beside it. "
     "Not the fiscal year.",

@@ -367,3 +367,10 @@ def test_a_twins_month_whose_prices_came_out_after_the_first_decision_date_stops
     monkeypatch.setattr(price_index, "BASE_OF", "2012-09-01")  # out on 2012-10-16, after 2012-09-30
     with pytest.raises(RuntimeError, match="came out after the first decision date"):
         features.build(con)
+
+
+def test_the_latest_ratios_use_every_quarter_s_newest_numbers(con):
+    # Q4 2024's net income was restated from 10 to 30 after Q1 2025 went public
+    assert _row(con, 1, date(2025, 3, 31))[0] == 50  # the model's row: Q4 as known then, 20 + 10 + 10 + 10
+    latest = "select ttm_net_income from report.ratios_latest where cik = 1 and quarter_end = '2025-03-31'"
+    assert con.execute(latest).fetchone() == (70,)  # for looking: Q4's newest, 20 + 30 + 10 + 10

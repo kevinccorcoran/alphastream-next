@@ -42,27 +42,32 @@ YEAR_BEFORE = f"{YEAR_AGO} and date_diff('day', p7.quarter_end, p4.quarter_end) 
 QUARTERS_BACK = 7  # how many earlier quarters a row reads: three more for its twelve months, then the four before
 
 
-def build(con: duckdb.DuckDBPyConnection) -> None:
-    base, first = date.fromisoformat(price_index.BASE_OF), date.fromisoformat(targets.RANKS_FROM)
-    # a month's prices come out by the end of the next one at the latest: 30 October for September 2013, in a shutdown
-    if (base.replace(day=28) + timedelta(days=40)).replace(day=1) - timedelta(days=1) > first:
-        # data rule 5: every decision date must know the month all twins are measured at
-        raise RuntimeError(f"features: {base:%B %Y}'s prices came out after the first decision date, {first}")
-    con.execute("create schema if not exists features")
+def twelve_months(source: str, as_known: bool = True, extra: str = "") -> str:
+    """The query behind each row's twelve month figures, the year before's and the averages, from source.
+    as_known: source holds every version, and each earlier quarter is taken as it was known when the row went public.
+    Otherwise source holds each quarter once, its newest numbers, and so do the earlier quarters.
+    extra: more of source's columns to keep, each followed by a comma."""
     sums = ",\n               ".join(
         f"case when {FOUR_QUARTERS} then v.{c} + p1.{c} + p2.{c} + p3.{c} end as ttm_{c}"
         for c in TWELVE_MONTHS + [f"{t}_real" for t in TWELVE_MONTHS_REAL]
     )
-    earlier = "\n        ".join(
-        f"asof left join q p{n} on p{n}.cik = v.cik and p{n}.seq = v.seq_{n} and p{n}.public_at <= v.public_at"
-        for n in range(1, QUARTERS_BACK + 1)
-    )
+    if as_known:
+        rule = "Uses each earlier quarter as it was known when this row went public"
+        earlier = "\n        ".join(
+            f"asof left join q p{n} on p{n}.cik = v.cik and p{n}.seq = v.seq_{n} and p{n}.public_at <= v.public_at"
+            for n in range(1, QUARTERS_BACK + 1)
+        )
+    else:
+        rule = "Uses each earlier quarter's newest numbers"
+        earlier = "\n        ".join(
+            f"left join q p{n} on p{n}.cik = v.cik and p{n}.seq = v.seq_{n}" for n in range(1, QUARTERS_BACK + 1)
+        )
     back = ", ".join(f"seq - {n} as seq_{n}" for n in range(1, QUARTERS_BACK + 1))
-    con.execute(f"""
-        create or replace temp table twelve_months as
-        with q as (select *, dense_rank() over (partition by cik order by quarter_end) as seq from clean.fundamentals),
+    return f"""
+        with q as (select *, dense_rank() over (partition by cik order by quarter_end) as seq from {source}),
         v as (select *, {back} from q)
-        select v.cik, v.name, v.ticker, v.type, v.industry, v.quarter_end, v.fiscal_year, v.fiscal_quarter, v.version, v.public_at,
+        select v.cik, v.name, v.ticker, v.type, v.industry, {extra} v.quarter_end, v.fiscal_year, v.fiscal_quarter,
+               v.version, v.public_at,
                v.revenue, v.revenue_real, v.equity, v.current_assets, v.current_liabilities, v.current_debt,
                v.long_term_debt,
                -- rule: Adds up the last four quarters when they span a year
@@ -76,12 +81,12 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                case when {YEAR_AGO} then (v.equity + p4.equity) / 2 end as equity_average,
                case when {YEAR_AGO} then (v.total_assets + p4.total_assets) / 2 end as assets_average
         from v
-        -- rule: Uses each earlier quarter as it was known when this row went public
-        {earlier}""")
-    con.execute("""
-        create or replace table features.ratios as
-        select cik, name, ticker, type, industry, quarter_end, fiscal_year, fiscal_quarter, version, public_at,
-               ttm_revenue, ttm_net_income,
+        -- rule: {rule}
+        {earlier}"""
+
+
+# The ratios, worked out from the twelve month figures. features.ratios and report.ratios_latest both use them
+RATIOS = """ttm_revenue, ttm_net_income,
                -- rule: Takes twelve month revenue and profit in 2012 dollars too
                ttm_revenue_real, ttm_net_income_real,
                -- rule: Works out twelve month margins, returns and interest cover
@@ -103,7 +108,21 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                -- rule: Works out growth again in 2012 dollars: what is left once prices rose
                revenue_real / nullif(revenue_year_ago_real, 0) - 1 as revenue_growth_real,
                ttm_revenue_real / case when ttm_revenue_year_ago_real > 0 then ttm_revenue_year_ago_real end - 1
-                   as ttm_revenue_growth_real
+                   as ttm_revenue_growth_real"""
+
+
+def build(con: duckdb.DuckDBPyConnection) -> None:
+    base, first = date.fromisoformat(price_index.BASE_OF), date.fromisoformat(targets.RANKS_FROM)
+    # a month's prices come out by the end of the next one at the latest: 30 October for September 2013, in a shutdown
+    if (base.replace(day=28) + timedelta(days=40)).replace(day=1) - timedelta(days=1) > first:
+        # data rule 5: every decision date must know the month all twins are measured at
+        raise RuntimeError(f"features: {base:%B %Y}'s prices came out after the first decision date, {first}")
+    con.execute("create schema if not exists features")
+    con.execute(f"create or replace temp table twelve_months as {twelve_months('clean.fundamentals')}")
+    con.execute(f"""
+        create or replace table features.ratios as
+        select cik, name, ticker, type, industry, quarter_end, fiscal_year, fiscal_quarter, version, public_at,
+               {RATIOS}
         from twelve_months""")
     # one row per company, quarter and version: a build that would double one stops here
     con.execute("create unique index ratios_key on features.ratios (cik, quarter_end, version)")
