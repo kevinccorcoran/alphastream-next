@@ -1,10 +1,10 @@
 """The report layer: views for looking at companies. The model never reads them.
 
 Each quarter's newest version and its ratios, and each company's years counted back from its newest quarter, also
-split by statement. Each statement shows every money line twice: as filed, and in today's dollars beside it, raised by
-how much prices have risen since (the US consumer price index, price_index.py). Today's dollars are for looking only:
-on a past decision date nobody knew today's prices. A view is a saved query, so it always shows what the tables under it hold now, corrections made later
-included. That is why the model reads the clean and features tables instead, where each number is the version that
+split by statement. Each year shows every money line twice: as filed, and in today's dollars beside it, raised by how
+much prices have risen since (the US consumer price index, price_index.py). The statements show the same pairs.
+Today's dollars are for looking only: on a past decision date nobody knew today's prices. A view is a saved query, so
+it always shows what the tables under it hold now, corrections made later included. That is why the model reads the clean and features tables instead, where each number is the version that
 was public on its decision date.
 
 The clean and features jobs end by building these views again. Each view is built once the table it reads exists."""
@@ -148,56 +148,58 @@ def _price_rise(con: duckdb.DuckDBPyConnection) -> None:
 def _trailing_years(con: duckdb.DuckDBPyConnection, prices: bool = False) -> None:
     """One row per company and year back from its newest quarter, then one view per statement on top. A year here is
     any twelve months counted back, so it can end in another month than the company's fiscal year.
-    prices: whether the warehouse holds the price index, so each statement can show today's dollars too."""
-    flows = ",\n               ".join(
+    prices: whether the warehouse holds the price index, so each year can show today's dollars too. The statements
+    take them from the year, so all four views show the same numbers."""
+    flows = ",\n                   ".join(
         f"case when {FULL_YEAR} and count({c}) = 4 then sum({c}) end as {c}" for c in FLOWS
     )
-    stocks = ",\n               ".join(f"max({c}) filter (where is_year_end) as {c}" for c in STOCKS)
+    stocks = ",\n                   ".join(f"max({c}) filter (where is_year_end) as {c}" for c in STOCKS)
+    keys = ["cik", "name", "ticker", "type", "industry", "years_ago", "year_end", "fiscal_year", "fiscal_quarter"]
+    if prices:
+        lines = ",\n               ".join(
+            f"y.{n}, y.{n} * p.{'since_year' if n in FLOWS else 'since_month'} as {n}_today" if n in MONEY else f"y.{n}"
+            for n in FLOWS + STOCKS
+        )
+        final = f"""select {", ".join(f"y.{k}" for k in [*keys, "quarters", "complete"])},
+               -- rule: Adds today's dollars: flows at the year's average prices, balances at its last month's
+               {lines},
+               p.todays_dollars_month
+        from years y
+        -- rule: Takes the prices of the year's last month, or the last month published before it
+        asof left join report.price_rise p on date_trunc('month', y.year_end) >= p.month"""
+    else:
+        final = "select * from years"
     con.execute(f"""
         create or replace view report.fundamentals_trailing_years as
         with q as (
             select *, quarter_end = max(quarter_end) over (partition by cik, years_ago) as is_year_end
             from report.fundamentals_latest
+        ),
+        years as (
+            select cik, any_value(name) as name, any_value(ticker) as ticker, any_value(type) as type,
+                   any_value(industry) as industry, years_ago, max(quarter_end) as year_end,
+                   max(fiscal_year) filter (where is_year_end) as fiscal_year,
+                   max(fiscal_quarter) filter (where is_year_end) as fiscal_quarter,
+                   count(*) as quarters, {FULL_YEAR} as complete,
+                   -- rule: Adds up four quarters into one year, only when all four are there
+                   {flows},
+                   -- rule: Takes balance sheet numbers from the year's last quarter
+                   {stocks}
+            from q
+            -- rule: Makes one row per company and year, counted back from its newest quarter
+            group by cik, years_ago
         )
-        select cik, any_value(name) as name, any_value(ticker) as ticker, any_value(type) as type,
-               any_value(industry) as industry, years_ago, max(quarter_end) as year_end,
-               max(fiscal_year) filter (where is_year_end) as fiscal_year,
-               max(fiscal_quarter) filter (where is_year_end) as fiscal_quarter,
-               count(*) as quarters, {FULL_YEAR} as complete,
-               -- rule: Adds up four quarters into one year, only when all four are there
-               {flows},
-               -- rule: Takes balance sheet numbers from the year's last quarter
-               {stocks}
-        from q
-        -- rule: Makes one row per company and year, counted back from its newest quarter
-        group by cik, years_ago""")
-    keys = ", ".join(
-        f"y.{k}"
-        for k in ("cik", "name", "ticker", "type", "industry", "years_ago", "year_end", "fiscal_year", "fiscal_quarter")
-    )
-    keys += ", y.complete"
+        {final}""")
     for statement, numbers in STATEMENTS.items():
         kept = [n for n in numbers if n in FLOWS or n in STOCKS]
-        if not prices:
-            con.execute(f"""
-                create or replace view report.{statement}_trailing_years as
-                -- rule: Keeps the {statement.replace("_", " ")} numbers
-                select {keys}, {", ".join(f"y.{n}" for n in kept)} from report.fundamentals_trailing_years y""")
-            continue
-        lines = ",\n                       ".join(
-            f"y.{n}, y.{n} * p.{'since_year' if n in FLOWS else 'since_month'} as {n}_today" if n in MONEY else f"y.{n}"
-            for n in kept
-        )
+        lines = [f"y.{n}, y.{n}_today" if prices and n in MONEY else f"y.{n}" for n in kept]
+        if prices:
+            lines.append("y.todays_dollars_month")
         con.execute(f"""
             create or replace view report.{statement}_trailing_years as
             -- rule: Keeps the {statement.replace("_", " ")} numbers
-            select {keys},
-                   -- rule: Adds today's dollars: flows at the year's average prices, balances at its last month's
-                       {lines},
-                   p.todays_dollars_month
-            from report.fundamentals_trailing_years y
-            -- rule: Takes the prices of the year's last month, or the last month published before it
-            asof left join report.price_rise p on date_trunc('month', y.year_end) >= p.month""")
+            select {", ".join(f"y.{k}" for k in [*keys, "complete"])}, {", ".join(lines)}
+            from report.fundamentals_trailing_years y""")
 
 
 def _ratios(con: duckdb.DuckDBPyConnection) -> None:

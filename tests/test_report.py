@@ -79,6 +79,9 @@ def test_a_year_s_flows_rise_by_its_average_prices_and_a_balance_by_its_last_mon
     report.build(con)
     assert _today(con, "income_statement", "revenue") == (400, 480, date(2025, 9, 1))  # 132 over 110
     assert _today(con, "balance_sheet", "total_assets") == (1000, 1100, date(2025, 9, 1))  # 132 over 120
+    # the year carries the same today's dollars as its statements
+    assert _today(con, "fundamentals", "revenue") == (400, 480, date(2025, 9, 1))
+    assert _today(con, "fundamentals", "total_assets") == (1000, 1100, date(2025, 9, 1))
     columns = {c for (c,) in con.execute("select column_name from information_schema.columns").fetchall()}
     assert "shares" in columns and "shares_today" not in columns  # a count of shares is no money
 
