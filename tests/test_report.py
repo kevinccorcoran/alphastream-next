@@ -83,6 +83,18 @@ def test_a_year_raises_its_quarters_twins_to_today_s_prices():
     assert "shares" in columns and "shares_today" not in columns  # a count of shares is no money
 
 
+def test_today_s_dollars_are_whole_dollars():
+    con = _with_fundamentals()
+    _with_a_year(con)
+    _with_prices(con, today=301.0)  # prices rose 50.5%: each quarter's 120 is 180.6 today
+    report.build(con)
+    found = con.execute(
+        "select revenue_today, typeof(revenue_today) from report.income_statement_trailing_years"
+    ).fetchone()
+    assert found == (722, "BIGINT")  # 722.4 for the year, rounded once
+    assert _today(con, "balance_sheet", "total_assets")[1] == 1806
+
+
 def test_a_corrected_month_counts_at_its_newest_value():
     con = _with_fundamentals()
     _with_a_year(con)
