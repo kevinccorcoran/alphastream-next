@@ -43,11 +43,30 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
   - zero over a figure: a zero filed over a figure that was not zero. Dentsply Sirona's amended annual report for 2021
     gave its first quarter's cash from operations as zero, after 49 million. The figure stands
 A version that gives the figure as first filed again is never bad: Edgewell's report for 2026 turned 2024's back.
-Only cash from operations and net income are checked so far."""
+
+Cash from operations and net income take every check. Revenue takes only the scale checks, graded on every case in
+production's figures on 2026-11-30:
+  - its signs are settled in the clean layer, against the report's costs
+  - a zero filed over revenue stands. Most are real: a business sold, or a reverse merger that replaced the company's
+    history. bluebird bio's revenue for 2020, 250.7 million, became zero when its oncology business left in 2021. Of
+    the zeros that could be judged, about 6 were errors and about 177 real
+  - its quarter filed as the year so far is not checked yet
+  - a copy filed again a thousand times smaller is left out, as Plexus's quarters of 2024, about a billion dollars
+    each, were filed again in 2025 as a thousandth. Unless the smaller copy's own report shows a business sold for
+    that period: RiskOn's revenue fell from 19.1 million to 17 thousand when its businesses went to discontinued
+    operations. Or unless the earlier copy came from a report a thousand times too big throughout, its assets a
+    thousand times those of the company's report before it or after it: Dyadic's first quarter of 2022 at 648 million,
+    filed again a year on as the true 0.65 million
+  - revenue above ten times the company's assets is real for sellers at thin margins: Murphy USA's is about ten times,
+    A-Mark's twenty-five. So revenue is too big only when it is also a hundred times the company's own revenue a
+    quarter in the year before, as known then: MKS's 554 billion dollars for the first quarter of 2018"""
 
 import duckdb
 
-CHECKED = ("operating_cash_flow", "net_income")  # the numbers checked so far
+CHECKED = ("operating_cash_flow", "net_income", "revenue")  # the numbers checked so far
+# The numbers checked for their scale only: no sign, zero or year so far checks. Revenue's signs are settled in the
+# clean layer, against the report's costs, and a zero filed over revenue is most often a real restatement
+SCALE_ONLY = ("revenue",)
 # Two figures this close in size but opposite in sign are one figure with its sign turned
 FLIPPED = 0.005
 # A cash flow statement adds up when its other lines give cash from operations within this share of the figure
@@ -57,6 +76,11 @@ THOUSANDTH = (900, 1100)
 # A cash flow or profit above this many times the total assets its own filing gives, and above this many dollars
 ABOVE_ASSETS = 10
 TOO_BIG = 1e9
+# Revenue above ten times assets is real for a seller of fuel, groceries or gold at thin margins: Murphy USA's is about
+# ten times its assets, A-Mark's twenty-five. So revenue is too big only when it is also this many times the company's
+# own revenue a quarter in the year before, as known then. A company with no such year is not judged
+OWN_PAST = 100
+OWN_PAST_DAYS = 400
 # A report whose total assets are this many times those of the company's report before is a thousand times too big
 THOUSANDFOLD_REPORT = (300, 3000)
 # The other lines of a cash flow statement by the SEC's names, a filing's first of each: the total, else the part
@@ -115,7 +139,7 @@ EMPTIED = "emptied"  # it cannot be known: the figure is empty from then on
 # Each kind of bad figure and what the clean layer does with it, in the order a figure takes them when several apply
 KINDS = {
     "wrong scale": "Filed again a thousand times smaller, or above ten times the company's assets and a billion "
-    "dollars. An earlier version stands.",
+    "dollars, and for revenue a hundred times the company's own the year before. An earlier version stands.",
     "wrong sign": "Its own report's cash totals add up only with the sign turned: turned back. Or filed again with "
     "its sign turned: left out when the first copy's report bears it out, else emptied, and a quarter is worked out "
     "from the year so far.",
@@ -216,8 +240,9 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
     con.execute(f"""
         create or replace table clean.bad_figures as
         with checked as (
-            -- rule: Checks cash from operations and net income, each version in the order it went public
+            -- rule: Checks cash from operations, net income and revenue, each version as it went public
             select r.cik, r.concept, r.period_start, r.period_end, r.nq, r.accn, r.form, r.public_at, r.val as filed,
+                   coalesce(r.business_sold, false) as business_sold,
                    -- its own report's cash totals add up only with the sign turned
                    coalesce(o.adds_up_turned and not o.adds_up, false) as turned,
                    -- its own report's cash totals show its sign, as filed or turned back
@@ -240,8 +265,21 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
             where concept = 'total_assets'
             group by all
         ),
-        sized as (   -- each filing's total assets beside those of the company's filing before
-            select *, lag(assets) over (partition by cik order by public_at, accn) as before from assets
+        sized as (   -- each filing's total assets beside those of the company's filings before and after it
+            select *, lag(assets) over w as before, lead(assets) over w as after, lead(public_at) over w as after_at
+            from assets
+            window w as (partition by cik order by public_at, accn)
+        ),
+        own_past as (   -- each large revenue figure beside the company's revenue a quarter in the year before it
+            select c.cik, c.accn, c.period_start, c.period_end,
+                   median(abs(p.val) / greatest(coalesce(p.nq, 1), 1)) as usual
+            from versions c
+            -- rule: Takes the company's revenue a quarter in the year before, from what was public by then
+            join versions p on p.cik = c.cik and p.concept = 'revenue' and p.public_at < c.public_at and p.val <> 0
+                           and p.period_end < c.period_end
+                           and p.period_end >= c.period_end - interval {OWN_PAST_DAYS} day
+            where c.concept = 'revenue' and abs(c.val) > {TOO_BIG}
+            group by all
         ),
         too_big as (
             select c.cik, c.concept, c.period_start, c.period_end, c.nq, c.accn, c.form, c.public_at, c.filed as val,
@@ -249,8 +287,12 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
                    'wrong scale' as kind, '{LEFT_OUT}' as fix
             from versions c
             join sized a on a.cik = c.cik and a.accn = c.accn
+            left join own_past u on u.cik = c.cik and u.accn = c.accn and u.period_start = c.period_start
+                                and u.period_end = c.period_end
             -- rule: Finds a figure above ten times its filing's total assets and above a billion dollars
             where abs(c.val) > {TOO_BIG} and a.assets > 0
+              -- rule: Finds revenue only when it is also a hundred times the company's own the year before
+              and (c.concept <> 'revenue' or abs(c.val) / greatest(coalesce(c.nq, 1), 1) > {OWN_PAST} * u.usual)
               and (abs(c.val) > {ABOVE_ASSETS} * a.assets
                    -- rule: Holds it against the assets of the filing before when its own are a thousand times those
                    or (a.before > 0 and a.assets / a.before between {least} and {most}
@@ -259,10 +301,16 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
         again as (   -- each version beside each version of the same period filed before it
             select b.*, a.val as before, a.shown as before_shown,
                    -- a version that gives the figure as first filed again
-                   abs(b.val - b.first_val) <= {FLIPPED} * abs(b.first_val) as as_first_filed
+                   abs(b.val - b.first_val) <= {FLIPPED} * abs(b.first_val) as as_first_filed,
+                   -- the earlier one's report gave assets a thousand times those of the company's report before it,
+                   -- or of the one after it public by now: a report a thousand times too big throughout
+                   coalesce(s.assets / nullif(s.before, 0) between {least} and {most}
+                            or (s.after_at <= b.public_at and s.assets / nullif(s.after, 0) between {least} and {most}),
+                            false) as before_too_big_report
             from versions b
             join versions a on a.cik = b.cik and a.concept = b.concept and a.period_start = b.period_start
                            and a.period_end = b.period_end and a.n < b.n
+            left join sized s on s.cik = a.cik and s.accn = a.accn
             -- rule: Holds no figure against an earlier one found too big
             where not exists (select 1 from too_big t
                                where t.cik = a.cik and t.concept = a.concept and t.accn = a.accn
@@ -278,11 +326,16 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
             select cik, concept, period_start, period_end, nq, accn, form, public_at, filed as val, before as against,
                    case
                         -- rule: Finds a figure filed again with its sign turned that its own report does not show
-                        when before <> 0 and abs(val + before) <= {FLIPPED} * abs(before) and not shown then 'wrong sign'
+                        when concept not in {_listed(SCALE_ONLY)} and before <> 0
+                             and abs(val + before) <= {FLIPPED} * abs(before) and not shown then 'wrong sign'
                         -- rule: Finds a figure filed again a thousand times smaller
-                        when val <> 0 and abs(before / val) between {low} and {high} then 'wrong scale'
+                        when val <> 0 and abs(before / val) between {low} and {high}
+                             -- rule: Not revenue whose report shows a business sold, or after a report too big
+                             and (concept not in {_listed(SCALE_ONLY)} or not (business_sold or before_too_big_report))
+                             then 'wrong scale'
                         -- rule: Finds a zero filed over a figure that was not zero
-                        when val = 0 and before <> 0 then 'zero over a figure'
+                        when concept not in {_listed(SCALE_ONLY)} and val = 0 and before <> 0
+                             then 'zero over a figure'
                    end as kind,
                    -- rule: Empties a turned figure unless the earlier copy's own report shows that copy
                    case when before <> 0 and abs(val + before) <= {FLIPPED} * abs(before) and not before_shown
@@ -298,7 +351,7 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
             join versions y on y.cik = q.cik and y.concept = q.concept and y.accn = q.accn
                            and y.period_end = q.period_end and y.nq > 1
             -- rule: Finds a quarter's figure that is the year so far its own filing gives
-            where q.nq = 1 and q.val <> 0 and q.val = y.val
+            where q.nq = 1 and q.val <> 0 and q.val = y.val and q.concept not in {_listed(SCALE_ONLY)}
               -- rule: Only when the months before that quarter were not zero, as known then
               and exists (select 1 from versions p
                            where p.cik = y.cik and p.concept = y.concept and p.period_start = y.period_start
