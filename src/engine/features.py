@@ -18,6 +18,8 @@ compared only with the pool on the same day.
   - the pool on a date is the companies listed that day. Dead ones count for the years they traded
   - each company's figures are its newest quarter public by the end of that day in New York, in its latest version
     public by then. Never one public after it: the build stops if any is
+  - a quarter dated after the day it went public is never the newest one. A few filings carry such a date, and one
+    would hold a company's place still for years, until its real quarters passed that date
   - each figure's rank runs from 0, the lowest, to 1, the highest, beside the figure itself and how many companies
     it was taken among. An empty figure gets no rank and does not count
   - five size groups by twelve month revenue, 1 the smallest, and each figure's rank again inside its group"""
@@ -120,12 +122,14 @@ def rank(con: duckdb.DuckDBPyConnection) -> None:
                timezone('{ZONE}', (last_day(m)::date + 1)::timestamp) as known_by
         from first, unnest(generate_series(date_trunc('month', first.day), current_date, interval 1 month)) as t(m)
         where last_day(m) <= current_date""")
-    con.execute("""
+    con.execute(f"""
         create or replace temp table known as
         -- rule: As each filing goes public, picks the company's newest quarter in its latest version
         select distinct cik, public_at,
                max(struct_pack(quarter_end, public_at, version)) over (partition by cik order by public_at) as pick
-        from features.ratios""")
+        from features.ratios
+        -- rule: Leaves out a quarter dated after the day it went public
+        where quarter_end <= timezone('{ZONE}', public_at)::date""")
     figures = ", ".join(f"r.{f}" for f in RANKED)
     con.execute(f"""
         create or replace temp table listed as
@@ -171,9 +175,10 @@ def rank(con: duckdb.DuckDBPyConnection) -> None:
     # one row per company and decision date: a build that would double one stops here
     con.execute("create unique index ranks_key on features.ranks (cik, decision_date)")
     late = con.execute(
-        "select count(*) from features.ranks r join decision_dates d using (decision_date) where r.public_at >= d.known_by"
+        "select count(*) from features.ranks r join decision_dates d using (decision_date) "
+        "where r.public_at >= d.known_by or r.quarter_end > r.decision_date"
     ).fetchone()[0]
-    if late:  # data rule 5: no feature may use what was public after its decision date
-        raise RuntimeError(f"features.ranks: {late:,} rows use numbers public after their decision date")
+    if late:  # data rule 5: no feature may use what was public after its decision date, or a quarter not over by it
+        raise RuntimeError(f"features.ranks: {late:,} rows use numbers from after their decision date")
     rows, dates = con.execute("select count(*), count(distinct decision_date) from features.ranks").fetchone()
     print(f"features.ranks  {rows:,} rows over {dates:,} decision dates", flush=True)

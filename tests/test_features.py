@@ -293,3 +293,14 @@ def test_a_doubled_pool_row_stops_the_build(con):
     _list(con, 1)
     with pytest.raises(duckdb.ConstraintException):
         features.build(con)
+
+
+def test_a_quarter_dated_after_the_day_it_went_public_is_never_the_newest_one(con):
+    quarters = [(end, public_at, 100) for end, public_at, _ in TWO_YEARS]
+    # a filing in June 2024 carries a figure dated the end of 2030: left alone, it would be the newest quarter until 2031
+    _add(con, 7, [*quarters, ("2030-12-31", "2024-06-15", None)])
+    _list(con, 7)
+    features.build(con)
+    assert _rank(con, 7, date(2024, 6, 30))[0] == "2024-03-31"
+    assert _rank(con, 7, date(2025, 5, 31))[:3] == ("2025-03-31", 1, 400)  # its real quarters still count
+    assert con.execute("select count(*) from features.ranks where quarter_end > decision_date").fetchone()[0] == 0
