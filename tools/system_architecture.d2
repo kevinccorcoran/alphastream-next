@@ -15,6 +15,8 @@
 # The dashboard's key under the drawing reads the colors of the four line classes below: orchestrate, ingest,
 # transform and serve. The plain gray icons, the cloud and the person, have light copies (icons/*-light.png).
 # To look at it alone, from the repo root: d2 tools/system_architecture.d2 system.svg
+# tests/test_system_picture.py names each container, step and layer with its box here. A part with no box, a box
+# that is gone, or a changed run time fails the build, so a change to the system lands with its picture.
 
 vars: {
   d2-config: {
