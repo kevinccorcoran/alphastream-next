@@ -129,7 +129,7 @@ def features_build() -> None:
 
 def price_index_fetch() -> None:
     """Fetch the US consumer price index and add each month that is new or changed. The clean build after it, in the
-    daily run, gives the newest quarters their twins in today's dollars. FRED is not the SEC, so every environment
+    daily run, gives the newest quarters their twins at August 2012's prices. FRED is not the SEC, so every environment
     may."""
     path = price_index.pull()
 

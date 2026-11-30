@@ -13,7 +13,7 @@ Ask Kevin before building on any of them. Do not guess.
 - Fundamentals: the SEC, chosen 2026-11-03. The history loads once from its nightly bulk files (`sec-fetch-history`). Daily updates come from its API (`sec-fetch-daily`), which also saves a dated copy of the ticker list each run.
 - Every SEC request carries `SEC_USER_AGENT` from `.env`. Stay under 10 requests a second.
 - The SEC's acceptance time (`acceptanceDateTime`) is true UTC. Filing headers show the same moment in US Eastern. Checked on 2026-11-03.
-- Price index: the US consumer price index (CPI-U, all items, not seasonally adjusted), from FRED, chosen 2026-11-30 (`price-index-fetch`, in the daily run). It turns old dollars into today's dollars: every figure in dollars in `clean.fundamentals` has a twin beside it (`revenue_today`), at the prices of one fixed month (`DOLLARS_OF` in `src/engine/price_index.py`, October 2026), so the ratios and the views get them too. Each quarter counts at its own prices, which came out before any decision date that uses it. Requests to FRED carry no name or email.
+- Price index: the US consumer price index (CPI-U, all items, not seasonally adjusted), from FRED, chosen 2026-11-30 (`price-index-fetch`, in the daily run). It makes old dollars and new ones the same size: every figure in dollars in `clean.fundamentals` has a twin beside it (`revenue_real`), at August 2012's prices (`BASE_OF` in `src/engine/price_index.py`), the last month whose prices every decision date knew, so the ratios get them too. The report views show them in today's dollars (`DOLLARS_OF`, October 2026), for looking only. Requests to FRED carry no name or email.
 - Prices and volume: not chosen yet.
 
 ## Commands

@@ -48,8 +48,8 @@ version that was public on its decision date. Rules built in:
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
   - a re-reported number that did not change is not a new version
-  - each figure in dollars has a twin in today's dollars beside it (revenue_today), at the prices of one fixed month
-    (price_index.DOLLARS_OF), so old dollars and today's are the same size and past twins never move. A quarter's
+  - each figure in dollars has a twin beside it (revenue_real), at the prices of one fixed month, August 2012
+    (price_index.BASE_OF), so old dollars and new are the same size and past twins never move. A quarter's
     flows count at its three months' average prices, a balance at its last month's. A quarter ending in a month's
     first week takes the month before as its last. A month's prices come out during the next month, and a report out
     in that next month is first used at its end, a decision date, when they are out. So a report out before its
@@ -266,7 +266,7 @@ PART_SHARE = 0.2
 OWN_QUARTER = 0.005
 OTHER_YEAR = 0.001
 MISDATED = 2
-# The figures in dollars, each with a twin in today's dollars beside it (<figure>_today). Shares and per share
+# The figures in dollars, each with a twin beside it at one month's prices (<figure>_real). Shares and per share
 # figures stay as they are
 MONEY = [c for c, (_, unit, _) in CONCEPTS.items() if unit == "USD"] + ["free_cash_flow"]
 FLOWS = [c for c, (kind, _, _) in CONCEPTS.items() if kind == "flow"] + ["free_cash_flow"]
@@ -362,7 +362,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
 
 def _prices(con) -> None:
     """Each month's prices from the price index, with the average of the three months to it: a quarter's. Empty while
-    the warehouse has no price index, so every figure's twin in today's dollars stays empty."""
+    the warehouse has no price index, so every figure's twin stays empty."""
     held = con.execute(
         "select count(*) from duckdb_tables() where database_name = current_database() "
         "and schema_name = 'raw' and table_name = 'price_index'"
@@ -388,8 +388,8 @@ def _prices(con) -> None:
         select month, value,
                -- rule: Averages each month with the two before it, the prices of a quarter ending then
                avg(value) over (order by month rows between 2 preceding and current row) as quarter,
-               -- rule: Measures today's dollars at the prices of one fixed month, DOLLARS_OF
-               (select value from filled where month = date '{price_index.DOLLARS_OF}') as base
+               -- rule: Measures every twin at the prices of one fixed month, BASE_OF
+               (select value from filled where month = date '{price_index.BASE_OF}') as base
         from filled""")
 
 
@@ -760,7 +760,7 @@ def _fundamentals(con) -> None:
         for c in CONCEPTS
     )
     twins = ",\n               ".join(
-        f"{c} * {'flow_rise' if c in FLOWS else 'balance_rise'} as {c}_today" for c in MONEY
+        f"{c} * {'flow_rise' if c in FLOWS else 'balance_rise'} as {c}_real" for c in MONEY
     )
     with_pool = pool.exists(con)
     con.execute(f"""
@@ -792,7 +792,7 @@ def _fundamentals(con) -> None:
         ),
         rises as (
             select n.*,
-                   -- rule: Leaves today's dollars empty for a report out before its quarter's last month ended
+                   -- rule: Leaves the twin empty for a report out before its quarter's last month ended
                    case when date_trunc('month', timezone('{ZONE}', n.public_at)) > p.month
                         then p.base / p.quarter end as flow_rise,
                    case when date_trunc('month', timezone('{ZONE}', n.public_at)) > p.month
@@ -802,7 +802,7 @@ def _fundamentals(con) -> None:
             left join prices p on p.month = date_trunc('month', n.quarter_end - interval {LAST_MONTH_BACK} day)
         )
         select * exclude (flow_rise, balance_rise),
-               -- rule: Adds today's dollars: a quarter's flows at its average prices, a balance at its month's
+               -- rule: Adds 2012 dollars: a quarter's flows at its average prices, a balance at its month's
                {twins}
         from rises""")
     # one row per company, quarter and version: a build that would double one stops here

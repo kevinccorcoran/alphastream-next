@@ -120,7 +120,7 @@ def test_the_map_is_saved_into_the_warehouse(con):
     assert lineage["report.income_statement_trailing_years"] == ["report.fundamentals_trailing_years"]
     assert lineage["raw.price_index"] == [None]
     assert "raw.price_index" in lineage["clean.fundamentals"]  # each figure's twin in today's dollars
-    assert lineage["report.fundamentals_trailing_years"] == ["report.fundamentals_latest"]
+    assert lineage["report.fundamentals_trailing_years"] == ["raw.price_index", "report.fundamentals_latest"]
     assert lineage["report.ratios_latest"] == ["features.ratios"]
     tables, views = _held(con)
     assert set(lineage) == tables | views

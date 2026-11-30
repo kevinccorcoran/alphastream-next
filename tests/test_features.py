@@ -3,7 +3,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from engine import clean, features, pool, report, targets
+from engine import clean, features, pool, price_index, report, targets
 
 COLUMNS = ["cik", "quarter_end", "version", "public_at", "revenue", "net_income", "equity", "total_assets"]
 # Five quarters, then Q4 2024's net income is restated after Q1 2025 went public
@@ -31,9 +31,7 @@ ROWS = [
 def con():
     con = duckdb.connect()
     con.execute("set timezone = 'UTC'")
-    numbers = ", ".join(
-        f"{c} double" for c in [*clean.CONCEPTS, "free_cash_flow", *(f"{m}_today" for m in clean.MONEY)]
-    )
+    numbers = ", ".join(f"{c} double" for c in [*clean.CONCEPTS, "free_cash_flow", *(f"{m}_real" for m in clean.MONEY)])
     con.execute(f"""create schema clean; create table clean.fundamentals (
         cik integer, name varchar, ticker varchar, exchange varchar, industry varchar, type varchar, quarter_end date,
         fiscal_year integer, fiscal_quarter varchar, version integer, public_at timestamptz, {numbers})""")
@@ -120,37 +118,37 @@ def test_twelve_month_growth_stays_empty_when_the_year_before_misses_a_quarter(c
     assert _growth(con, 4, date(2025, 3, 31)) == (0.4, None)  # the quarter a year back is there: its growth holds
 
 
-def _today(con, cik, quarter_end):
+def _real(con, cik, quarter_end):
     return con.execute(
-        "select ttm_revenue_today, round(revenue_growth_today, 4), round(ttm_revenue_growth_today, 4) "
+        "select ttm_revenue_real, round(revenue_growth_real, 4), round(ttm_revenue_growth_real, 4) "
         "from features.ratios where cik = ? and quarter_end = ?",
         [cik, quarter_end],
     ).fetchone()
 
 
-def test_size_and_growth_in_today_s_dollars_come_from_each_quarter_s_twin(con):
+def test_size_and_growth_in_2012_dollars_come_from_each_quarter_s_twin(con):
     _add(con, 4, TWO_YEARS)
     # prices doubled over the two years: each quarter of the first year counts twice, of the second once
     con.execute(
-        "update clean.fundamentals set revenue_today = revenue * (case when quarter_end < '2024-04-01' "
+        "update clean.fundamentals set revenue_real = revenue * (case when quarter_end < '2024-04-01' "
         "then 2 else 1 end) where cik = 4"
     )
     features.build(con)
     # 110 + 120 + 130 + 140 against the year before's four 100s counted twice: 500 against 800
-    assert _today(con, 4, date(2025, 3, 31)) == (500, round(140 / 200 - 1, 4), round(500 / 800 - 1, 4))
+    assert _real(con, 4, date(2025, 3, 31)) == (500, round(140 / 200 - 1, 4), round(500 / 800 - 1, 4))
     assert _growth(con, 4, date(2025, 3, 31)) == (0.4, 0.25)  # as filed, unchanged
 
 
-def test_a_quarter_without_its_twin_has_no_size_or_growth_in_today_s_dollars(con):
+def test_a_quarter_without_its_twin_has_no_size_or_growth_in_2012_dollars(con):
     _add(con, 4, TWO_YEARS)
-    con.execute("update clean.fundamentals set revenue_today = revenue where cik = 4 and quarter_end <> '2024-12-31'")
+    con.execute("update clean.fundamentals set revenue_real = revenue where cik = 4 and quarter_end <> '2024-12-31'")
     features.build(con)
-    assert _today(con, 4, date(2025, 3, 31)) == (None, 0.4, None)  # the quarter itself has its twin
+    assert _real(con, 4, date(2025, 3, 31)) == (None, 0.4, None)  # the quarter itself has its twin
 
 
 def test_a_twin_from_prices_out_after_its_report_stops_the_build(con):
     _add(con, 4, [("2025-06-30", "2025-06-30", 150)])  # public on its last day, before June's prices came out
-    con.execute("update clean.fundamentals set revenue_today = revenue where cik = 4")
+    con.execute("update clean.fundamentals set revenue_real = revenue where cik = 4")
     _add(
         con,
         5,
@@ -161,7 +159,7 @@ def test_a_twin_from_prices_out_after_its_report_stops_the_build(con):
             ("2024-12-31", "2025-02-15", 100),
         ],
     )
-    con.execute("update clean.fundamentals set revenue_today = revenue where cik = 5")
+    con.execute("update clean.fundamentals set revenue_real = revenue where cik = 5")
     con.execute("update clean.fundamentals set public_at = '2024-12-31' where cik = 5 and quarter_end = '2024-12-31'")
     with pytest.raises(RuntimeError, match="prices that came out after"):
         features.build(con)
@@ -363,3 +361,9 @@ def test_the_ranks_start_at_the_first_month_set_in_targets(con, monkeypatch):
     first = con.execute("select min(decision_date) from features.ranks").fetchone()[0]
     assert first == date(2024, 9, 30)  # the numbers start in April 2024, the ranks only from the month set
     assert _rank(con, 1, date(2024, 9, 30)) is not None
+
+
+def test_a_twins_month_whose_prices_came_out_after_the_first_decision_date_stops_the_build(con, monkeypatch):
+    monkeypatch.setattr(price_index, "BASE_OF", "2012-09-01")  # out on 2012-10-16, after 2012-09-30
+    with pytest.raises(RuntimeError, match="came out after the first decision date"):
+        features.build(con)

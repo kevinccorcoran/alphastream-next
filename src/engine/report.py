@@ -1,10 +1,10 @@
 """The report layer: views for looking at companies. The model never reads them.
 
 Each quarter's newest version and its ratios, and each company's years counted back from its newest quarter, also
-split by statement. Each year shows every money line twice: as filed, and in today's dollars beside it, added up from
-each quarter's twin in clean.fundamentals (the US consumer price index, price_index.py). The statements show the same
-pairs. A view is a saved query, so it always shows what the tables under it hold now, corrections made later
-included. That is why the model reads the clean and features tables instead, where each number is the version that
+split by statement. Each year shows every money line twice: as filed, and in today's dollars beside it: each quarter's
+twin in clean.fundamentals, in August 2012 dollars, raised to today's prices (price_index.py). The statements show the
+same pairs. Today's dollars are for looking only: no decision date knew today's prices. A view is a saved query, so
+it always shows what the tables under it hold now, corrections made later included. That is why the model reads the clean and features tables instead, where each number is the version that
 was public on its decision date.
 
 The clean and features jobs end by building these views again. Each view is built once the table it reads exists."""
@@ -12,7 +12,7 @@ The clean and features jobs end by building these views again. Each view is buil
 import duckdb
 
 from .clean import CONCEPTS, FLOWS, MONEY
-from .price_index import DOLLARS_OF
+from .price_index import BASE_OF, DOLLARS_OF
 
 # Years back from each company's newest quarter: 0 for the twelve months to it, 1 for the twelve months before, and so
 # on. Counted by dates, give or take six weeks, so a missing quarter never shifts the older years.
@@ -102,7 +102,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("create schema if not exists report")
     if "clean.fundamentals" in held:
         _latest(con)
-        _trailing_years(con)
+        _trailing_years(con, "raw.price_index" in held)
     if "features.ratios" in held:
         _ratios(con)
 
@@ -123,10 +123,19 @@ def _latest(con: duckdb.DuckDBPyConnection) -> None:
         from newest""")
 
 
-def _trailing_years(con: duckdb.DuckDBPyConnection) -> None:
+def _trailing_years(con: duckdb.DuckDBPyConnection, prices: bool = False) -> None:
     """One row per company and year back from its newest quarter, then one view per statement on top. A year here is
     any twelve months counted back, so it can end in another month than the company's fiscal year. Each money line
-    comes twice: as filed, and in today's dollars beside it, from each quarter's twin."""
+    comes twice: as filed, and in today's dollars beside it, from each quarter's twin.
+    prices: whether the warehouse holds the price index. Without it today's dollars stay empty."""
+    rise = (
+        f"""(select max(value) filter (where month = date '{DOLLARS_OF}')
+                    / max(value) filter (where month = date '{BASE_OF}')
+             from (select month, arg_max(value, fetched_at) as value from raw.price_index group by month))"""
+        if prices
+        else "null::double"
+    )
+    today = ",\n                   ".join(f"l.{c}_real * p.rise as {c}_today" for c in MONEY)
     flows = ",\n               ".join(
         f"case when {FULL_YEAR} and count({c}) = 4 then sum({c}) end as {c}"
         + (
@@ -143,9 +152,15 @@ def _trailing_years(con: duckdb.DuckDBPyConnection) -> None:
     )
     con.execute(f"""
         create or replace view report.fundamentals_trailing_years as
-        with q as (
-            select *, quarter_end = max(quarter_end) over (partition by cik, years_ago) as is_year_end
-            from report.fundamentals_latest
+        with prices as (
+            -- rule: Takes how much prices rose from the twins' month, BASE_OF, to today's, DOLLARS_OF
+            select {rise} as rise
+        ),
+        q as (
+            select l.*, l.quarter_end = max(l.quarter_end) over (partition by l.cik, l.years_ago) as is_year_end,
+                   -- rule: Turns each quarter's 2012 dollars into today's
+                   {today}
+            from report.fundamentals_latest l, prices p
         )
         select cik, any_value(name) as name, any_value(ticker) as ticker, any_value(type) as type,
                any_value(industry) as industry, years_ago, max(quarter_end) as year_end,

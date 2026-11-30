@@ -58,9 +58,10 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "clean.quarter_values": "Each number for one single quarter, every version: "
     "year to date figures turned into quarters. A quarter is empty from the moment a figure behind it cannot be known.",
     "clean.fundamentals": "One row per company, quarter and version, with every number as known "
-    "when that version became public, and each figure in dollars again in today's dollars beside it.",
+    "when that version became public, and each figure in dollars again in August 2012 dollars beside it, "
+    "the same size in every year.",
     "features.ratios": "Margins, returns and growth per company, quarter and version, "
-    "as they could be known at that moment. Size and growth also in today's dollars.",
+    "as they could be known at that moment. Size and growth also in August 2012 dollars.",
     "features.ranks": "Each company's place in the pool at each month's end, from 0 to 1 for each figure, "
     "against that day's pool and inside its size group, from the numbers public by then.",
     "report.fundamentals_latest": "Each quarter's newest version, with how many years back it is. "
