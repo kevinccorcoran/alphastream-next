@@ -3,7 +3,8 @@
 tools/try_fix.sh copies production into staging, keeps that copy as the before, rebuilds staging with a pull
 request's code and calls this on the two copies. Both start from the same raw files, so every difference comes from
 the fix, or from a tie. Each difference lands in one of four groups:
-  ticket   a number in the columns the fix's tickets name, or a version of a quarter that held only such numbers
+  ticket   a number in the columns the fix's tickets name, or a version of a quarter that held only such numbers,
+           or one of the SEC's names the build reads for such a number
   built    a ratio of a company the fix changed, from the quarter it changed to two years on: a ratio reads up to
            seven quarters back. Or a number the clean step works out from the ticket's, such as free cash flow
   tie      a quarter a rebuild may take either way, fix or no fix: one filing gives two single quarter figures for
@@ -45,6 +46,8 @@ BUILT = {"features.ratios_as_known"}  # built from clean.fundamentals: follows t
 RANKS = "features.ranks"
 NUMBERED = {"version"}  # each version's number in turn: one taken away renumbers the rest, so it is not compared
 FOUND = {"clean.bad_figures"}  # what a fix's own checks found: listed, never outside
+# the SEC's names the build reads for each number: a name for one of the ticket's numbers is the ticket's own change
+NAMES = "clean.concepts"
 # the numbers clean.fundamentals works out from others (clean.py): a change in one follows its inputs
 DERIVED = {
     "free_cash_flow": ["operating_cash_flow", "capex"],
@@ -187,6 +190,14 @@ def compare(
                        concept, {_what(d)}, count(*) from {d} group by all""",
             table,
         )
+    if NAMES in paired:
+        d, _ = paired[NAMES]
+        changes += _rows(
+            con,
+            f"""select case when concept in (select c from ticket) then 'ticket' else 'outside' end,
+                       concept, {_what(d)}, count(*) from {d} group by all""",
+            NAMES,
+        )
     if "clean.quarter_values" not in paired:  # nothing to place the ticket's numbers by: every version is outside
         con.execute(
             "create temp table d_clean_quarter_values (cik integer, concept varchar, q_end date, public_at timestamptz)"
@@ -274,7 +285,7 @@ def compare(
             f"select {group}, '(whole row)', {_what(d)}, count(*) from {d} where not (had and has) group by all",
             RANKS,
         )
-    for table in [t for t in paired if t not in LONG and t != WIDE and t not in BUILT and t != RANKS]:
+    for table in [t for t in paired if t not in LONG and t not in (WIDE, RANKS, NAMES) and t not in BUILT]:
         d, _ = paired[table]
         changes += _rows(con, f"select 'outside', '(whole row)', {_what(d)}, count(*) from {d} group by all", table)
     # tables with no key written down: whole rows, counted both ways
