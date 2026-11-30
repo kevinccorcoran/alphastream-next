@@ -1,6 +1,9 @@
 """The features layer: what could be known about a company at each moment, built from the clean layer.
 
-features.ratios has the same rows as clean.fundamentals: one per company, per quarter, per version.
+features.ratios_as_known has the same rows as clean.fundamentals: one per company, per quarter, per version. It is
+named for what it holds: each ratio as it could be known when its row went public. The Try fix trials read it to
+show what a fix changes, and the ranks and later tests read it. For looking, report.ratios_latest works the same
+ratios out from each quarter's newest numbers.
 Name, ticker, type and industry are today's, as in clean.fundamentals, for finding and grouping companies.
 Each ratio uses only numbers public by that row's public_at: the quarter's own version, and for the
 quarters before it, the latest version public by then. The ratios known on a date are each company's
@@ -85,7 +88,7 @@ def twelve_months(source: str, as_known: bool = True, extra: str = "") -> str:
         {earlier}"""
 
 
-# The ratios, worked out from the twelve month figures. features.ratios and report.ratios_latest both use them
+# The ratios, worked out from the twelve month figures. features.ratios_as_known and report.ratios_latest both use them
 RATIOS = """ttm_revenue, ttm_net_income,
                -- rule: Takes twelve month revenue and profit in 2012 dollars too
                ttm_revenue_real, ttm_net_income_real,
@@ -118,22 +121,28 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         # data rule 5: every decision date must know the month all twins are measured at
         raise RuntimeError(f"features: {base:%B %Y}'s prices came out after the first decision date, {first}")
     con.execute("create schema if not exists features")
+    con.execute("drop table if exists features.ratios")  # the table's name until 2026-11-30
     con.execute(f"create or replace temp table twelve_months as {twelve_months('clean.fundamentals')}")
     con.execute(f"""
-        create or replace table features.ratios as
+        create or replace table features.ratios_as_known as
         select cik, name, ticker, type, industry, quarter_end, fiscal_year, fiscal_quarter, version, public_at,
                {RATIOS}
         from twelve_months""")
     # one row per company, quarter and version: a build that would double one stops here
-    con.execute("create unique index ratios_key on features.ratios (cik, quarter_end, version)")
+    con.execute("create unique index ratios_as_known_key on features.ratios_as_known (cik, quarter_end, version)")
     early = con.execute(f"""
-        select count(*) from features.ratios
+        select count(*) from features.ratios_as_known
         where coalesce(ttm_revenue_real, ttm_net_income_real, revenue_growth_real, ttm_revenue_growth_real) is not null
           and date_trunc('month', timezone('{ZONE}', public_at))
               <= date_trunc('month', quarter_end - interval {clean.LAST_MONTH_BACK} day)""").fetchone()[0]
     if early:  # data rule 5: a twin's prices must be out by the first decision date that uses it
-        raise RuntimeError(f"features.ratios: {early:,} rows use prices that came out after the row went public")
-    print(f"features.ratios  {con.execute('select count(*) from features.ratios').fetchone()[0]:,} rows", flush=True)
+        raise RuntimeError(
+            f"features.ratios_as_known: {early:,} rows use prices that came out after the row went public"
+        )
+    print(
+        f"features.ratios_as_known  {con.execute('select count(*) from features.ratios_as_known').fetchone()[0]:,} rows",
+        flush=True,
+    )
     rank(con)
 
 
@@ -157,7 +166,7 @@ ZONE = "America/New_York"  # a filing counts on a date when it was public by the
 
 
 def rank(con: duckdb.DuckDBPyConnection) -> None:
-    """Build features.ranks from features.ratios and clean.pool. Left out when the warehouse has no pool yet."""
+    """Build features.ranks from features.ratios_as_known and clean.pool. Left out when the warehouse has no pool yet."""
     if not con.execute(
         "select count(*) from duckdb_tables() where database_name = current_database() "
         "and schema_name = 'clean' and table_name = 'pool'"
@@ -166,7 +175,7 @@ def rank(con: duckdb.DuckDBPyConnection) -> None:
         return
     con.execute(f"""
         create or replace temp table decision_dates as
-        with first as (select min(timezone('{ZONE}', public_at))::date as day from features.ratios)
+        with first as (select min(timezone('{ZONE}', public_at))::date as day from features.ratios_as_known)
         -- rule: Takes each month's end, from the first month ranked to today
         select last_day(m)::date as decision_date,
                timezone('{ZONE}', (last_day(m)::date + 1)::timestamp) as known_by
@@ -178,7 +187,7 @@ def rank(con: duckdb.DuckDBPyConnection) -> None:
         -- rule: As each filing goes public, picks the company's newest quarter in its latest version
         select distinct cik, public_at,
                max(struct_pack(quarter_end, public_at, version)) over (partition by cik order by public_at) as pick
-        from features.ratios
+        from features.ratios_as_known
         -- rule: Leaves out a quarter dated after the day it went public
         where quarter_end <= timezone('{ZONE}', public_at)::date""")
     figures = ", ".join(f"r.{f}" for f in RANKED)
@@ -194,7 +203,7 @@ def rank(con: duckdb.DuckDBPyConnection) -> None:
         from pool l
         -- rule: Takes the pick public by the end of the decision date in New York, never a later one
         asof left join known k on k.cik = l.cik and l.known_by > k.public_at
-        left join features.ratios r
+        left join features.ratios_as_known r
                on r.cik = k.cik and r.quarter_end = k.pick.quarter_end and r.version = k.pick.version""")
     pool_ranks = ",\n               ".join(
         f"{f}, case when {f} is not null then percent_rank() over "

@@ -30,14 +30,14 @@ KEYS = {
     "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "public_at"],
-    "features.ratios": ["cik", "quarter_end", "public_at"],
+    "features.ratios_as_known": ["cik", "quarter_end", "public_at"],
     "features.ranks": ["cik", "decision_date"],
     "clean.pool": ["cik"],
     "clean.concepts": ["concept", "priority"],
 }
 LONG = {"clean.reported", "clean.quarter_values"}  # one number a row, named in its concept column
 WIDE = "clean.fundamentals"  # one column per number
-BUILT = {"features.ratios"}  # built from clean.fundamentals: follows the numbers it reads
+BUILT = {"features.ratios_as_known"}  # built from clean.fundamentals: follows the numbers it reads
 # each company's place in the pool on a date: one company's change moves every rank that day, so a change follows
 # from any change in the ratios public by then, or in the pool
 RANKS = "features.ranks"
@@ -242,9 +242,9 @@ def compare(
             "clean.pool" in paired and con.execute(f"select count(*) from {paired['clean.pool'][0]}").fetchone()[0]
         )
         first = None
-        if "features.ratios" in paired:
+        if "features.ratios_as_known" in paired:
             first = con.execute(
-                f"select min(timezone('America/New_York', public_at))::date from {paired['features.ratios'][0]}"
+                f"select min(timezone('America/New_York', public_at))::date from {paired['features.ratios_as_known'][0]}"
             ).fetchone()[0]
         reach = "true" if pool_moved else (f"{d}.decision_date >= date '{first}'" if first else "false")
         group = f"case when {reach} then 'built' else 'outside' end"
