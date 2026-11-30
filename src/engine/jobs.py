@@ -128,13 +128,13 @@ def features_build() -> None:
 
 
 def price_index_fetch() -> None:
-    """Fetch the US consumer price index and add each month that is new or changed. Then the report views, so the
-    statements show today's dollars at the newest prices at once. FRED is not the SEC, so every environment may."""
+    """Fetch the US consumer price index and add each month that is new or changed. The clean build after it, in the
+    daily run, gives the newest quarters their twins at August 2012's prices. FRED is not the SEC, so every environment
+    may."""
     path = price_index.pull()
 
     def job(con):
         price_index.load(con, path)
-        report.build(con)
 
     run(job)
 

@@ -47,11 +47,17 @@ version that was public on its decision date. Rules built in:
     of 2016 comes to 317.6 million: its report for 2016 gave it as -336.9 million, the next year's as 336.9 million
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
-  - a re-reported number that did not change is not a new version"""
+  - a re-reported number that did not change is not a new version
+  - each figure in dollars has a twin beside it (revenue_real), at the prices of one fixed month, August 2012
+    (price_index.BASE_OF), so old dollars and new are the same size and past twins never move. A quarter's
+    flows count at its three months' average prices, a balance at its last month's. A quarter ending in a month's
+    first week takes the month before as its last. A month's prices come out during the next month, and a report out
+    in that next month is first used at its end, a decision date, when they are out. So a report out before its
+    quarter's last month ended has no twin, nor one whose prices are not out yet: its twin comes with them"""
 
 import duckdb
 
-from . import checks, pool, targets
+from . import checks, pool, price_index, targets
 
 
 def _gaap(*tags):
@@ -260,6 +266,14 @@ PART_SHARE = 0.2
 OWN_QUARTER = 0.005
 OTHER_YEAR = 0.001
 MISDATED = 2
+# The figures in dollars, each with a twin beside it at one month's prices (<figure>_real). Shares and per share
+# figures stay as they are
+MONEY = [c for c, (_, unit, _) in CONCEPTS.items() if unit == "USD"] + ["free_cash_flow"]
+FLOWS = [c for c, (kind, _, _) in CONCEPTS.items() if kind == "flow"] + ["free_cash_flow"]
+# A quarter's prices are those of its last month, counted from this many days before its end: a 52 week year's
+# quarter that ends on 2 October covers July to September
+LAST_MONTH_BACK = 7
+ZONE = "America/New_York"  # a filing counts on a date when it was public by the end of that day here
 
 
 def forms(amended: bool = False) -> str:
@@ -342,7 +356,41 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     checks.find(con)
     _leave_out(con)
     _quarter_values(con)
+    _prices(con)
     _fundamentals(con)
+
+
+def _prices(con) -> None:
+    """Each month's prices from the price index, with the average of the three months to it: a quarter's. Empty while
+    the warehouse has no price index, so every figure's twin stays empty."""
+    held = con.execute(
+        "select count(*) from duckdb_tables() where database_name = current_database() "
+        "and schema_name = 'raw' and table_name = 'price_index'"
+    ).fetchone()[0]
+    if not held:
+        con.execute("create or replace temp table prices (month date, value double, quarter double, base double)")
+        return
+    con.execute(f"""
+        create or replace temp table prices as   -- each month's prices, and the quarter's to it
+        with published as (
+            -- rule: Takes each month's newest value
+            select month, arg_max(value, fetched_at) as value from raw.price_index group by month
+        ),
+        months as (
+            select unnest(generate_series(min(month), max(month), interval 1 month))::date as month from published
+        ),
+        filled as (
+            select m.month, p.value
+            from months m
+            -- rule: Gives a month never published the value of the month before
+            asof join published p on m.month >= p.month
+        )
+        select month, value,
+               -- rule: Averages each month with the two before it, the prices of a quarter ending then
+               avg(value) over (order by month rows between 2 preceding and current row) as quarter,
+               -- rule: Measures every twin at the prices of one fixed month, BASE_OF
+               (select value from filled where month = date '{price_index.BASE_OF}') as base
+        from filled""")
 
 
 def _reported(con) -> None:
@@ -705,9 +753,14 @@ def _fundamentals(con) -> None:
         for c in CONCEPTS
     )
     # each column on its own line. A worked out one comes with its rule, and a blank line ends what the rule explains
-    columns = "\n               ".join(
-        f"-- rule: {DERIVED[c][1]}\n               {DERIVED[c][0]} as {c},\n" if c in DERIVED else f"{c}.val as {c},"
+    columns = "\n                   ".join(
+        f"-- rule: {DERIVED[c][1]}\n                   {DERIVED[c][0]} as {c},\n"
+        if c in DERIVED
+        else f"{c}.val as {c},"
         for c in CONCEPTS
+    )
+    twins = ",\n               ".join(
+        f"{c} * {'flow_rise' if c in FLOWS else 'balance_rise'} as {c}_real" for c in MONEY
     )
     with_pool = pool.exists(con)
     con.execute(f"""
@@ -717,24 +770,41 @@ def _fundamentals(con) -> None:
             select distinct v.cik, v.q_end, v.public_at
             from clean.quarter_values v
             join quarter_ends q on q.cik = v.cik and q.q_end = v.q_end
+        ),
+        numbers as (
+            -- ticker, exchange, industry and type are today's, for finding a company. A delisted one has no ticker.
+            -- The type is the pool's (ordinary, reit, spac...), empty while the warehouse has no pool
+            select v.cik, c.name, c.tickers[1] as ticker, c.exchanges[1] as exchange, c.sic_description as industry,
+                   {"p.type" if with_pool else "null::varchar"} as type,
+                   v.q_end as quarter_end, q.fiscal_year, q.fiscal_quarter,
+                   row_number() over (partition by v.cik, v.q_end order by v.public_at)::integer as version,
+                   v.public_at,
+                   {columns}
+                   -- rule: Works out free cash flow: operating cash flow minus capital spending
+                   operating_cash_flow.val - capex.val as free_cash_flow
+            from versions v
+            join quarter_ends q on q.cik = v.cik and q.q_end = v.q_end
+            -- rule: Adds today's name, ticker, industry and type
+            left join raw.sec_companies c on c.cik = v.cik
+            {"left join clean.pool p on p.cik = v.cik" if with_pool else ""}
+            -- rule: Puts every number side by side, each as known at that version
+            {joins}
+        ),
+        rises as (
+            select n.*,
+                   -- rule: Leaves the twin empty for a report out before its quarter's last month ended
+                   case when date_trunc('month', timezone('{ZONE}', n.public_at)) > p.month
+                        then p.base / p.quarter end as flow_rise,
+                   case when date_trunc('month', timezone('{ZONE}', n.public_at)) > p.month
+                        then p.base / p.value end as balance_rise
+            from numbers n
+            -- rule: Takes the prices of the quarter's last month, counted from a week before its end
+            left join prices p on p.month = date_trunc('month', n.quarter_end - interval {LAST_MONTH_BACK} day)
         )
-        -- ticker, exchange, industry and type are today's, for finding a company. A delisted one has no ticker.
-        -- The type is the pool's (ordinary, reit, spac...), empty while the warehouse has no pool
-        select v.cik, c.name, c.tickers[1] as ticker, c.exchanges[1] as exchange, c.sic_description as industry,
-               {"p.type" if with_pool else "null::varchar"} as type,
-               v.q_end as quarter_end, q.fiscal_year, q.fiscal_quarter,
-               row_number() over (partition by v.cik, v.q_end order by v.public_at)::integer as version,
-               v.public_at,
-               {columns}
-               -- rule: Works out free cash flow: operating cash flow minus capital spending
-               operating_cash_flow.val - capex.val as free_cash_flow
-        from versions v
-        join quarter_ends q on q.cik = v.cik and q.q_end = v.q_end
-        -- rule: Adds today's name, ticker, industry and type
-        left join raw.sec_companies c on c.cik = v.cik
-        {"left join clean.pool p on p.cik = v.cik" if with_pool else ""}
-        -- rule: Puts every number side by side, each as known at that version
-        {joins}""")
+        select * exclude (flow_rise, balance_rise),
+               -- rule: Adds 2012 dollars: a quarter's flows at its average prices, a balance at its month's
+               {twins}
+        from rises""")
     # one row per company, quarter and version: a build that would double one stops here
     con.execute("create unique index fundamentals_key on clean.fundamentals (cik, quarter_end, version)")
     for table in ("reported", "quarter_values", "fundamentals"):

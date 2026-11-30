@@ -1,11 +1,12 @@
 import json
+import sys
 import zipfile
 from datetime import UTC, date, datetime
 
 import duckdb
 import pytest
 
-from engine import clean, pool, report, sec
+from engine import clean, pool, price_index, report, sec
 
 FETCHED = datetime(2026, 11, 3, tzinfo=UTC)
 # A company with a calendar fiscal year: three quarterly reports, the annual report, then a corrected Q2.
@@ -787,3 +788,61 @@ def test_a_zero_filed_over_a_figure_is_left_out(tmp_path, monkeypatch):
 def test_numbers_not_checked_yet_are_never_found_bad(tmp_path, monkeypatch):
     con, revenue = _cash_flow(tmp_path, monkeypatch, [("G4", *YEAR_2024, -460)], "Revenues", REVENUE)
     assert _bad(con) == []
+
+
+# Prices at 100 in the first quarter of 2024, 105 in April, none published for May, 120 in June, 120 in the third
+# quarter, 125 in the fourth, 140 in January and February 2025, and 150 in March 2025: the twins' month in these tests
+PRICES = {
+    **{f"2024-{m:02d}-01": 100.0 for m in (1, 2, 3)},
+    "2024-04-01": 105.0,
+    "2024-06-01": 120.0,
+    **{f"2024-{m:02d}-01": 120.0 for m in (7, 8, 9)},
+    **{f"2024-{m:02d}-01": 125.0 for m in (10, 11, 12)},
+    "2025-01-01": 140.0,
+    "2025-02-01": 140.0,
+    "2025-03-01": 150.0,
+}
+
+
+def _priced(con, monkeypatch, prices=PRICES, base="2025-03-01"):
+    """Rebuild the clean layer with this price index, every twin at the prices of the month base."""
+    monkeypatch.setattr(price_index, "BASE_OF", base)
+    con.execute(f"create table raw.price_index ({price_index.TABLE})")
+    con.executemany("insert into raw.price_index values (?, ?, '2026-11-30')", list(prices.items()))
+    clean.build(con)
+
+
+def test_each_figure_in_dollars_has_a_twin_at_one_month_s_prices(con, monkeypatch):
+    _priced(con, monkeypatch)
+    twins = "round(revenue_real, 6), round(operating_cash_flow_real, 6), round(total_assets_real, 6)"
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, twins)}
+    assert rows[(date(2024, 3, 31), 1)] == [150, 15, 1500]  # 150 over the quarter's 100; the balance at March's 100
+    # April 105, May never published so April's again, June 120: 110 on average
+    assert rows[(date(2024, 6, 30), 1)][0] == 150
+    assert round(rows[(date(2024, 6, 30), 2)][0], 6) == round(105 * 150 / 110, 6)  # the corrected version too
+    assert rows[(date(2024, 12, 31), 1)][0] == 156 and rows[(date(2024, 12, 31), 1)][2] == 1440  # at 125
+    columns = {c for (c,) in con.execute("select column_name from information_schema.columns").fetchall()}
+    assert "shares_real" not in columns and "eps_basic_real" not in columns  # shares and per share stay as they are
+
+
+def test_a_quarter_whose_prices_are_not_out_yet_has_no_twin(con, monkeypatch):
+    _priced(con, monkeypatch, {m: v for m, v in PRICES.items() if m <= "2024-11-01"}, base="2024-11-01")
+    rows = {q: twin for q, v, twin in _quarters(con, "round(revenue_real, 6)") if v == 1}
+    assert rows[date(2024, 9, 30)] == 125  # its prices are out: 120 at 125 over 120
+    assert rows[date(2024, 12, 31)] is None  # December's are not
+
+
+def test_without_the_price_index_every_twin_is_empty(con):
+    assert con.execute("select count(revenue_real), count(revenue) from clean.fundamentals").fetchone() == (0, 5)
+
+
+def test_a_report_out_before_its_quarter_s_last_month_ended_has_no_twin(tmp_path, monkeypatch):
+    # the first quarter's report went public on the quarter's last day, before March's prices could come out
+    monkeypatch.setattr(
+        sys.modules[__name__], "FILINGS", [("A1", "10-Q", "2024-03-31", "2024-03-31T21:00:00.000Z", "Q1"), *FILINGS[1:]]
+    )
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": _entries(REVENUE)}}}}})
+    _priced(con, monkeypatch)
+    rows = {q: twin for q, v, twin in _quarters(con, "round(revenue_real, 6)") if v == 1}
+    assert rows[date(2024, 3, 31)] is None
+    assert rows[date(2024, 6, 30)] == 150  # out in August, after June's prices
