@@ -785,9 +785,46 @@ def test_a_zero_filed_over_a_figure_is_left_out(tmp_path, monkeypatch):
     assert _bad(con) == [("zero over a figure", "left out", "G1", 0, 10)]
 
 
-def test_numbers_not_checked_yet_are_never_found_bad(tmp_path, monkeypatch):
+def test_revenue_s_sign_is_left_to_the_clean_layer(tmp_path, monkeypatch):
+    # revenue filed again with its sign turned is settled against the report's costs in the clean layer, not here
     con, revenue = _cash_flow(tmp_path, monkeypatch, [("G4", *YEAR_2024, -460)], "Revenues", REVENUE)
     assert _bad(con) == []
+
+
+def test_revenue_filed_again_a_thousand_times_smaller_is_left_out(tmp_path, monkeypatch):
+    # Plexus's reports for 2025 gave its quarters of 2024 as about a thousandth of the 1 billion each first filed
+    con, revenue = _cash_flow(tmp_path, monkeypatch, [("G1", "2024-01-01", "2024-03-31", 0.1)], "Revenues", REVENUE)
+    assert revenue[date(2024, 3, 31)] == [(100, "2024-05-01")]
+    assert _bad(con) == [("wrong scale", "left out", "G1", 0.1, 100)]
+
+
+# A seller with revenue of about 2 billion a quarter and assets of 100 million, as fuel, grocery and gold sellers have
+THIN_MARGINS = [
+    ("A1", "2024-01-01", "2024-03-31", 2.0e9),
+    ("A2", "2024-04-01", "2024-06-30", 2.1e9),
+    ("A3", "2024-07-01", "2024-09-30", 2.2e9),
+    ("A4", *YEAR_2024, 8.6e9),
+]
+THIN_ASSETS = [("A1", None, "2024-03-31", 1e8), ("A2", None, "2024-06-30", 1e8), ("A3", None, "2024-09-30", 1e8),
+               ("A4", None, "2024-12-31", 1e8)]  # fmt: skip
+
+
+def test_revenue_far_above_assets_stands_when_the_company_s_own_revenue_was_as_large(tmp_path, monkeypatch):
+    # Murphy USA sells about ten times its assets a year, A-Mark about twenty-five times
+    con, revenue = _cash_flow(tmp_path, monkeypatch, [], "Revenues", THIN_MARGINS, assets=THIN_ASSETS)
+    assert revenue[date(2024, 6, 30)] == [(2.1e9, "2024-08-01")]
+    assert _bad(con) == []
+
+
+def test_revenue_far_above_assets_and_its_own_year_before_is_left_out(tmp_path, monkeypatch):
+    # MKS's report for the first quarter of 2018 gave its revenue as 554 billion dollars, after about 500 million a
+    # quarter. The quarter is worked out from the half year instead
+    rows = [("A1", "2024-01-01", "2024-03-31", 500e6), ("A2", "2024-04-01", "2024-06-30", 554e9),
+            ("A2", "2024-01-01", "2024-06-30", 1.054e9)]  # fmt: skip
+    assets = [("A1", None, "2024-03-31", 2.5e9), ("A2", None, "2024-06-30", 2.5e9)]
+    con, revenue = _cash_flow(tmp_path, monkeypatch, [], "Revenues", rows, assets=assets)
+    assert revenue[date(2024, 6, 30)] == [(554e6, "2024-08-01")]
+    assert _bad(con) == [("wrong scale", "left out", "A2", 554e9, 2.5e9)]
 
 
 # Prices at 100 in the first quarter of 2024, 105 in April, none published for May, 120 in June, 120 in the third
@@ -846,3 +883,30 @@ def test_a_report_out_before_its_quarter_s_last_month_ended_has_no_twin(tmp_path
     rows = {q: twin for q, v, twin in _quarters(con, "round(revenue_real, 6)") if v == 1}
     assert rows[date(2024, 3, 31)] is None
     assert rows[date(2024, 6, 30)] == 150  # out in August, after June's prices
+
+
+def test_a_zero_filed_over_revenue_stands(tmp_path, monkeypatch):
+    # bluebird bio's revenue for 2020, 250.7 million, became zero when its oncology business left in 2021
+    con, revenue = _cash_flow(tmp_path, monkeypatch, [("G1", "2024-01-01", "2024-03-31", 0)], "Revenues", REVENUE)
+    assert revenue[date(2024, 3, 31)] == [(100, "2024-05-01"), (0, "2025-05-01")]
+    assert _bad(con) == []
+
+
+def test_revenue_filed_again_smaller_stands_when_its_report_shows_a_business_sold(tmp_path, monkeypatch):
+    # RiskOn's revenue for the nine months of 2021 fell from 19.1 million to 17 thousand when its businesses went to
+    # discontinued operations
+    sold = {"IncomeLossFromDiscontinuedOperationsNetOfTax": [("G1", "2024-01-01", "2024-03-31", 5)]}
+    later = [("G1", "2024-01-01", "2024-03-31", 0.1)]
+    con, revenue = _cash_flow(tmp_path, monkeypatch, later, "Revenues", REVENUE, **sold)
+    assert revenue[date(2024, 3, 31)] == [(100, "2024-05-01"), (0.1, "2025-05-01")]
+    assert _bad(con) == []
+
+
+def test_revenue_filed_again_smaller_after_a_report_a_thousand_times_too_big_stands(tmp_path, monkeypatch):
+    # Dyadic's report for the first quarter of 2022 gave its revenue as 648 million, beside assets of 18.5 billion after
+    # 21 million the quarter before. The next year's report gave the true 0.65 million
+    assets = [("F4", None, "2023-12-31", 21e6), ("A1", None, "2024-03-31", 18.5e9), ("G1", None, "2025-03-31", 17e6)]
+    rows, later = [("A1", "2024-01-01", "2024-03-31", 648e6)], [("G1", "2024-01-01", "2024-03-31", 648e3)]
+    con, revenue = _cash_flow(tmp_path, monkeypatch, later, "Revenues", rows, earlier=True, assets=assets)
+    assert revenue[date(2024, 3, 31)] == [(648e6, "2024-05-01"), (648e3, "2025-05-01")]
+    assert _bad(con) == []
