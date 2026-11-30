@@ -117,13 +117,13 @@ def test_the_map_is_saved_into_the_warehouse(con):
     assert lineage["features.ratios"] == ["clean.fundamentals"]
     assert lineage["raw.sec_facts"] == [None]  # on the map, and nothing in the warehouse feeds it
     # a view's sources come from its own SQL
-    assert lineage["report.income_statement_trailing_years"] == [
-        "report.fundamentals_trailing_years",
-        "report.price_rise",  # today's dollars beside each money line
-    ]
+    assert lineage["report.income_statement_trailing_years"] == ["report.fundamentals_trailing_years"]
     assert lineage["report.price_rise"] == ["raw.price_index"]
     assert lineage["raw.price_index"] == [None]
-    assert lineage["report.fundamentals_trailing_years"] == ["report.fundamentals_latest"]
+    assert lineage["report.fundamentals_trailing_years"] == [
+        "report.fundamentals_latest",
+        "report.price_rise",  # today's dollars beside each money line, which the statements take from it
+    ]
     assert lineage["report.ratios_latest"] == ["features.ratios"]
     tables, views = _held(con)
     assert set(lineage) == tables | views

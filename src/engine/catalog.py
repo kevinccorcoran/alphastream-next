@@ -68,7 +68,8 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "report.ratios_latest": "Each quarter's newest ratios, with how many years back it is. "
     "For looking only: the model uses the ratios as known on its decision date.",
     "report.fundamentals_trailing_years": "One row per company and year counted back from its newest quarter: "
-    "four quarters added up, and the balance at the year's end. Not the fiscal year.",
+    "four quarters added up, and the balance at the year's end, each money line in today's dollars beside it. "
+    "Not the fiscal year.",
     "report.income_statement_trailing_years": "The income statement's numbers per year counted back, "
     "each in today's dollars beside it.",
     "report.balance_sheet_trailing_years": "The balance sheet's numbers per year counted back, "
