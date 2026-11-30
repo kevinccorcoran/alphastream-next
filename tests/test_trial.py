@@ -157,6 +157,38 @@ def test_a_number_worked_out_from_the_tickets_is_built_from_them(tmp_path):
     assert ("clean.fundamentals", "free_cash_flow", "changed", "outside", 1) in found  # not worked out from net income
 
 
+def test_a_twin_in_2012_dollars_lands_where_its_figure_does(tmp_path):
+    twins = ["net_income", "revenue", "gross_profit"]
+    add = "".join(f"; alter table clean.fundamentals add column {c}_real double" for c in twins)
+    priced = "; update clean.fundamentals set " + ", ".join(f"{c}_real = {c} * 1.4" for c in twins)
+    before = make(tmp_path / "before.duckdb", BEFORE + add + priced)
+    # the fix's figures, each twin priced again, and one twin that moved without its figure, as when its prices change
+    after = make(
+        tmp_path / "after.duckdb",
+        BEFORE
+        + add
+        + priced
+        + AFTER
+        + priced
+        + "; update clean.fundamentals set net_income_real = 1.5e6 where cik = 3",
+    )
+    found = grouped(trial.compare(before, after, ["net_income"]))
+    assert {(c, g, n) for t, c, w, g, n in found if t == "clean.fundamentals" and w == "changed"} == {
+        ("net_income", "ticket", 1),  # Turned Co's sign turned back
+        ("net_income_real", "ticket", 1),
+        ("revenue", "outside", 1),  # Other Co's revenue, which no ticket names
+        ("revenue_real", "outside", 1),
+        ("revenue", "tie", 1),  # Tie Co's other figure
+        ("revenue_real", "tie", 1),
+        ("gross_profit", "tie", 1),
+        ("gross_profit_real", "tie", 1),
+        ("net_income_real", "outside", 1),  # Other Co's twin moved alone
+    }
+    found = grouped(trial.compare(before, after, ["net_income", "revenue"]))
+    assert ("clean.fundamentals", "revenue_real", "changed", "ticket", 2) in found
+    assert ("clean.fundamentals", "gross_profit_real", "changed", "built", 1) in found  # from the ticket's revenue
+
+
 def test_every_number_the_clean_step_works_out_names_its_inputs_here():
     assert set(clean.DERIVED) | {"free_cash_flow"} <= set(trial.DERIVED)
 
