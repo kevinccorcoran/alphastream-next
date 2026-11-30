@@ -10,7 +10,17 @@ latest row public on or before it.
   - growth compares revenue with a year earlier, twice: the quarter with the same quarter (revenue_growth), and
     the last four quarters with the four before them (ttm_revenue_growth), which one odd quarter moves less.
     The twelve month one stays empty when the year before had no revenue or a negative one: no rate means anything then
-Ratios that need a share price wait for a price source."""
+Ratios that need a share price wait for a price source.
+
+features.ranks places each company in the pool on each decision date: each month's end, from the first month with
+numbers to today. Old dollars and today's are not the same size, and companies outgrew prices, so a figure is
+compared only with the pool on the same day.
+  - the pool on a date is the companies listed that day. Dead ones count for the years they traded
+  - each company's figures are its newest quarter public by the end of that day in New York, in its latest version
+    public by then. Never one public after it: the build stops if any is
+  - each figure's rank runs from 0, the lowest, to 1, the highest, beside the figure itself and how many companies
+    it was taken among. An empty figure gets no rank and does not count
+  - five size groups by twelve month revenue, 1 the smallest, and each figure's rank again inside its group"""
 
 import duckdb
 
@@ -72,3 +82,98 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     # one row per company, quarter and version: a build that would double one stops here
     con.execute("create unique index ratios_key on features.ratios (cik, quarter_end, version)")
     print(f"features.ratios  {con.execute('select count(*) from features.ratios').fetchone()[0]:,} rows", flush=True)
+    rank(con)
+
+
+# the figures ranked on each decision date, size first
+RANKED = [
+    "ttm_revenue",
+    "ttm_revenue_growth",
+    "gross_margin",
+    "operating_margin",
+    "net_margin",
+    "free_cash_flow_margin",
+    "return_on_assets",
+    "return_on_equity",
+    "asset_turnover",
+    "debt_to_equity",
+    "current_ratio",
+    "interest_coverage",
+]
+SIZE_GROUPS = 5
+ZONE = "America/New_York"  # a filing counts on a date when it was public by the end of that day here
+
+
+def rank(con: duckdb.DuckDBPyConnection) -> None:
+    """Build features.ranks from features.ratios and clean.pool. Left out when the warehouse has no pool yet."""
+    if not con.execute(
+        "select count(*) from duckdb_tables() where database_name = current_database() "
+        "and schema_name = 'clean' and table_name = 'pool'"
+    ).fetchone()[0]:
+        print("features.ranks  left out: no pool yet", flush=True)
+        return
+    con.execute(f"""
+        create or replace temp table decision_dates as
+        with first as (select min(timezone('{ZONE}', public_at))::date as day from features.ratios)
+        -- rule: Takes each month's end, from the first month with numbers to today
+        select last_day(m)::date as decision_date,
+               timezone('{ZONE}', (last_day(m)::date + 1)::timestamp) as known_by
+        from first, unnest(generate_series(date_trunc('month', first.day), current_date, interval 1 month)) as t(m)
+        where last_day(m) <= current_date""")
+    con.execute("""
+        create or replace temp table known as
+        -- rule: As each filing goes public, picks the company's newest quarter in its latest version
+        select distinct cik, public_at,
+               max(struct_pack(quarter_end, public_at, version)) over (partition by cik order by public_at) as pick
+        from features.ratios""")
+    figures = ", ".join(f"r.{f}" for f in RANKED)
+    con.execute(f"""
+        create or replace temp table listed as
+        with pool as (
+            select d.decision_date, d.known_by, p.cik
+            from decision_dates d join clean.pool p
+            -- rule: Keeps the pool's companies listed on the date, dead ones for the years they traded
+              on p.in_pool and p.listed_from <= d.decision_date
+             and (p.listed_until is null or p.listed_until >= d.decision_date))
+        select l.decision_date, l.known_by, l.cik, r.quarter_end, r.version, r.public_at, {figures}
+        from pool l
+        -- rule: Takes the pick public by the end of the decision date in New York, never a later one
+        asof left join known k on k.cik = l.cik and l.known_by > k.public_at
+        left join features.ratios r
+               on r.cik = k.cik and r.quarter_end = k.pick.quarter_end and r.version = k.pick.version""")
+    pool_ranks = ",\n               ".join(
+        f"{f}, case when {f} is not null then percent_rank() over "
+        f"(partition by decision_date, {f} is null order by {f}) end as {f}_rank, "
+        f"count({f}) over (partition by decision_date) as {f}_among"
+        for f in RANKED
+    )
+    size_ranks = ",\n               ".join(
+        f"case when size_group is not null and {f} is not null then percent_rank() over "
+        f"(partition by decision_date, size_group, {f} is null order by {f}) end as {f}_size_rank, "
+        f"case when size_group is not null then count({f}) over (partition by decision_date, size_group) end "
+        f"as {f}_size_among"
+        for f in RANKED
+    )
+    con.execute(f"""
+        create or replace table features.ranks as
+        with sized as (
+            select *,
+                   -- rule: Splits each date's pool into five size groups by revenue, 1 the smallest
+                   case when ttm_revenue is not null then ntile({SIZE_GROUPS}) over
+                        (partition by decision_date, ttm_revenue is null order by ttm_revenue, cik) end as size_group
+            from listed)
+        select cik, decision_date, quarter_end, version, public_at, size_group,
+               -- rule: Ranks each figure from 0 to 1 against that day's pool. An empty one gets no rank
+               {pool_ranks},
+               -- rule: Ranks each figure again inside its size group
+               {size_ranks}
+        from sized""")
+    # one row per company and decision date: a build that would double one stops here
+    con.execute("create unique index ranks_key on features.ranks (cik, decision_date)")
+    late = con.execute(
+        "select count(*) from features.ranks r join decision_dates d using (decision_date) where r.public_at >= d.known_by"
+    ).fetchone()[0]
+    if late:  # data rule 5: no feature may use what was public after its decision date
+        raise RuntimeError(f"features.ranks: {late:,} rows use numbers public after their decision date")
+    rows, dates = con.execute("select count(*), count(distinct decision_date) from features.ranks").fetchone()
+    print(f"features.ranks  {rows:,} rows over {dates:,} decision dates", flush=True)

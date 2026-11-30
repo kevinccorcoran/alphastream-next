@@ -32,7 +32,7 @@ from engine import checks, clean, targets
 LAYERS = {  # what each layer holds, said on the map
     "raw": "the SEC's data, exactly as received",
     "clean": "each company's quarters, every version as it went public",
-    "features": "ratios, as they could be known at each moment",
+    "features": "ratios as they could be known at each moment, and each company's place in the pool",
     "report": "views for looking only, with each quarter's newest numbers. The model never reads them",
 }
 
@@ -59,6 +59,8 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "when that version became public.",
     "features.ratios": "Margins, returns and growth per company, quarter and version, "
     "as they could be known at that moment.",
+    "features.ranks": "Each company's place in the pool at each month's end, from 0 to 1 for each figure, "
+    "against that day's pool and inside its size group, from the numbers public by then.",
     "report.fundamentals_latest": "Each quarter's newest version, with how many years back it is. "
     "For looking only: the model uses the version public on its decision date.",
     "report.ratios_latest": "Each quarter's newest ratios, with how many years back it is. "
@@ -93,9 +95,10 @@ BUILT_FROM = {
         "raw.sec_facts",
     ],
     "features.ratios": ["clean.fundamentals"],
+    "features.ranks": ["features.ratios", "clean.pool"],
 }
 
-# The columns that name one row of each table. Only clean.fundamentals and features.ratios enforce theirs, with an
+# The columns that name one row of each table. Only clean.fundamentals and the features tables enforce theirs, with an
 # index. Every job counts the rows that repeat each of the others, and the map says so. raw.sec_facts has no key.
 KEYS = {
     "raw.sec_companies": ["cik"],
@@ -110,6 +113,7 @@ KEYS = {
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "version"],
     "features.ratios": ["cik", "quarter_end", "version"],
+    "features.ranks": ["cik", "decision_date"],
 }
 
 # Columns that point at another table: the table, its columns, the table they point at and the columns there
@@ -127,6 +131,8 @@ LINKS = [
     ("clean.quarter_values", ["concept"], "clean.concepts", ["concept"]),
     ("clean.fundamentals", ["cik"], "clean.pool", ["cik"]),
     ("features.ratios", ["cik", "quarter_end", "version"], "clean.fundamentals", ["cik", "quarter_end", "version"]),
+    ("features.ranks", ["cik"], "clean.pool", ["cik"]),
+    ("features.ranks", ["cik", "quarter_end", "version"], "features.ratios", ["cik", "quarter_end", "version"]),
 ]
 
 TABLES = {  # the map's own tables, in the main schema

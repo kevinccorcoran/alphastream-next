@@ -3,7 +3,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from engine import clean, features, report
+from engine import clean, features, pool, report
 
 COLUMNS = ["cik", "quarter_end", "version", "public_at", "revenue", "net_income", "equity", "total_assets"]
 # Five quarters, then Q4 2024's net income is restated after Q1 2025 went public
@@ -36,6 +36,8 @@ def con():
         cik integer, name varchar, ticker varchar, exchange varchar, industry varchar, type varchar, quarter_end date,
         fiscal_year integer, fiscal_quarter varchar, version integer, public_at timestamptz, {numbers})""")
     con.executemany(f"insert into clean.fundamentals ({', '.join(COLUMNS)}) values (?, ?, ?, ?, ?, ?, ?, ?)", ROWS)
+    con.execute(f"create table clean.pool ({pool.TABLE})")
+    _list(con, 1, 2, 3)
     features.build(con)
     report.build(con)
     return con
@@ -195,3 +197,99 @@ def test_each_statement_counted_back_by_years_has_its_own_numbers(con):
     assert "eps_diluted" not in columns("income_statement_trailing_years")  # does not add up across quarters
     assert {"total_assets", "equity"} <= columns("balance_sheet_trailing_years")
     assert {"operating_cash_flow", "free_cash_flow"} <= columns("cash_flow_trailing_years")
+
+
+def _list(con, *ciks, listed_from="2000-01-01", listed_until=None):
+    """Companies in the pool, listed over these dates."""
+    con.executemany(
+        "insert into clean.pool (cik, in_pool, listed_from, listed_until) values (?, true, ?, ?)",
+        [(cik, listed_from, listed_until) for cik in ciks],
+    )
+
+
+def _rank(con, cik, day):
+    """A company's row on a decision date: the quarter and version used, its revenue, rank and how many it was
+    ranked among. None when the company is not in that day's pool."""
+    return con.execute(
+        "select strftime(quarter_end, '%Y-%m-%d'), version, ttm_revenue, ttm_revenue_rank, ttm_revenue_among "
+        "from features.ranks where cik = ? and decision_date = ?",
+        [cik, day],
+    ).fetchone()
+
+
+def test_decision_dates_are_month_ends_from_the_first_month_with_numbers(con):
+    days = [d for (d,) in con.execute("select distinct decision_date from features.ranks order by 1").fetchall()]
+    assert days[:3] == [date(2024, 4, 30), date(2024, 5, 31), date(2024, 6, 30)]  # the first went public 2024-05-01 UTC
+    assert days[-1] <= date.today() and len(days) == len(set(days))
+
+
+def test_each_figure_is_ranked_against_that_day_s_pool_and_an_empty_one_is_not(con):
+    # 2025-05-31: company 1 has 420 over its last four quarters, company 3 has 400, company 2 missed a quarter
+    assert _rank(con, 1, date(2025, 5, 31)) == ("2025-03-31", 1, 420, 1.0, 2)
+    assert _rank(con, 3, date(2025, 5, 31)) == ("2025-03-31", 1, 400, 0.0, 2)
+    assert _rank(con, 2, date(2025, 5, 31)) == ("2025-03-31", 1, None, None, 2)  # in the pool, not in the rank
+
+
+def test_no_rank_uses_a_row_public_after_its_date(con):
+    # 2025-03-31: Q1 2025 is not public yet, so company 1 is ranked on Q4 2024 as first filed
+    assert _rank(con, 1, date(2025, 3, 31))[:2] == ("2024-12-31", 1)
+    # once Q1 2025 is public, its newest quarter counts, even after Q4 2024's restatement goes public later
+    assert _rank(con, 1, date(2025, 6, 30))[:2] == ("2025-03-31", 1)
+    late = con.execute(
+        "select count(*) from features.ranks "
+        "where public_at >= timezone('America/New_York', (decision_date + 1)::timestamp)"
+    ).fetchone()[0]
+    assert late == 0
+
+
+def test_a_filing_counts_on_the_day_it_went_public_in_new_york(con):
+    quarters = [(end, public_at, 100) for end, public_at, _ in TWO_YEARS]
+    _add(con, 5, [*quarters, ("2025-06-30", "2025-08-01 03:30+00", 100)])  # 23:30 on July 31 in New York
+    _add(con, 6, [*quarters, ("2025-06-30", "2025-08-01 04:30+00", 100)])  # half past midnight on August 1
+    _list(con, 5, 6)
+    features.build(con)
+    assert _rank(con, 5, date(2025, 7, 31))[0] == "2025-06-30"
+    assert _rank(con, 6, date(2025, 7, 31))[0] == "2025-03-31"
+    assert _rank(con, 6, date(2025, 8, 31))[0] == "2025-06-30"
+
+
+def test_a_delisted_company_is_ranked_before_it_left_and_absent_after(con):
+    con.execute("update clean.pool set listed_until = '2025-04-10' where cik = 3")
+    con.execute("update clean.pool set listed_from = '2024-09-01' where cik = 2")
+    features.build(con)
+    assert _rank(con, 3, date(2025, 3, 31)) == ("2024-12-31", 1, 400, 0.0, 2)  # ranked while it traded
+    assert _rank(con, 3, date(2025, 4, 30)) is None  # gone from the pool after it left
+    assert _rank(con, 2, date(2024, 8, 31)) is None  # not listed yet
+    assert _rank(con, 2, date(2024, 9, 30)) is not None
+
+
+def test_a_company_outside_the_pool_is_never_ranked(con):
+    con.execute("update clean.pool set in_pool = false where cik = 3")
+    features.build(con)
+    assert con.execute("select count(*) from features.ranks where cik = 3").fetchone()[0] == 0
+
+
+def test_five_size_groups_by_revenue_and_a_rank_inside_each(con):
+    # ten more companies, each with a steady revenue of 10 to 100 a quarter
+    for n in range(10, 20):
+        _add(con, n, [(end, public_at, (n - 9) * 10) for end, public_at, _ in TWO_YEARS])
+    _list(con, *range(10, 20))
+    features.build(con)
+    rows = con.execute(
+        "select cik, size_group, ttm_revenue_size_rank, ttm_revenue_size_among, ttm_revenue_among "
+        "from features.ranks where decision_date = '2025-05-31' and cik >= 10 order by cik"
+    ).fetchall()
+    # twelve companies have revenue, so the groups hold 3, 3, 2, 2 and 2. Companies 3 (400) and 1 (420) are near the top
+    assert [g for _, g, *_ in rows] == [1, 1, 1, 2, 2, 2, 3, 3, 4, 5]
+    assert rows[0][2:] == (0.0, 3, 12)
+    assert rows[2][2:] == (1.0, 3, 12)
+    assert _rank(con, 2, date(2025, 5, 31))[2] is None
+    assert con.execute(
+        "select size_group, ttm_revenue_size_rank from features.ranks where cik = 2 and decision_date = '2025-05-31'"
+    ).fetchone() == (None, None)
+
+
+def test_a_doubled_pool_row_stops_the_build(con):
+    _list(con, 1)
+    with pytest.raises(duckdb.ConstraintException):
+        features.build(con)

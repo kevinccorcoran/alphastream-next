@@ -211,3 +211,25 @@ def test_ready_on_the_command_line_says_why_not(tmp_path, capsys):
     assert capsys.readouterr().out.strip() == "its pull request has new code since the try"
     assert trial.ready_main([str(tmp_path / "none.json"), "abc", str(after)]) == 1
     assert capsys.readouterr().out.strip() == "it has not been tried"
+
+
+def test_a_rank_moves_with_the_ratios_public_by_its_date_and_otherwise_is_outside(tmp_path):
+    tables = """
+        create schema features;
+        create table features.ratios as select * from (values
+            (1, date '2021-03-31', timestamptz '2021-05-02 12:00', 0.1),
+            (2, date '2021-03-31', timestamptz '2021-05-03 12:00', 0.2)) t(cik, quarter_end, public_at, net_margin);
+        create table features.ranks as select * from (values
+            (1, date '2020-12-31', 0.0), (2, date '2020-12-31', 1.0),
+            (1, date '2021-05-31', 0.0), (2, date '2021-05-31', 1.0)) t(cik, decision_date, net_margin_rank);"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(
+        tmp_path / "after.duckdb",
+        tables
+        + """
+        update features.ratios set net_margin = 0.3 where cik = 1;
+        update features.ranks set net_margin_rank = 1 - net_margin_rank;  -- both dates move""",
+    )
+    changes = grouped(trial.compare(before, after, ["net_income"]))
+    assert ("features.ranks", "net_margin_rank", "changed", "built", 2) in changes  # after the ratio went public
+    assert ("features.ranks", "net_margin_rank", "changed", "outside", 2) in changes  # before it: nothing moved them
