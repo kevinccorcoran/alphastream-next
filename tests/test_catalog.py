@@ -291,6 +291,21 @@ def test_the_map_says_each_filter_as_a_where_on_its_table_with_the_value_behind_
     assert "history is loaded again" in applies["POOL_TYPES"] and "next daily run" in applies["REPORT_FORMS"]
 
 
+def test_the_ranks_say_their_first_month_as_a_filter_and_count_the_rows_before_it(con, monkeypatch):
+    clean.build(con)
+    features.build(con)
+    catalog.save(con)
+    said = _filters(con)
+    assert said["features.ranks"] == [
+        ("where decision date is 2012-09-30 or later", "RANKS_FROM", '"2012-09-30"', catalog.TARGETS, 0)
+    ]
+    monkeypatch.setattr(targets, "RANKS_FROM", "2020-01-31")  # moved on in the code, not yet applied to the data
+    con.execute("insert into features.ranks (cik, decision_date) values (1, '2015-01-31')")
+    catalog.save(con)
+    assert _filters(con)["features.ranks"][0][0] == "where decision date is 2020-01-31 or later"
+    assert _filters(con)["features.ranks"][0][-1] == 1
+
+
 def test_the_code_that_applies_a_filter_reads_its_value_from_targets(con, monkeypatch):
     monkeypatch.setattr(targets, "POOL_TYPES", ("ordinary", "reit"))
     monkeypatch.setattr(targets, "REPORT_FORMS", ("10-K",))
