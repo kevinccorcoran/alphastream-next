@@ -1,7 +1,8 @@
 """The US consumer price index: what the same basket of everyday goods costs, each month.
 
-It turns the statements' old dollars into today's dollars, for looking only (report.py). The model never reads
-today's dollars: on a past decision date nobody knew today's prices.
+It turns old dollars into today's dollars: every figure in dollars has a twin beside it in clean.fundamentals, at the
+prices of one fixed month, DOLLARS_OF. A fixed month keeps every twin still as new prices come out, so the model and
+its tests can read them. Each quarter's own prices were out before any decision date that uses it (clean.py).
 
 The series is the Bureau of Labor Statistics' CPI-U: all items, all urban consumers, not seasonally adjusted, with
 1982 to 1984 at 100. It comes from FRED, the St. Louis Fed's copy, as one small file a day. Each pull stays on disk
@@ -22,6 +23,9 @@ SERIES = "CPIAUCNS"
 URL = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={SERIES}"
 TABLE = "month date, value double, fetched_at timestamptz"
 AGENT = "Mozilla/5.0 (compatible)"  # FRED asks for no name, so nothing about this Mac or its owner goes with it
+# Today's dollars are this month's, chosen 2026-11-30: the newest month published then. Moved only on purpose, and
+# every twin in today's dollars moves with it
+DOLLARS_OF = "2026-10-01"
 
 
 def _open(url: str):

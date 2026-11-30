@@ -10,6 +10,9 @@ latest row public on or before it.
   - growth compares revenue with a year earlier, twice: the quarter with the same quarter (revenue_growth), and
     the last four quarters with the four before them (ttm_revenue_growth), which one odd quarter moves less.
     The twelve month one stays empty when the year before had no revenue or a negative one: no rate means anything then
+  - twelve month revenue and profit, and both growths, again in today's dollars (ttm_revenue_today...), from the
+    twins in clean.fundamentals, so a size means the same in any year and growth shows what is left once prices rose.
+    A quarter's twin uses its own prices, out before any decision date that uses it: the build stops if one is not
 Ratios that need a share price wait for a price source.
 
 features.ranks places each company in the pool on each decision date: each month's end, from RANKS_FROM in
@@ -26,9 +29,10 @@ compared only with the pool on the same day.
 
 import duckdb
 
-from engine import targets
+from engine import clean, targets
 
 TWELVE_MONTHS = ["revenue", "gross_profit", "operating_income", "net_income", "free_cash_flow", "interest_expense"]
+TWELVE_MONTHS_TODAY = ["revenue", "net_income"]  # the twelve month figures also kept in today's dollars
 FOUR_QUARTERS = "date_diff('day', p3.quarter_end, v.quarter_end) between 250 and 290"  # the last four span a year
 YEAR_AGO = "date_diff('day', p4.quarter_end, v.quarter_end) between 340 and 390"  # the quarter a year back
 # the four quarters before the last four: they end a year back and span a year themselves
@@ -39,7 +43,8 @@ QUARTERS_BACK = 7  # how many earlier quarters a row reads: three more for its t
 def build(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("create schema if not exists features")
     sums = ",\n               ".join(
-        f"case when {FOUR_QUARTERS} then v.{c} + p1.{c} + p2.{c} + p3.{c} end as ttm_{c}" for c in TWELVE_MONTHS
+        f"case when {FOUR_QUARTERS} then v.{c} + p1.{c} + p2.{c} + p3.{c} end as ttm_{c}"
+        for c in TWELVE_MONTHS + [f"{t}_today" for t in TWELVE_MONTHS_TODAY]
     )
     earlier = "\n        ".join(
         f"asof left join q p{n} on p{n}.cik = v.cik and p{n}.seq = v.seq_{n} and p{n}.public_at <= v.public_at"
@@ -51,12 +56,16 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         with q as (select *, dense_rank() over (partition by cik order by quarter_end) as seq from clean.fundamentals),
         v as (select *, {back} from q)
         select v.cik, v.name, v.ticker, v.type, v.industry, v.quarter_end, v.fiscal_year, v.fiscal_quarter, v.version, v.public_at,
-               v.revenue, v.equity, v.current_assets, v.current_liabilities, v.current_debt, v.long_term_debt,
+               v.revenue, v.revenue_today, v.equity, v.current_assets, v.current_liabilities, v.current_debt,
+               v.long_term_debt,
                -- rule: Adds up the last four quarters when they span a year
                {sums},
                -- rule: Takes the quarter a year back, for growth and averages
                case when {YEAR_AGO} then p4.revenue end as revenue_year_ago,
                case when {YEAR_BEFORE} then p4.revenue + p5.revenue + p6.revenue + p7.revenue end as ttm_revenue_year_ago,
+               case when {YEAR_AGO} then p4.revenue_today end as revenue_year_ago_today,
+               case when {YEAR_BEFORE} then p4.revenue_today + p5.revenue_today + p6.revenue_today + p7.revenue_today
+                    end as ttm_revenue_year_ago_today,
                case when {YEAR_AGO} then (v.equity + p4.equity) / 2 end as equity_average,
                case when {YEAR_AGO} then (v.total_assets + p4.total_assets) / 2 end as assets_average
         from v
@@ -66,6 +75,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         create or replace table features.ratios as
         select cik, name, ticker, type, industry, quarter_end, fiscal_year, fiscal_quarter, version, public_at,
                ttm_revenue, ttm_net_income,
+               -- rule: Takes twelve month revenue and profit in today's dollars too
+               ttm_revenue_today, ttm_net_income_today,
                -- rule: Works out twelve month margins, returns and interest cover
                ttm_gross_profit / nullif(ttm_revenue, 0) as gross_margin,
                ttm_operating_income / nullif(ttm_revenue, 0) as operating_margin,
@@ -81,10 +92,21 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                     then (coalesce(current_debt, 0) + coalesce(long_term_debt, 0)) / equity end as debt_to_equity,
                -- rule: Works out growth against a year earlier
                revenue / nullif(revenue_year_ago, 0) - 1 as revenue_growth,
-               ttm_revenue / case when ttm_revenue_year_ago > 0 then ttm_revenue_year_ago end - 1 as ttm_revenue_growth
+               ttm_revenue / case when ttm_revenue_year_ago > 0 then ttm_revenue_year_ago end - 1 as ttm_revenue_growth,
+               -- rule: Works out growth again in today's dollars: what is left once prices rose
+               revenue_today / nullif(revenue_year_ago_today, 0) - 1 as revenue_growth_today,
+               ttm_revenue_today / case when ttm_revenue_year_ago_today > 0 then ttm_revenue_year_ago_today end - 1
+                   as ttm_revenue_growth_today
         from twelve_months""")
     # one row per company, quarter and version: a build that would double one stops here
     con.execute("create unique index ratios_key on features.ratios (cik, quarter_end, version)")
+    early = con.execute(f"""
+        select count(*) from features.ratios
+        where coalesce(ttm_revenue_today, ttm_net_income_today, revenue_growth_today, ttm_revenue_growth_today) is not null
+          and date_trunc('month', timezone('{ZONE}', public_at))
+              <= date_trunc('month', quarter_end - interval {clean.LAST_MONTH_BACK} day)""").fetchone()[0]
+    if early:  # data rule 5: a twin's prices must be out by the first decision date that uses it
+        raise RuntimeError(f"features.ratios: {early:,} rows use prices that came out after the row went public")
     print(f"features.ratios  {con.execute('select count(*) from features.ratios').fetchone()[0]:,} rows", flush=True)
     rank(con)
 

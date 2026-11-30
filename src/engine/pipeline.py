@@ -44,7 +44,8 @@ def raw_sec() -> None:
     group_name="clean",
     deps=[raw_sec],
     description="One row per company, per quarter, per version: the numbers as they were public at each "
-    "filing, with single quarters worked out from full years and year to date figures.",
+    "filing, with single quarters worked out from full years and year to date figures, and each figure in dollars "
+    "again in today's dollars beside it.",
 )
 def clean_fundamentals() -> None:
     jobs.clean_build()
@@ -67,7 +68,7 @@ def features_ratios() -> None:
     group_name="raw",
     retry_policy=dg.RetryPolicy(max_retries=2, delay=600),
     description="The US consumer price index each month: what the same basket of everyday goods costs. "
-    "It turns the statements' old dollars into today's dollars, for looking only.",
+    "It turns old dollars into today's dollars, beside each figure in the clean numbers.",
 )
 def raw_price_index() -> None:
     jobs.price_index_fetch()
