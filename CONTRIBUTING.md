@@ -48,3 +48,5 @@ Ask before building on any of them.
 
 ## Diagrams
 The pictures in `tools/` come from their `.d2` files. `make diagrams` redraws them with Docker alone.
+The system picture has no picture file: the dash app draws `tools/system_architecture.d2` on its Map tab
+(System) each time, so a change to the file shows there. `make diagrams` leaves it out.

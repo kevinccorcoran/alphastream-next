@@ -76,7 +76,7 @@ env-drop:  ## remove dev or staging entirely: containers, volumes and data folde
 	docker volume rm $(WAREHOUSE_VOLUME) $(DAGSTER_VOLUME)
 	rm -rf ./data-$(ENV)
 
-diagrams:  ## redraw every picture in tools/ from its .d2 file
-	for f in tools/*.d2; do $(D2) "$$f" "$${f%.d2}.png"; done
+diagrams:  ## redraw the pictures in tools/ from their .d2 files. The dash app draws the system picture
+	for f in $(filter-out tools/system_architecture.d2,$(wildcard tools/*.d2)); do $(D2) "$$f" "$${f%.d2}.png"; done
 
 .PHONY: help setup test lint fmt check build env-init seed up deploy down job env-drop diagrams

@@ -1,6 +1,7 @@
 # alphastream-next
 
-![System architecture](tools/system_architecture.png)
+The system picture is in the dash app, the dashboard for both systems: its Map tab, System view, at
+http://localhost:8050/next/map. The app draws it from `tools/system_architecture.d2` each time.
 
 A model built on company fundamentals and trading volume. It runs in Docker with DuckDB,
 on Kevin's Mac today and on a Linux server later. The rules for building it are in `CLAUDE.md`,
