@@ -36,7 +36,8 @@ def test_a_figure_with_no_brackets_under_a_line_for_income_and_loss_is_a_profit(
         ["Net income (loss) attributable to Fresh Del Monte Produce Inc.", "58.6", "64.3", "19.9", "(0.4", ")"]
     )
     assert _sign(page, -64_300_000) == 1
-    assert _sign(page, -400_000) == -1
+    assert _sign(page, -19_900_000) == 1
+    assert _sign(page, -400_000) is None  # 0.4 is too short a number to find a line by
 
 
 def test_a_line_named_for_a_loss_with_its_profit_in_brackets_reads_the_other_way():
@@ -83,7 +84,8 @@ def test_a_tagged_figure_counts_as_printed_not_as_tagged():
     tagged = [line for line in found if line["kind"] == "fact"]
     assert tagged[0]["sign"] == "" and tagged[0]["period_end"] == "2021-09-30"
     assert pages.printed_sign(found, 200_000, "2021-07-01", "2021-09-30") == -1
-    assert pages.printed_sign(found, 200_000, "2020-07-01", "2020-09-30") == -1  # the row still prints it
+    # for a period the page does not tag there, 0.2 is too short a number to find the line by
+    assert pages.printed_sign(found, 200_000, "2020-07-01", "2020-09-30") is None
 
 
 def test_a_tagged_figure_in_a_sentence_takes_the_words_before_it():
@@ -96,6 +98,68 @@ def test_a_tagged_figure_in_a_sentence_takes_the_words_before_it():
         "</xbrli:context>"
     )
     assert pages.printed_sign(pages.lines(fact), 4_900_000, "2020-01-01", "2020-12-31") == -1
+
+
+def test_a_large_company_prints_whole_millions():
+    # Avaya's annual report for 2020 prints its net income in millions, with no decimals
+    page = _page(["Net (loss) income", "$", "( 680 )", "$", "( 671 )", "$", "287", "$", "2,977"])
+    assert _sign(page, 2_977_000_000) == 1
+    assert _sign(page, 671_000_000) == -1
+    assert _sign(page, 680_000_000) is None  # 680 counts as two digits: too round a number to find a line by
+
+
+def test_a_short_number_does_not_find_another_figures_line():
+    # Kennedy-Wilson's annual report for 2013 tagged its third quarter of 2012 as -4.2 million, rightly: the loss of
+    # its common shareholders. Other lines print another 4.2 as a profit
+    page = _page(
+        ["Net (loss) income attributable to Kennedy-Wilson Holdings, Inc.", "(6.4", ")", "4.2", "6.3"],
+        ["Net income", "4.2", "2.5", "6.7"],
+        [
+            "Net (loss) income attributable to Kennedy-Wilson Holdings, Inc. common shareholders",
+            "(1.3",
+            ")",
+            "(4.2",
+            ")",
+        ],
+    )
+    assert _sign(page, -4_200_000) is None
+
+
+def test_places_that_print_the_figure_with_different_signs_settle_nothing():
+    # Avaya's annual report for 2020 prints 2,977 as a profit on its statements, and once under "Net loss"
+    page = _page(
+        ["NET (LOSS) INCOME", "$", "( 680 )", "$", "( 671 )", "$", "287", "$", "2,977"],
+        ["Net (loss) income", "$", "( 680 )", "$", "( 671 )", "$", "287", "$", "2,977"],
+        ["Net loss", "2,977", "2,977"],
+    )
+    assert _sign(page, 2_977_000_000) is None
+
+
+def test_a_line_named_for_a_loss_that_mixes_brackets_says_nothing():
+    # Kopin's annual report for 2014 prints its quarters of 2013 on a line named for a loss: a profit of 21,634 with no
+    # brackets, then three losses in brackets
+    page = _page(
+        ["Net loss attributable to the controlling interest", "$", "21,634", "$", "(7,910", ")", "$", "(8,771", ")"]
+    )
+    assert _sign(page, 21_634_000) is None
+    assert _sign(page, 7_910_000) is None
+
+
+def test_lines_about_another_figure_have_no_vote():
+    # what a sold business earned, one class of shares' part, and a pension plan's loss are not net income
+    page = _page(
+        ["Net loss (income) from discontinued operations, net of tax", "( 6,721", ")", "952"],
+        ["Less: Net income (loss) allocable to Class B Ordinary Shares", "( 734,886", ")", "26,641"],
+        ["Net loss (gain)", "( 5,710 )", "1,787"],
+    )
+    assert _sign(page, 6_721_000) is None
+    assert _sign(page, 26_641) is None
+    assert _sign(page, 1_787_000_000) is None
+
+
+def test_sentences_that_disagree_settle_nothing():
+    page = _page(text="The Company had a net loss of $ 8,127,313 in 2023. Net income of $ 8,127,313 was reported.")
+    assert _sign(page, 8_127_313) is None
 
 
 def test_a_page_that_never_prints_the_figure_settles_nothing():
