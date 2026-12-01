@@ -141,10 +141,10 @@ def _number(form: str) -> re.Pattern:
 
 def _bracketed(text: str, start: int, end: int) -> bool:
     """Whether the number at text[start:end] is printed in brackets or with a minus: "(8,257,510)", "$ (10.1 | )",
-    "-6,316". A bracket may sit across the cell line, as pages split "(8,257,510" and ")" into two cells."""
+    "-6,316". A bracket may sit across the cell line, as pages split "(8,257,510" and ")" into two cells, and some
+    pages drop the closing one: "( 1,857,430 | $"."""
     before = text[:start].rstrip(" $|")
-    after = text[end:].lstrip(" |")
-    return (before.endswith("(") and after.startswith(")")) or (
+    return before.endswith("(") or (
         bool(before) and before[-1] in MINUS and not before[:-1].rstrip().endswith(("|", "$"))
     )
 
@@ -188,31 +188,32 @@ def _fact_sign(fact: dict, size: float) -> int | None:
         before, after = fact["before"].rstrip(" $|"), fact["after"].lstrip(" |")
         in_brackets = (before.endswith("(") and after.startswith(")")) or (before and before[-1] in MINUS)
         return bracketed if in_brackets else plain
-    named = list(NET.finditer(fact["before"]))
+    before, after = fact["before"].rstrip(" $"), fact["after"].lstrip()
+    return _words_sign(fact["before"], (before.endswith("(") and after.startswith(")")) or before[-1:] in MINUS)
+
+
+def _words_sign(before: str, in_brackets: bool) -> int | None:
+    """The sign a sentence gives a figure: what the nearest words before it that name net income or a loss say, and
+    whether it is in brackets. "a net loss of $4.2 million" is a loss, "net income (loss) of $8.1 million, $(3.8
+    million)" a profit, then a loss. None when no such words come before it."""
+    named = list(NET.finditer(before))
     if not named:
         return None
-    words = named[-1].group(0)
-    return -1 if re.search(r"loss", words, re.I) and not re.search(r"income|earn|profit", words, re.I) else 1
+    plain, bracketed = _signs_for(before[named[-1].start() :])
+    return bracketed if in_brackets else plain
 
 
 def _sentence_sign(sentence: str, size: float) -> int | None:
-    """The sign a sentence gives the figure: from the nearest words before it, "net loss of" or "net income of"."""
+    """The sign a sentence gives the figure, from the words before it. A figure in millions must say so: "4.2" alone
+    is not 4.2 million."""
     for form in _forms(size):
         for m in _number(form).finditer(sentence):
             tail = sentence[m.end() : m.end() + 12].lower()
-            if (
-                size >= 1e5
-                and form.count(",") < 2
-                and not re.match(r"\s*(million|billion|thousand)", tail)
-                and "," not in form
-            ):
-                continue  # 4.2 must be "4.2 million"
-            named = list(NET.finditer(sentence[: m.start()]))
-            if named:
-                words = named[-1].group(0)
-                return (
-                    -1 if re.search(r"loss", words, re.I) and not re.search(r"income|earn|profit", words, re.I) else 1
-                )
+            if size >= 1e5 and "," not in form and not re.match(r"\s*\)?\s*(million|billion|thousand)", tail):
+                continue
+            sign = _words_sign(sentence[: m.start()], _bracketed(sentence, m.start(), m.end()))
+            if sign:
+                return sign
     return None
 
 

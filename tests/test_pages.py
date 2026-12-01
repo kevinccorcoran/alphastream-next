@@ -19,6 +19,11 @@ def test_a_figure_in_brackets_is_a_loss():
     assert _sign(page, 8_257_510) == -1
 
 
+def test_a_bracket_the_page_never_closes_still_counts():
+    page = _page(["Net income (loss)", "$", "( 132,253", ")", "$", "( 1,857,430", "$", "3,139,918"])
+    assert _sign(page, 1_857_430) == -1
+
+
 def test_a_figure_with_no_brackets_under_a_line_named_for_a_loss_is_a_loss():
     # Bionano's annual report printed its quarters under "Net Loss" with no brackets, and tagged them above zero
     page = _page(["Net Loss", "$", "3,847,362", "$", "3,311,476"])
@@ -46,6 +51,13 @@ def test_a_sentence_settles_a_figure_no_table_prints():
     # Riley Exploration Permian's quarterly report gave 2016 as 4,200,000 above zero, from its notes
     page = _page(text="During 2016, the Company incurred a net loss of approximately $4.2 million. In addition")
     assert _sign(page, 4_200_000) == -1
+
+
+def test_a_sentence_reads_brackets_as_its_words_say():
+    # a report's notes: "recorded net income (loss) of $8,127,313, $(3,753,268) and $(6,610,119), respectively"
+    page = _page(text="the Company recorded net income (loss) of $ 8,127,313 , $( 3,753,268 ) and $( 6,610,119 ) .")
+    assert _sign(page, 3_753_268) == -1
+    assert _sign(page, -8_127_313) == 1
 
 
 def test_per_share_and_comprehensive_lines_have_no_vote():
