@@ -433,6 +433,83 @@ def test_a_stand_in_counts_only_for_a_company_whose_total_it_agrees_with(tmp_pat
     assert q2_revenue(goods_in_q1=60) is None  # it was only part of the total, so it is never used
 
 
+def _investments(tmp_path, **names):
+    """Short-term investments in each version of each quarter, for a company filing these names beside its assets."""
+    assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
+    con = _warehouse(tmp_path, _us_gaap(Assets=assets, **names))
+    found = {}
+    for quarter, _, held in _quarters(con, "short_term_investments"):
+        found.setdefault(quarter, []).append(held)
+    return found
+
+
+Q1_END, Q2_END, Q3_END = date(2024, 3, 31), date(2024, 6, 30), date(2024, 9, 30)
+
+
+def test_the_older_short_term_investments_name_fills_a_date_and_ours_wins_beside_it(tmp_path):
+    # Apple filed its securities to sell within a year under the older name, 2008 to its 2018 annual report
+    def held(older_in_q1):
+        return _investments(
+            tmp_path,
+            ShortTermInvestments=[("A1", None, "2024-03-31", 200)],
+            AvailableForSaleSecuritiesCurrent=[
+                ("A1", None, "2024-03-31", older_in_q1),
+                ("A2", None, "2024-06-30", 250),
+            ],
+        )
+
+    agreed = held(older_in_q1=199)
+    assert agreed[Q1_END] == [200]  # within 1% beside our name, which wins
+    assert agreed[Q2_END] == [250]  # the older name where it is all there is
+    assert held(older_in_q1=80)[Q2_END] == [None]  # only a part of this company's total, so it is never used
+
+
+def test_the_older_name_never_replaces_a_figure_our_names_gave_for_its_date(tmp_path):
+    # Motorola Solutions gave 246 million under our name for 2014's year end, then a later report 0 under the older one
+    ours_first = _investments(
+        tmp_path,
+        ShortTermInvestments=[("A1", None, "2024-03-31", 200)],
+        AvailableForSaleSecuritiesCurrent=[("A4", None, "2024-03-31", 150)],
+    )
+    assert ours_first[Q1_END] == [200]
+    older_first = _investments(
+        tmp_path,
+        AvailableForSaleSecuritiesCurrent=[("A1", None, "2024-03-31", 150)],
+        ShortTermInvestments=[("A4", None, "2024-03-31", 200)],
+    )
+    assert older_first[Q1_END] == [150, 200]  # what was public first, then our name's figure
+    back_again = _investments(
+        tmp_path,
+        AvailableForSaleSecuritiesCurrent=[("A1", None, "2024-03-31", 150), ("A4", None, "2024-03-31", 150)],
+        ShortTermInvestments=[("A2", None, "2024-03-31", 200)],
+    )
+    assert back_again[Q1_END] == [150, 200]
+
+
+def test_the_older_name_s_zero_or_below_is_no_figure(tmp_path):
+    # Conformis's later report gave 0 under the older name over 28.2 million, and HCA's gave figures below zero
+    assert _investments(tmp_path, AvailableForSaleSecuritiesCurrent=[("A2", None, "2024-06-30", 0)])[Q2_END] == [None]
+    below = _investments(tmp_path, AvailableForSaleSecuritiesCurrent=[("A2", None, "2024-06-30", -250)])
+    assert below[Q2_END] == [None]
+    slip = _investments(
+        tmp_path, AvailableForSaleSecuritiesCurrent=[("A2", None, "2024-06-30", 250), ("A5", None, "2024-06-30", 0)]
+    )
+    assert slip[Q2_END] == [250]
+    ours = _investments(
+        tmp_path,
+        ShortTermInvestments=[("A1", None, "2024-03-31", 0)],
+        AvailableForSaleSecuritiesCurrent=[("A1", None, "2024-03-31", 200), ("A2", None, "2024-06-30", 250)],
+    )
+    assert ours[Q1_END] == [0]  # our own zero stands
+    assert ours[Q2_END] == [None]  # and the pair counts against the older name
+
+
+def test_the_older_name_is_never_read_for_a_day_after_its_report_went_public(tmp_path):
+    # Penumbra's second quarter report gave its June figure a second time, dated September
+    early = _investments(tmp_path, AvailableForSaleSecuritiesCurrent=[("A2", None, "2024-09-30", 156)])
+    assert early[Q3_END] == [None]
+
+
 def test_split_lines_add_up_and_operating_expenses_are_worked_out(tmp_path):
     q1 = "2024-01-01", "2024-03-31"
     con = _warehouse(
@@ -457,6 +534,8 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     cost = [name for name, _ in clean.names("cost_of_revenue")]
     assert cost.index("us-gaap:CostOfGoodsSold+CostOfServices") < cost.index("us-gaap:CostOfGoodsSold")
     assert [stand_in for _, stand_in in clean.names("revenue")][-3:] == [True, True, True]
+    assert clean.names("short_term_investments")[-1] == ("us-gaap:AvailableForSaleSecuritiesCurrent", True)
+    assert all(clean.CONCEPTS[c][0] == "stock" and c in clean.STAND_INS for c in clean.FILLS_ONLY)
 
 
 def test_balance_sheet_and_the_cover_page_share_count_land_on_their_quarter(con):
