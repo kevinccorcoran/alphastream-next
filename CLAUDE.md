@@ -89,6 +89,7 @@ These come from the old system's mistakes. Each one cost it real money or a fals
 
 ## Working rules
 - Work on a branch, open a pull request, and merge it with a merge commit (`--no-ff`). Never commit straight to main.
+- A pull request says in its description which tickets it fixes: `Fixes #N` for the whole ticket, so GitHub closes it when the pull request is merged, and `Part of #N` when some is left. Any other mention changes nothing on the Issues tab. A dash pull request writes `kevinccorcoran/alphastream-next#N`.
 - No AI attribution in commits or pull requests.
 - Never commit `.env` or anything under `data/`.
 - The GitHub repo stays private.
