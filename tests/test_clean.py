@@ -46,6 +46,7 @@ COST = [("A1", "2024-01-01", "2024-03-31", 60)]
 def _entries(rows):
     fp = {accn: fp for accn, *_, fp in FILINGS}
     form = {accn: form for accn, form, *_ in FILINGS}
+    filed = {accn: accepted[:10] for accn, _, _, accepted, _ in FILINGS}
     return [
         {
             **({"start": start} if start else {}),
@@ -55,7 +56,7 @@ def _entries(rows):
             "fy": 2024,
             "fp": fp[accn],
             "form": form[accn],
-            "filed": "2024-05-01",
+            "filed": filed[accn],
         }
         for accn, start, end, val in rows
     ]
