@@ -34,6 +34,14 @@ def test_a_figure_with_no_brackets_under_a_line_for_income_and_loss_is_a_profit(
     assert _sign(page, -400_000) == -1
 
 
+def test_a_line_named_for_a_loss_with_its_profit_in_brackets_reads_the_other_way():
+    # a company whose statement says "Net loss (income)": 9,575 is a loss, (154) a profit
+    page = _page(["Net loss (income)", "6,530", "(154", ")", "9,575", "2,890"])
+    assert _sign(page, 9_575_000) == -1
+    assert _sign(page, -154_000) == 1
+    assert _sign(_page(["Net (income) loss for the period", "(6,794,232", ")", "427,825"]), 6_794_232) == 1
+
+
 def test_a_sentence_settles_a_figure_no_table_prints():
     # Riley Exploration Permian's quarterly report gave 2016 as 4,200,000 above zero, from its notes
     page = _page(text="During 2016, the Company incurred a net loss of approximately $4.2 million. In addition")

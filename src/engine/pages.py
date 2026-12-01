@@ -28,10 +28,14 @@ OTHER = re.compile(
     r"non-?controlling|minority|margin|%|before\s+(?:income\s+)?tax|adjusted|ebitda",
     re.I,
 )
-LOSS_ONLY = re.compile(r"\bnet\s*\(?\s*loss(?:es)?\b(?!\s*\)?\s*(?:/|and|or)?\s*\(?\s*income)", re.I)
-INCOME = re.compile(
-    r"\bnet\s*\(?\s*(?:income|earnings|profit)\b|\(?\s*loss\s*\)?\s*/?\s*income|income\s*/?\s*\(\s*loss", re.I
+# A line named for a loss with its profit in brackets: "Net loss (income)", "Net (income) loss", "Net loss (gain)"
+INVERTED = re.compile(
+    r"\bnet\s+loss(?:es)?\s*\(\s*(?:income|gain|earnings|profit)\s*\)|"
+    r"\bnet\s*\(\s*(?:income|gain|earnings|profit)\s*\)\s*loss",
+    re.I,
 )
+LOSS = re.compile(r"\bloss(?:es)?\b", re.I)
+GAIN = re.compile(r"\b(?:income|earnings|profit|gain)\b", re.I)
 MINUS = "-−–—"  # a hyphen, a minus, and the dashes some pages print as one
 SAME = 0.005  # a printed number this close to the tagged figure is that figure
 WINDOW = 300  # characters of a sentence kept on each side of the words
@@ -143,30 +147,31 @@ def _bracketed(text: str, start: int, end: int) -> bool:
     )
 
 
-def _label_says_loss(label: str) -> bool:
-    """A line named for a loss alone, "Net loss", where a number with no brackets is a loss."""
-    return bool(LOSS_ONLY.search(label)) and not INCOME.search(label)
+def _signs_for(label: str) -> tuple[int, int]:
+    """What a line's name says a number on it is: the sign of one printed plain, and of one in brackets. "Net income
+    (loss)": a profit plain, a loss in brackets. "Net loss": a loss either way. "Net loss (income)": a loss plain, a
+    profit in brackets."""
+    if INVERTED.search(label):
+        return -1, 1
+    if LOSS.search(label) and not GAIN.search(label):
+        return -1, -1
+    return 1, -1
 
 
-def _row_signs(row: str, size: float) -> list[int]:
-    """Each sign the row prints the figure with. None when the row is about something else."""
+def _row_signs(row: str, size: float, tagged: bool = False) -> list[int]:
+    """Each sign the row prints the figure with. None when the row is about something else, unless the figure on it is
+    tagged as net income: then its name only says how to read it."""
     cells = row.split(" | ")
     label = cells[0]
-    if not NET.search(label) or OTHER.search(label):
+    if not tagged and (not NET.search(label) or OTHER.search(label)):
         return []
+    plain, bracketed = _signs_for(label)
     rest = " | ".join(cells[1:])
-    signs = []
     for form in _forms(size):
-        for m in _number(form).finditer(rest):
-            signs.append(
-                -1
-                if _bracketed(rest, m.start(), m.end())
-                or (_label_says_loss(label) and not _bracketed(rest, m.start(), m.end()))
-                else 1
-            )
+        signs = [bracketed if _bracketed(rest, m.start(), m.end()) else plain for m in _number(form).finditer(rest)]
         if signs:
             return signs
-    return signs
+    return []
 
 
 def _fact_sign(fact: dict, size: float) -> int | None:
@@ -174,11 +179,13 @@ def _fact_sign(fact: dict, size: float) -> int | None:
     alone. In a sentence, the words before it do: "net losses of ... $4.9 million". None when neither shows it, or
     when the row prints the figure both ways."""
     if fact["row"]:
-        signs = _row_signs(fact["row"], size)
+        signs = _row_signs(fact["row"], size, tagged=True)
         if signs:
             return signs[0] if len(set(signs)) == 1 else None
+        plain, bracketed = _signs_for(fact["row"].split(" | ")[0])
         before, after = fact["before"].rstrip(" $|"), fact["after"].lstrip(" |")
-        return -1 if (before.endswith("(") and after.startswith(")")) or (before and before[-1] in MINUS) else 1
+        in_brackets = (before.endswith("(") and after.startswith(")")) or (before and before[-1] in MINUS)
+        return bracketed if in_brackets else plain
     named = list(NET.finditer(fact["before"]))
     if not named:
         return None
