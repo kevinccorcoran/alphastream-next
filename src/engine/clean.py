@@ -10,8 +10,7 @@ version that was public on its decision date. Rules built in:
   - a flow is kept when it spans one to four whole quarters, within 20 days. A nine months of 36 weeks counts as
     three: PepsiCo's and Costco's years are three 12 week quarters and one of 16, 23 days short of whole quarters
   - each number uses the highest priority name its filing reported (CONCEPTS). A name joined by +
-    is the sum of its parts, for a filing that reports every part. Total liabilities a company gives no total for
-    are worked out from its balance sheet: the bottom line less the equity under it (WORKED_OUT_LIABILITIES)
+    is the sum of its parts, for a filing that reports every part
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
     date. A stand-in of a number in FILLS_ONLY only fills a date its own names have not given, and only above zero
@@ -195,12 +194,13 @@ CONCEPTS = {
     # the cover page count is dated after the quarter, so it is filed under the quarter its filing reports
     "shares": ("stock", "shares", _gaap("CommonStockSharesOutstanding") + ["dei:EntityCommonStockSharesOutstanding"]),
 }
-# Total liabilities worked out from the balance sheet, for a company that gives no total: its bottom line,
+# Total liabilities worked out where a company gives no total (DERIVED): its balance sheet's bottom line,
 # LiabilitiesAndStockholdersEquity, less the first of these sets of lines under its liabilities that the filing gives
 # in full. Equity with its minority interests first, then equity and minority interests apart, each less temporary
-# equity where filed. A stand-in under this name in clean.concepts, one figure per filing and date
+# equity where filed. Tested 2026-12-01 on the filing dates of the pool's companies: it agreed within 1% with the
+# total filed beside it on 96% of 360,691 dates, and it gives 111,125 dates the total left empty. Like a stand-in, a
+# company keeps it only where it agreed with its own total (STAND_IN_AGREEMENT) or never gave both
 LIABILITIES_AND_EQUITY = "LiabilitiesAndStockholdersEquity"
-WORKED_OUT_LIABILITIES = "us-gaap:LiabilitiesAndStockholdersEquity less EQUITY_LINES"
 EQUITY_LINES = [
     [
         "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
@@ -245,10 +245,6 @@ STAND_INS = {
         "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization"
     ),
     "intangibles": _gaap("OtherIntangibleAssetsNet"),
-    # liabilities a company gives no total for, worked out from its balance sheet (WORKED_OUT_LIABILITIES). Tested
-    # 2026-12-01 on the filing dates of the pool's companies: it agreed within 1% with the total filed beside it on
-    # 96% of 360,691 dates, and it gives 111,125 dates the total left empty
-    "total_liabilities": [WORKED_OUT_LIABILITIES],
 }
 # A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
 # filing dates where that company gave both in one filing
@@ -258,9 +254,8 @@ STAND_IN_AGREEMENT = 0.9
 # that date, only above zero, and never for a day after its filing went public. Short-term investments' older name
 # agreed on only half the dates giving both, and read without this it put Motorola's 2014 year end at 0 over the
 # 246 million its own name gave, HCA's below zero and Penumbra's September a quarter early. Graded 2026-12-01 for
-# this number only. Total liabilities worked out from the balance sheet only fill too: a total the company gave
-# stays, though a later filing gives the lines to work it out for the same date
-FILLS_ONLY = ("short_term_investments", "total_liabilities")
+# this number only
+FILLS_ONLY = ("short_term_investments",)
 # Worked out when a filing leaves them out: the formula, and its rule in plain words
 GROSS_PROFIT = "coalesce(gross_profit.val, revenue.val - cost_of_revenue.val)"
 DERIVED = {
@@ -268,6 +263,11 @@ DERIVED = {
     "operating_expenses": (
         f"coalesce(operating_expenses.val, {GROSS_PROFIT} - operating_income.val)",
         "Works out operating expenses when not filed: gross profit minus operating income",
+    ),
+    # a total the company gave, as known at the version, always comes first: the worked-out one only fills
+    "total_liabilities": (
+        "coalesce(total_liabilities.val, worked_liabilities.val)",
+        "Works out total liabilities when not filed: the balance sheet's bottom line less equity",
     ),
 }
 QUARTER_DAYS = 91.31
@@ -405,6 +405,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     checks.find(con)
     _leave_out(con)
     _quarter_values(con)
+    _worked_liabilities(con)
     _prices(con)
     _fundamentals(con)
 
@@ -442,41 +443,10 @@ def _prices(con) -> None:
         from filled""")
 
 
-def _worked_out_liabilities(con) -> None:
-    """Total liabilities worked out from each filing's balance sheet: the temp table worked, one figure per filing and
-    date, under WORKED_OUT_LIABILITIES. Its own step, so the build reads one row a date and not one a set of lines."""
-    tags = sorted({LIABILITIES_AND_EQUITY, *(t for lines in EQUITY_LINES for t in lines)})
-    lines = ",\n                   ".join(f"min(val) filter (where tag = '{t}') as {t}" for t in tags)
-    sets = ",\n                         ".join(" - ".join([LIABILITIES_AND_EQUITY, *ls]) for ls in EQUITY_LINES)
-    taxonomy, name = WORKED_OUT_LIABILITIES.split(":")
-    con.execute(f"""
-        create or replace temp table worked as
-        with sheet as (
-            -- rule: Reads each filing's bottom line and the equity lines under it, one row a date
-            select cik, accn, period_end,
-                   {lines}
-            from raw.sec_facts
-            where taxonomy = '{taxonomy}' and unit = 'USD' and period_start is null and tag in {tuple(tags)}
-            group by all
-        ),
-        figures as (
-            -- rule: Works out total liabilities: the bottom line less the first full set of equity lines given
-            select cik, accn, period_end,
-                   coalesce({sets}) as val
-            from sheet
-        )
-        select f.cik, c.concept, c.kind, c.priority, c.stand_in, c.tag as name, c.taxonomy,
-               null::date as period_start, f.period_end, f.val, f.accn
-        from figures f
-        join clean.concepts c on c.concept = 'total_liabilities' and c.taxonomy = '{taxonomy}' and c.tag = '{name}'
-        where f.val is not null""")
-
-
 def _reported(con) -> None:
     """Every reported number we use, one row per change, before the checks: the temp table reported_all.
     A flow is kept only when it spans whole quarters, or the nine months of a year of 12 and 16 week quarters, an
     average only when it spans one. Reads report_dates."""
-    _worked_out_liabilities(con)
     con.execute(f"""
         create or replace temp table reported_all as
         with quarter_income as (   -- net income for one quarter, as each report gave it
@@ -534,7 +504,7 @@ def _reported(con) -> None:
             group by cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, accn
             having count(*) = len(string_split(name, '+'))
         ),
-        filed as (select * from named union all by name select * from summed union all by name select * from worked),
+        filed as (select * from named union all by name select * from summed),
         flipped as (   -- a filing's period that gives revenue and every cost we read below zero: its signs are turned
             select cik, accn, period_start, period_end
             from filed
@@ -668,7 +638,6 @@ def _reported(con) -> None:
               or (kind = 'flow' and date_diff('day', period_start, period_end) = {NINE_MONTHS_OF_WEEKS})
         -- rule: Keeps a number only when it changed
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
-    con.execute("drop table worked")  # read into reported_all: free its memory
 
 
 def _leave_out(con) -> None:
@@ -825,6 +794,54 @@ def _quarter_values(con) -> None:
         qualify row_number() over (partition by cik, concept, q_end, public_at order by val) = 1""")
 
 
+def _worked_liabilities(con) -> None:
+    """The temp table worked_liabilities: total liabilities worked out from each balance sheet (EQUITY_LINES), one row
+    per company, quarter end and change, like clean.quarter_values. clean.fundamentals reads it only where the
+    company gave no total. Its own small step, beside the quarters: the build's largest query never reads it."""
+    tags = sorted({"Liabilities", LIABILITIES_AND_EQUITY, *(t for lines in EQUITY_LINES for t in lines)})
+    lines = ",\n                   ".join(f"min(val) filter (where tag = '{t}') as {t}" for t in tags)
+    sets = ",\n                            ".join(" - ".join([LIABILITIES_AND_EQUITY, *ls]) for ls in EQUITY_LINES)
+    con.execute(f"""
+        create or replace temp table worked_liabilities as
+        with sheet as (
+            -- rule: Reads each filing's bottom line and the equity lines under it, one row a date
+            select cik, accn, period_end,
+                   {lines}
+            from raw.sec_facts
+            where taxonomy = 'us-gaap' and unit = 'USD' and period_start is null and tag in {tuple(tags)}
+            group by all
+        ),
+        figures as (
+            -- rule: Works out total liabilities: the bottom line less the first full set of equity lines given
+            select cik, accn, period_end, Liabilities as filed,
+                   coalesce({sets}) as val
+            from sheet
+        ),
+        trust as (   -- how often each company's worked-out total agreed with the total it filed beside it
+            select cik, count(filed) as beside,
+                   count(*) filter (where abs(val - filed) <= {STAND_IN_TOLERANCE} * abs(filed)) as agreed
+            from figures
+            where val is not null
+            group by cik
+        ),
+        dated as (
+            select f.cik, f.period_end as q_end, f.val, s.acceptance_datetime::timestamptz as public_at
+            from figures f
+            join trust t on t.cik = f.cik
+            join report_dates s on s.cik = f.cik and s.accession_number = f.accn
+            -- rule: Keeps it for a company whose worked-out total agreed with its own, or never met one
+            where (t.beside = 0 or t.agreed >= {STAND_IN_AGREEMENT} * t.beside)
+              -- rule: Reads it from annual and quarterly reports, only above zero, never for a later day
+              and s.form in {forms(amended=True)} and f.val > 0
+              and f.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
+            -- rule: Keeps one figure when two filings went public at once, the same on every rebuild
+            qualify row_number() over (partition by f.cik, f.period_end, public_at order by f.val) = 1
+        )
+        select * from dated
+        -- rule: Keeps a figure only when it changed
+        qualify val is distinct from lag(val) over (partition by cik, q_end order by public_at)""")
+
+
 def _fundamentals(con) -> None:
     """One row per company, per quarter, per version, with every number as known at that version's public_at."""
     con.execute(f"""
@@ -843,9 +860,15 @@ def _fundamentals(con) -> None:
         left join raw.sec_facts f on f.cik = q.cik and f.accn = q.accn
         group by all""")
     joins = "\n        ".join(
-        f"asof left join (select * from clean.quarter_values where concept = '{c}') {c} "
-        f"on {c}.cik = v.cik and {c}.q_end = v.q_end and {c}.public_at <= v.public_at"
-        for c in CONCEPTS
+        [
+            f"asof left join (select * from clean.quarter_values where concept = '{c}') {c} "
+            f"on {c}.cik = v.cik and {c}.q_end = v.q_end and {c}.public_at <= v.public_at"
+            for c in CONCEPTS
+        ]
+        + [
+            "asof left join worked_liabilities on worked_liabilities.cik = v.cik "
+            "and worked_liabilities.q_end = v.q_end and worked_liabilities.public_at <= v.public_at"
+        ]
     )
     # each column on its own line. A worked out one comes with its rule, and a blank line ends what the rule explains
     columns = "\n                   ".join(

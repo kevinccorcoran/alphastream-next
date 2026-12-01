@@ -595,8 +595,6 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert cost.index("us-gaap:CostOfGoodsSold+CostOfServices") < cost.index("us-gaap:CostOfGoodsSold")
     assert [stand_in for _, stand_in in clean.names("revenue")][-3:] == [True, True, True]
     assert clean.names("short_term_investments")[-1] == ("us-gaap:AvailableForSaleSecuritiesCurrent", True)
-    owed = clean.names("total_liabilities")
-    assert owed == [("us-gaap:Liabilities", False), (clean.WORKED_OUT_LIABILITIES, True)]
     assert all(clean.CONCEPTS[c][0] == "stock" and c in clean.STAND_INS for c in clean.FILLS_ONLY)
 
 

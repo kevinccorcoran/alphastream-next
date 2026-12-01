@@ -53,6 +53,8 @@ DERIVED = {
     "free_cash_flow": ["operating_cash_flow", "capex"],
     "gross_profit": ["revenue", "cost_of_revenue"],
     "operating_expenses": ["revenue", "cost_of_revenue", "gross_profit", "operating_income"],
+    # the balance sheet's bottom line, which is its total assets, less its equity
+    "total_liabilities": ["total_assets", "equity"],
 }
 # each money figure's twin in 2012 dollars beside it in clean.fundamentals (clean.py): it moves with its figure, and
 # on its own only when the prices it reads change
