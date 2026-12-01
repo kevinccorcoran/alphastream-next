@@ -510,6 +510,66 @@ def test_the_older_name_is_never_read_for_a_day_after_its_report_went_public(tmp
     assert early[Q3_END] == [None]
 
 
+def _liabilities(tmp_path, **names):
+    """Total liabilities in each version of each quarter, for a company filing these names."""
+    con = _warehouse(tmp_path, _us_gaap(**names))
+    found = {}
+    for quarter, _, owed in _quarters(con, "total_liabilities"):
+        found.setdefault(quarter, []).append(owed)
+    return found
+
+
+def test_total_liabilities_a_company_gives_no_total_for_are_its_bottom_line_less_its_equity(tmp_path):
+    bottom = [("A1", None, "2024-03-31", 1000)]
+    plain = _liabilities(
+        tmp_path, LiabilitiesAndStockholdersEquity=bottom, StockholdersEquity=[("A1", None, "2024-03-31", 300)]
+    )
+    assert plain[Q1_END] == [700]
+    # minority interests are no liability, and equity with them ranks above equity without
+    minority = _liabilities(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=bottom,
+        StockholdersEquity=[("A1", None, "2024-03-31", 300)],
+        MinorityInterest=[("A1", None, "2024-03-31", 50)],
+    )
+    assert minority[Q1_END] == [650]
+    fullest = _liabilities(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=bottom,
+        StockholdersEquity=[("A1", None, "2024-03-31", 300)],
+        StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest=[("A1", None, "2024-03-31", 350)],
+        TemporaryEquityCarryingAmountAttributableToParent=[("A1", None, "2024-03-31", 100)],
+    )
+    assert fullest[Q1_END] == [550]  # less temporary equity too
+
+
+def test_a_filed_total_wins_and_a_company_keeps_the_worked_out_one_only_where_it_agreed(tmp_path):
+    def owed(total_in_q1):
+        return _liabilities(
+            tmp_path,
+            Liabilities=[("A1", None, "2024-03-31", total_in_q1)],
+            LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)],
+            StockholdersEquity=[("A1", None, "2024-03-31", 300), ("A2", None, "2024-06-30", 350)],
+        )
+
+    agreed = owed(total_in_q1=700)
+    assert agreed[Q1_END] == [700]
+    assert agreed[Q2_END] == [750]  # no total filed, so worked out
+    disagreed = owed(total_in_q1=600)
+    assert disagreed[Q1_END] == [600]  # the total it filed stands
+    assert disagreed[Q2_END] == [None]  # its lines did not add up to its total, so they are never used
+
+
+def test_a_worked_out_total_never_replaces_one_the_company_filed_for_its_date(tmp_path):
+    later = _liabilities(
+        tmp_path,
+        Liabilities=[("A1", None, "2024-03-31", 700)],
+        LiabilitiesAndStockholdersEquity=[("A4", None, "2024-03-31", 1000)],
+        StockholdersEquity=[("A4", None, "2024-03-31", 250)],
+    )
+    assert later[Q1_END] == [700, 700]  # the later report's equity makes a second version, without its 750
+
+
 def test_split_lines_add_up_and_operating_expenses_are_worked_out(tmp_path):
     q1 = "2024-01-01", "2024-03-31"
     con = _warehouse(
@@ -535,6 +595,9 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert cost.index("us-gaap:CostOfGoodsSold+CostOfServices") < cost.index("us-gaap:CostOfGoodsSold")
     assert [stand_in for _, stand_in in clean.names("revenue")][-3:] == [True, True, True]
     assert clean.names("short_term_investments")[-1] == ("us-gaap:AvailableForSaleSecuritiesCurrent", True)
+    owed = clean.names("total_liabilities")
+    assert owed[0] == ("us-gaap:Liabilities", False) and all(stand_in for _, stand_in in owed[1:])
+    assert owed[-1] == ("us-gaap:LiabilitiesAndStockholdersEquity-StockholdersEquity", True)  # the fewest lines last
     assert all(clean.CONCEPTS[c][0] == "stock" and c in clean.STAND_INS for c in clean.FILLS_ONLY)
 
 

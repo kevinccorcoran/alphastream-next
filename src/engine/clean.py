@@ -10,7 +10,8 @@ version that was public on its decision date. Rules built in:
   - a flow is kept when it spans one to four whole quarters, within 20 days. A nine months of 36 weeks counts as
     three: PepsiCo's and Costco's years are three 12 week quarters and one of 16, 23 days short of whole quarters
   - each number uses the highest priority name its filing reported (CONCEPTS). A name joined by +
-    is the sum of its parts, for a filing that reports every part
+    is the sum of its parts, and a part joined by - is taken away, for a filing that reports every part:
+    total liabilities a company gives no total for is its balance sheet's bottom line less its equity
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
     date. A stand-in of a number in FILLS_ONLY only fills a date its own names have not given, and only above zero
@@ -56,6 +57,8 @@ version that was public on its decision date. Rules built in:
     in that next month is first used at its end, a decision date, when they are out. So a report out before its
     quarter's last month ended has no twin, nor one whose prices are not out yet: its twin comes with them"""
 
+import re
+
 import duckdb
 
 from . import checks, pool, price_index, targets
@@ -66,7 +69,7 @@ def _gaap(*tags):
 
 
 # concept: (flow over a period, average over a period, or stock at a date; unit; names in priority order).
-# A name joined by + is the sum of its parts, taken when a filing reports all of them.
+# A name joined by + is the sum of its parts, and a part joined by - is taken away, when a filing reports them all.
 # The order is the statements' order, and the order of the columns in clean.fundamentals
 CONCEPTS = {
     # Income statement
@@ -194,6 +197,27 @@ CONCEPTS = {
     # the cover page count is dated after the quarter, so it is filed under the quarter its filing reports
     "shares": ("stock", "shares", _gaap("CommonStockSharesOutstanding") + ["dei:EntityCommonStockSharesOutstanding"]),
 }
+# What a balance sheet holds under its liabilities, each set as one company may file it, the fullest first: equity
+# with its minority interests, then equity and minority interests apart, each less temporary equity where filed
+EQUITY_LINES = [
+    [
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+        "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests",
+    ],
+    [
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+        "TemporaryEquityCarryingAmountAttributableToParent",
+    ],
+    [
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+        "RedeemableNoncontrollingInterestEquityCarryingAmount",
+    ],
+    ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"],
+    ["StockholdersEquity", "MinorityInterest", "TemporaryEquityCarryingAmountAttributableToParent"],
+    ["StockholdersEquity", "MinorityInterest"],
+    ["StockholdersEquity", "TemporaryEquityCarryingAmountAttributableToParent"],
+    ["StockholdersEquity"],
+]
 # Stand-ins: names that hold the number for some companies and only part of it for others. Each was tested against
 # the totals companies filed beside it in the same filing for the same date (2026-11-21 and 2026-11-30). A company
 # keeps one only where it agreed (STAND_IN_AGREEMENT), or where it never gave the two in one filing for the same date.
@@ -219,6 +243,11 @@ STAND_INS = {
         "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization"
     ),
     "intangibles": _gaap("OtherIntangibleAssetsNet"),
+    # liabilities a company gives no total for: the balance sheet's bottom line, liabilities and equity, less the
+    # equity, minority interests and temporary equity under it (EQUITY_LINES). Tested 2026-12-01 on the filing dates
+    # of the pool's companies: the first of these the filing gives all the lines for agreed within 1% with the total
+    # filed beside it on 96% of 360,691 dates, and it gives 111,125 dates the total left empty
+    "total_liabilities": _gaap(*("-".join(["LiabilitiesAndStockholdersEquity", *lines]) for lines in EQUITY_LINES)),
 }
 # A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
 # filing dates where that company gave both in one filing
@@ -228,8 +257,9 @@ STAND_IN_AGREEMENT = 0.9
 # that date, only above zero, and never for a day after its filing went public. Short-term investments' older name
 # agreed on only half the dates giving both, and read without this it put Motorola's 2014 year end at 0 over the
 # 246 million its own name gave, HCA's below zero and Penumbra's September a quarter early. Graded 2026-12-01 for
-# this number only
-FILLS_ONLY = ("short_term_investments",)
+# this number only. Total liabilities worked out from the balance sheet only fill too: a total the company gave
+# stays, though a later filing gives the lines to work it out for the same date
+FILLS_ONLY = ("short_term_investments", "total_liabilities")
 # Worked out when a filing leaves them out: the formula, and its rule in plain words
 GROSS_PROFIT = "coalesce(gross_profit.val, revenue.val - cost_of_revenue.val)"
 DERIVED = {
@@ -345,7 +375,7 @@ def names(concept: str) -> list[tuple[str, bool]]:
     ordered = [(name, False) for name in CONCEPTS[concept][2]]
     for stand_in in STAND_INS.get(concept, []):
         taxonomy, tags = stand_in.split(":")
-        parts = {f"{taxonomy}:{tag}" for tag in tags.split("+")}
+        parts = {f"{taxonomy}:{tag}" for tag in re.split("[+-]", tags)}
         at = next((i for i, (name, _) in enumerate(ordered) if name in parts), len(ordered))
         ordered.insert(at, (stand_in, True))
     return ordered
@@ -455,22 +485,24 @@ def _reported(con) -> None:
             from raw.sec_facts f
             join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
         ),
-        parts as (   -- each name joined by +, once per part
-            select concept, kind, priority, stand_in, taxonomy, unit, tag as name,
-                   unnest(string_split(tag, '+')) as part
-            from clean.concepts
-            where tag like '%+%'
+        parts as (   -- each name joined by + or -, once per part, with the sign it counts with
+            select concept, kind, priority, stand_in, taxonomy, unit, name, ltrim(signed, '+-') as part,
+                   case when signed like '-%' then -1 else 1 end as sign
+            from (select *, tag as name, unnest(regexp_extract_all(tag, '[+-]?[^+-]+')) as signed
+                  from clean.concepts
+                  where regexp_matches(tag, '[+-]'))
         ),
         summed as (
-            -- rule: Adds up a number's parts when a filing gives them all for the same period
-            select cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, sum(val) as val, accn
-            from (select f.cik, p.concept, p.kind, p.priority, p.stand_in, p.taxonomy, p.name, f.tag,
+            -- rule: Adds a number's parts, less any joined by -, when a filing gives all for one period
+            select cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end,
+                   sum(sign * val) as val, accn
+            from (select f.cik, p.concept, p.kind, p.priority, p.stand_in, p.taxonomy, p.name, f.tag, p.sign,
                          f.period_start, f.period_end, f.accn, min(f.val) as val
                   from raw.sec_facts f
                   join parts p on p.taxonomy = f.taxonomy and p.part = f.tag and p.unit = f.unit
                   group by all)
             group by cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, accn
-            having count(*) = len(string_split(name, '+'))
+            having count(*) = len(regexp_extract_all(name, '[+-]?[^+-]+'))
         ),
         filed as (select * from named union all by name select * from summed),
         flipped as (   -- a filing's period that gives revenue and every cost we read below zero: its signs are turned
