@@ -4,9 +4,11 @@ tools/try_fix.sh copies production into staging, keeps that copy as the before, 
 request's code and calls this on the two copies. Both start from the same raw files, so every difference comes from
 the fix, or from a tie. Each difference lands in one of four groups:
   ticket   a number in the columns the fix's tickets name, or a version of a quarter that held only such numbers,
-           or one of the SEC's names the build reads for such a number
+           or any version of a quarter the fix added or removed whole with such numbers, or one of the SEC's names
+           the build reads for such a number
   built    a ratio of a company the fix changed, from the quarter it changed to two years on: a ratio reads up to
-           seven quarters back. Or a number the clean step works out from the ticket's, such as free cash flow
+           seven quarters back. Or a number the clean step works out from the ticket's, such as free cash flow. Or
+           what a ratio row copies from its own version, such as its fiscal year, when that changed in the ticket
   tie      a quarter a rebuild may take either way, fix or no fix: one filing gives two single quarter figures for
            it, with different starts and values, and the build takes either. 336 in production on 2026-11-24
   outside  everything else. A fix that changes anything outside does more than its tickets say
@@ -208,6 +210,8 @@ def compare(
     con.execute(
         "create temp table touched as select distinct cik, q_end from d_clean_quarter_values where concept in (select c from ticket)"
     )
+    # the versions whose own columns the ticket names changed: a ratio row copies some of them, such as its fiscal year
+    con.execute("create temp table ticket_versions (cik integer, quarter_end date, public_at timestamptz)")
 
     if WIDE in paired:
         d, rest = paired[WIDE]
@@ -230,12 +234,29 @@ def compare(
                     where had and has and {_differs(column, common[WIDE][column])} group by all""",
                 WIDE,
             )
-        # a version that comes or goes: in the ticket when only the ticket's numbers changed at that moment
+        mine = [c for c in rest if c in columns or _figure(c, rest) in columns]
+        if mine:
+            con.execute(
+                f"insert into ticket_versions select cik, quarter_end, public_at from {d} "
+                f"where had and has and ({' or '.join(_differs(c, common[WIDE][c]) for c in mine)})"
+            )
+        # the quarters only one side has: the fix added or removed them whole
+        con.execute(
+            f"""create temp table whole as
+                (select distinct cik, quarter_end from a.{WIDE} except select distinct cik, quarter_end from b.{WIDE})
+                union all
+                (select distinct cik, quarter_end from b.{WIDE} except select distinct cik, quarter_end from a.{WIDE})"""
+        )
+        # a version that comes or goes: in the ticket when only the ticket's numbers changed at that moment, or when
+        # its whole quarter came or went with the ticket's numbers, a later report's version of it too
         changes += _rows(
             con,
             f"""with qv as (select cik, q_end, public_at, bool_and(concept in (select c from ticket)) as only_ticket
                            from d_clean_quarter_values group by all)
                 select case when qv.only_ticket then 'ticket'
+                            when exists (select 1 from whole w where w.cik = {d}.cik and w.quarter_end = {d}.quarter_end)
+                                 and exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)
+                            then 'ticket'
                             when exists (select 1 from ties t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)
                             then 'tie' else 'outside' end,
                        '(whole version)', {_what(d)}, count(*)
@@ -249,6 +270,8 @@ def compare(
                   and {d}.quarter_end between t.q_end and t.q_end + interval {days} day)"""
         group = (
             f"case when {near.format(t='touched', d=d, days=REACH_DAYS)} then 'built' "
+            f"when exists (select 1 from ticket_versions v where v.cik = {d}.cik and v.quarter_end = {d}.quarter_end "
+            f"and v.public_at = {d}.public_at) then 'built' "
             f"when {near.format(t='ties', d=d, days=REACH_DAYS)} then 'tie' else 'outside' end"
         )
         for column in rest:

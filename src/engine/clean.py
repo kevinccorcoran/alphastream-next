@@ -3,6 +3,9 @@
 Each version is what was known about that quarter at the moment it went public (public_at, the SEC's
 acceptance time). A later filing that changes any number adds a version, so the model can use the
 version that was public on its decision date. Rules built in:
+  - a report filed by a parent together with its subsidiaries is read under the company that holds the figures of
+    most of the reports they file together (JOINT_USUAL): from July 2026 the SEC put several parents' figures under
+    a subsidiary, so Duke Energy's quarters to June and September 2026 sat under Duke Energy Progress
   - each report is dated by the day its own figures end. The SEC's index gives most reports that day, but some the
     day they were signed or a slip: Kadant's third quarter report of 2011 is indexed 2011-10-26, while its figures
     end 2011-10-01. A report dated on a day no figure of the company ends takes the last day of the period it covers,
@@ -318,6 +321,13 @@ FLOWS = [c for c, (kind, _, _) in CONCEPTS.items() if kind == "flow"] + ["free_c
 # quarter that ends on 2 October covers July to September
 LAST_MONTH_BACK = 7
 ZONE = "America/New_York"  # a filing counts on a date when it was public by the end of that day here
+# A report filed under two or more companies at once, a parent and its subsidiaries, carries the parent's figures. The
+# SEC's tables put them under one of them, nearly always the parent. A company holding a joint report's figures gives
+# them to another on it that holds at least twice as many of the reports the two file together, and at least four
+JOINT_USUAL = 2
+JOINT_AT_LEAST = 4
+# The SEC's numbers as the clean layer reads them: raw.sec_facts with each joint report's figures under its owner
+FACTS = "facts"
 
 
 def forms(amended: bool = False) -> str:
@@ -326,16 +336,16 @@ def forms(amended: bool = False) -> str:
     return "(" + ", ".join(f"'{form}'" for form in chosen) + ")"
 
 
-def report_dates() -> str:
+def report_dates(facts: str = "raw.sec_facts") -> str:
     """Each report the numbers are read from, with its own date (report_date), as SQL: the date the SEC's index gives
     it, unless no figure of the company ends that day. Then the last day of the period the report covers: the last day,
-    up to the day it was filed, that both a flow and a balance of the report end."""
+    up to the day it was filed, that both a flow and a balance of the report end. facts: where the figures are read."""
     return f"""
         with ends as (   -- each day a report's figures end, up to the day it was filed, and whether a flow and a
                          -- balance both end that day, as on the last day of the period a report covers
             select f.cik, f.accn, f.period_end as day,
                    bool_or(f.period_start is not null) and bool_or(f.period_start is null) as both
-            from raw.sec_facts f
+            from {facts} f
             join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
             where s.form in {forms(amended=True)} and f.taxonomy = 'us-gaap' and f.period_end <= s.filing_date
             group by all
@@ -398,11 +408,12 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             for priority, (name, stand_in) in enumerate(names(concept))
         ],
     )
+    _joint_reports(con)
     con.execute(f"""
         create or replace temp table report_dates as   -- each report with its own date
-        {report_dates()}""")
+        {report_dates(FACTS)}""")
     _reported(con)
-    checks.find(con)
+    checks.find(con, facts=FACTS)
     _leave_out(con)
     _quarter_values(con)
     _worked_liabilities(con)
@@ -443,6 +454,59 @@ def _prices(con) -> None:
         from filled""")
 
 
+def joint_reports() -> str:
+    """Each joint report whose figures the SEC put under a company other than their owner, as SQL: the report
+    (accn), the company it came under (from_cik), its owner (to_cik), and whether the owner holds them too (dropped)."""
+    return f"""
+        with joint as (   -- each report filed under two or more companies at once, with each of them
+            select distinct accession_number as accn, cik
+            from raw.sec_filings
+            where form in {forms(amended=True)}
+              and accession_number in (select accession_number from raw.sec_filings where form in {forms(amended=True)}
+                                       group by 1 having count(distinct cik) > 1)
+        ),
+        held as (   -- which of them the SEC's tables put the figures under
+            select distinct cik, accn from raw.sec_facts where accn in (select accn from joint)
+        ),
+        pairs as (   -- every two companies on one joint report, and whether each holds its figures
+            select a.accn, a.cik as one, b.cik as other, ha.cik is not null as one_holds, hb.cik is not null as other_holds
+            from joint a
+            join joint b on b.accn = a.accn and b.cik <> a.cik
+            left join held ha on ha.cik = a.cik and ha.accn = a.accn
+            left join held hb on hb.cik = b.cik and hb.accn = a.accn
+        ),
+        usual as (   -- of the reports two companies file together, how many each one holds
+            select one, other, count(*) filter (where one_holds) as one_held, count(*) filter (where other_holds) as other_held
+            from pairs
+            group by all
+        )
+        select p.accn, p.one as from_cik, p.other as to_cik, p.other_holds as dropped
+        from pairs p
+        join usual u on u.one = p.one and u.other = p.other
+        -- rule: Gives a joint report's figures to the one usually holding the two companies' reports
+        where p.one_holds and u.other_held >= {JOINT_USUAL} * u.one_held and u.other_held >= {JOINT_AT_LEAST}
+        -- rule: Takes the one holding the most, when two could own them
+        qualify row_number() over (partition by p.accn, p.one order by u.other_held desc, p.other) = 1"""
+
+
+def owned_facts(moved: str = "moved") -> str:
+    """raw.sec_facts with each joint report's figures under their owner, as SQL. moved: the joint reports, a table or
+    a query in brackets."""
+    return f"""
+        -- rule: Reads each joint report's figures under their owner, and none twice
+        select f.* replace (coalesce(m.to_cik, f.cik) as cik)
+        from raw.sec_facts f
+        left join {moved} m on m.from_cik = f.cik and m.accn = f.accn
+        where m.dropped is not true"""
+
+
+def _joint_reports(con) -> None:
+    """The temp table moved: each joint report whose figures the SEC put under a company other than their owner, and
+    the temp view facts, raw.sec_facts with those figures under their owner. Raw itself stays as received."""
+    con.execute(f"create or replace temp table moved as {joint_reports()}")
+    con.execute(f"create or replace temp view {FACTS} as {owned_facts()}")
+
+
 def _reported(con) -> None:
     """Every reported number we use, one row per change, before the checks: the temp table reported_all.
     A flow is kept only when it spans whole quarters, or the nine months of a year of 12 and 16 week quarters, an
@@ -451,7 +515,7 @@ def _reported(con) -> None:
         create or replace temp table reported_all as
         with quarter_income as (   -- net income for one quarter, as each report gave it
             select cik, accn, form, filed, period_start, period_end, val
-            from raw.sec_facts
+            from {FACTS}
             where taxonomy = 'us-gaap' and tag = 'NetIncomeLoss' and unit = 'USD'
               and abs(date_diff('day', period_start, period_end) - {QUARTER_DAYS}) <= 20
               and form in {forms(amended=True)}
@@ -484,7 +548,7 @@ def _reported(con) -> None:
             select f.cik, c.concept, c.kind, c.priority, c.stand_in, c.tag as name, c.taxonomy,
                    f.period_start, f.period_end, f.val, f.accn
             -- rule: Takes each number filed under one of our names
-            from raw.sec_facts f
+            from {FACTS} f
             join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
         ),
         parts as (   -- each name joined by +, once per part
@@ -498,7 +562,7 @@ def _reported(con) -> None:
             select cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, sum(val) as val, accn
             from (select f.cik, p.concept, p.kind, p.priority, p.stand_in, p.taxonomy, p.name, f.tag,
                          f.period_start, f.period_end, f.accn, min(f.val) as val
-                  from raw.sec_facts f
+                  from {FACTS} f
                   join parts p on p.taxonomy = f.taxonomy and p.part = f.tag and p.unit = f.unit
                   group by all)
             group by cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, accn
@@ -576,7 +640,7 @@ def _reported(con) -> None:
         ),
         sold as (   -- the periods each filing shows a business sold, closed or up for sale in
             select distinct cik, accn, period_end
-            from raw.sec_facts
+            from {FACTS}
             where tag ilike '%DiscontinuedOperation%' and val <> 0
         ),
         picked as (
@@ -807,7 +871,7 @@ def _worked_liabilities(con) -> None:
             -- rule: Reads each filing's bottom line and the equity lines under it, one row a date
             select cik, accn, period_end,
                    {lines}
-            from raw.sec_facts
+            from {FACTS}
             where taxonomy = 'us-gaap' and unit = 'USD' and period_start is null and tag in {tuple(tags)}
             group by all
         ),
@@ -857,7 +921,7 @@ def _fundamentals(con) -> None:
         select q.cik, q.q_end, max(f.fy) as fiscal_year,
                case max(f.fp) when 'FY' then 'Q4' else max(f.fp) end as fiscal_quarter
         from firsts q
-        left join raw.sec_facts f on f.cik = q.cik and f.accn = q.accn
+        left join {FACTS} f on f.cik = q.cik and f.accn = q.accn
         group by all""")
     joins = "\n        ".join(
         [
