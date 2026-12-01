@@ -199,6 +199,58 @@ def test_a_new_name_for_a_ticket_s_number_is_the_ticket_s_own_change(tmp_path):
     assert ("clean.concepts", "revenue", "added", "outside", 1) in found  # a name for a number no ticket names
 
 
+def test_a_quarter_s_fiscal_name_moves_with_its_version_and_its_ratio_row_follows(tmp_path):
+    # Noble's quarters to 2009: the joint report a fix gave back to Noble named them, though no number moved
+    tables = """
+        create schema clean; create schema features;
+        create table clean.quarter_values as select * from (values
+            (1, 'net_income', date '2009-06-30', 5e6, timestamptz '2009-08-01 12:00')) t(cik, concept, q_end, val, public_at);
+        create table clean.fundamentals as select * from (values
+            (1, date '2009-06-30', 1, timestamptz '2009-08-01 12:00', null::integer, null::varchar, 5e6))
+            t(cik, quarter_end, version, public_at, fiscal_year, fiscal_quarter, net_income);
+        create table features.ratios_as_known as select * from (values
+            (1, date '2009-06-30', 1, timestamptz '2009-08-01 12:00', null::integer, null::varchar, 0.1))
+            t(cik, quarter_end, version, public_at, fiscal_year, fiscal_quarter, net_margin)"""
+    named = """;
+        update clean.fundamentals set fiscal_year = 2009, fiscal_quarter = 'Q2';
+        update features.ratios_as_known set fiscal_year = 2009, fiscal_quarter = 'Q2'"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + named)
+    assert grouped(trial.compare(before, after, ["net_income", "fiscal_year", "fiscal_quarter"])) == {
+        ("clean.fundamentals", "fiscal_year", "changed", "ticket", 1),
+        ("clean.fundamentals", "fiscal_quarter", "changed", "ticket", 1),
+        ("features.ratios_as_known", "fiscal_year", "changed", "built", 1),  # copied from its version
+        ("features.ratios_as_known", "fiscal_quarter", "changed", "built", 1),
+    }
+    # names no ticket gives are outside, and so is a ratio row that copies them
+    assert {group for *_, group, _ in grouped(trial.compare(before, after, ["net_income"]))} == {"outside"}
+
+
+def test_each_version_of_a_quarter_the_fix_adds_whole_comes_with_it(tmp_path):
+    # Anywhere's quarter to 2011-12-31: a later report gave its figure all along, but the quarter had no report of
+    # its own until the fix gave it the joint report that names it. Each of its versions comes, the later one too
+    tables = """
+        create schema clean;
+        create table clean.quarter_values as select * from (values
+            (1, 'net_income', date '2011-12-31', 5e6, timestamptz '2014-02-27 12:00'),
+            (2, 'net_income', date '2011-12-31', 7e6, timestamptz '2012-03-01 12:00')) t(cik, concept, q_end, val, public_at);
+        create table clean.fundamentals as select * from (values
+            (2, date '2011-12-31', 1, timestamptz '2012-03-01 12:00', 7e6)) t(cik, quarter_end, version, public_at, net_income)"""
+    fixed = """;
+        insert into clean.quarter_values values (1, 'net_income', date '2011-12-31', 4e6, timestamptz '2012-03-02 12:00');
+        insert into clean.fundamentals values (1, date '2011-12-31', 1, timestamptz '2012-03-02 12:00', 4e6),
+            (1, date '2011-12-31', 2, timestamptz '2014-02-27 12:00', 5e6),
+            -- a version of a quarter that was there already, at a moment no number changed: no fix did that
+            (2, date '2011-12-31', 2, timestamptz '2013-03-01 12:00', 7e6)"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + fixed)
+    assert grouped(trial.compare(before, after, ["net_income"])) == {
+        ("clean.quarter_values", "net_income", "added", "ticket", 1),
+        ("clean.fundamentals", "(whole version)", "added", "ticket", 2),
+        ("clean.fundamentals", "(whole version)", "added", "outside", 1),
+    }
+
+
 def test_every_number_the_clean_step_works_out_names_its_inputs_here():
     assert set(clean.DERIVED) | {"free_cash_flow"} <= set(trial.DERIVED)
 

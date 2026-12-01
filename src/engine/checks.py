@@ -158,9 +158,10 @@ def _first(names) -> str:
     return "coalesce(" + ", ".join(f"max(val) filter (where tag = '{name}')" for name in names) + ")"
 
 
-def _own_report(con: duckdb.DuckDBPyConnection, source: str) -> None:
+def _own_report(con: duckdb.DuckDBPyConnection, source: str, facts: str = "raw.sec_facts") -> None:
     """The temp table own_report: for each cash from operations figure, whether its own filing's cash flow statement
-    adds up with it as filed (adds_up) and with its sign turned (adds_up_turned)."""
+    adds up with it as filed (adds_up) and with its sign turned (adds_up_turned). facts: where the SEC's figures are
+    read, the clean layer's view of them in a build."""
     lines = (
         *INVESTING,
         *FINANCING,
@@ -185,13 +186,13 @@ def _own_report(con: duckdb.DuckDBPyConnection, source: str) -> None:
                    {_first(SOLD)} as sold, {_first(SOLD_OPERATING)} as sold_operating,
                    {_first(SOLD_INVESTING)} as sold_investing, {_first(SOLD_FINANCING)} as sold_financing,
                    {_first(CHANGE)} as change, {_first(CHANGE_BEFORE_RATES)} as change_before_rates
-            from raw.sec_facts
+            from {facts}
             where taxonomy = 'us-gaap' and unit = 'USD' and period_start is not null and tag in {_listed(lines)}
             group by all
         ),
         cash as (   -- the cash each filing gives at each date, under each name
             select cik, accn, period_end as at, tag, max(val) as val
-            from raw.sec_facts
+            from {facts}
             where taxonomy = 'us-gaap' and unit = 'USD' and period_start is null and tag in {_listed(CASH)}
             group by all
         ),
@@ -228,7 +229,7 @@ def _own_report(con: duckdb.DuckDBPyConnection, source: str) -> None:
         group by all""")
 
 
-def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
+def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: str = "raw.sec_facts") -> None:
     """Write clean.bad_figures: one row per bad figure in source, every reported number one row per change, with the
     kind that found it, what the clean layer does with it and the figure it was tested against. Prints how many each
     kind found."""
@@ -236,7 +237,7 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
     least, most = THOUSANDFOLD_REPORT
     order = "[" + ", ".join(f"'{kind}'" for kind in KINDS) + "]"
     fixes = f"['{LEFT_OUT}', '{TURNED_BACK}', '{EMPTIED}']"
-    _own_report(con, source)
+    _own_report(con, source, facts)
     con.execute(f"""
         create or replace table clean.bad_figures as
         with checked as (
