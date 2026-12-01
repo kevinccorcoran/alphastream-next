@@ -14,6 +14,7 @@ reads them (printed_sign) to settle a flip."""
 
 from __future__ import annotations
 
+import functools
 import html
 import re
 
@@ -132,6 +133,7 @@ def _forms(size: float) -> list[str]:
     return sorted((f for f in out if f.strip("0.,")), key=len, reverse=True)
 
 
+@functools.lru_cache(maxsize=4096)
 def _number(form: str) -> re.Pattern:
     """A printed number of that form, not part of a longer one."""
     return re.compile(rf"(?<![\d.,]){re.escape(form)}(?![\d]|[.,]\d)")
