@@ -17,7 +17,10 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
     Genomics' annual report for 2018 tagged its first quarter's net income as 3,847,362 above zero, and printed it
     under "Net Loss". Such a figure is turned back. On 20 flips read by hand, the page settled all 20. Where two
     pages print the same figure to the dollar, each with its own sign, one of them is wrong and nothing shows which:
-    the figure is emptied, as before
+    the figure is emptied, as before. Only a figure another report gave with the other sign is read this way. A page
+    read for a figure no report ever turned was wrong about one time in ten on 2026-12-01: Avaya's annual report for
+    2020 prints 2,977 under "Net loss" for a period that earned it, and Kopin's for 2014 prints a profit of 21,634
+    without brackets on a line named "Net loss". And every place a page prints the figure must give the same sign
   - wrong sign, filed again: a figure filed again with its sign turned, when the later copy's own report does not show
     its sign. Where the earlier copy's report bears the earlier copy out, the later one is left out: Spirit
     AeroSystems' annual report for 2022 gave -394.6 million, which its lines add up to, and a quarterly report of 2024
@@ -272,8 +275,14 @@ def _printed(con: duckdb.DuckDBPyConnection, source: str) -> None:
         )
     found = []
     for cik, accn, start, end, val in con.execute(f"""
-            select distinct cik, accn, period_start, period_end, val from {source}
-            where concept = 'net_income' and period_start is not null and val <> 0""").fetchall():
+            select distinct r.cik, r.accn, r.period_start, r.period_end, r.val from {source} r
+            where r.concept = 'net_income' and r.period_start is not null and r.val <> 0
+              -- rule: Reads the page only for a figure another report gave with the other sign, at about its size
+              and exists (select 1 from {source} x
+                          where x.concept = 'net_income' and x.cik = r.cik and x.accn <> r.accn
+                            and x.period_start = r.period_start and x.period_end = r.period_end
+                            and sign(x.val) = -sign(r.val)
+                            and abs(x.val + r.val) <= {pages.TURNED} * greatest(abs(x.val), abs(r.val)))""").fetchall():
         if accn in lines:
             sign = pages.printed_sign(lines[accn], val, str(start), str(end))
             if sign:

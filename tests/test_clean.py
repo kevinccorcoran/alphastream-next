@@ -849,7 +849,10 @@ def _cash_flow(tmp_path, monkeypatch, later, number="NetCashProvidedByUsedInOper
                earlier=False, assets=ASSETS, pages=None, **lines):  # fmt: skip
     """The warehouse, and each quarter's versions of the number as (value, the day it went public), when 2024's
     reports give these rows and the reports of 2025 (NEXT_YEAR) give these later ones. earlier: the three years before
-    are filed too. lines: other lines of the cash flow statement, by their SEC names."""
+    are filed too. lines: other lines of the cash flow statement, by their SEC names. pages: the page each report
+    prints. These figures are two digits long, so a page's line is found here by a number that short."""
+    if pages:
+        monkeypatch.setattr("engine.pages.DIGITS", 1)
     monkeypatch.setitem(globals(), "FILINGS", (EARLIER if earlier else []) + FILINGS + NEXT_YEAR)
     con = _warehouse(tmp_path, _us_gaap(**{number: rows + later}, Assets=assets, **lines), pages)
     versions = {}
@@ -930,6 +933,15 @@ def test_a_net_income_figure_its_printed_page_shows_turned_is_turned_back(tmp_pa
     con, income = _cash_flow(tmp_path, monkeypatch, [("G3", *YEAR_2024, -70)], "NetIncomeLoss", pages=pages)
     assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]  # the year stands, and so its fourth quarter
     assert _bad(con) == [("wrong sign", "turned back", "G3", -70, 70)]
+
+
+def test_a_net_income_figure_no_report_turned_is_not_read_from_its_page(tmp_path, monkeypatch):
+    # Avaya's annual report for 2020 prints 2,977 under "Net loss" for a period that earned it. No other report gave
+    # that figure with the other sign, so the page alone turns nothing
+    pages = {"A4": _printed("Net loss", "70")}
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == []
 
 
 def test_a_later_net_income_figure_its_printed_page_bears_out_is_the_correction(tmp_path, monkeypatch):
