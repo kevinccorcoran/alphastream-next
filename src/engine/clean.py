@@ -194,6 +194,32 @@ CONCEPTS = {
     # the cover page count is dated after the quarter, so it is filed under the quarter its filing reports
     "shares": ("stock", "shares", _gaap("CommonStockSharesOutstanding") + ["dei:EntityCommonStockSharesOutstanding"]),
 }
+# Total liabilities worked out where a company gives no total (DERIVED): its balance sheet's bottom line,
+# LiabilitiesAndStockholdersEquity, less the first of these sets of lines under its liabilities that the filing gives
+# in full. Equity with its minority interests first, then equity and minority interests apart, each less temporary
+# equity where filed. Tested 2026-12-01 on the filing dates of the pool's companies: it agreed within 1% with the
+# total filed beside it on 96% of 360,691 dates, and it gives 111,125 dates the total left empty. Like a stand-in, a
+# company keeps it only where it agreed with its own total (STAND_IN_AGREEMENT) or never gave both
+LIABILITIES_AND_EQUITY = "LiabilitiesAndStockholdersEquity"
+EQUITY_LINES = [
+    [
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+        "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests",
+    ],
+    [
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+        "TemporaryEquityCarryingAmountAttributableToParent",
+    ],
+    [
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+        "RedeemableNoncontrollingInterestEquityCarryingAmount",
+    ],
+    ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"],
+    ["StockholdersEquity", "MinorityInterest", "TemporaryEquityCarryingAmountAttributableToParent"],
+    ["StockholdersEquity", "MinorityInterest"],
+    ["StockholdersEquity", "TemporaryEquityCarryingAmountAttributableToParent"],
+    ["StockholdersEquity"],
+]
 # Stand-ins: names that hold the number for some companies and only part of it for others. Each was tested against
 # the totals companies filed beside it in the same filing for the same date (2026-11-21 and 2026-11-30). A company
 # keeps one only where it agreed (STAND_IN_AGREEMENT), or where it never gave the two in one filing for the same date.
@@ -237,6 +263,11 @@ DERIVED = {
     "operating_expenses": (
         f"coalesce(operating_expenses.val, {GROSS_PROFIT} - operating_income.val)",
         "Works out operating expenses when not filed: gross profit minus operating income",
+    ),
+    # a total the company gave, as known at the version, always comes first: the worked-out one only fills
+    "total_liabilities": (
+        "coalesce(total_liabilities.val, worked_liabilities.val)",
+        "Works out total liabilities when not filed: the balance sheet's bottom line less equity",
     ),
 }
 QUARTER_DAYS = 91.31
@@ -374,6 +405,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     checks.find(con)
     _leave_out(con)
     _quarter_values(con)
+    _worked_liabilities(con)
     _prices(con)
     _fundamentals(con)
 
@@ -762,6 +794,54 @@ def _quarter_values(con) -> None:
         qualify row_number() over (partition by cik, concept, q_end, public_at order by val) = 1""")
 
 
+def _worked_liabilities(con) -> None:
+    """The temp table worked_liabilities: total liabilities worked out from each balance sheet (EQUITY_LINES), one row
+    per company, quarter end and change, like clean.quarter_values. clean.fundamentals reads it only where the
+    company gave no total. Its own small step, beside the quarters: the build's largest query never reads it."""
+    tags = sorted({"Liabilities", LIABILITIES_AND_EQUITY, *(t for lines in EQUITY_LINES for t in lines)})
+    lines = ",\n                   ".join(f"min(val) filter (where tag = '{t}') as {t}" for t in tags)
+    sets = ",\n                            ".join(" - ".join([LIABILITIES_AND_EQUITY, *ls]) for ls in EQUITY_LINES)
+    con.execute(f"""
+        create or replace temp table worked_liabilities as
+        with sheet as (
+            -- rule: Reads each filing's bottom line and the equity lines under it, one row a date
+            select cik, accn, period_end,
+                   {lines}
+            from raw.sec_facts
+            where taxonomy = 'us-gaap' and unit = 'USD' and period_start is null and tag in {tuple(tags)}
+            group by all
+        ),
+        figures as (
+            -- rule: Works out total liabilities: the bottom line less the first full set of equity lines given
+            select cik, accn, period_end, Liabilities as filed,
+                   coalesce({sets}) as val
+            from sheet
+        ),
+        trust as (   -- how often each company's worked-out total agreed with the total it filed beside it
+            select cik, count(filed) as beside,
+                   count(*) filter (where abs(val - filed) <= {STAND_IN_TOLERANCE} * abs(filed)) as agreed
+            from figures
+            where val is not null
+            group by cik
+        ),
+        dated as (
+            select f.cik, f.period_end as q_end, f.val, s.acceptance_datetime::timestamptz as public_at
+            from figures f
+            join trust t on t.cik = f.cik
+            join report_dates s on s.cik = f.cik and s.accession_number = f.accn
+            -- rule: Keeps it for a company whose worked-out total agreed with its own, or never met one
+            where (t.beside = 0 or t.agreed >= {STAND_IN_AGREEMENT} * t.beside)
+              -- rule: Reads it from annual and quarterly reports, only above zero, never for a later day
+              and s.form in {forms(amended=True)} and f.val > 0
+              and f.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
+            -- rule: Keeps one figure when two filings went public at once, the same on every rebuild
+            qualify row_number() over (partition by f.cik, f.period_end, public_at order by f.val) = 1
+        )
+        select * from dated
+        -- rule: Keeps a figure only when it changed
+        qualify val is distinct from lag(val) over (partition by cik, q_end order by public_at)""")
+
+
 def _fundamentals(con) -> None:
     """One row per company, per quarter, per version, with every number as known at that version's public_at."""
     con.execute(f"""
@@ -780,9 +860,15 @@ def _fundamentals(con) -> None:
         left join raw.sec_facts f on f.cik = q.cik and f.accn = q.accn
         group by all""")
     joins = "\n        ".join(
-        f"asof left join (select * from clean.quarter_values where concept = '{c}') {c} "
-        f"on {c}.cik = v.cik and {c}.q_end = v.q_end and {c}.public_at <= v.public_at"
-        for c in CONCEPTS
+        [
+            f"asof left join (select * from clean.quarter_values where concept = '{c}') {c} "
+            f"on {c}.cik = v.cik and {c}.q_end = v.q_end and {c}.public_at <= v.public_at"
+            for c in CONCEPTS
+        ]
+        + [
+            "asof left join worked_liabilities on worked_liabilities.cik = v.cik "
+            "and worked_liabilities.q_end = v.q_end and worked_liabilities.public_at <= v.public_at"
+        ]
     )
     # each column on its own line. A worked out one comes with its rule, and a blank line ends what the rule explains
     columns = "\n                   ".join(
