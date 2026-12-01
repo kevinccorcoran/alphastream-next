@@ -11,6 +11,7 @@ Ask Kevin before building on any of them. Do not guess.
 
 ## Sources
 - Fundamentals: the SEC, chosen 2026-11-03. The history loads once from its nightly bulk files (`sec-fetch-history`). Daily updates come from its API (`sec-fetch-daily`), which also saves a dated copy of the ticker list each run.
+- Report pages: the SEC archive's pages of the reports that gave a net income figure with both signs, chosen 2026-12-01 (`sec-fetch-pages` once, then each daily run after its pull). Only the printed page shows which sign is right (`src/engine/pages.py`). Each page stays whole on disk, and its lines about net income are kept word for word in `raw.sec_page_lines`.
 - Every SEC request carries `SEC_USER_AGENT` from `.env`. Stay under 10 requests a second.
 - The SEC's acceptance time (`acceptanceDateTime`) is true UTC. Filing headers show the same moment in US Eastern. Checked on 2026-11-03.
 - Price index: the US consumer price index (CPI-U, all items, not seasonally adjusted), from FRED, chosen 2026-11-30 (`price-index-fetch`, in the daily run). It makes old dollars and new ones the same size: every figure in dollars in `clean.fundamentals` has a twin beside it (`revenue_real`), at August 2012's prices (`BASE_OF` in `src/engine/price_index.py`), the last month whose prices every decision date knew, so the ratios get them too. The report views show them in today's dollars (`DOLLARS_OF`, October 2026), for looking only. Requests to FRED carry no name or email.
