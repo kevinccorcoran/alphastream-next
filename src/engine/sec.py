@@ -5,7 +5,12 @@ The history comes once from the SEC's nightly bulk files (sec-fetch-history). Af
 report from its API, and adds what is new. Every pull stays on disk whole, exactly as received (a name ending in
 .gz is only compressed). The raw schema holds the same data as tables, for this environment's companies only:
 the pool in production and staging (src/engine/pool.py), dev's own list in dev. The SEC asks every program to
-name itself with a contact email (SEC_USER_AGENT in .env) and to stay under 10 requests a second."""
+name itself with a contact email (SEC_USER_AGENT in .env) and to stay under 10 requests a second.
+
+A net income figure one report gives with the other sign of another's, at about the same size, has both reports'
+pages fetched too (sec-fetch-pages the first time, then each daily run), since only the printed page shows which sign
+is right (src/engine/pages.py). Each page stays whole on disk, and its lines about net income go to
+raw.sec_page_lines."""
 
 import gzip
 import hashlib
@@ -21,7 +26,7 @@ from pathlib import Path
 import duckdb
 import pyarrow as pa
 
-from engine import config, pool, targets
+from engine import config, pages, pool, targets
 
 BULK = {
     "companyfacts": "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip",
@@ -31,6 +36,10 @@ DAILY_INDEX = "https://www.sec.gov/Archives/edgar/daily-index/{year}/QTR{quarter
 COMPANY_FACTS = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 SUBMISSIONS = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 TICKERS = "https://www.sec.gov/files/company_tickers_exchange.json"
+PAGE = "https://www.sec.gov/Archives/edgar/data/{cik}/{folder}/{document}"  # a report's page, as people read it
+# Two net income figures for one period this close in size, one above zero and one below, are one figure with its sign
+# turned, rounded or not: the pages of every report that gave that period are read
+TURNED = 0.05
 # Filings that carry financial statements. A company that files one has new numbers to fetch
 REPORTS = {
     "10-K",
@@ -105,6 +114,25 @@ FILING_FIELDS = {
     "primaryDocDescription": ("primary_doc_description", pa.string()),
 }
 FILINGS = pa.schema([("cik", pa.int32())] + list(FILING_FIELDS.values()))
+PAGE_ROWS = pa.schema(
+    [
+        ("cik", pa.int32()),
+        ("accession_number", pa.string()),
+        ("document", pa.string()),
+        ("line", pa.int32()),
+        ("kind", pa.string()),
+        ("text", pa.string()),
+        ("tag", pa.string()),
+        ("period_start", pa.string()),
+        ("period_end", pa.string()),
+        ("segment", pa.bool_()),
+        ("sign", pa.string()),
+        ("scale", pa.int32()),
+        ("before", pa.string()),
+        ("after", pa.string()),
+        ("row", pa.string()),
+    ]
+)
 TICKER_ROWS = pa.schema(
     [("cik", pa.int32()), ("name", pa.string()), ("ticker", pa.string()), ("exchange", pa.string())]
 )
@@ -123,6 +151,11 @@ TABLES = {
                       primary_document varchar, primary_doc_description varchar, fetched_at timestamptz""",
     "sec_tickers": "cik integer, name varchar, ticker varchar, exchange varchar, fetched_at timestamptz",
     "sec_daily": "day date, companies integer, fetched_at timestamptz",
+    # line 0 says the page was read, and gives no words: a page with none about net income is not fetched again
+    "sec_page_lines": """cik integer, accession_number varchar, document varchar, line integer, kind varchar,
+                         text varchar, tag varchar, period_start date, period_end date, segment boolean,
+                         sign varchar, scale integer, before varchar, after varchar, row varchar,
+                         fetched_at timestamptz""",
 }
 SELECT = {  # from a batch of rows to each table's columns
     "sec_facts": """select cik, taxonomy, tag, unit, period_start::date, period_end::date, val, accn, fy, fp, form,
@@ -363,6 +396,10 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
         load_day(con, folder, day, keep)
     if in_pool:
         pool.follow_listings(con, "today_tickers")
+    try:  # the pages of reports that gave a net income figure with both signs, new ones only
+        pull_pages(con)
+    except Exception as e:  # tomorrow's run fetches what is missing: a page never stops the day's numbers
+        print(f"report pages: stopped, the rest wait for the next run. {type(e).__name__}: {e}", flush=True)
 
 
 def each_filing_once(con: duckdb.DuckDBPyConnection) -> int:
@@ -589,6 +626,104 @@ def _today_tickers(con: duckdb.DuckDBPyConnection, path: Path) -> None:
         "create or replace temp table today_tickers (cik integer, name varchar, ticker varchar, exchange varchar)"
     )
     _insert(con, "insert into today_tickers select * from batch", TICKER_ROWS, _ticker_rows(path))
+
+
+# ---- Report pages ----
+
+
+def pages_to_read(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, str]]:
+    """Each report whose page is to be read and has not been: one that gave net income for a period that some report
+    of the company gave with the other sign, at about the same size. Its company, accession number and page."""
+    con.execute(f"create table if not exists raw.sec_page_lines ({TABLES['sec_page_lines']})")
+    forms = ", ".join(f"'{form}'" for form in (*targets.REPORT_FORMS, *(f"{f}/A" for f in targets.REPORT_FORMS)))
+    names = ", ".join(f"'{name}'" for name in pages.NAMES)
+    return con.execute(f"""
+        with net as (
+            select cik, accn, period_start, period_end, val from raw.sec_facts
+            where taxonomy = 'us-gaap' and unit = 'USD' and tag in ({names}) and form in ({forms})
+              and period_start is not null and val <> 0
+        ),
+        turned as (   -- a period given above zero by one report and below by another, at about the same size
+            select distinct a.cik, a.period_start, a.period_end
+            from net a join net b using (cik, period_start, period_end)
+            where a.val > 0 and b.val < 0 and abs(a.val + b.val) <= {TURNED} * greatest(a.val, -b.val)
+        )
+        select distinct f.cik, f.accession_number, f.primary_document
+        from net n
+        join turned t using (cik, period_start, period_end)
+        join raw.sec_filings f on f.cik = n.cik and f.accession_number = n.accn
+        where coalesce(f.primary_document, '') <> ''
+          and f.accession_number not in (select accession_number from raw.sec_page_lines)
+        order by all""").fetchall()
+
+
+def pull_pages(con: duckdb.DuckDBPyConnection) -> int:
+    """Fetch each report page to read, exactly as received, and keep its lines about net income in raw.sec_page_lines.
+    A report never changes, so each page is fetched once. One the SEC does not have is noted as read, with no lines.
+    Returns how many pages were read."""
+    todo = pages_to_read(con)
+    if todo:
+        _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
+    read = missing = 0
+    for cik, accn, document in todo:
+        dest = config.raw_dir("sec") / "pages" / accn / f"{Path(document).name}.gz"
+        if not dest.exists():
+            try:
+                download(PAGE.format(cik=cik, folder=accn.replace("-", ""), document=document), dest)
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    raise
+                load_page(con, cik, accn, document, None)
+                missing += 1
+                continue
+        load_page(con, cik, accn, document, dest)
+        read += 1
+    print(f"report pages: {read:,} read, {missing:,} not at the SEC", flush=True)
+    return read
+
+
+def load_page(con: duckdb.DuckDBPyConnection, cik: int, accn: str, document: str, path: Path | None) -> int:
+    """Add a report page's lines about net income, word for word, after a line 0 that says it was read. With no page,
+    only that line. Returns how many lines it has."""
+    con.execute(f"create table if not exists raw.sec_page_lines ({TABLES['sec_page_lines']})")
+    found, at = [], datetime.now(UTC)
+    if path is not None:
+        at = datetime.fromisoformat(json.loads(path.with_name(path.name + ".json").read_text())["fetched_at"])
+        with gzip.open(path, "rt", encoding="utf-8", errors="replace") as f:
+            found = pages.lines(f.read())
+    rows = [(cik, accn, document, 0, "page" if path else "missing", *([None] * 10))]
+    for n, line in enumerate(found, start=1):
+        rows.append(
+            (
+                cik,
+                accn,
+                document,
+                n,
+                line["kind"],
+                line["text"],
+                line.get("tag"),
+                line.get("period_start"),
+                line.get("period_end"),
+                line.get("segment"),
+                line.get("sign"),
+                line.get("scale"),
+                line.get("before"),
+                line.get("after"),
+                line.get("row"),
+            )
+        )
+    _insert(
+        con,
+        """insert into raw.sec_page_lines
+           -- rule: Keeps a report page's lines about net income word for word, each with when the page arrived
+           select cik, accession_number, document, line, kind, text, tag, period_start::date, period_end::date,
+                  segment, sign, scale, before, after, row, $fetched_at
+           from batch""",
+        PAGE_ROWS,
+        rows,
+        at,
+    )
+    return len(found)
 
 
 # ---- Shared ----

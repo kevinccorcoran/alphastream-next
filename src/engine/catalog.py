@@ -45,6 +45,9 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "raw.sec_tickers": "A dated copy of the SEC's ticker list for each day fetched: "
     "which company held which ticker, on which exchange.",
     "raw.sec_daily": "Each day the daily job has fetched, and how many companies filed a report that day.",
+    "raw.sec_page_lines": "The lines of report pages that speak of net income or net loss, word for word: table "
+    "rows, sentences, and figures tagged in the page. Only for reports that gave a net income figure another report "
+    "gave with the other sign. Line 0 says the page was read. The pages stay whole on disk.",
     "raw.price_index": "The US consumer price index each month, from FRED: what the same basket of everyday goods "
     "costs, with 1982 to 1984 at 100. A month is added again only when its value changes.",
     "clean.concepts": "The numbers the warehouse keeps, such as revenue, and the SEC names each one is read from, "
@@ -90,6 +93,7 @@ BUILT_FROM = {
     "raw.sec_tags": [],
     "raw.sec_tickers": [],
     "raw.sec_daily": [],
+    "raw.sec_page_lines": [],
     "raw.price_index": [],
     "clean.concepts": [],
     # decided from the SEC's company records, their filings and the day's ticker list, also saved in raw.sec_tickers
@@ -117,6 +121,7 @@ KEYS = {
     "raw.sec_tags": ["taxonomy", "tag"],
     "raw.sec_tickers": ["fetched_at", "ticker"],  # one copy of the ticker list a day
     "raw.sec_daily": ["day"],
+    "raw.sec_page_lines": ["accession_number", "line"],
     "raw.price_index": ["month", "fetched_at"],  # a month again only when its value changed
     "clean.pool": ["cik"],
     "clean.concepts": ["concept", "priority"],
@@ -134,6 +139,7 @@ LINKS = [
     ("raw.sec_facts", ["cik", "accn"], "raw.sec_filings", ["cik", "accession_number"]),
     ("raw.sec_facts", ["taxonomy", "tag"], "raw.sec_tags", ["taxonomy", "tag"]),
     ("raw.sec_tickers", ["cik"], "raw.sec_companies", ["cik"]),
+    ("raw.sec_page_lines", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.pool", ["cik"], "raw.sec_companies", ["cik"]),
     ("clean.concepts", ["taxonomy", "tag"], "raw.sec_tags", ["taxonomy", "tag"]),
     ("clean.reported", ["cik", "accn"], "raw.sec_filings", ["cik", "accession_number"]),
@@ -186,6 +192,7 @@ LOADED = (
     "raw.sec_filings",
     "raw.sec_facts",
     "raw.sec_tickers",
+    "raw.sec_page_lines",
 )  # held for the chosen companies only
 # a statement that makes or fills a table or view: its name, then what it is made from
 MAKES = re.compile(
