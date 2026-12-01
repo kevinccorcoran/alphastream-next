@@ -301,14 +301,56 @@ def test_the_ranks_say_their_first_month_as_a_filter_and_count_the_rows_before_i
     features.build(con)
     catalog.save(con)
     said = _filters(con)
-    assert said["features.ranks"] == [
-        ("where decision date is 2012-09-30 or later", "RANKS_FROM", '"2012-09-30"', catalog.TARGETS, 0)
-    ]
+    assert said["features.ranks"][0] == (
+        "where decision date is 2012-09-30 or later",
+        "RANKS_FROM",
+        '"2012-09-30"',
+        catalog.TARGETS,
+        0,
+    )
     monkeypatch.setattr(targets, "RANKS_FROM", "2020-01-31")  # moved on in the code, not yet applied to the data
     con.execute("insert into features.ranks (cik, decision_date) values (1, '2015-01-31')")
     catalog.save(con)
     assert _filters(con)["features.ranks"][0][0] == "where decision date is 2020-01-31 or later"
     assert _filters(con)["features.ranks"][0][-1] == 1
+
+
+def test_the_ranks_say_who_they_leave_out_and_count_a_rank_that_should_be_gone(con, monkeypatch):
+    clean.build(con)
+    features.build(con)
+    catalog.save(con)
+    said = _filters(con)["features.ranks"]
+    assert said[1:] == [
+        (
+            "where company is not yet a subsidiary filing 50% of its reports with its parent",
+            "SUBSIDIARY_SHARE",
+            "0.5",
+            catalog.TARGETS,
+            0,
+        ),
+        (
+            "where company is not 1125259, which reports another member's figures",
+            "POOL_DUPLICATES",
+            "{1125259: 815097}",
+            catalog.TARGETS,
+            0,
+        ),
+    ]
+    # a subsidiary from 2014-03-05: its rank of February 2014 is fine, the one a year on should be gone. And a member
+    # listed as a duplicate in the code, not yet applied to the data
+    con.execute("insert into clean.subsidiaries values (7, 8, '2014-03-05', ?)", [pool.SUBSIDIARY])
+    con.execute(
+        "insert into features.ranks (cik, decision_date) values (7, '2014-02-28'), (7, '2015-03-31'), (5, '2016-01-31')"
+    )
+    monkeypatch.setattr(targets, "POOL_DUPLICATES", {1125259: 815097, 5: 6})
+    catalog.save(con)
+    assert [broken for *_, broken in _filters(con)["features.ranks"]] == [0, 1, 1]
+    monkeypatch.setattr(targets, "POOL_DUPLICATES", {})  # none listed: the map still says the filter
+    catalog.save(con)
+    assert (
+        _filters(con)["features.ranks"][2][0]
+        == "where company is not one that reports another member's figures: none listed"
+    )
 
 
 def test_the_code_that_applies_a_filter_reads_its_value_from_targets(con, monkeypatch):

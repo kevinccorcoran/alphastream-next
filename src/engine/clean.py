@@ -409,6 +409,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         ],
     )
     _joint_reports(con)
+    pool.subsidiaries(con)  # the members never ranked, read by the same test of who holds a joint report's figures
     con.execute(f"""
         create or replace temp table report_dates as   -- each report with its own date
         {report_dates(FACTS)}""")

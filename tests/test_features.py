@@ -3,7 +3,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from engine import clean, features, pool, price_index, report, targets
+from engine import clean, features, pool, price_index, report, sec, targets
 
 COLUMNS = ["cik", "quarter_end", "version", "public_at", "revenue", "net_income", "equity", "total_assets"]
 # Five quarters, then Q4 2024's net income is restated after Q1 2025 went public
@@ -37,6 +37,7 @@ def con():
         fiscal_year integer, fiscal_quarter varchar, version integer, public_at timestamptz, {numbers})""")
     con.executemany(f"insert into clean.fundamentals ({', '.join(COLUMNS)}) values (?, ?, ?, ?, ?, ?, ?, ?)", ROWS)
     con.execute(f"create table clean.pool ({pool.TABLE})")
+    con.execute(f"create table clean.subsidiaries ({pool.SUBSIDIARIES})")
     _list(con, 1, 2, 3)
     features.build(con)
     report.build(con)
@@ -316,6 +317,48 @@ def test_a_company_outside_the_pool_is_never_ranked(con):
     con.execute("update clean.pool set in_pool = false where cik = 3")
     features.build(con)
     assert con.execute("select count(*) from features.ranks where cik = 3").fetchone()[0] == 0
+
+
+def _filed(con, reports):
+    """The SEC's list of filings, each report (accession, the companies it was filed under, the day) with its figures
+    under the first company named in the SEC's tables."""
+    con.execute("create schema if not exists raw")
+    for table in ("sec_filings", "sec_facts"):
+        con.execute(f"create table if not exists raw.{table} ({sec.TABLES[table]})")
+    for accn, ciks, day in reports:
+        con.executemany(
+            "insert into raw.sec_filings (cik, accession_number, filing_date, form) values (?, ?, ?, '10-Q')",
+            [(cik, accn, day) for cik in ciks],
+        )
+        con.execute("insert into raw.sec_facts (cik, accn) values (?, ?)", [ciks[0], accn])
+
+
+def test_a_subsidiary_or_a_duplicate_is_ranked_only_before_its_day(con, monkeypatch):
+    quarters = [(end, public_at, 100) for end, public_at, _ in TWO_YEARS]
+    for cik in (8, 9, 10):
+        _add(con, cik, quarters)
+    _list(con, 8, 9, 10)
+    days = [public_at for _, public_at, _ in TWO_YEARS]  # each company files a report on each of these days
+    # company 8 files alone until August 2024, then each report with company 1, which holds their figures
+    _filed(con, [(f"8/{day}", [8] if day < "2024-08-01" else [1, 8], day) for day in days])
+    # company 9 files one report of 2024 with company 1, and every other one alone
+    _filed(con, [(f"9/{day}", [1, 9] if day == "2024-05-01" else [9], day) for day in days])
+    monkeypatch.setattr(targets, "POOL_DUPLICATES", {10: 1})  # company 10 reports company 1's figures
+    pool.subsidiaries(con)
+    features.build(con)
+    assert _rank(con, 8, date(2024, 7, 31)) is not None  # ranked while it filed alone
+    later = "select count(*) from features.ranks where cik = ? and decision_date >= ?"
+    assert con.execute(later, [8, date(2024, 8, 1)]).fetchone() == (0,)  # and never from its first joint report on
+    assert con.execute("select count(*) from features.ranks where cik = 10").fetchone() == (0,)  # never ranked
+    assert _rank(con, 9, date(2025, 5, 31)) is not None  # one joint report makes no subsidiary
+    # 2025-05-31: company 1 is ranked among itself, 3 and 9, as company 2 missed a quarter. 8 and 10 no longer count
+    assert _rank(con, 1, date(2025, 5, 31)) == ("2025-03-31", 1, 420, 1.0, 3)
+
+
+def test_the_ranks_stop_when_the_clean_layer_has_no_list_of_subsidiaries_yet(con):
+    con.execute("drop table clean.subsidiaries")
+    with pytest.raises(RuntimeError, match="JOB=clean-build"):
+        features.build(con)
 
 
 def test_five_size_groups_by_revenue_and_a_rank_inside_each(con):
