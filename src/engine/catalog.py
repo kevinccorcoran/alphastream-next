@@ -356,10 +356,12 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "value": _written(targets.REPORT_FORMS),
             "set_in": TARGETS,
             "applies": AT_BUILD,
-            # each report dated as the clean layer dates it: by the day its own figures end
-            "breaks": "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
-            f"where not exists (select 1 from ({clean.report_dates()}) s where s.cik = f.cik "
-            f"and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",
+            # each report dated as the clean layer dates it: by the day its own figures end, read where the build
+            # reads them, each joint report's under its owner. The joint reports are worked out once, as in the build
+            "breaks": f"with joint_moved as materialized ({clean.joint_reports()}) "
+            "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
+            f"where not exists (select 1 from ({clean.report_dates('(' + clean.owned_facts('joint_moved') + ')')}) s "
+            f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",
         },
         {
             "name": "features.ranks",
