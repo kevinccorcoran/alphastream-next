@@ -846,6 +846,14 @@ def test_a_later_net_income_figure_its_printed_page_bears_out_is_the_correction(
     assert _bad(con) == []
 
 
+def test_two_pages_that_print_net_income_at_one_size_each_with_its_own_sign_settle_nothing(tmp_path, monkeypatch):
+    # one company's report printed a quarter's 28,313 as a profit, and its next year's report printed (28,313)
+    pages = {"A4": _printed("Net income", "70"), "G3": _printed("Net loss", "(70)")}
+    con, income = _cash_flow(tmp_path, monkeypatch, [("G3", *YEAR_2024, -70)], "NetIncomeLoss", pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15"), (None, "2025-11-01")]
+    assert _bad(con) == [("wrong sign", "emptied", "G3", -70, 70)]
+
+
 def test_a_net_income_figure_filed_again_turned_is_left_out_when_the_first_page_bears_it_out(tmp_path, monkeypatch):
     # Crumbs Bake Shop's annual report printed its 2012 loss as (7,695,067). A quarterly report of 2014 tagged the year
     # as 7.7 million above zero, from a sentence its page gives no figure for

@@ -15,7 +15,9 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
   - wrong sign, shown by its printed report: a net income figure filed with both signs is read on each report's page
     as people read it (src/engine/pages.py), in brackets, under a line named for a loss, or in words. Bionano
     Genomics' annual report for 2018 tagged its first quarter's net income as 3,847,362 above zero, and printed it
-    under "Net Loss". Such a figure is turned back. On 20 flips read by hand, the page settled all 20
+    under "Net Loss". Such a figure is turned back. On 20 flips read by hand, the page settled all 20. Where two
+    pages print the same figure to the dollar, each with its own sign, one of them is wrong and nothing shows which:
+    the figure is emptied, as before
   - wrong sign, filed again: a figure filed again with its sign turned, when the later copy's own report does not show
     its sign. Where the earlier copy's report bears the earlier copy out, the later one is left out: Spirit
     AeroSystems' annual report for 2022 gave -394.6 million, which its lines add up to, and a quarterly report of 2024
@@ -402,6 +404,9 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
                         -- rule: Finds a figure filed again with its sign turned that its own report does not show
                         when concept not in {_listed(SCALE_ONLY)} and before <> 0
                              and abs(val + before) <= {FLIPPED} * abs(before) and not shown then 'wrong sign'
+                        -- rule: Finds net income two printed pages give at one size, each with its own sign
+                        when concept = 'net_income' and before <> 0 and val = -before and shown and before_shown
+                             then 'wrong sign'
                         -- rule: Finds a figure filed again a thousand times smaller
                         when val <> 0 and abs(before / val) between {low} and {high}
                              -- rule: Not revenue whose report shows a business sold, or after a report too big
@@ -412,7 +417,8 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all") -> None:
                              then 'zero over a figure'
                    end as kind,
                    -- rule: Empties a turned figure unless the earlier copy's own report shows that copy
-                   case when before <> 0 and abs(val + before) <= {FLIPPED} * abs(before) and not before_shown
+                   case when before <> 0 and abs(val + before) <= {FLIPPED} * abs(before)
+                             and (not before_shown or (concept = 'net_income' and val = -before and shown))
                         then '{EMPTIED}' else '{LEFT_OUT}' end as fix
             from again
             -- rule: Never finds bad a version that gives the figure as first filed again
