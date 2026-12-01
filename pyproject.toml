@@ -2,11 +2,11 @@
 name = "alphastream-next"
 version = "0.1.0"
 requires-python = "==3.11.*"
-dependencies = ["duckdb==2.0.0", "pyarrow==26.0.0", "dagster==1.13.28", "dagster-webserver==1.13.28",
-                "dash==4.4.1", "gunicorn==26.2.0"]
+dependencies = ["duckdb==2.0.1", "pyarrow==26.0.1", "dagster==1.13.28", "dagster-webserver==1.13.28",
+                "dash==4.5.2", "gunicorn==27.0.1"]
 
 [dependency-groups]
-dev = ["pytest==9.2.0", "ruff==0.17.4"]
+dev = ["pytest==9.2.0", "ruff==0.17.6"]
 
 [build-system]
 requires = ["setuptools>=68"]
