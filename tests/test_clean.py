@@ -570,6 +570,77 @@ def test_a_worked_out_total_never_replaces_one_the_company_filed_for_its_date(tm
     assert later[Q1_END] == [700, 700]  # the later report's equity makes a second version, without its 750
 
 
+# Five reports a parent (company 1) files together with its subsidiary (company 2): both list each one
+JOINT = [
+    ("J1", "10-Q", "2024-03-31", "2024-05-01T20:00:00.000Z", "Q1"),
+    ("J2", "10-Q", "2024-06-30", "2024-08-01T20:00:00.000Z", "Q2"),
+    ("J3", "10-Q", "2024-09-30", "2024-11-01T20:00:00.000Z", "Q3"),
+    ("J4", "10-K", "2024-12-31", "2025-02-15T20:00:00.000Z", "FY"),
+    ("J5", "10-Q", "2025-03-31", "2025-05-01T20:00:00.000Z", "Q1"),
+]
+
+
+def _joint(tmp_path, holds):
+    """Each company's quarters and total assets, when the SEC's tables put each joint report's figures, the parent's
+    assets of 1,000 and up, under the company holds names for it."""
+    facts = {1: [], 2: []}
+    for i, (accn, form, end, accepted, fp) in enumerate(JOINT):
+        row = {
+            "end": end,
+            "val": 1000 + 100 * i,
+            "accn": accn,
+            "fy": 2024,
+            "fp": fp,
+            "form": form,
+            "filed": accepted[:10],
+        }
+        facts[holds[accn]].append(row)
+    recent = {
+        "accessionNumber": [f[0] for f in JOINT],
+        "form": [f[1] for f in JOINT],
+        "reportDate": [f[2] for f in JOINT],
+        "filingDate": [f[3][:10] for f in JOINT],
+        "acceptanceDateTime": [f[3] for f in JOINT],
+    }
+    with zipfile.ZipFile(tmp_path / "companyfacts.zip", "w") as z:
+        for cik, rows in facts.items():
+            doc = {"cik": cik, "facts": {"us-gaap": {"Assets": {"units": {"USD": rows}}}}}
+            z.writestr(f"CIK{cik:010d}.json", json.dumps(doc))
+    with zipfile.ZipFile(tmp_path / "submissions.zip", "w") as z:
+        for cik, name in ((1, "Parent"), (2, "Subsidiary")):
+            doc = {
+                "name": name,
+                "tickers": [],
+                "exchanges": [],
+                "sicDescription": "Power",
+                "filings": {"recent": recent, "files": []},
+            }
+            z.writestr(f"CIK{cik:010d}.json", json.dumps(doc))
+    con = duckdb.connect()
+    con.execute("create schema raw")
+    con.execute("set timezone = 'UTC'")
+    sec.load_companyfacts(con, tmp_path / "companyfacts.zip", FETCHED)
+    sec.load_submissions(con, tmp_path / "submissions.zip", FETCHED, {1, 2})
+    clean.build(con)
+    found = {1: {}, 2: {}}
+    for cik, quarter, assets in con.execute(
+        "select cik, quarter_end, total_assets from clean.fundamentals qualify version = max(version) over "
+        "(partition by cik, quarter_end) order by 1, 2"
+    ).fetchall():
+        found[cik][quarter] = assets
+    return found
+
+
+def test_a_joint_report_s_figures_go_to_the_company_usually_holding_them(tmp_path):
+    # Duke Energy's quarter to June 2026 sat under Duke Energy Progress, which had held none of their reports before
+    misfiled = _joint(tmp_path, {"J1": 1, "J2": 1, "J3": 1, "J4": 1, "J5": 2})
+    assert misfiled[1][date(2025, 3, 31)] == 1400  # the parent's own quarter, read under the parent
+    assert misfiled[2] == {}  # and nothing under the subsidiary
+    # with too few reports to tell who usually holds them, each keeps what the SEC gave it
+    unsure = _joint(tmp_path, {"J1": 1, "J2": 1, "J3": 2, "J4": 2, "J5": 2})
+    assert sorted(unsure[2]) == [date(2024, 9, 30), date(2024, 12, 31), date(2025, 3, 31)]
+
+
 def test_split_lines_add_up_and_operating_expenses_are_worked_out(tmp_path):
     q1 = "2024-01-01", "2024-03-31"
     con = _warehouse(
