@@ -105,6 +105,13 @@ def sec_fetch_daily() -> None:
     run(sec.daily)
 
 
+def sec_fetch_pages() -> None:
+    """Fetch the pages of the reports that gave a net income figure with both signs, and keep their lines about net
+    income. Each daily run fetches the new ones; this fetches all of them, the first time: about 3,000 pages."""
+    sec_allowed()
+    run(sec.pull_pages)
+
+
 def clean_build() -> None:
     """Rebuild the clean layer from the raw SEC tables: each company's quarters, every version as it went public.
     Then the report views that show it."""
@@ -168,6 +175,7 @@ JOBS = {
     "sec-fetch-history": sec_fetch_history,
     "sec-reload-history": sec_reload_history,
     "sec-fetch-daily": sec_fetch_daily,
+    "sec-fetch-pages": sec_fetch_pages,
     "clean-build": clean_build,
     "features-build": features_build,
     "price-index-fetch": price_index_fetch,

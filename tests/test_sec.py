@@ -299,3 +299,65 @@ def test_a_daily_load_adds_only_what_is_new_and_twice_adds_nothing_twice(tmp_pat
         ]
         assert con.execute("select count(*) from raw.sec_tags").fetchone() == (2,)
     assert con.execute("select count(*) from raw.sec_daily").fetchone() == (2,)
+
+
+def _net_income(tmp_path, con, *copies):
+    """Load one company's net income for the first quarter of 2024, one copy per (accession number, form, value)."""
+    entries = [
+        {"start": "2024-01-01", "end": "2024-03-31", "val": val, "accn": accn, "fy": 2024, "fp": "Q1", "form": form,
+         "filed": "2024-05-01"}
+        for accn, form, val in copies
+    ]  # fmt: skip
+    facts = {"cik": 1, "facts": {"us-gaap": {"NetIncomeLoss": {"units": {"USD": entries}}}}}
+    sec.load_companyfacts(con, _zip(tmp_path / "companyfacts.zip", {"CIK0000000001.json": facts}), FETCHED)
+    recent = {
+        "accessionNumber": [accn for accn, _, _ in copies],
+        "filingDate": ["2024-05-01"] * len(copies),
+        "acceptanceDateTime": ["2024-05-01T16:05:00.000Z"] * len(copies),
+        "form": [form for _, form, _ in copies],
+        "primaryDocument": [f"{accn}.htm" for accn, _, _ in copies],
+    }
+    company = {"cik": "1", "name": "Acme", "filings": {"recent": recent, "files": []}}
+    sec.load_submissions(con, _zip(tmp_path / "submissions.zip", {"CIK0000000001.json": company}), FETCHED, {1})
+
+
+def test_the_pages_read_are_those_of_reports_that_gave_net_income_with_both_signs(tmp_path, con):
+    # Durata's annual report gave its first quarter of 2012 as 8,257,510 above zero, its next quarterly report below
+    _net_income(tmp_path, con, ("A", "10-K", 8_257_510), ("B", "10-Q", -8_257_510), ("C", "10-Q", 8_257_510))
+    assert sec.pages_to_read(con) == [(1, "A", "A.htm"), (1, "B", "B.htm"), (1, "C", "C.htm")]
+
+
+def test_no_page_is_read_for_a_real_change_of_size_or_a_figure_given_one_way(tmp_path, con):
+    _net_income(tmp_path, con, ("A", "10-K", 8_257_510), ("B", "10-Q", -5_000_000), ("C", "8-K", -8_257_510))
+    assert sec.pages_to_read(con) == []
+
+
+def test_each_page_is_fetched_once_kept_as_received_and_its_lines_kept_word_for_word(tmp_path, con, monkeypatch):
+    _net_income(tmp_path, con, ("A", "10-K", 8_257_510), ("B", "10-Q", -8_257_510))
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path / "data")
+    page = "<table><tr><td>Net loss</td><td>$</td><td>(8,257,510</td><td>)</td></tr></table>"
+    asked = []
+
+    def fake(url, dest, notes=None, opener=None):
+        asked.append(url)
+        if url.endswith("B.htm"):
+            raise sec.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        dest.parent.mkdir(parents=True)
+        dest.write_bytes(gzip.compress(page.encode()))
+        dest.with_name(dest.name + ".json").write_text(json.dumps({"fetched_at": "2026-12-01T12:00:00+00:00"}))
+
+    monkeypatch.setattr(sec, "download", fake)
+    assert sec.pull_pages(con) == 1
+    assert asked == [
+        "https://www.sec.gov/Archives/edgar/data/1/A/A.htm",
+        "https://www.sec.gov/Archives/edgar/data/1/B/B.htm",
+    ]
+    assert con.execute(
+        "select accession_number, line, kind, text from raw.sec_page_lines order by 1, 2"
+    ).fetchall() == [
+        ("A", 0, "page", None),
+        ("A", 1, "row", "Net loss | $ | (8,257,510 | )"),
+        ("B", 0, "missing", None),
+    ]
+    assert sec.pages_to_read(con) == []  # read, or noted as not at the SEC: never asked for again
+    assert (tmp_path / "data" / "raw" / "sec" / "pages" / "A" / "A.htm.gz").exists()

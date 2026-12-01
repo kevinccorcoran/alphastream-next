@@ -22,7 +22,7 @@ image alike. Change packages only with `uv add` or `uv lock`, and commit the loc
                                                 # and the dashboard at http://localhost:8060
     docker compose run --rm engine status       # one job by hand
 
-The SEC history loads once with `sec-fetch-history`. After that `sec-fetch-daily` adds each day's new filings.
+The SEC history loads once with `sec-fetch-history`. After that `sec-fetch-daily` adds each day's new filings. `sec-fetch-pages` reads, once, the report pages that show the right sign of a net income figure filed with both; each daily run reads the new ones.
 Every job runs this way. Each one that writes ends by refreshing the copy at `data/warehouse.duckdb`.
 DBeaver opens that copy. Reconnect it to see the latest run.
 After a change is merged, deploy it from main with `make deploy`. Jobs run whatever was built last.
