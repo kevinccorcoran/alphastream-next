@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime
 import duckdb
 import pytest
 
-from engine import clean, pool, price_index, report, sec
+from engine import catalog, clean, pool, price_index, report, sec
 
 FETCHED = datetime(2026, 11, 3, tzinfo=UTC)
 # A company with a calendar fiscal year: three quarterly reports, the annual report, then a corrected Q2.
@@ -580,10 +580,12 @@ JOINT = [
 ]
 
 
-def _joint(tmp_path, holds):
-    """Each company's quarters and total assets, when the SEC's tables put each joint report's figures, the parent's
-    assets of 1,000 and up, under the company holds names for it."""
-    facts = {1: [], 2: []}
+def _joint_warehouse(tmp_path, holds, dated=None):
+    """Two companies' joint reports, built, with the SEC's tables putting each report's figures, the parent's assets of
+    1,000 and up, under the company holds names for it. dated: a report's date in the SEC's index when that is not its
+    quarter's end. Such a report also gives its quarter's revenue, so its own figures say where its period ends."""
+    dated = dated or {}
+    facts = {1: {"Assets": [], "Revenues": []}, 2: {"Assets": [], "Revenues": []}}
     for i, (accn, form, end, accepted, fp) in enumerate(JOINT):
         row = {
             "end": end,
@@ -594,17 +596,19 @@ def _joint(tmp_path, holds):
             "form": form,
             "filed": accepted[:10],
         }
-        facts[holds[accn]].append(row)
+        facts[holds[accn]]["Assets"].append(row)
+        if accn in dated:
+            facts[holds[accn]]["Revenues"].append({**row, "start": f"{end[:5]}{int(end[5:7]) - 2:02d}-01", "val": 50})
     recent = {
         "accessionNumber": [f[0] for f in JOINT],
         "form": [f[1] for f in JOINT],
-        "reportDate": [f[2] for f in JOINT],
+        "reportDate": [dated.get(f[0], f[2]) for f in JOINT],
         "filingDate": [f[3][:10] for f in JOINT],
         "acceptanceDateTime": [f[3] for f in JOINT],
     }
     with zipfile.ZipFile(tmp_path / "companyfacts.zip", "w") as z:
-        for cik, rows in facts.items():
-            doc = {"cik": cik, "facts": {"us-gaap": {"Assets": {"units": {"USD": rows}}}}}
+        for cik, tags in facts.items():
+            doc = {"cik": cik, "facts": {"us-gaap": {t: {"units": {"USD": rows}} for t, rows in tags.items() if rows}}}
             z.writestr(f"CIK{cik:010d}.json", json.dumps(doc))
     with zipfile.ZipFile(tmp_path / "submissions.zip", "w") as z:
         for cik, name in ((1, "Parent"), (2, "Subsidiary")):
@@ -622,11 +626,21 @@ def _joint(tmp_path, holds):
     sec.load_companyfacts(con, tmp_path / "companyfacts.zip", FETCHED)
     sec.load_submissions(con, tmp_path / "submissions.zip", FETCHED, {1, 2})
     clean.build(con)
+    return con
+
+
+def _joint(tmp_path, holds):
+    """Each company's quarters and total assets, when the SEC's tables put each joint report's figures under the
+    company holds names for it."""
     found = {1: {}, 2: {}}
-    for cik, quarter, assets in con.execute(
-        "select cik, quarter_end, total_assets from clean.fundamentals qualify version = max(version) over "
-        "(partition by cik, quarter_end) order by 1, 2"
-    ).fetchall():
+    for cik, quarter, assets in (
+        _joint_warehouse(tmp_path, holds)
+        .execute(
+            "select cik, quarter_end, total_assets from clean.fundamentals qualify version = max(version) over "
+            "(partition by cik, quarter_end) order by 1, 2"
+        )
+        .fetchall()
+    ):
         found[cik][quarter] = assets
     return found
 
@@ -639,6 +653,16 @@ def test_a_joint_report_s_figures_go_to_the_company_usually_holding_them(tmp_pat
     # with too few reports to tell who usually holds them, each keeps what the SEC gave it
     unsure = _joint(tmp_path, {"J1": 1, "J2": 1, "J3": 2, "J4": 2, "J5": 2})
     assert sorted(unsure[2]) == [date(2024, 9, 30), date(2024, 12, 31), date(2025, 3, 31)]
+
+
+def test_the_map_dates_each_report_by_its_owner_s_figures_as_the_build_does(tmp_path):
+    # the index dates the parent's March quarter a month late. Its figures, which the SEC put under the subsidiary,
+    # end in March: the build dates the report by them, under the parent, and the map's check of the forms must too
+    con = _joint_warehouse(tmp_path, {"J1": 1, "J2": 1, "J3": 1, "J4": 1, "J5": 2}, dated={"J5": "2025-04-30"})
+    quarters = con.execute("select distinct cik, quarter_end from clean.fundamentals order by 1, 2").fetchall()
+    assert quarters[-1] == (1, date(2025, 3, 31))
+    forms = next(f for f in catalog.filters(con) if f["name"] == "clean.fundamentals")
+    assert con.execute(forms["breaks"]).fetchone()[0] == 0
 
 
 def test_split_lines_add_up_and_operating_expenses_are_worked_out(tmp_path):

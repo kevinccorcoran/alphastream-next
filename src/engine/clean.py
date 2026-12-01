@@ -454,11 +454,10 @@ def _prices(con) -> None:
         from filled""")
 
 
-def _joint_reports(con) -> None:
-    """The temp table moved: each joint report whose figures the SEC put under a company other than their owner, and
-    the temp view facts, raw.sec_facts with those figures under their owner. Raw itself stays as received."""
-    con.execute(f"""
-        create or replace temp table moved as
+def joint_reports() -> str:
+    """Each joint report whose figures the SEC put under a company other than their owner, as SQL: the report
+    (accn), the company it came under (from_cik), its owner (to_cik), and whether the owner holds them too (dropped)."""
+    return f"""
         with joint as (   -- each report filed under two or more companies at once, with each of them
             select distinct accession_number as accn, cik
             from raw.sec_filings
@@ -487,14 +486,25 @@ def _joint_reports(con) -> None:
         -- rule: Gives a joint report's figures to the one usually holding the two companies' reports
         where p.one_holds and u.other_held >= {JOINT_USUAL} * u.one_held and u.other_held >= {JOINT_AT_LEAST}
         -- rule: Takes the one holding the most, when two could own them
-        qualify row_number() over (partition by p.accn, p.one order by u.other_held desc, p.other) = 1""")
-    con.execute(f"""
-        create or replace temp view {FACTS} as
+        qualify row_number() over (partition by p.accn, p.one order by u.other_held desc, p.other) = 1"""
+
+
+def owned_facts(moved: str = "moved") -> str:
+    """raw.sec_facts with each joint report's figures under their owner, as SQL. moved: the joint reports, a table or
+    a query in brackets."""
+    return f"""
         -- rule: Reads each joint report's figures under their owner, and none twice
         select f.* replace (coalesce(m.to_cik, f.cik) as cik)
         from raw.sec_facts f
-        left join moved m on m.from_cik = f.cik and m.accn = f.accn
-        where m.dropped is not true""")
+        left join {moved} m on m.from_cik = f.cik and m.accn = f.accn
+        where m.dropped is not true"""
+
+
+def _joint_reports(con) -> None:
+    """The temp table moved: each joint report whose figures the SEC put under a company other than their owner, and
+    the temp view facts, raw.sec_facts with those figures under their owner. Raw itself stays as received."""
+    con.execute(f"create or replace temp table moved as {joint_reports()}")
+    con.execute(f"create or replace temp view {FACTS} as {owned_facts()}")
 
 
 def _reported(con) -> None:
