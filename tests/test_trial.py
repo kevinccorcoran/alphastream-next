@@ -189,6 +189,16 @@ def test_a_twin_in_2012_dollars_lands_where_its_figure_does(tmp_path):
     assert ("clean.fundamentals", "gross_profit_real", "changed", "built", 1) in found  # from the ticket's revenue
 
 
+def test_a_new_name_for_a_ticket_s_number_is_the_ticket_s_own_change(tmp_path):
+    before = make(tmp_path / "before.duckdb", BEFORE)
+    after = make(
+        tmp_path / "after.duckdb", BEFORE + "; insert into clean.concepts values ('net_income', 2), ('revenue', 2)"
+    )
+    found = grouped(trial.compare(before, after, ["net_income"]))
+    assert ("clean.concepts", "net_income", "added", "ticket", 1) in found  # a name for the ticket's number
+    assert ("clean.concepts", "revenue", "added", "outside", 1) in found  # a name for a number no ticket names
+
+
 def test_every_number_the_clean_step_works_out_names_its_inputs_here():
     assert set(clean.DERIVED) | {"free_cash_flow"} <= set(trial.DERIVED)
 
