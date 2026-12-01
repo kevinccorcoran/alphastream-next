@@ -666,6 +666,53 @@ def test_the_map_dates_each_report_by_its_owner_s_figures_as_the_build_does(tmp_
     assert con.execute(forms["breaks"]).fetchone()[0] == 0
 
 
+def test_a_later_report_never_changes_what_an_earlier_one_gave(tmp_path):
+    """Each rule that judges a company's figures counts only the reports filed up to the one it reads (#120)."""
+    # a lone stand-in revenue, then a report showing that name only part of the total: the first quarter keeps it
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            SalesRevenueGoodsNet=[("A1", *Q1, 110), ("A2", *Q2, 60)],
+            CostOfRevenue=[("A1", *Q1, 50)],
+            Revenues=[("A2", *Q2, 100)],
+        ),
+    )
+    assert _revenue(con) == {Q1_END: 110, Q2_END: 100}
+    # a worked-out total liabilities, then a report whose total disagrees with its lines: the first one stands
+    owed = _liabilities(
+        tmp_path,
+        Liabilities=[("A2", None, "2024-06-30", 600)],
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)],
+        StockholdersEquity=[("A1", None, "2024-03-31", 300), ("A2", None, "2024-06-30", 350)],
+    )
+    assert owed[Q1_END] == [700] and owed[Q2_END] == [600]
+
+
+def test_a_revenue_name_is_only_a_part_by_the_reports_up_to_then(tmp_path):
+    # below zero beside a figure over three times its size, in the first report: no part by then, so it stays. Later
+    # reports showing the name tiny beside the other would have made it a part and swapped in the larger figure
+    later = []
+    for accn, end in (("A2", "2024-06-30"), ("A3", "2024-09-30"), ("A4", "2024-12-31"), ("A5", "2024-06-30")):
+        later += [(accn, f"2024-0{m}-01", end, 4) for m in (1, 2, 3)]
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[("A1", *Q1, -30), *later],
+            RevenueFromContractWithCustomerExcludingAssessedTax=[("A1", *Q1, 100)]
+            + [(accn, start, end, 100) for accn, start, end, _ in later],
+        ),
+    )
+    assert _revenue(con)[Q1_END] == -30
+
+
+def test_a_joint_report_goes_to_the_usual_holder_by_the_reports_up_to_then(tmp_path):
+    # the first joint report sits under the subsidiary, and only the four after it under the parent: at the time,
+    # nothing said the parent usually held them, so the first stays where the SEC put it
+    first = _joint(tmp_path, {"J1": 2, "J2": 1, "J3": 1, "J4": 1, "J5": 1})
+    assert sorted(first[2]) == [date(2024, 3, 31)]
+    assert date(2024, 3, 31) not in first[1]
+
+
 def test_split_lines_add_up_and_operating_expenses_are_worked_out(tmp_path):
     q1 = "2024-01-01", "2024-03-31"
     con = _warehouse(
