@@ -81,9 +81,8 @@ def con(tmp_path):
     return _warehouse(tmp_path, facts)
 
 
-def _warehouse(tmp_path, facts, threads=None):
-    """A warehouse holding one company: these facts, filed as FILINGS, run through the clean layer. threads: how many
-    DuckDB may use, when not its own choice."""
+def _warehouse(tmp_path, facts):
+    """A warehouse holding one company: these facts, filed as FILINGS, run through the clean layer."""
     recent = {
         "accessionNumber": [f[0] for f in FILINGS],
         "form": [f[1] for f in FILINGS],
@@ -106,7 +105,7 @@ def _warehouse(tmp_path, facts, threads=None):
                 }
             ),
         )
-    con = duckdb.connect(config={"threads": threads} if threads else {})
+    con = duckdb.connect()
     con.execute("create schema raw")
     con.execute("set timezone = 'UTC'")
     sec.load_companyfacts(con, tmp_path / "companyfacts.zip", FETCHED)
@@ -224,15 +223,20 @@ def _backwards(facts):
 
 
 def _rebuilt(tmp_path, facts, columns):
-    """Each quarter's versions as (quarter end, version, these columns), from two builds of the same facts: one on one
-    thread, one on four with each name's figures listed the other way round. Both give clean.fundamentals the same,
-    cell for cell, or the test fails."""
-    built = [_warehouse(tmp_path, facts, threads=1), _warehouse(tmp_path, _backwards(facts), threads=4)]
-    first, second = (
-        c.execute("select * from clean.fundamentals order by cik, quarter_end, version").fetchall() for c in built
-    )
-    assert first == second
-    return _quarters(built[0], columns)
+    """Each quarter's versions as (quarter end, version, these columns). The same raw data is built again on one
+    thread, and once more with each name's figures listed the other way round: clean.fundamentals comes out the same
+    each time, cell for cell, or the test fails."""
+
+    def fundamentals(con):
+        return con.execute("select * from clean.fundamentals order by cik, quarter_end, version").fetchall()
+
+    con = _warehouse(tmp_path, facts)
+    first = fundamentals(con)
+    con.execute("set threads = 1")
+    clean.build(con)
+    assert fundamentals(con) == first
+    assert fundamentals(_warehouse(tmp_path, _backwards(facts))) == first
+    return _quarters(con, columns)
 
 
 def _net_income(tmp_path, rows):
