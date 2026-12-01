@@ -10,8 +10,8 @@ version that was public on its decision date. Rules built in:
   - a flow is kept when it spans one to four whole quarters, within 20 days. A nine months of 36 weeks counts as
     three: PepsiCo's and Costco's years are three 12 week quarters and one of 16, 23 days short of whole quarters
   - each number uses the highest priority name its filing reported (CONCEPTS). A name joined by +
-    is the sum of its parts, and a part joined by - is taken away, for a filing that reports every part:
-    total liabilities a company gives no total for is its balance sheet's bottom line less its equity
+    is the sum of its parts, for a filing that reports every part. Total liabilities a company gives no total for
+    are worked out from its balance sheet: the bottom line less the equity under it (WORKED_OUT_LIABILITIES)
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
     date. A stand-in of a number in FILLS_ONLY only fills a date its own names have not given, and only above zero
@@ -57,8 +57,6 @@ version that was public on its decision date. Rules built in:
     in that next month is first used at its end, a decision date, when they are out. So a report out before its
     quarter's last month ended has no twin, nor one whose prices are not out yet: its twin comes with them"""
 
-import re
-
 import duckdb
 
 from . import checks, pool, price_index, targets
@@ -69,7 +67,7 @@ def _gaap(*tags):
 
 
 # concept: (flow over a period, average over a period, or stock at a date; unit; names in priority order).
-# A name joined by + is the sum of its parts, and a part joined by - is taken away, when a filing reports them all.
+# A name joined by + is the sum of its parts, taken when a filing reports all of them.
 # The order is the statements' order, and the order of the columns in clean.fundamentals
 CONCEPTS = {
     # Income statement
@@ -197,8 +195,12 @@ CONCEPTS = {
     # the cover page count is dated after the quarter, so it is filed under the quarter its filing reports
     "shares": ("stock", "shares", _gaap("CommonStockSharesOutstanding") + ["dei:EntityCommonStockSharesOutstanding"]),
 }
-# What a balance sheet holds under its liabilities, each set as one company may file it, the fullest first: equity
-# with its minority interests, then equity and minority interests apart, each less temporary equity where filed
+# Total liabilities worked out from the balance sheet, for a company that gives no total: its bottom line,
+# LiabilitiesAndStockholdersEquity, less the first of these sets of lines under its liabilities that the filing gives
+# in full. Equity with its minority interests first, then equity and minority interests apart, each less temporary
+# equity where filed. A stand-in under this name in clean.concepts, one figure per filing and date
+LIABILITIES_AND_EQUITY = "LiabilitiesAndStockholdersEquity"
+WORKED_OUT_LIABILITIES = "us-gaap:LiabilitiesAndStockholdersEquity less EQUITY_LINES"
 EQUITY_LINES = [
     [
         "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
@@ -243,11 +245,10 @@ STAND_INS = {
         "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization"
     ),
     "intangibles": _gaap("OtherIntangibleAssetsNet"),
-    # liabilities a company gives no total for: the balance sheet's bottom line, liabilities and equity, less the
-    # equity, minority interests and temporary equity under it (EQUITY_LINES). Tested 2026-12-01 on the filing dates
-    # of the pool's companies: the first of these the filing gives all the lines for agreed within 1% with the total
-    # filed beside it on 96% of 360,691 dates, and it gives 111,125 dates the total left empty
-    "total_liabilities": _gaap(*("-".join(["LiabilitiesAndStockholdersEquity", *lines]) for lines in EQUITY_LINES)),
+    # liabilities a company gives no total for, worked out from its balance sheet (WORKED_OUT_LIABILITIES). Tested
+    # 2026-12-01 on the filing dates of the pool's companies: it agreed within 1% with the total filed beside it on
+    # 96% of 360,691 dates, and it gives 111,125 dates the total left empty
+    "total_liabilities": [WORKED_OUT_LIABILITIES],
 }
 # A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
 # filing dates where that company gave both in one filing
@@ -375,7 +376,7 @@ def names(concept: str) -> list[tuple[str, bool]]:
     ordered = [(name, False) for name in CONCEPTS[concept][2]]
     for stand_in in STAND_INS.get(concept, []):
         taxonomy, tags = stand_in.split(":")
-        parts = {f"{taxonomy}:{tag}" for tag in re.split("[+-]", tags)}
+        parts = {f"{taxonomy}:{tag}" for tag in tags.split("+")}
         at = next((i for i, (name, _) in enumerate(ordered) if name in parts), len(ordered))
         ordered.insert(at, (stand_in, True))
     return ordered
@@ -441,10 +442,41 @@ def _prices(con) -> None:
         from filled""")
 
 
+def _worked_out_liabilities(con) -> None:
+    """Total liabilities worked out from each filing's balance sheet: the temp table worked, one figure per filing and
+    date, under WORKED_OUT_LIABILITIES. Its own step, so the build reads one row a date and not one a set of lines."""
+    tags = sorted({LIABILITIES_AND_EQUITY, *(t for lines in EQUITY_LINES for t in lines)})
+    lines = ",\n                   ".join(f"min(val) filter (where tag = '{t}') as {t}" for t in tags)
+    sets = ",\n                         ".join(" - ".join([LIABILITIES_AND_EQUITY, *ls]) for ls in EQUITY_LINES)
+    taxonomy, name = WORKED_OUT_LIABILITIES.split(":")
+    con.execute(f"""
+        create or replace temp table worked as
+        with sheet as (
+            -- rule: Reads each filing's bottom line and the equity lines under it, one row a date
+            select cik, accn, period_end,
+                   {lines}
+            from raw.sec_facts
+            where taxonomy = '{taxonomy}' and unit = 'USD' and period_start is null and tag in {tuple(tags)}
+            group by all
+        ),
+        figures as (
+            -- rule: Works out total liabilities: the bottom line less the first full set of equity lines given
+            select cik, accn, period_end,
+                   coalesce({sets}) as val
+            from sheet
+        )
+        select f.cik, c.concept, c.kind, c.priority, c.stand_in, c.tag as name, c.taxonomy,
+               null::date as period_start, f.period_end, f.val, f.accn
+        from figures f
+        join clean.concepts c on c.concept = 'total_liabilities' and c.taxonomy = '{taxonomy}' and c.tag = '{name}'
+        where f.val is not null""")
+
+
 def _reported(con) -> None:
     """Every reported number we use, one row per change, before the checks: the temp table reported_all.
     A flow is kept only when it spans whole quarters, or the nine months of a year of 12 and 16 week quarters, an
     average only when it spans one. Reads report_dates."""
+    _worked_out_liabilities(con)
     con.execute(f"""
         create or replace temp table reported_all as
         with quarter_income as (   -- net income for one quarter, as each report gave it
@@ -485,26 +517,24 @@ def _reported(con) -> None:
             from raw.sec_facts f
             join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
         ),
-        parts as (   -- each name joined by + or -, once per part, with the sign it counts with
-            select concept, kind, priority, stand_in, taxonomy, unit, name, ltrim(signed, '+-') as part,
-                   case when signed like '-%' then -1 else 1 end as sign
-            from (select *, tag as name, unnest(regexp_extract_all(tag, '[+-]?[^+-]+')) as signed
-                  from clean.concepts
-                  where regexp_matches(tag, '[+-]'))
+        parts as (   -- each name joined by +, once per part
+            select concept, kind, priority, stand_in, taxonomy, unit, tag as name,
+                   unnest(string_split(tag, '+')) as part
+            from clean.concepts
+            where tag like '%+%'
         ),
         summed as (
-            -- rule: Adds a number's parts, less any joined by -, when a filing gives all for one period
-            select cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end,
-                   sum(sign * val) as val, accn
-            from (select f.cik, p.concept, p.kind, p.priority, p.stand_in, p.taxonomy, p.name, f.tag, p.sign,
+            -- rule: Adds up a number's parts when a filing gives them all for the same period
+            select cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, sum(val) as val, accn
+            from (select f.cik, p.concept, p.kind, p.priority, p.stand_in, p.taxonomy, p.name, f.tag,
                          f.period_start, f.period_end, f.accn, min(f.val) as val
                   from raw.sec_facts f
                   join parts p on p.taxonomy = f.taxonomy and p.part = f.tag and p.unit = f.unit
                   group by all)
             group by cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, accn
-            having count(*) = len(regexp_extract_all(name, '[+-]?[^+-]+'))
+            having count(*) = len(string_split(name, '+'))
         ),
-        filed as (select * from named union all by name select * from summed),
+        filed as (select * from named union all by name select * from summed union all by name select * from worked),
         flipped as (   -- a filing's period that gives revenue and every cost we read below zero: its signs are turned
             select cik, accn, period_start, period_end
             from filed
@@ -638,6 +668,7 @@ def _reported(con) -> None:
               or (kind = 'flow' and date_diff('day', period_start, period_end) = {NINE_MONTHS_OF_WEEKS})
         -- rule: Keeps a number only when it changed
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
+    con.execute("drop table worked")  # read into reported_all: free its memory
 
 
 def _leave_out(con) -> None:
