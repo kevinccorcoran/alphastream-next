@@ -1290,3 +1290,36 @@ def test_revenue_filed_again_smaller_after_a_report_a_thousand_times_too_big_sta
     con, revenue = _cash_flow(tmp_path, monkeypatch, later, "Revenues", rows, earlier=True, assets=assets)
     assert revenue[date(2024, 3, 31)] == [(648e6, "2024-05-01"), (648e3, "2025-05-01")]
     assert _bad(con) == []
+
+
+Q4_2024 = ("2024-10-01", "2024-12-31")
+
+
+def test_a_quarter_no_report_turned_is_turned_back_when_its_page_and_the_year_so_far_agree(tmp_path, monkeypatch):
+    # Eco-Stim's fourth quarters: a loss filed as a profit that no report ever turned. Here the annual report gives
+    # its fourth quarter as -25 and prints a profit of 25, and the year less the nine months is 25
+    pages = {"A4": _printed("Net income", "25")}
+    rows = CASH_FLOW + [("A4", *Q4_2024, -25)]
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=rows, pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == [("wrong sign", "turned back", "A4", -25, 25)]
+
+
+def test_a_year_no_report_turned_is_turned_back_when_its_page_and_its_quarters_agree(tmp_path, monkeypatch):
+    # here the annual report gives the year as -70 and prints a profit of 70, while the nine months and the fourth
+    # quarter it gives add up to 70
+    pages = {"A4": _printed("Net income", "70")}
+    rows = [row for row in CASH_FLOW if row[0] != "A4"] + [("A4", *YEAR_2024, -70), ("A4", *Q4_2024, 25)]
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=rows, pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == [("wrong sign", "turned back", "A4", -70, 70)]
+
+
+def test_a_page_the_company_s_other_figures_do_not_bear_out_turns_nothing(tmp_path, monkeypatch):
+    # Avaya's annual report for 2020 prints 2,977 under "Net loss" for a period that earned it. Here the fourth quarter
+    # is 25, as the year less the nine months, and the page prints it under "Net loss"
+    pages = {"A4": _printed("Net loss", "25")}
+    rows = CASH_FLOW + [("A4", *Q4_2024, 25)]
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=rows, pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == []
