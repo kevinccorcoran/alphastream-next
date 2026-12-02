@@ -44,7 +44,8 @@ step="reading pull request #$pr"; say "$step"
 git -C "$main" fetch -q origin "pull/$pr/head"
 sha=$(git -C "$main" rev-parse FETCH_HEAD)
 built=$out/built  # which pull request and code the last full trial built staging with, and that copy: "<pr> <sha> <copy>"
-copy() { stat -f %i:%m "$staging/warehouse.duckdb" 2>/dev/null || stat -c %i:%Y "$staging/warehouse.duckdb"; }  # Mac, Linux
+# The staging copy's inode and modified time. Linux's stat comes first: there -f reads the disk, not the file
+copy() { stat -c %i:%Y "$staging/warehouse.duckdb" 2>/dev/null || stat -f %i:%m "$staging/warehouse.duckdb"; }  # Linux, Mac
 if [ -n "$compare_only" ]; then
   # A rerun compares the build that is there, so its report names that build's code, never newer code
   read -r built_pr built_sha built_copy 2>/dev/null <"$built" || { echo "No full trial built staging: run one." >&2; exit 5; }
