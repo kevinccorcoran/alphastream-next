@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Put a tried fix in production: merge its pull request, deploy main and rebuild production's numbers with it.
+# Before the rebuild it keeps each ticket's problem rows as they are, and after it each ticket the pull request names
+# gets its before and after as a comment (src/engine/defects.py).
 #   tools/merge_deploy.sh <pull request> <sha> [rows]     sha: the code its trial tried. rows: the Issues tab's rows
 #   tools/merge_deploy.sh --dry-run <pull request> <sha>   checks only, changes nothing
 # The Issues tab's Merge and deploy button asks for it, after Kevin confirms. It refuses unless the last trial tried
@@ -94,9 +96,27 @@ git -C "$main" worktree add -q --detach "$tree" origin/main
 ln -sf "$main/.env" "$tree/.env"
 prod() { make -s -C "$tree" ENV=prod DATA_DIR="$main/data" PROD_DATA_DIR="$main/data" "$@"; }
 prod deploy
+# Each ticket's problem rows, kept as they are before the rebuild changes them. The Issues tab's bar counts it in the
+# deploy, so the step is not said, but a stop here names it
+step="keeping each ticket's problem rows as they are before the fix"
+prod job JOB=defects-save
 step="rebuilding production's clean numbers"; say "$step"
 prod job JOB=clean-build
 step="rebuilding production's ratios"; say "$step"
 prod job JOB=features-build
+# Each ticket the pull request names gets its before and after as a comment. Production is rebuilt by now, so a
+# comment that cannot be posted only says so
+step="writing each ticket's before and after"
+tickets=$(gh pr view "$pr" --json body --jq .body 2>/dev/null | grep -oiE '(fixes|part of) +#[0-9]+' \
+  | grep -oE '[0-9]+' | sort -u || true)
+if [ -n "$tickets" ]; then
+  said=$(prod job JOB=defects-report 2>/dev/null | tr -d '\r' || true)
+  for t in $tickets; do
+    text=$(printf '%s\n' "$said" | sed -n "/^<<<defect $t>>>\$/,/^<<<end>>>\$/p" | sed '1d;$d')
+    [ -n "$text" ] || continue
+    gh issue comment "$t" --body "$text" >/dev/null 2>"$err" \
+      || echo "#$t: its before and after were not posted: $(head -n 1 "$err")" >&2
+  done
+fi
 git -C "$main" worktree remove --force "$tree"
 say "done" true

@@ -30,6 +30,7 @@ Ask Kevin before building on any of them. Do not guess.
 - Raw pulls stay exactly as received under `$DATA_DIR/raw/<source>/`, one folder per pull. Each file sits beside a note of its URL, arrival time and checksum.
 - The warehouse has one schema per layer. `raw` holds each source's data as received. Then come `clean`, `features`, `predictions` and `backtest`.
   `report` holds views for looking only, such as each quarter's newest numbers. They show corrections made later, so the model never reads them.
+  `defects` holds each fixed problem's rows from before its fix, kept once and never changed (`src/engine/defects.py`).
   `main` holds the warehouse's map of itself (`src/engine/catalog.py`): what each table and view is built from, each table's key and the columns that point at another table. What each one holds is saved as its own comment.
   Each job also saves the statements it ran to make each table and view (`main.steps`), read from DuckDB's query log.
   Each rule a table's or view's code follows is written beside that code in plain words, on a comment line of its own: `-- rule: Keeps only annual and quarterly reports`. It explains the lines under it, up to a blank line, the next rule or the end of its block. The tests check every table and view has them.
@@ -90,6 +91,7 @@ These come from the old system's mistakes. Each one cost it real money or a fals
 
 ## Working rules
 - Work on a branch, open a pull request, and merge it with a merge commit (`--no-ff`). Never commit straight to main.
+- A fix for a data problem keeps the problem as it was. Its pull request names the ticket's problem in `src/engine/defects.py`: the table and a where that finds its rows in today's tables. The merge and deploy keeps those rows as `defects.t<ticket>_before` before production's numbers are rebuilt, then posts on the ticket the queries for before and after, with both counts. A kept table is never replaced.
 - A pull request says in its description which tickets it fixes: `Fixes #N` for the whole ticket, so GitHub closes it when the pull request is merged, and `Part of #N` when some is left. Any other mention changes nothing on the Issues tab. A dash pull request writes `kevinccorcoran/alphastream-next#N`.
 - No AI attribution in commits or pull requests.
 - Never commit `.env` or anything under `data/`.
