@@ -1290,3 +1290,44 @@ def test_revenue_filed_again_smaller_after_a_report_a_thousand_times_too_big_sta
     con, revenue = _cash_flow(tmp_path, monkeypatch, later, "Revenues", rows, earlier=True, assets=assets)
     assert revenue[date(2024, 3, 31)] == [(648e6, "2024-05-01"), (648e3, "2025-05-01")]
     assert _bad(con) == []
+
+
+THREE_QUARTERS = [
+    ("A1", "2024-01-01", "2024-03-31", 100),
+    ("A2", "2024-04-01", "2024-06-30", 110),
+    ("A3", "2024-07-01", "2024-09-30", 120),
+    ("A4", "2024-01-01", "2024-12-31", 460),
+]
+
+
+def test_a_fourth_quarter_is_the_year_less_its_three_quarters_when_no_nine_months_is_filed(tmp_path):
+    # about 3,200 full years since 2012 gave their three quarters one by one and no nine months, so their fourth
+    # quarter read blank
+    con = _warehouse(tmp_path, _us_gaap(Revenues=THREE_QUARTERS))
+    assert [(q, v) for q, _, v in _quarters(con, "revenue")] == [
+        (date(2024, 3, 31), 100), (date(2024, 6, 30), 110), (date(2024, 9, 30), 120), (date(2024, 12, 31), 130)
+    ]  # fmt: skip
+
+
+def test_a_corrected_quarter_changes_the_fourth_quarter_from_the_moment_it_went_public(tmp_path):
+    # the amended second quarter of 2025-03-01 gives 105: the fourth quarter becomes 460 less 325
+    rows = THREE_QUARTERS + [("A5", "2024-04-01", "2024-06-30", 105)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=rows))
+    q4 = [
+        (v, day)
+        for q, _, v, day in _quarters(con, "revenue, strftime(public_at, '%Y-%m-%d')")
+        if q == date(2024, 12, 31)
+    ]
+    assert q4 == [(130, "2025-02-15"), (135, "2025-03-01")]
+
+
+def test_a_filed_nine_months_still_makes_the_fourth_quarter(con):
+    # every fourth quarter worked out from nine months stays as it is
+    assert _quarters(con, "revenue")[-1][2] == 130
+
+
+def test_no_nine_months_is_worked_out_from_quarters_with_a_gap(tmp_path):
+    # the third quarter starts a day late: not three quarters in a row
+    rows = [r if r[0] != "A3" else ("A3", "2024-07-02", "2024-09-30", 120) for r in THREE_QUARTERS]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=rows))
+    assert date(2024, 12, 31) not in [q for q, *_ in _quarters(con, "revenue")]
