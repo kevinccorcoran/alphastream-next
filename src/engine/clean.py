@@ -642,6 +642,8 @@ def _reported(con) -> None:
             from candidates n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             where n.concept in {_fills_only()} and not n.stand_in and s.form in {forms(amended=True)}
+              -- rule: Takes no date from a report that went public before that day
+              and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
             group by all
         ),
         sold as (   -- the periods each filing shows a business sold, closed or up for sale in
