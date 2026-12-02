@@ -10,6 +10,10 @@
 #     Data folder    raw files kept as received, and the copy each job swaps in
 #     How you see it DBeaver and the dashboard, both opening the copy, and the run history (Dagster's UI)
 #   Off-site backup  each night the raw files go to Backblaze B2, encrypted and versioned. Live since 2026-11-11 (#11)
+# Added at Kevin's yes on 2026-12-02:
+#   Allure           the test suite on this Mac (alphastream-allure): it reads the copy to run the checks, the dashboard
+#                    shows their results, and its Run tests button asks for a run
+#   GitHub           the tickets, which the dashboard reads
 # Same conventions as the AlphaStream diagram: its group hues and its four edge kinds, on the dashboard's dark card.
 # Group names are bold and each arrow's label takes its line's color.
 # The dashboard's key under the drawing reads the colors of the four line classes below: orchestrate, ingest,
@@ -47,6 +51,7 @@ classes: {
 apis: External APIs {
   style: {fill: "#1b2539"; stroke: "#64748b"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#e2e8f0"}
   sec: SEC (EDGAR) {class: icon; icon: icons/internet-light.png}
+  github: GitHub {class: icon; icon: icons/git.png}
 }
 
 mac: This Mac {
@@ -78,6 +83,8 @@ mac: This Mac {
     dashboard: Dashboard {class: icon; icon: icons/dashboard.png}
     page: "Run history\n(Dagster UI)" {class: icon; icon: icons/dagster.png}
   }
+
+  allure: Allure {class: icon; icon: icons/allure.png}
 }
 
 kevin: Kevin {class: icon; icon: icons/user-light.png}
@@ -119,3 +126,11 @@ mac.see.page -> kevin: {class: serve}
 
 # Ingest, outward: each night the raw files go off the Mac, encrypted
 mac.data.files -> backup.b2: Nightly {class: ingest}
+
+# The checks: Allure reads the copy to run them, the dashboard shows their results, and its button asks for a run
+mac.data.copy -> mac.allure: Checks {class: serve}
+mac.allure -> mac.see.dashboard: Results {class: serve}
+mac.see.dashboard -> mac.allure: Run tests {class: orchestrate}
+
+# The tickets: the dashboard reads them from GitHub
+apis.github -> mac.see.dashboard: Tickets {class: ingest}
