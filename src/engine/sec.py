@@ -37,9 +37,9 @@ COMPANY_FACTS = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 SUBMISSIONS = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 TICKERS = "https://www.sec.gov/files/company_tickers_exchange.json"
 PAGE = "https://www.sec.gov/Archives/edgar/data/{cik}/{folder}/{document}"  # a report's page, as people read it
-# Two net income figures for one period this close in size, one above zero and one below, are one figure with its sign
-# turned, rounded or not: the pages of every report that gave that period are read
-TURNED = 0.05
+TURNED = (
+    pages.TURNED
+)  # a period given with both signs this close in size: the page of every report that gave it is read
 # Filings that carry financial statements. A company that files one has new numbers to fetch
 REPORTS = {
     "10-K",

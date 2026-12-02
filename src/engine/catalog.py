@@ -103,7 +103,7 @@ BUILT_FROM = {
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
     # the members' reports filed together with another company, and who the SEC's tables put their figures under
     "clean.subsidiaries": ["raw.sec_filings", "raw.sec_facts", "clean.pool"],
-    "clean.bad_figures": ["raw.sec_facts", "raw.sec_filings", "clean.concepts"],
+    "clean.bad_figures": ["raw.sec_facts", "raw.sec_filings", "raw.sec_page_lines", "clean.concepts"],
     "clean.reported": ["raw.sec_facts", "raw.sec_filings", "clean.concepts", "clean.bad_figures"],
     "clean.quarter_values": ["clean.reported"],
     "clean.fundamentals": [
