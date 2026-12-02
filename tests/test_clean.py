@@ -219,6 +219,92 @@ def test_a_name_that_gives_zero_loses_to_one_that_gives_the_number(tmp_path):
     assert [(q, revenue) for q, _, revenue in _quarters(con, "revenue")] == [(date(2024, 12, 31), 130)]
 
 
+def _backwards(facts):
+    """The same facts with each name's figures listed the other way round."""
+    return {
+        **facts,
+        "facts": {
+            taxonomy: {tag: {"units": {u: rows[::-1] for u, rows in t["units"].items()}} for tag, t in tags.items()}
+            for taxonomy, tags in facts["facts"].items()
+        },
+    }
+
+
+def _rebuilt(tmp_path, facts, columns):
+    """Each quarter's versions as (quarter end, version, these columns). The same raw data is built again on one
+    thread, and once more with each name's figures listed the other way round: clean.fundamentals comes out the same
+    each time, cell for cell, or the test fails."""
+
+    def fundamentals(con):
+        return con.execute("select * from clean.fundamentals order by cik, quarter_end, version").fetchall()
+
+    con = _warehouse(tmp_path, facts)
+    first = fundamentals(con)
+    con.execute("set threads = 1")
+    clean.build(con)
+    assert fundamentals(con) == first
+    assert fundamentals(_warehouse(tmp_path, _backwards(facts))) == first
+    return _quarters(con, columns)
+
+
+def _net_income(tmp_path, rows):
+    """Each quarter's net income versions, {quarter end: [value, ...]}, when the reports give these figures. Built
+    twice, the same both times."""
+    versions = {}
+    for q, _, value in _rebuilt(tmp_path, _us_gaap(NetIncomeLoss=rows), "net_income"):
+        versions.setdefault(q, []).append(value)
+    return versions
+
+
+def test_a_quarter_a_filing_gives_twice_is_the_one_that_starts_the_day_after_the_quarter_before(tmp_path):
+    # the third quarter report gives net income from 1 July and from 2 July. The second quarter ended on 30 June
+    versions = _net_income(tmp_path, REVENUE + [("A3", "2024-07-02", "2024-09-30", 999)])
+    assert versions[date(2024, 9, 30)] == [120]
+    assert versions[date(2024, 12, 31)] == [130]  # the year less nine months, as before
+
+
+def test_the_one_that_starts_after_the_quarter_before_wins_though_the_other_is_nearer_a_quarter_long(tmp_path):
+    # the second quarter report gives net income from 31 March and from 1 April. The first quarter ended on 31 March,
+    # so the quarter is the one from 1 April, though 31 March to 30 June is nearer a quarter's length
+    versions = _net_income(tmp_path, REVENUE + [("A2", "2024-03-31", "2024-06-30", 999)])
+    assert versions[date(2024, 6, 30)] == [110, 105]
+
+
+def test_a_quarter_given_twice_with_no_quarter_known_before_it_is_the_one_nearest_a_quarter_long(tmp_path):
+    # the company's first report gives net income from 29 December and from 1 January, and nothing came before it:
+    # 1 January to 31 March is nearer a quarter's length than 29 December to 31 March
+    rows = [("A1", "2023-12-29", "2024-03-31", 999), ("A1", "2024-01-01", "2024-03-31", 100)]
+    assert _net_income(tmp_path, rows) == {date(2024, 3, 31): [100]}
+
+
+def test_a_quarter_known_only_later_never_decides_which_one_a_filing_gave_twice(tmp_path):
+    # the first report gives net income from 1 January and from 2 January. The annual report, out a year later, gives
+    # a quarter ending on 1 January: when the first report went public, nothing known ended the day before either
+    rows = [("A1", "2024-01-01", "2024-03-31", 100), ("A1", "2024-01-02", "2024-03-31", 999)]
+    assert _net_income(tmp_path, rows + [("A4", "2023-10-02", "2024-01-01", 50)]) == {date(2024, 3, 31): [100]}
+
+
+def test_two_filings_that_went_public_at_once_give_the_higher_accession_number_s_figure(tmp_path, monkeypatch):
+    # two reports for the third quarter accepted in the same second, each with its own quarter and nine months
+    monkeypatch.setitem(
+        globals(), "FILINGS", FILINGS + [("A3b", "10-Q", "2024-09-30", "2024-11-01T20:00:00.000Z", "Q3")]
+    )
+    versions = _net_income(
+        tmp_path, REVENUE + [("A3b", "2024-07-01", "2024-09-30", 130), ("A3b", "2024-01-01", "2024-09-30", 340)]
+    )
+    assert versions[date(2024, 9, 30)] == [130]
+    assert versions[date(2024, 12, 31)] == [120]  # the year less the nine months the higher number gave
+
+
+def test_revenue_below_zero_is_confirmed_by_the_quarters_as_they_read_a_quarter_given_twice(tmp_path):
+    # a fourth quarter below zero stays when the months before add up from their own quarters. The third quarter
+    # report also gives revenue from 30 June: the quarters read the one from 1 July, and so does that check
+    rows = [row for row in REVENUE if row[0] != "A4"]
+    rows += [("A4", "2024-01-01", "2024-12-31", 300), ("A3", "2024-06-30", "2024-09-30", 500)]
+    rebuilt = _rebuilt(tmp_path, _us_gaap(Revenues=rows), "revenue, strftime(public_at, '%Y-%m-%d')")
+    assert [(revenue, day) for q, _, revenue, day in rebuilt if q == date(2024, 12, 31)] == [(-30, "2025-02-15")]
+
+
 def _revenue_q4(tmp_path, year, **other):
     """Q4 2024's revenue as (value, the day it went public) per version, when the annual report gives the year as
     this under Revenues, with these other names filed beside it."""

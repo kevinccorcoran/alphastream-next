@@ -8,7 +8,8 @@ the fix, or from a tie. Each difference lands in one of four groups:
            the build reads for such a number
   built    a ratio of a company the fix changed, from the quarter it changed to two years on: a ratio reads up to
            seven quarters back. Or a number the clean step works out from the ticket's, such as free cash flow. Or
-           what a ratio row copies from its own version, such as its fiscal year, when that changed in the ticket
+           what a ratio row copies from its own version, such as its fiscal year, when that changed in the ticket.
+           Or a rank from the first day one of the fix's subsidiaries leaves the ranks: the pool is smaller from then
   tie      a quarter a rebuild may take either way, fix or no fix: one filing gives two single quarter figures for
            it, with different starts and values, and the build takes either. 336 in production on 2026-11-24
   outside  everything else. A fix that changes anything outside does more than its tickets say
@@ -38,14 +39,16 @@ KEYS = {
     "features.ratios_as_known": ["cik", "quarter_end", "public_at"],
     "features.ranks": ["cik", "decision_date"],
     "clean.pool": ["cik"],
+    "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
 }
 LONG = {"clean.reported", "clean.quarter_values"}  # one number a row, named in its concept column
 WIDE = "clean.fundamentals"  # one column per number
 BUILT = {"features.ratios_as_known"}  # built from clean.fundamentals: follows the numbers it reads
 # each company's place in the pool on a date: one company's change moves every rank that day, so a change follows
-# from any change in the ratios public by then, or in the pool
+# from any change in the ratios public by then, or in the pool, or in the subsidiaries the ranks leave out from a day on
 RANKS = "features.ranks"
+SUBSIDIARIES = "clean.subsidiaries"  # each one never ranked from its day on (since)
 NUMBERED = {"version"}  # each version's number in turn: one taken away renumbers the rest, so it is not compared
 FOUND = {"clean.bad_figures"}  # what a fix's own checks found: listed, never outside
 # the SEC's names the build reads for each number: a name for one of the ticket's numbers is the ticket's own change
@@ -296,7 +299,17 @@ def compare(
             first = con.execute(
                 f"select min(timezone('America/New_York', public_at))::date from {paired['features.ratios_as_known'][0]}"
             ).fetchone()[0]
-        reach = "true" if pool_moved else (f"{d}.decision_date >= date '{first}'" if first else "false")
+        # the first day a subsidiary the fix listed, dropped or moved leaves the ranks or comes back: from then on
+        # each date's pool differs by that company, so every rank that day may move
+        left = None
+        if SUBSIDIARIES in paired:
+            s = paired[SUBSIDIARIES][0]
+            left = con.execute(f"select least(min(since__b), min(since__a)) from {s}").fetchone()[0]
+        elif SUBSIDIARIES in now or SUBSIDIARIES in was:  # a list only one side has: each one in it counts
+            side = "a" if SUBSIDIARIES in now else "b"
+            left = con.execute(f"select min(since) from {side}.{SUBSIDIARIES}").fetchone()[0]
+        days = [f"{d}.decision_date >= date '{day}'" for day in (first, left) if day]
+        reach = "true" if pool_moved else (" or ".join(days) or "false")
         group = f"case when {reach} then 'built' else 'outside' end"
         for column in rest:
             changes += _rows(
