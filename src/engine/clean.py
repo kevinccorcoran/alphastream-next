@@ -409,6 +409,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         ],
     )
     _joint_reports(con)
+    pool.subsidiaries(con)  # the members never ranked, read by the same test of who holds a joint report's figures
     con.execute(f"""
         create or replace temp table report_dates as   -- each report with its own date
         {report_dates(FACTS)}""")
@@ -454,11 +455,14 @@ def _prices(con) -> None:
         from filled""")
 
 
-def joint_reports() -> str:
-    """Each joint report whose figures the SEC put under a company other than their owner, as SQL: the report
-    (accn), the company it came under (from_cik), its owner (to_cik), and whether the owner holds them too (dropped)."""
+def joint_holders() -> str:
+    """Who usually holds the figures of the reports two companies file together, as the steps of a SQL query, for after
+    its with: joint, each report filed under two or more companies at once, with each of them; pairs, every two
+    companies on one, and whether each holds its figures; and usual, each company with each other one that usually
+    holds the figures of the reports the two file together (JOINT_USUAL), and how many that one holds (other_held).
+    joint_reports() and the pool's subsidiaries (pool.py) both read them, so both use one test."""
     return f"""
-        with joint as (   -- each report filed under two or more companies at once, with each of them
+        joint as (   -- each report filed under two or more companies at once, with each of them
             select distinct accession_number as accn, cik
             from raw.sec_filings
             where form in {forms(amended=True)}
@@ -479,12 +483,21 @@ def joint_reports() -> str:
             select one, other, count(*) filter (where one_holds) as one_held, count(*) filter (where other_holds) as other_held
             from pairs
             group by all
-        )
+            -- rule: Takes as usual holder one holding far more of the reports the two file together
+            having other_held >= {JOINT_USUAL} * one_held and other_held >= {JOINT_AT_LEAST}
+        )"""
+
+
+def joint_reports() -> str:
+    """Each joint report whose figures the SEC put under a company other than their owner, as SQL: the report
+    (accn), the company it came under (from_cik), its owner (to_cik), and whether the owner holds them too (dropped)."""
+    return f"""
+        with {joint_holders()}
         select p.accn, p.one as from_cik, p.other as to_cik, p.other_holds as dropped
         from pairs p
-        join usual u on u.one = p.one and u.other = p.other
         -- rule: Gives a joint report's figures to the one usually holding the two companies' reports
-        where p.one_holds and u.other_held >= {JOINT_USUAL} * u.one_held and u.other_held >= {JOINT_AT_LEAST}
+        join usual u on u.one = p.one and u.other = p.other
+        where p.one_holds
         -- rule: Takes the one holding the most, when two could own them
         qualify row_number() over (partition by p.accn, p.one order by u.other_held desc, p.other) = 1"""
 

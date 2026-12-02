@@ -27,7 +27,7 @@ import time
 
 import duckdb
 
-from engine import checks, clean, targets
+from engine import checks, clean, pool, targets
 
 LAYERS = {  # what each layer holds, said on the map
     "raw": "the SEC's data and the price index, exactly as received",
@@ -53,6 +53,9 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "clean.concepts": "The numbers the warehouse keeps, such as revenue, and the SEC names each one is read from, "
     "in priority order.",
     "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
+    "clean.subsidiaries": "Each member of the pool the model never ranks from a day on, with the member it belongs to "
+    "and why: a subsidiary that files its reports with its parent, or a member that reports another's figures. "
+    "Each stays in the pool and keeps being fetched. Ranked, it would be a duplicate.",
     "clean.reported": "Every reported number the warehouse uses, under the number it stands for, "
     "with the time it became public.",
     "clean.bad_figures": "Each figure a check found that cannot be right, with its kind, the figure it was "
@@ -98,6 +101,8 @@ BUILT_FROM = {
     "clean.concepts": [],
     # decided from the SEC's company records, their filings and the day's ticker list, also saved in raw.sec_tickers
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
+    # the members' reports filed together with another company, and who the SEC's tables put their figures under
+    "clean.subsidiaries": ["raw.sec_filings", "raw.sec_facts", "clean.pool"],
     "clean.bad_figures": ["raw.sec_facts", "raw.sec_filings", "raw.sec_page_lines", "clean.concepts"],
     "clean.reported": ["raw.sec_facts", "raw.sec_filings", "clean.concepts", "clean.bad_figures"],
     "clean.quarter_values": ["clean.reported"],
@@ -110,7 +115,7 @@ BUILT_FROM = {
         "raw.sec_facts",
     ],
     "features.ratios_as_known": ["clean.fundamentals"],
-    "features.ranks": ["features.ratios_as_known", "clean.pool"],
+    "features.ranks": ["features.ratios_as_known", "clean.pool", "clean.subsidiaries"],
 }
 
 # The columns that name one row of each table. Only clean.fundamentals and the features tables enforce theirs, with an
@@ -124,6 +129,7 @@ KEYS = {
     "raw.sec_page_lines": ["accession_number", "line"],
     "raw.price_index": ["month", "fetched_at"],  # a month again only when its value changed
     "clean.pool": ["cik"],
+    "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
     "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
@@ -141,6 +147,8 @@ LINKS = [
     ("raw.sec_tickers", ["cik"], "raw.sec_companies", ["cik"]),
     ("raw.sec_page_lines", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.pool", ["cik"], "raw.sec_companies", ["cik"]),
+    ("clean.subsidiaries", ["cik"], "clean.pool", ["cik"]),
+    ("clean.subsidiaries", ["parent_cik"], "clean.pool", ["cik"]),
     ("clean.concepts", ["taxonomy", "tag"], "raw.sec_tags", ["taxonomy", "tag"]),
     ("clean.reported", ["cik", "accn"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.reported", ["concept"], "clean.concepts", ["concept"]),
@@ -318,6 +326,7 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
                 )
             )
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
+    duplicates = list(targets.POOL_DUPLICATES)
     found += [
         {
             "name": "clean.pool",
@@ -378,6 +387,30 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "set_in": TARGETS,
             "applies": AT_BUILD,
             "breaks": f"select count(*) from features.ranks where decision_date < date '{targets.RANKS_FROM}'",
+        },
+        {
+            "name": "features.ranks",
+            "condition": f"where company is not yet a subsidiary filing {targets.SUBSIDIARY_SHARE:.0%} of its reports "
+            "with its parent",
+            "variable": "SUBSIDIARY_SHARE",
+            "value": str(targets.SUBSIDIARY_SHARE),
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            # a subsidiary's ranks from its day in clean.subsidiaries on
+            "breaks": "select count(*) from features.ranks r join clean.subsidiaries s on s.cik = r.cik "
+            f"and s.since <= r.decision_date where s.reason = '{pool.SUBSIDIARY}'",
+        },
+        {
+            "name": "features.ranks",
+            "condition": f"where company is not {_said(duplicates)}, which reports another member's figures"
+            if duplicates
+            else "where company is not one that reports another member's figures: none listed",
+            "variable": "POOL_DUPLICATES",
+            "value": str(targets.POOL_DUPLICATES),
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            # any rank of a member the code lists: each is never ranked, from its first day in the pool
+            "breaks": f"select count(*) from features.ranks where cik in ({_sql(duplicates)[1:-1] or 'null'})",
         },
     ]
     return found

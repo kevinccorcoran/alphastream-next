@@ -21,7 +21,8 @@ Ratios that need a share price wait for a price source.
 features.ranks places each company in the pool on each decision date: each month's end, from RANKS_FROM in
 targets.py to today. Before September 2012 most of the pool had no numbers yet, so a rank compared big companies only. Old dollars and today's are not the same size, and companies outgrew prices, so a figure is
 compared only with the pool on the same day.
-  - the pool on a date is the companies listed that day. Dead ones count for the years they traded
+  - the pool on a date is the companies listed that day. Dead ones count for the years they traded. A subsidiary, or
+    a member that reports another's figures, counts only before its day in clean.subsidiaries: it would be a duplicate
   - each company's figures are its newest quarter public by the end of that day in New York, in its latest version
     public by then. Never one public after it: the build stops if any is
   - a quarter dated after the day it went public is never the newest one. A few filings carry such a date, and one
@@ -166,13 +167,23 @@ ZONE = "America/New_York"  # a filing counts on a date when it was public by the
 
 
 def rank(con: duckdb.DuckDBPyConnection) -> None:
-    """Build features.ranks from features.ratios_as_known and clean.pool. Left out when the warehouse has no pool yet."""
-    if not con.execute(
-        "select count(*) from duckdb_tables() where database_name = current_database() "
-        "and schema_name = 'clean' and table_name = 'pool'"
-    ).fetchone()[0]:
+    """Build features.ranks from features.ratios_as_known, clean.pool and clean.subsidiaries. Left out when the
+    warehouse has no pool yet."""
+    held = {
+        name
+        for (name,) in con.execute(
+            "select table_name from duckdb_tables() where database_name = current_database() "
+            "and schema_name = 'clean' and table_name in ('pool', 'subsidiaries')"
+        ).fetchall()
+    }
+    if "pool" not in held:
         print("features.ranks  left out: no pool yet", flush=True)
         return
+    if "subsidiaries" not in held:  # a clean layer built before the list: the ranks would take in duplicates
+        raise RuntimeError(
+            "features.ranks: no clean.subsidiaries yet, so subsidiaries would be ranked. "
+            "Build the clean layer first: make job JOB=clean-build"
+        )
     con.execute(f"""
         create or replace temp table decision_dates as
         with first as (select min(timezone('{ZONE}', public_at))::date as day from features.ratios_as_known)
@@ -198,7 +209,9 @@ def rank(con: duckdb.DuckDBPyConnection) -> None:
             from decision_dates d join clean.pool p
             -- rule: Keeps the pool's companies listed on the date, dead ones for the years they traded
               on p.in_pool and p.listed_from <= d.decision_date
-             and (p.listed_until is null or p.listed_until >= d.decision_date))
+             and (p.listed_until is null or p.listed_until >= d.decision_date)
+            -- rule: Leaves out a subsidiary or a duplicate from its day in clean.subsidiaries
+            where not exists (select 1 from clean.subsidiaries s where s.cik = p.cik and s.since <= d.decision_date))
         select l.decision_date, l.known_by, l.cik, r.quarter_end, r.version, r.public_at, {figures}
         from pool l
         -- rule: Takes the pick public by the end of the decision date in New York, never a later one

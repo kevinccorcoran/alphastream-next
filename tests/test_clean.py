@@ -673,6 +673,22 @@ def test_the_map_dates_each_report_by_its_owner_s_figures_as_the_build_does(tmp_
     assert con.execute(forms["breaks"]).fetchone()[0] == 0
 
 
+def test_the_moves_and_the_subsidiaries_read_one_test_of_who_holds_a_joint_report_s_figures(tmp_path):
+    def found(holds):
+        con = _joint_warehouse(tmp_path, holds)
+        con.execute(f"create table clean.pool ({pool.TABLE})")
+        con.execute("insert into clean.pool (cik, in_pool) values (1, true), (2, true)")
+        pool.subsidiaries(con)
+        moved = con.execute(f"select * from ({clean.joint_reports()}) order by all").fetchall()
+        return moved, con.execute("select cik, parent_cik, since from clean.subsidiaries").fetchall()
+
+    # the parent holds four of their five reports: its report the SEC put under the subsidiary moves to it, as before,
+    # and the subsidiary, which filed all of its reports with it, is one from its first
+    assert found({"J1": 1, "J2": 1, "J3": 1, "J4": 1, "J5": 2}) == ([("J5", 2, 1, False)], [(2, 1, date(2024, 5, 1))])
+    # neither holds most of them: nothing moves, and neither is the other's subsidiary
+    assert found({"J1": 1, "J2": 1, "J3": 2, "J4": 2, "J5": 2}) == ([], [])
+
+
 def test_split_lines_add_up_and_operating_expenses_are_worked_out(tmp_path):
     q1 = "2024-01-01", "2024-03-31"
     con = _warehouse(
