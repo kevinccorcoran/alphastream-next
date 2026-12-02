@@ -1,3 +1,4 @@
+import gzip
 import json
 import sys
 import zipfile
@@ -81,8 +82,9 @@ def con(tmp_path):
     return _warehouse(tmp_path, facts)
 
 
-def _warehouse(tmp_path, facts):
-    """A warehouse holding one company: these facts, filed as FILINGS, run through the clean layer."""
+def _warehouse(tmp_path, facts, pages=None):
+    """A warehouse holding one company: these facts, filed as FILINGS, run through the clean layer. pages: the page
+    each report prints, by its accession number, read before the build."""
     recent = {
         "accessionNumber": [f[0] for f in FILINGS],
         "form": [f[1] for f in FILINGS],
@@ -110,6 +112,12 @@ def _warehouse(tmp_path, facts):
     con.execute("set timezone = 'UTC'")
     sec.load_companyfacts(con, tmp_path / "companyfacts.zip", FETCHED)
     sec.load_submissions(con, tmp_path / "submissions.zip", FETCHED, {1})
+    for accn, page in (pages or {}).items():
+        path = tmp_path / "pages" / accn / "page.htm.gz"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(gzip.compress(page.encode()))
+        path.with_name("page.htm.gz.json").write_text(json.dumps({"fetched_at": FETCHED.isoformat()}))
+        sec.load_page(con, 1, accn, "page.htm", path)
     clean.build(con)
     return con
 
@@ -924,12 +932,15 @@ EARLIER = [
 
 
 def _cash_flow(tmp_path, monkeypatch, later, number="NetCashProvidedByUsedInOperatingActivities", rows=CASH_FLOW,
-               earlier=False, assets=ASSETS, **lines):  # fmt: skip
+               earlier=False, assets=ASSETS, pages=None, **lines):  # fmt: skip
     """The warehouse, and each quarter's versions of the number as (value, the day it went public), when 2024's
     reports give these rows and the reports of 2025 (NEXT_YEAR) give these later ones. earlier: the three years before
-    are filed too. lines: other lines of the cash flow statement, by their SEC names."""
+    are filed too. lines: other lines of the cash flow statement, by their SEC names. pages: the page each report
+    prints. These figures are two digits long, so a page's line is found here by a number that short."""
+    if pages:
+        monkeypatch.setattr("engine.pages.DIGITS", 1)
     monkeypatch.setitem(globals(), "FILINGS", (EARLIER if earlier else []) + FILINGS + NEXT_YEAR)
-    con = _warehouse(tmp_path, _us_gaap(**{number: rows + later}, Assets=assets, **lines))
+    con = _warehouse(tmp_path, _us_gaap(**{number: rows + later}, Assets=assets, **lines), pages)
     versions = {}
     column = {"NetIncomeLoss": "net_income", "Revenues": "revenue"}.get(number, "operating_cash_flow")
     for q, _, value, day in _quarters(con, f"{column}, strftime(public_at, '%Y-%m-%d')"):
@@ -994,6 +1005,55 @@ def test_a_figure_filed_again_with_its_sign_turned_that_no_report_settles_is_emp
     assert income[date(2024, 12, 31)] == [(25, "2025-02-15"), (None, "2025-11-01")]  # and so its fourth quarter
     assert income[date(2024, 9, 30)] == [(20, "2024-11-01")]  # the quarters before it stand
     assert _bad(con) == [("wrong sign", "emptied", "G3", -70, 70)]
+
+
+def _printed(label, figure):
+    """A report page that prints one line of its statement."""
+    return f"<table><tr><td>{label}</td><td>$</td><td>{figure}</td></tr></table>"
+
+
+def test_a_net_income_figure_its_printed_page_shows_turned_is_turned_back(tmp_path, monkeypatch):
+    # Bionano Genomics' annual report for 2018 tagged its first quarter's net income as 3,847,362 above zero and
+    # printed it under "Net Loss". Here a quarterly report of 2025 gives 2024 as -70 and prints a profit of 70
+    pages = {"G3": _printed("Net income (loss)", "70")}
+    con, income = _cash_flow(tmp_path, monkeypatch, [("G3", *YEAR_2024, -70)], "NetIncomeLoss", pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]  # the year stands, and so its fourth quarter
+    assert _bad(con) == [("wrong sign", "turned back", "G3", -70, 70)]
+
+
+def test_a_net_income_figure_no_report_turned_is_not_read_from_its_page(tmp_path, monkeypatch):
+    # Avaya's annual report for 2020 prints 2,977 under "Net loss" for a period that earned it. No other report gave
+    # that figure with the other sign, so the page alone turns nothing
+    pages = {"A4": _printed("Net loss", "70")}
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == []
+
+
+def test_a_later_net_income_figure_its_printed_page_bears_out_is_the_correction(tmp_path, monkeypatch):
+    # DocGo's report of 2022 gave its first quarter of 2021 as a loss of 2.0 million, after the profit of 2.0 million
+    # its shell company had filed: each page printed its own, so the later one is the company's history now
+    pages = {"G3": _printed("Net loss", "(70)")}
+    con, income = _cash_flow(tmp_path, monkeypatch, [("G3", *YEAR_2024, -70)], "NetIncomeLoss", pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15"), (-115, "2025-11-01")]
+    assert _bad(con) == []
+
+
+def test_two_pages_that_print_net_income_at_one_size_each_with_its_own_sign_settle_nothing(tmp_path, monkeypatch):
+    # one company's report printed a quarter's 28,313 as a profit, and its next year's report printed (28,313)
+    pages = {"A4": _printed("Net income", "70"), "G3": _printed("Net loss", "(70)")}
+    con, income = _cash_flow(tmp_path, monkeypatch, [("G3", *YEAR_2024, -70)], "NetIncomeLoss", pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15"), (None, "2025-11-01")]
+    assert _bad(con) == [("wrong sign", "emptied", "G3", -70, 70)]
+
+
+def test_a_net_income_figure_filed_again_turned_is_left_out_when_the_first_page_bears_it_out(tmp_path, monkeypatch):
+    # Crumbs Bake Shop's annual report printed its 2012 loss as (7,695,067). A quarterly report of 2014 tagged the year
+    # as 7.7 million above zero, from a sentence its page gives no figure for
+    pages = {"A4": _printed("Net income", "70"), "G3": "<p>Revenue grew.</p>"}
+    con, income = _cash_flow(tmp_path, monkeypatch, [("G3", *YEAR_2024, -70)], "NetIncomeLoss", pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == [("wrong sign", "left out", "G3", -70, 70)]
 
 
 def test_an_emptied_half_year_empties_the_two_quarters_worked_out_from_it(tmp_path, monkeypatch):

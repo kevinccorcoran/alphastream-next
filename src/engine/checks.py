@@ -12,6 +12,15 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
     million where its report's lines add up to -14.7 million, as the next year's report gave it. And Edgewell's for
     2023, which its annual report for 2025 gave as -216.1 million after 216.1 million. Of every hundred figures
     tested on staging, ninety-nine add up as filed
+  - wrong sign, shown by its printed report: a net income figure filed with both signs is read on each report's page
+    as people read it (src/engine/pages.py), in brackets, under a line named for a loss, or in words. Bionano
+    Genomics' annual report for 2018 tagged its first quarter's net income as 3,847,362 above zero, and printed it
+    under "Net Loss". Such a figure is turned back. On 20 flips read by hand, the page settled all 20. Where two
+    pages print the same figure to the dollar, each with its own sign, one of them is wrong and nothing shows which:
+    the figure is emptied, as before. Only a figure another report gave with the other sign is read this way. A page
+    read for a figure no report ever turned was wrong about one time in ten on 2026-12-01: Avaya's annual report for
+    2020 prints 2,977 under "Net loss" for a period that earned it, and Kopin's for 2014 prints a profit of 21,634
+    without brackets on a line named "Net loss". And every place a page prints the figure must give the same sign
   - wrong sign, filed again: a figure filed again with its sign turned, when the later copy's own report does not show
     its sign. Where the earlier copy's report bears the earlier copy out, the later one is left out: Spirit
     AeroSystems' annual report for 2022 gave -394.6 million, which its lines add up to, and a quarterly report of 2024
@@ -22,9 +31,9 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
     that a report settles, the first copy was the wrong one in four of ten. A single quarter is worked out from the
     year so far instead: Interpublic's report for 2016 gave its fourth quarter's net income as -336.9 million and the
     next year's as 336.9 million, and the year less nine months gives 317.6 million. Net income has no lines that
-    show its sign, since the lines around it are too often filed with the wrong sign themselves, so its turned
-    figures are all emptied: Centrus Energy's annual report for 2012 gave a loss of 1,200.6 million, and a quarterly
-    report of 2013 gave that year as 1,200 million above zero
+    show its sign, since the lines around it are too often filed with the wrong sign themselves, so a turned figure
+    whose printed pages do not show it either is emptied: Centrus Energy's annual report for 2012 gave a loss of
+    1,200.6 million, and a quarterly report of 2013 gave that year as 1,200 million above zero
   - wrong scale, filed again: a figure filed again a thousand times smaller, a figure in thousands read as dollars.
     Magnachip's reports for 2026 gave its cash from operations for the first quarter of 2025 as a thousandth of the 4.7
     million it first filed. The figure as first filed stands. A figure filed again a thousand times larger is the
@@ -62,6 +71,9 @@ production's figures on 2026-11-30:
     quarter in the year before, as known then: MKS's 554 billion dollars for the first quarter of 2018"""
 
 import duckdb
+import pyarrow as pa
+
+from engine import pages
 
 CHECKED = ("operating_cash_flow", "net_income", "revenue")  # the numbers checked so far
 # The numbers checked for their scale only: no sign, zero or year so far checks. Revenue's signs are settled in the
@@ -140,9 +152,9 @@ EMPTIED = "emptied"  # it cannot be known: the figure is empty from then on
 KINDS = {
     "wrong scale": "Filed again a thousand times smaller, or above ten times the company's assets and a billion "
     "dollars, and for revenue a hundred times the company's own the year before. An earlier version stands.",
-    "wrong sign": "Its own report's cash totals add up only with the sign turned: turned back. Or filed again with "
-    "its sign turned: left out when the first copy's report bears it out, else emptied, and a quarter is worked out "
-    "from the year so far.",
+    "wrong sign": "Its own report's cash totals add up only with the sign turned, or its printed page shows the other "
+    "sign: turned back. Or filed again with its sign turned: left out when the first copy's report bears it out, "
+    "else emptied, and a quarter is worked out from the year so far.",
     "zero over a figure": "A zero filed over a figure that was not zero. The figure stands.",
     "wrong dates": "A quarter's figure that is the year so far. The quarter is worked out from the year so far.",
 }
@@ -229,6 +241,72 @@ def _own_report(con: duckdb.DuckDBPyConnection, source: str, facts: str = "raw.s
         group by all""")
 
 
+def _printed(con: duckdb.DuckDBPyConnection, source: str) -> None:
+    """The temp table printed: for each net income figure whose report page was read, the sign the page prints it with
+    (1 or -1). A page that does not show it gives no row."""
+    con.execute(
+        "create or replace temp table printed (cik integer, accn varchar, period_start date, period_end date, sign integer)"
+    )
+    if not con.execute(
+        "select count(*) from duckdb_tables() where schema_name = 'raw' and table_name = 'sec_page_lines'"
+    ).fetchone()[0]:
+        return
+    lines: dict[str, list[dict]] = {}
+    for accn, kind, text, tag, start, end, segment, sign, scale, before, after, row in con.execute(f"""
+            select accession_number, kind, text, tag, period_start::varchar, period_end::varchar, segment, sign, scale,
+                   before, after, row
+            from raw.sec_page_lines
+            where line > 0 and accession_number in (select accn from {source} where concept = 'net_income')
+            order by accession_number, line""").fetchall():
+        lines.setdefault(accn, []).append(
+            dict(
+                kind=kind,
+                text=text,
+                tag=tag,
+                period_start=start,
+                period_end=end,
+                segment=segment,
+                sign=sign,
+                scale=scale,
+                before=before,
+                after=after,
+                row=row,
+            )
+        )
+    found = []
+    for cik, accn, start, end, val in con.execute(f"""
+            select distinct r.cik, r.accn, r.period_start, r.period_end, r.val from {source} r
+            where r.concept = 'net_income' and r.period_start is not null and r.val <> 0
+              -- rule: Reads the page only for a figure another report gave with the other sign, at about its size
+              and exists (select 1 from {source} x
+                          where x.concept = 'net_income' and x.cik = r.cik and x.accn <> r.accn
+                            and x.period_start = r.period_start and x.period_end = r.period_end
+                            and sign(x.val) = -sign(r.val)
+                            and abs(x.val + r.val) <= {pages.TURNED} * greatest(abs(x.val), abs(r.val)))""").fetchall():
+        if accn in lines:
+            sign = pages.printed_sign(lines[accn], val, str(start), str(end))
+            if sign:
+                found.append((cik, accn, start, end, sign))
+    schema = pa.schema(
+        [
+            ("cik", pa.int32()),
+            ("accn", pa.string()),
+            ("period_start", pa.date32()),
+            ("period_end", pa.date32()),
+            ("sign", pa.int32()),
+        ]
+    )
+    con.register(
+        "signs", pa.Table.from_pylist([dict(zip(schema.names, row, strict=True)) for row in found], schema=schema)
+    )
+    con.execute("""
+        insert into printed
+        select s.cik, s.accn, s.period_start, s.period_end, s.sign from signs s
+        -- rule: Reads a net income figure's sign from its report's page, as kept word for word
+        where s.accn in (select accession_number from raw.sec_page_lines)""")
+    con.unregister("signs")
+
+
 def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: str = "raw.sec_facts") -> None:
     """Write clean.bad_figures: one row per bad figure in source, every reported number one row per change, with the
     kind that found it, what the clean layer does with it and the figure it was tested against. Prints how many each
@@ -238,21 +316,28 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: st
     order = "[" + ", ".join(f"'{kind}'" for kind in KINDS) + "]"
     fixes = f"['{LEFT_OUT}', '{TURNED_BACK}', '{EMPTIED}']"
     _own_report(con, source, facts)
+    _printed(con, source)
     con.execute(f"""
         create or replace table clean.bad_figures as
         with checked as (
             -- rule: Checks cash from operations, net income and revenue, each version as it went public
             select r.cik, r.concept, r.period_start, r.period_end, r.nq, r.accn, r.form, r.public_at, r.val as filed,
                    coalesce(r.business_sold, false) as business_sold,
-                   -- its own report's cash totals add up only with the sign turned
-                   coalesce(o.adds_up_turned and not o.adds_up, false) as turned,
-                   -- its own report's cash totals show its sign, as filed or turned back
-                   coalesce(o.adds_up <> o.adds_up_turned, false) as shown,
+                   -- its own report's cash totals add up only with the sign turned, or its page prints the other
+                   coalesce(o.adds_up_turned and not o.adds_up, false) or coalesce(p.sign = -sign(r.val), false)
+                       as turned,
+                   -- its own report's cash totals or its printed page show its sign, as filed or turned back
+                   coalesce(o.adds_up <> o.adds_up_turned, false) or p.sign is not null as shown,
                    -- rule: Turns back a figure its own report's cash totals add up to only with the sign turned
-                   case when o.adds_up_turned and not o.adds_up then -r.val else r.val end as val
+                   case when o.adds_up_turned and not o.adds_up then -r.val
+                        -- rule: Turns back a net income figure its report's page prints with the other sign
+                        when p.sign = -sign(r.val) then -r.val
+                        else r.val end as val
             from {source} r
             left join own_report o on r.concept = 'operating_cash_flow' and o.cik = r.cik and o.accn = r.accn
                                   and o.period_start = r.period_start and o.period_end = r.period_end
+            left join printed p on r.concept = 'net_income' and p.cik = r.cik and p.accn = r.accn
+                               and p.period_start = r.period_start and p.period_end = r.period_end
             where r.concept in {_listed(CHECKED)} and r.period_start is not null
         ),
         versions as (
@@ -329,6 +414,9 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: st
                         -- rule: Finds a figure filed again with its sign turned that its own report does not show
                         when concept not in {_listed(SCALE_ONLY)} and before <> 0
                              and abs(val + before) <= {FLIPPED} * abs(before) and not shown then 'wrong sign'
+                        -- rule: Finds net income two printed pages give at one size, each with its own sign
+                        when concept = 'net_income' and before <> 0 and val = -before and shown and before_shown
+                             then 'wrong sign'
                         -- rule: Finds a figure filed again a thousand times smaller
                         when val <> 0 and abs(before / val) between {low} and {high}
                              -- rule: Not revenue whose report shows a business sold, or after a report too big
@@ -339,7 +427,8 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: st
                              then 'zero over a figure'
                    end as kind,
                    -- rule: Empties a turned figure unless the earlier copy's own report shows that copy
-                   case when before <> 0 and abs(val + before) <= {FLIPPED} * abs(before) and not before_shown
+                   case when before <> 0 and abs(val + before) <= {FLIPPED} * abs(before)
+                             and (not before_shown or (concept = 'net_income' and val = -before and shown))
                         then '{EMPTIED}' else '{LEFT_OUT}' end as fix
             from again
             -- rule: Never finds bad a version that gives the figure as first filed again
@@ -374,6 +463,7 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: st
                                    order by list_position({order}, kind), list_position({fixes}, fix),
                                             abs(against) desc, against) = 1""")
     con.execute("drop table own_report")
+    con.execute("drop table printed")
     counts = dict(con.execute("select kind, count(*) from clean.bad_figures group by kind").fetchall())
     said = ", ".join(f"{counts.get(kind, 0):,} {kind}" for kind in KINDS)
     print(f"clean.bad_figures  {sum(counts.values()):,} rows: {said}", flush=True)
