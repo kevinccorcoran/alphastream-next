@@ -1,5 +1,5 @@
-"""The models list is plain data that the dashboard parses from git: every model once, under a cohort, reading only
-what the clean layer holds or what OTHER_READS names."""
+"""The models list is plain data that the dashboard parses from git: every model once, under a cohort, with a priority,
+reading only what the clean layer holds or what OTHER_READS names."""
 
 import ast
 import re
@@ -20,7 +20,7 @@ def test_the_dashboard_can_read_it_without_running_it():
         for t in node.targets
         if isinstance(t, ast.Name)
     }
-    assert set(found) == {"WHEN", "COHORTS", "OTHER_READS", "MODELS", "TESTS"}
+    assert set(found) == {"WHEN", "COHORTS", "OTHER_READS", "MODELS", "PRIORITIES", "PRIORITY", "TESTS"}
     assert found["MODELS"] == [tuple(m) for m in models.MODELS]
 
 
@@ -49,6 +49,20 @@ def test_a_cohort_studied_once_prices_arrive_reads_prices():
     for table, cohort, _, reads in models.MODELS:
         if models.COHORTS[cohort][2] == "prices":
             assert "price" in reads, table
+
+
+def test_each_model_has_a_priority_and_the_list_runs_by_it_in_each_cohort():
+    assert set(models.PRIORITY) == {m[0] for m in models.MODELS}
+    assert set(models.PRIORITY.values()) <= set(models.PRIORITIES)
+    for cohort in models.COHORTS:
+        order = [models.PRIORITY[m[0]] for m in models.MODELS if m[1] == cohort]
+        assert order == sorted(order), cohort
+
+
+def test_priorities_1_and_2_run_on_filings_and_3_and_4_need_prices():
+    for table, _, _, reads in models.MODELS:
+        needs_prices = bool({"price", "volume"} & set(reads))
+        assert needs_prices == (models.PRIORITY[table] >= 3), table
 
 
 def test_no_test_is_written_for_kevin():
