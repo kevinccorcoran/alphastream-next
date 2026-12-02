@@ -41,6 +41,12 @@ LAYERS = {
     "defects": None,  # each fix's problem rows, kept by its merge and deploy. The daily run never touches them
 }
 
+# rule: What the dashboard reads from outside this repo, and its box: Kevin asked for both on 2026-12-02
+READS = {
+    "the test suite (alphastream-allure), which runs the checks": "mac.allure",
+    "the tickets on GitHub": "apis.github",
+}
+
 SKIP = {"vars", "classes", "style", "label", "d2-config", "icon", "shape", "near", "width", "height", "class"}
 BOX = re.compile(r"^([A-Za-z0-9_-]+)\s*:")  # a box: its key, then its label
 
@@ -97,7 +103,7 @@ def test_every_layer_is_named_here_with_its_box():
 
 def test_every_box_named_here_is_in_the_picture():
     drawn = boxes(PICTURE.read_text())
-    named = {box for part in (SERVICES, STEPS, LAYERS) for box in part.values() if box}
+    named = {box for part in (SERVICES, STEPS, LAYERS, READS) for box in part.values() if box}
     assert not named - drawn, f"{sorted(named - drawn)} are not in {PICTURE.name}"
 
 
