@@ -48,9 +48,10 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
     is held against the assets of the report before. A figure found too big is no yardstick for the copies that come
     after it: Dyadic's next report gave -2.85 million, which stands
   - wrong dates: a quarter's figure that is the year so far, as Spirit AeroSystems filed its second and third quarters
-    of 2016. The quarter is worked out from the year so far instead. And a half year or nine months' net income that
-    is its whole year's, public before it: Spirit's reports of May and August 2025 gave 2024's whole loss, 2,139.8
-    million, as its six and nine months, so its fourth quarter read twice the year's loss. An earlier version stands
+    of 2016. The quarter is worked out from the year so far instead. And a half year or nine months' net income the
+    size of its whole year's, above a million dollars, with the year public before it: Spirit's reports of May and
+    August 2025 gave 2024's whole loss of 2,139.8 million as a profit of that size for its six and nine months, so its
+    fourth quarter read twice the year's loss. An earlier version stands
   - zero over a figure: a zero filed over a figure that was not zero. Dentsply Sirona's amended annual report for 2021
     gave its first quarter's cash from operations as zero, after 49 million. The figure stands
 A version that gives the figure as first filed again is never bad: Edgewell's report for 2026 turned 2024's back.
@@ -97,6 +98,10 @@ OWN_PAST = 100
 OWN_PAST_DAYS = 400
 # A report whose total assets are this many times those of the company's report before is a thousand times too big
 THOUSANDFOLD_REPORT = (300, 3000)
+# A half year or nine months' net income the size of its whole year's is the year's figure filed under the wrong dates
+# only from this many dollars. Below it a shell can earn nothing after its first months: Graf Global lost 45 dollars
+# in 2023, all of it in its first half
+WHOLE_YEAR_AT_LEAST = 1e6
 # The other lines of a cash flow statement by the SEC's names, a filing's first of each: the total, else the part
 # from the businesses it keeps
 INVESTING = (
@@ -159,7 +164,7 @@ KINDS = {
     "else emptied, and a quarter is worked out from the year so far.",
     "zero over a figure": "A zero filed over a figure that was not zero. The figure stands.",
     "wrong dates": "A quarter's figure that is the year so far: the quarter is worked out from the year so far. Or "
-    "a half year or nine months' net income that is the whole year's: an earlier version stands.",
+    "a half year or nine months' net income the size of the whole year's: an earlier version stands.",
 }
 
 
@@ -456,8 +461,10 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: st
             from versions m
             join versions y on y.cik = m.cik and y.concept = m.concept and y.period_start = m.period_start
                            and y.nq = 4 and y.public_at <= m.public_at
-            -- rule: Finds a half year or nine months' net income that is its whole year's, public before it
-            where m.concept = 'net_income' and m.nq in (2, 3) and m.val <> 0 and m.val = y.val
+            -- rule: Finds six or nine months' net income the size of its year's, public before it
+            where m.concept = 'net_income' and m.nq in (2, 3) and abs(m.val) = abs(y.val)
+              -- rule: Only above a million dollars: a shell can earn nothing after its first months
+              and abs(m.val) >= {WHOLE_YEAR_AT_LEAST}
         ),
         found as (
             select * from turned_back
