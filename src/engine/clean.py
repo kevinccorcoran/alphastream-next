@@ -514,7 +514,9 @@ def _joint_reports(con) -> None:
 def _reported(con) -> None:
     """Every reported number we use, one row per change, before the checks: the temp table reported_all.
     A flow is kept only when it spans whole quarters, or the nine months of a year of 12 and 16 week quarters, an
-    average only when it spans one. Reads report_dates."""
+    average only when it spans one. A figure for a day after its report went public is a slip in the filing and is
+    never read: Energy Focus's report of August 2012 gave figures for the quarter ending December 2019. Reads
+    report_dates."""
     con.execute(f"""
         create or replace temp table reported_all as
         with quarter_income as (   -- net income for one quarter, as each report gave it
@@ -640,6 +642,8 @@ def _reported(con) -> None:
             from candidates n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             where n.concept in {_fills_only()} and not n.stand_in and s.form in {forms(amended=True)}
+              -- rule: Takes no date from a report that went public before that day
+              and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
             group by all
         ),
         sold as (   -- the periods each filing shows a business sold, closed or up for sale in
@@ -667,6 +671,9 @@ def _reported(con) -> None:
                        and abs(date_diff('day', n.period_start, n.period_end) - {QUARTER_DAYS}) <= 20
                        and exists (select 1 from misdated m where m.cik = n.cik and m.accn = n.accn
                                      and (m.late or n.period_end <> s.report_date)))
+              -- rule: Reads no figure for a day after its report went public
+              and (case when n.taxonomy = 'dei' then s.report_date else n.period_end end)
+                  <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
         ),
         ranked as (
             select p.*,
