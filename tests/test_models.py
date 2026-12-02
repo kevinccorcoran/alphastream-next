@@ -1,0 +1,55 @@
+"""The models list is plain data that the dashboard parses from git: every model once, under a cohort, reading only
+what the clean layer holds or what OTHER_READS names."""
+
+import ast
+import re
+from pathlib import Path
+
+from engine import clean, models
+
+SOURCE = Path(models.__file__)
+NAME = re.compile(r"m(\d{2})_[a-z0-9_]+")
+
+
+def test_the_dashboard_can_read_it_without_running_it():
+    tree = ast.parse(SOURCE.read_text())
+    found = {
+        t.id: ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        for t in node.targets
+        if isinstance(t, ast.Name)
+    }
+    assert set(found) == {"WHEN", "COHORTS", "OTHER_READS", "MODELS", "TESTS"}
+    assert found["MODELS"] == [tuple(m) for m in models.MODELS]
+
+
+def test_every_model_once_with_its_number_in_its_table_name():
+    tables = [m[0] for m in models.MODELS]
+    assert len(tables) == len(set(tables)) == 66
+    numbers = sorted(int(NAME.fullmatch(t).group(1)) for t in tables)
+    assert numbers == list(range(1, 67))
+
+
+def test_each_model_sits_in_a_cohort_and_each_cohort_has_models():
+    assert {m[1] for m in models.MODELS} == set(models.COHORTS)
+    assert all(when in models.WHEN for _, _, when in models.COHORTS.values())
+    cohorts = [m[1] for m in models.MODELS]
+    assert cohorts == sorted(cohorts), "the list keeps the cohorts' study order"
+
+
+def test_a_model_reads_only_what_the_clean_layer_holds_or_the_other_reads():
+    known = set(clean.CONCEPTS) | {"free_cash_flow"} | set(models.OTHER_READS)
+    for table, _, computes, reads in models.MODELS:
+        assert computes.endswith("."), table
+        assert reads and set(reads) <= known, (table, set(reads) - known)
+
+
+def test_a_cohort_studied_once_prices_arrive_reads_prices():
+    for table, cohort, _, reads in models.MODELS:
+        if models.COHORTS[cohort][2] == "prices":
+            assert "price" in reads, table
+
+
+def test_no_test_is_written_for_kevin():
+    assert models.TESTS == {}

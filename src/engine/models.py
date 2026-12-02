@@ -1,0 +1,433 @@
+"""The models list: every model the predictions layer will build, each as its own table, under the cohort it is
+studied with. It comes from Kevin's Great Stock Pickers page as of 2 December 2026: 66 model tables in 12 cohorts.
+
+A model is an idea to test, not a requirement. Each one is judged against the plain pool it picks from, by a test
+written down before it runs: what it must beat, its pass mark, its sealed years and its readout date. Those are
+Kevin's to set, so TESTS stays empty until he writes one. A table's name never changes, and a new model takes the
+next number wherever its row sits.
+
+Nothing here runs a model. The list is plain data: the dashboard's Models tab reads it from git and parses it, never
+importing it. Each model names what it reads: the columns of clean.fundamentals it needs, or one of OTHER_READS. The
+tab matches those with the columns each requirement guards, to show which requirements a model relies on."""
+
+# When a cohort can be studied: on the filings today, or once daily prices arrive
+WHEN = {
+    "now": ("Study now", "Run on your filings today."),
+    "prices": ("Study once prices arrive", "Need daily prices and volume."),
+}
+
+# cohort: (name, the question it asks, when it can be studied), in study order
+COHORTS = {
+    1: ("Profit record", "Does it make money year after year?", "now"),
+    2: ("Returns and margins", "Does it earn a lot on the money it uses?", "now"),
+    3: ("Earnings quality", "Is the profit real cash?", "now"),
+    4: ("Growth record", "Has it grown for years?", "now"),
+    5: ("Debt and safety", "Can it survive bad times?", "now"),
+    6: ("Shares and payout", "Does it hand cash back instead of selling new shares?", "now"),
+    7: ("Earnings trend", "Is profit speeding up right now?", "now"),
+    8: ("Spinoffs", "Is it newly spun off?", "now"),
+    9: ("Price against value", "Is the price low for what it earns?", "prices"),
+    10: ("Price winners", "Has the price been rising?", "prices"),
+    11: ("Price fallers", "Has a sound company's price crashed?", "prices"),
+    12: ("Trading volume", "Is heavy buying behind the move?", "prices"),
+}
+
+# What a model can read besides the columns of clean.fundamentals
+OTHER_READS = {
+    "price": "daily share prices, with dividends and splits",
+    "volume": "daily trading volume",
+    "industry": "each company's industry",
+    "filings": "the SEC's index of filings and their forms",
+}
+
+# (table, cohort, what it computes, what it reads), in each cohort's study order as the page lists them
+MODELS = [
+    # 1 Profit record
+    ("m01_no_cash_burn", 1, "Cash from operations above zero over the last twelve months.", ("operating_cash_flow",)),
+    ("m02_ten_years_of_profit", 1, "Net profit above zero in each of the last ten years.", ("net_income",)),
+    ("m03_steady_profit", 1, "Profit every year for ten years with no deep drop.", ("net_income",)),
+    (
+        "m04_steady_sales_and_free_cash",
+        1,
+        "Sales and free cash flow above zero every year. Small swings.",
+        ("revenue", "operating_cash_flow", "capex"),
+    ),
+    # 2 Returns and margins
+    (
+        "m05_return_on_capital",
+        2,
+        "Operating profit against working capital plus equipment. Rank every stock.",
+        ("operating_income", "current_assets", "current_liabilities", "property_plant_equipment"),
+    ),
+    (
+        "m06_gross_profit_to_assets",
+        2,
+        "Gross profit over total assets. Rank high to low.",
+        ("gross_profit", "total_assets"),
+    ),
+    (
+        "m07_return_above_20_for_ten_years",
+        2,
+        "Profit against equity plus debt. The same bars. An average above 20 and no year below 15.",
+        ("net_income", "equity", "current_debt", "long_term_debt"),
+    ),
+    (
+        "m08_return_on_kept_profit",
+        2,
+        "Rise in yearly profit against all profit kept over ten years.",
+        ("net_income", "dividends_paid"),
+    ),
+    (
+        "m09_light_capital_needs",
+        2,
+        "Low return on capital with high equipment spending. Airlines out by industry.",
+        ("operating_income", "current_assets", "current_liabilities", "property_plant_equipment", "capex", "industry"),
+    ),
+    (
+        "m10_lasting_return_on_capital",
+        2,
+        "Return on capital high in every one of the last ten years.",
+        ("operating_income", "current_assets", "current_liabilities", "property_plant_equipment"),
+    ),
+    ("m11_steady_gross_margin", 2, "Gross margin steady or rising for ten years.", ("gross_profit", "revenue")),
+    (
+        "m12_return_on_capital_employed",
+        2,
+        "Operating profit against the capital put in. Rank the pool. His fund averages about 30 percent.",
+        ("operating_income", "total_assets", "current_liabilities"),
+    ),
+    (
+        "m13_gross_margin_in_its_industry",
+        2,
+        "Gross profit against sales. Rank within each industry. His fund averages about 60 percent.",
+        ("gross_profit", "revenue", "industry"),
+    ),
+    # 3 Earnings quality
+    (
+        "m14_cash_conversion",
+        3,
+        "Free cash flow against net profit over a year.",
+        ("operating_cash_flow", "capex", "net_income"),
+    ),
+    (
+        "m54_flattering_accounts",
+        3,
+        "Beneish's score of eight warning signs in the accounts. One is receivables growing faster than sales. "
+        "Out above minus 1.78.",
+        (
+            "receivables",
+            "revenue",
+            "gross_profit",
+            "current_assets",
+            "property_plant_equipment",
+            "total_assets",
+            "depreciation_amortization",
+            "selling_general_admin",
+            "current_liabilities",
+            "long_term_debt",
+            "net_income",
+            "operating_cash_flow",
+        ),
+    ),
+    (
+        "m15_owner_earnings",
+        3,
+        "Profit plus depreciation minus spending on equipment.",
+        ("net_income", "depreciation_amortization", "capex"),
+    ),
+    (
+        "m16_free_cash_flow",
+        3,
+        "Judge cash after equipment spending. Never profit before depreciation.",
+        ("operating_cash_flow", "capex"),
+    ),
+    (
+        "m17_inventory_against_sales",
+        3,
+        "Yearly growth of inventory against yearly growth of sales.",
+        ("inventory", "revenue"),
+    ),
+    (
+        "m53_profit_without_cash",
+        3,
+        "Net profit minus cash from operations as a share of assets. Out in the highest tenth of the pool.",
+        ("net_income", "operating_cash_flow", "total_assets"),
+    ),
+    (
+        "m55_growth_bought_with_deals",
+        3,
+        "Goodwill and other bought assets growing faster than sales over three years.",
+        ("goodwill", "intangibles", "revenue"),
+    ),
+    (
+        "m65_profit_outside_the_business",
+        3,
+        "Pretax profit minus operating profit after interest. As a share of pretax profit. "
+        "Out when most profit comes from outside the business.",
+        ("pretax_income", "operating_income", "interest_expense"),
+    ),
+    (
+        "m66_restated_numbers",
+        3,
+        "Count past quarters a later filing changed by more than 5 percent. Net profit, sales and total assets against "
+        "their first public version. More changes rank worse.",
+        ("net_income", "revenue", "total_assets"),
+    ),
+    # 4 Growth record
+    (
+        "m18_ten_year_earnings_growth",
+        4,
+        "Three year average now against the three year average ten years ago.",
+        ("net_income",),
+    ),
+    ("m19_earnings_growth_20_to_25", 4, "Yearly earnings growth in that range. Be wary above it.", ("net_income",)),
+    (
+        "m20_profitability_growth",
+        4,
+        "Change in gross profit against assets over five years.",
+        ("gross_profit", "total_assets"),
+    ),
+    (
+        "m57_three_years_of_fast_growth",
+        4,
+        "Earnings per share up at least 25 percent in each of the last three years.",
+        ("eps_diluted",),
+    ),
+    # 5 Debt and safety
+    (
+        "m21_interest_covered_seven_times",
+        5,
+        "Seven year average of profit before interest and tax against interest. His own test for bonds.",
+        ("operating_income", "interest_expense"),
+    ),
+    (
+        "m22_net_debt_to_profit",
+        5,
+        "Debt minus cash against a year of operating profit. Ranked across the pool on each date.",
+        ("current_debt", "long_term_debt", "cash", "operating_income"),
+    ),
+    (
+        "m63_debt_outgrowing_income",
+        5,
+        "Growth of debt against growth of sales and operating profit over the same three years. Out when debt grows "
+        "faster. Best when debt falls while sales still grow.",
+        ("current_debt", "long_term_debt", "revenue", "operating_income"),
+    ),
+    (
+        "m23_little_debt_and_high_cover",
+        5,
+        "Debt small next to yearly operating profit. Interest covered many times.",
+        ("current_debt", "long_term_debt", "operating_income", "interest_expense"),
+    ),
+    (
+        "m24_debt_to_profit",
+        5,
+        "Debt small next to yearly operating profit.",
+        ("current_debt", "long_term_debt", "operating_income"),
+    ),
+    (
+        "m25_downside_check",
+        5,
+        "Assets above all debts. Interest covered by operating profit.",
+        ("total_assets", "total_liabilities", "operating_income", "interest_expense"),
+    ),
+    (
+        "m26_low_debt_and_steady_profit",
+        5,
+        "Debt against assets low. Small profit swings over five years.",
+        ("current_debt", "long_term_debt", "total_assets", "net_income"),
+    ),
+    ("m27_interest_cover", 5, "Operating profit against interest paid.", ("operating_income", "interest_expense")),
+    (
+        "m28_current_ratio_in_its_industry",
+        5,
+        "Current assets against current liabilities. Ranked within the industry on each date.",
+        ("current_assets", "current_liabilities", "industry"),
+    ),
+    (
+        "m29_tangible_net_worth",
+        5,
+        "Total assets minus goodwill and intangibles minus all debts. Shows what a failure would leave.",
+        ("total_assets", "goodwill", "intangibles", "total_liabilities"),
+    ),
+    (
+        "m64_debt_due_against_cash",
+        5,
+        "Interest plus debt due within a year against cash from operations. Out above 1. A warning when it rises "
+        "faster than the cash.",
+        ("interest_expense", "current_debt", "operating_cash_flow"),
+    ),
+    # 6 Shares and payout
+    (
+        "m30_few_new_shares_or_debt",
+        6,
+        "Net new shares and new debt low over the year.",
+        ("shares", "current_debt", "long_term_debt"),
+    ),
+    (
+        "m31_cash_returned_every_year",
+        6,
+        "Dividends plus buybacks above zero in each year since 2009. Share count not rising.",
+        ("dividends_paid", "buybacks", "shares"),
+    ),
+    (
+        "m32_falling_share_count",
+        6,
+        "Shares outstanding lower than a year ago. Judge the count and not the cash spent.",
+        ("shares",),
+    ),
+    (
+        "m33_never_raises_money",
+        6,
+        "No new shares and no rise in debt to fund the business.",
+        ("shares", "current_debt", "long_term_debt"),
+    ),
+    ("m34_buybacks_below_worth", 6, "Buybacks only while the price is below value.", ("buybacks", "price")),
+    # 7 Earnings trend
+    (
+        "m56_quarterly_earnings_jump",
+        7,
+        "Earnings per share at least 25 percent above the same quarter last year.",
+        ("eps_diluted",),
+    ),
+    (
+        "m58_growth_speeding_up",
+        7,
+        "Sales growth and earnings growth both above the quarter before. Each is growth over the same quarter last year.",
+        ("revenue", "net_income"),
+    ),
+    (
+        "m59_earnings_surprise",
+        7,
+        "Earnings per share against the same quarter last year. Scaled by its usual swing over two years. "
+        "Top fifth of the pool.",
+        ("eps_diluted",),
+    ),
+    # 8 Spinoffs
+    ("m35_new_spinoffs", 8, "Companies newly spun off. Dated by their registration filing.", ("filings",)),
+    # 9 Price against value
+    (
+        "m36_earnings_yield",
+        9,
+        "Operating profit against the price of the whole company with its debt.",
+        ("operating_income", "cash", "current_debt", "long_term_debt", "shares", "price"),
+    ),
+    (
+        "m37_cheap_first_then_quality",
+        9,
+        "Rank on earnings yield. Within the cheapest tenth keep the half with the best return on capital. "
+        "The order Quantitative Value found.",
+        (
+            "operating_income",
+            "cash",
+            "current_debt",
+            "long_term_debt",
+            "shares",
+            "current_assets",
+            "current_liabilities",
+            "property_plant_equipment",
+            "price",
+        ),
+    ),
+    (
+        "m38_price_to_average_profit",
+        9,
+        "Price against several years of average profit.",
+        ("net_income", "shares", "price"),
+    ),
+    (
+        "m39_cheaper_half_on_profit",
+        9,
+        "Price of the whole company against operating profit. Ranked on each date. "
+        "His 15 times was the Dow's own level then.",
+        ("operating_income", "cash", "current_debt", "long_term_debt", "shares", "price"),
+    ),
+    (
+        "m40_net_net_with_profit",
+        9,
+        "Add his own guard. No loss in the last year. Expect very few names.",
+        ("current_assets", "total_liabilities", "net_income", "shares", "price"),
+    ),
+    (
+        "m41_cheap_against_its_own_past",
+        9,
+        "Price against five years of average profit. Cheapest against its own past.",
+        ("net_income", "shares", "price"),
+    ),
+    (
+        "m42_value_added_per_kept_dollar",
+        9,
+        "Rise in market value against profit kept over five years.",
+        ("net_income", "dividends_paid", "shares", "price"),
+    ),
+    (
+        "m43_price_to_earnings_over_growth",
+        9,
+        "Price to earnings divided by past earnings growth at 1 or lower. Half is very good.",
+        ("eps_diluted", "price"),
+    ),
+    (
+        "m44_net_cash_floor",
+        9,
+        "Cash minus long-term debt per share against the price.",
+        ("cash", "long_term_debt", "shares", "price"),
+    ),
+    (
+        "m45_net_net_with_cash",
+        9,
+        "Add his own guard. Cash from operations above zero. Expect very few names.",
+        ("current_assets", "total_liabilities", "operating_cash_flow", "shares", "price"),
+    ),
+    ("m46_margin_of_safety", 9, "Price well below what the business earns.", ("operating_income", "shares", "price")),
+    (
+        "m47_cheap_on_three_measures",
+        9,
+        "Rank on price against operating profit, free cash flow and book value. Average the three ranks.",
+        (
+            "operating_income",
+            "operating_cash_flow",
+            "capex",
+            "equity",
+            "cash",
+            "current_debt",
+            "long_term_debt",
+            "shares",
+            "price",
+        ),
+    ),
+    (
+        "m48_free_cash_flow_yield",
+        9,
+        "Free cash flow against the price of the whole company.",
+        ("operating_cash_flow", "capex", "cash", "current_debt", "long_term_debt", "shares", "price"),
+    ),
+    # 10 Price winners
+    ("m49_price_momentum", 10, "Return over the past year skipping the last month.", ("price",)),
+    (
+        "m60_near_a_new_high",
+        10,
+        "Price against its highest close of the past year. Rank every stock and buy the nearest.",
+        ("price",),
+    ),
+    ("m52_strength_against_its_industry", 10, "Return against its industry's return.", ("price", "industry")),
+    # 11 Price fallers
+    ("m50_sound_biggest_fallers", 11, "Sound companies whose price fell most over the year.", ("price",)),
+    ("m51_bought_after_a_crash", 11, "Sound companies whose price fell most in a crash.", ("price",)),
+    # 12 Trading volume
+    (
+        "m61_heavy_volume_at_a_new_high",
+        12,
+        "The price sets a new high for the year. That day's volume is at least 50 percent above its 50 day average.",
+        ("price", "volume"),
+    ),
+    (
+        "m62_up_against_down_volume",
+        12,
+        "Volume on rising days against volume on falling days over the last 50 days. Above one passes.",
+        ("price", "volume"),
+    ),
+]
+
+# Each model's test, by table, written before it runs: what it must beat, its pass mark, its sealed years and its
+# readout date. Kevin writes each one; none is written yet
+TESTS = {}
