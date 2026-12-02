@@ -3,7 +3,7 @@ import re
 import duckdb
 import pytest
 
-from engine import catalog, checks, clean, config, features, jobs, pool, price_index, report, sec, targets
+from engine import catalog, checks, clean, config, defects, features, jobs, pool, price_index, report, sec, targets
 
 RULE = re.compile(r"^(?P<indent> *)-- rule: (?P<rule>.+?)\s*$")  # a rule in plain words, on a line of its own
 
@@ -77,7 +77,7 @@ def _held(con) -> tuple[set[str], set[str]]:
 
 
 def test_each_table_is_built_from_what_the_map_says(con):
-    made = _read_by(con, lambda: (clean.build(con), features.build(con)))
+    made = _read_by(con, lambda: (clean.build(con), features.build(con), defects.save(con)))
     _, views = _held(con)
     tables = {name: read for name, read in made.items() if name not in views}
     assert tables == {name: set(catalog.BUILT_FROM[name]) for name in tables}
@@ -96,6 +96,7 @@ def test_every_table_and_view_has_its_entries_and_none_is_left_over(con):
     clean.build(con)
     features.build(con)
     report.build(con)
+    defects.save(con)
     tables, views = _held(con)
     assert set(catalog.BUILT_FROM) == tables  # a new table needs its sources written down, an empty list if none
     assert set(catalog.ABOUT) == tables | views  # and everything says what it holds
@@ -107,6 +108,7 @@ def test_the_map_is_saved_into_the_warehouse(con):
     clean.build(con)
     features.build(con)
     report.build(con)
+    defects.save(con)
     catalog.save(con)
     keys = {name: (key, n) for name, key, n in con.execute("select * from main.keys").fetchall()}
     assert keys == {name: (key, 0) for name, key in catalog.KEYS.items()}  # every key is there, and holds
@@ -207,6 +209,7 @@ def test_every_table_and_view_the_builds_make_says_its_rules_in_plain_words_besi
         clean.build(con)
         features.build(con)
         report.build(con)
+        defects.save(con)
 
     catalog.save(con, _ran(con, build))
     rules: dict[str, list[tuple[str, list[str]]]] = {}

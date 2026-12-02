@@ -38,6 +38,7 @@ LAYERS = {
     "clean": "mac.docker.live.clean",
     "features": "mac.docker.live.features",
     "report": None,  # views for looking only. No step builds it
+    "defects": None,  # each fix's problem rows, kept by its merge and deploy. The daily run never touches them
 }
 
 SKIP = {"vars", "classes", "style", "label", "d2-config", "icon", "shape", "near", "width", "height", "class"}

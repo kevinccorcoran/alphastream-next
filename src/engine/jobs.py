@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import duckdb
 
-from engine import backup, catalog, clean, config, features, history, pool, price_index, report, sec, seed
+from engine import backup, catalog, clean, config, defects, features, history, pool, price_index, report, sec, seed
 
 
 def run(job, compact: bool = False) -> None:
@@ -134,6 +134,21 @@ def features_build() -> None:
     run(job)
 
 
+def defects_save() -> None:
+    """Keep the rows of each ticket's problem not kept yet, as they are now. The merge and deploy runs it once the new
+    code is in and before production's numbers are rebuilt with it, so each fix's before is kept as it was."""
+    run(defects.save)
+
+
+def defects_report() -> None:
+    """Print each kept problem's before and after, for a comment on its ticket. Reads the copy."""
+    with config.connect_copy() as con:
+        for ticket in defects.PROBLEMS:
+            text = defects.report(con, ticket)
+            if text:
+                print(f"<<<defect {ticket}>>>\n{text}<<<end>>>", flush=True)
+
+
 def price_index_fetch() -> None:
     """Fetch the US consumer price index and add each month that is new or changed. The clean build after it, in the
     daily run, gives the newest quarters their twins at August 2012's prices. FRED is not the SEC, so every environment
@@ -178,6 +193,8 @@ JOBS = {
     "sec-fetch-pages": sec_fetch_pages,
     "clean-build": clean_build,
     "features-build": features_build,
+    "defects-save": defects_save,
+    "defects-report": defects_report,
     "price-index-fetch": price_index_fetch,
     "backup": backup_raw,
     "backup-init": backup_init,

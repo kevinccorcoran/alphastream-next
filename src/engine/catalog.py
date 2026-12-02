@@ -27,13 +27,14 @@ import time
 
 import duckdb
 
-from engine import checks, clean, targets
+from engine import checks, clean, defects, targets
 
 LAYERS = {  # what each layer holds, said on the map
     "raw": "the SEC's data and the price index, exactly as received",
     "clean": "each company's quarters, every version as it went public",
     "features": "ratios as they could be known at each moment, and each company's place in the pool",
     "report": "views for looking only, with each quarter's newest numbers. The model never reads them",
+    "defects": "each problem a fix closed, as the rows that had it before the fix, kept once and never changed",
 }
 
 ABOUT = {  # what each table and view holds, saved as its comment
@@ -162,6 +163,15 @@ LINKS = [
         ["cik", "quarter_end", "version"],
     ),
 ]
+
+# Each problem a fix closed keeps the rows that had it, one table per ticket (src/engine/defects.py)
+ABOUT |= {
+    defects.table(ticket): f"The rows that had ticket #{ticket}'s problem before its fix went live, kept as they were "
+    f"and never changed. {problem.about}"
+    for ticket, problem in defects.PROBLEMS.items()
+}
+BUILT_FROM |= {defects.table(ticket): [problem.table] for ticket, problem in defects.PROBLEMS.items()}
+KEYS |= {defects.table(ticket): list(problem.key) for ticket, problem in defects.PROBLEMS.items()}
 
 TABLES = {  # the map's own tables, in the main schema
     "layers": "name varchar, about varchar",
