@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 
 import duckdb
 import pytest
@@ -69,3 +70,9 @@ def test_every_problem_reads_today_s_tables_and_names_its_rows_by_the_map_s_key(
         assert problem.about[:1].isupper() and problem.about.endswith("."), f"#{ticket}: one plain sentence"
         for query in SQL.findall(defects.report(con, ticket)):
             con.execute(query)  # each query the ticket gets runs
+
+
+def test_each_problem_is_written_the_way_the_merge_and_deploy_looks_for_it():
+    source = Path(defects.__file__).read_text()
+    for ticket in defects.PROBLEMS:
+        assert re.search(rf"^    {ticket}: Problem\(", source, re.M), f"#{ticket}: tools/merge_deploy.sh greps for it"

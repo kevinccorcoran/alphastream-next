@@ -91,7 +91,7 @@ These come from the old system's mistakes. Each one cost it real money or a fals
 
 ## Working rules
 - Work on a branch, open a pull request, and merge it with a merge commit (`--no-ff`). Never commit straight to main.
-- A fix for a data problem keeps the problem as it was. Its pull request names the ticket's problem in `src/engine/defects.py`: the table and a where that finds its rows in today's tables. The merge and deploy keeps those rows as `defects.t<ticket>_before` before production's numbers are rebuilt, then posts on the ticket the queries for before and after, with both counts. A kept table is never replaced.
+- A fix for a data problem keeps the problem as it was. Its pull request names the ticket's problem in `src/engine/defects.py`: the table and a where that finds its rows in today's tables. The merge and deploy keeps those rows as `defects.t<ticket>_before` before production's numbers are rebuilt, then posts on the ticket the queries for before and after, with both counts. A kept table is never replaced. The merge and deploy refuses a fix for a data problem that names no rows.
 - A pull request says in its description which tickets it fixes: `Fixes #N` for the whole ticket, so GitHub closes it when the pull request is merged, and `Part of #N` when some is left. Any other mention changes nothing on the Issues tab. A dash pull request writes `kevinccorcoran/alphastream-next#N`.
 - No AI attribution in commits or pull requests.
 - Never commit `.env` or anything under `data/`.

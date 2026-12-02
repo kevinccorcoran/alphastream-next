@@ -74,6 +74,19 @@ done
 [ "$mergeable" = MERGEABLE ] || refuse "#$pr cannot be merged as it stands"
 [ "$unsettled" = 0 ] || refuse "#$pr's checks have not all passed"
 
+# Each data problem it fixes names its rows in the code that will be deployed, main with it merged in, so the deploy
+# keeps them as they were before the fix (src/engine/defects.py). A data problem is a ticket marked area: data and
+# type: bug that its description says it fixes or is part of
+git -C "$main" fetch -q origin "pull/$pr/merge" 2>"$err" || refuse "GitHub did not send #$pr merged into main: $(head -n 1 "$err")"
+named=$(git -C "$main" show FETCH_HEAD:src/engine/defects.py 2>/dev/null || true)
+for t in $(gh pr view "$pr" --json body --jq .body 2>/dev/null | grep -oiE '(fixes|part of) +#[0-9]+' \
+  | grep -oE '[0-9]+' | sort -u || true); do
+  labels=$(gh issue view "$t" --json labels --jq '[.labels[].name] | join(",")' 2>/dev/null || true)
+  [[ ",$labels," == *",area: data,"* && ",$labels," == *",type: bug,"* ]] || continue
+  grep -qE "^    $t: Problem\(" <<<"$named" \
+    || refuse "#$pr fixes the data problem #$t but does not name its rows in src/engine/defects.py"
+done
+
 # Production: no Dagster run going or waiting, and no job by hand
 query='{"query": "{ runsOrError(filter: {statuses: [QUEUED, NOT_STARTED, STARTING, STARTED, CANCELING]}) { ... on Runs { results { runId } } } }"}'
 runs=$(curl -s -m 10 -H 'Content-Type: application/json' -d "$query" http://localhost:3000/graphql) \
