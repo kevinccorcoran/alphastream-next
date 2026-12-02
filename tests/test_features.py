@@ -355,6 +355,25 @@ def test_a_quarter_dated_after_the_day_it_went_public_is_never_the_newest_one(co
     assert con.execute("select count(*) from features.ranks where quarter_end > decision_date").fetchone()[0] == 0
 
 
+def test_a_company_whose_newest_quarter_is_too_old_gets_no_rank_and_stays_in_the_pool(con):
+    # its newest quarter ends 2025-04-04: 210 days before 2025-10-31, 240 before 2025-11-30. Its next report counts again
+    quarters = [(end, public_at, 100) for end, public_at, _ in TWO_YEARS[:-1]]
+    _add(con, 8, [*quarters, ("2025-04-04", "2025-05-01", 100), ("2025-12-31", "2026-02-15", 100)])
+    _list(con, 8)
+    features.build(con)
+    assert features.NEWEST_AT_MOST_DAYS == 210
+    assert _rank(con, 8, date(2025, 10, 31))[:3] == ("2025-04-04", 1, 400)
+    assert _rank(con, 8, date(2025, 11, 30)) == (None, None, None, None, 0)  # in the pool, with no quarter or rank
+    assert _rank(con, 8, date(2026, 2, 28))[0] == "2025-12-31"
+    # the others' newest quarter ends 2025-03-31: ranked 183 days on, not 214 days on
+    assert _rank(con, 1, date(2025, 9, 30)) == ("2025-03-31", 1, 420, 1.0, 3)
+    assert _rank(con, 1, date(2025, 10, 31)) == (None, None, None, None, 1)
+    old = con.execute(
+        "select count(*) from features.ranks where decision_date - quarter_end > ?", [features.NEWEST_AT_MOST_DAYS]
+    ).fetchone()[0]
+    assert old == 0
+
+
 def test_the_ranks_start_at_the_first_month_set_in_targets(con, monkeypatch):
     monkeypatch.setattr(targets, "RANKS_FROM", "2024-09-30")
     features.build(con)
