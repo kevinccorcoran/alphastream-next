@@ -6,6 +6,7 @@ are rebuilt with it. A saved table is never replaced, so it stays the problem as
 gets two queries, the rows before and the same rows now, so the problem and its fix can be read side by side in the
 copy."""
 
+import importlib
 from dataclasses import dataclass
 
 import duckdb
@@ -19,6 +20,9 @@ class Problem:
     table: str  # the table whose rows show it
     key: tuple[str, ...]  # the columns that name one of its rows, as the map has them
     where: str  # the rows that show it, in today's tables
+    # When no query alone can find them, as when only a page read in Python shows the problem: a function of the fix's
+    # own code, "module:function", run on the same connection first to make the temp tables the where reads
+    found_by: str = ""
 
 
 # One entry per ticket, added with its fix and never removed, so the table it saved stays on the map
@@ -37,6 +41,13 @@ def table(ticket: int) -> str:
     return f"{SCHEMA}.t{ticket}_before"
 
 
+def _find(con: duckdb.DuckDBPyConnection, problem: Problem) -> None:
+    """Make the temp tables a problem's where reads, when its fix's own code is what finds its rows."""
+    if problem.found_by:
+        module, function = problem.found_by.split(":")
+        getattr(importlib.import_module(module), function)(con)
+
+
 def save(con: duckdb.DuckDBPyConnection) -> list[int]:
     """Keep the rows of each problem not kept yet, as they are now. Returns the tickets it kept."""
     con.execute(f"create schema if not exists {SCHEMA}")
@@ -51,6 +62,7 @@ def save(con: duckdb.DuckDBPyConnection) -> list[int]:
     for ticket, problem in PROBLEMS.items():
         if table(ticket) in kept:
             continue  # the problem as it was: a later run must never replace it
+        _find(con, problem)
         con.execute(f"""
             create table {table(ticket)} as
             select * from {problem.table}
@@ -70,8 +82,16 @@ def report(con: duckdb.DuckDBPyConnection, ticket: int) -> str | None:
         before = con.execute(f"select count(*) from {name}").fetchone()[0]
     except duckdb.CatalogException:
         return None
+    _find(con, problem)
     now = con.execute(f"select count(*) from {problem.table} where {problem.where}").fetchone()[0]
     same = " and ".join(f"b.{column} = n.{column}" for column in problem.key)
+    now_query = (
+        f"The problem now. Once the fix holds it reads no rows:\n```sql\nselect * from {problem.table} "
+        f"where {problem.where};\n```\n"
+        if not problem.found_by
+        else f"The fix's own check ({problem.found_by}) counts the rows that have it now, so that query needs the "
+        "engine and is not given here.\n"
+    )
     return f"""## Before and after
 
 **The problem:** {problem.about}
@@ -91,8 +111,4 @@ from {problem.table} n
 where exists (select 1 from {name} b where {same});
 ```
 
-The problem now. Once the fix holds it reads no rows:
-```sql
-select * from {problem.table} where {problem.where};
-```
-"""
+{now_query}"""
