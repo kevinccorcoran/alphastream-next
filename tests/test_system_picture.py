@@ -29,7 +29,7 @@ STEPS = {
     "raw/price_index": "mac.docker.live.raw",
     "clean/fundamentals": "mac.docker.live.clean",
     "features/ratios": "mac.docker.live.features",
-    "backup/raw": "backup.b2",
+    "backup/raw": "backup",
 }
 
 # rule: Where each step that brings data in fetches it from, and its box under Data sources
@@ -58,7 +58,9 @@ ELSEWHERE = {
     "the dashboard Kevin uses (the dash repo, its own container)": "mac.see.dashboard",
 }
 
+# words that set how a box is drawn, not boxes of their own
 SKIP = {"vars", "classes", "style", "label", "d2-config", "icon", "shape", "near", "width", "height", "class"}
+SKIP |= {"grid-columns", "grid-rows", "grid-gap"}  # the live warehouse stands its layers in one column
 BOX = re.compile(r"^([A-Za-z0-9_-]+)\s*:")  # a box: its key, then its label
 
 
@@ -133,3 +135,14 @@ def test_the_live_warehouse_draws_only_layers_that_exist():
 
 def test_the_picture_shows_the_daily_run_time():
     assert f"Daily {pipeline.RUN_AT}:00" in PICTURE.read_text(), f"the daily run starts at {pipeline.RUN_AT}:00"
+
+
+def test_the_backup_line_says_it_runs_daily():
+    # rule: The backup is a step of the daily run, right after the fetch. Its line said Nightly until 2026-12-03
+    assert "backup/raw" in STEPS, "the backup is no longer a step of the daily run: say on its line when it runs"
+    assert re.search(r"-> backup: Daily\b", PICTURE.read_text()), "the backup runs in the daily run: its line says so"
+
+
+def test_the_picture_reader_skips_the_words_that_lay_a_grid_out():
+    text = "wh: Warehouse {\n  grid-columns: 1\n  grid-gap: 64\n  raw: Raw {class: icon}\n}\n"
+    assert boxes(text) == {"wh", "wh.raw"}
