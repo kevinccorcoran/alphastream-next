@@ -20,7 +20,17 @@ def test_the_dashboard_can_read_it_without_running_it():
         for t in node.targets
         if isinstance(t, ast.Name)
     }
-    assert set(found) == {"WHEN", "COHORTS", "OTHER_READS", "MODELS", "PRIORITIES", "PRIORITY", "WHO", "TESTS"}
+    assert set(found) == {
+        "WHEN",
+        "COHORTS",
+        "OTHER_READS",
+        "MODELS",
+        "PRIORITIES",
+        "PRIORITY",
+        "WHO",
+        "HISTORY",
+        "TESTS",
+    }
     assert found["MODELS"] == [tuple(m) for m in models.MODELS]
 
 
@@ -72,6 +82,16 @@ def test_each_model_says_who_came_up_with_it_their_type_and_their_rule():
         for investor, kind, rule in people:
             assert investor and kind and rule.endswith("."), table
     assert sum(len(p) == 2 for p in models.WHO.values()) == 6
+
+
+def test_history_is_a_span_of_years_or_a_first_year_and_matches_the_rule():
+    computes = {m[0]: m[2] for m in models.MODELS}
+    assert set(models.HISTORY) <= set(computes)
+    for table, need in models.HISTORY.items():
+        assert 2 <= need <= 20 or 2000 <= need <= 2026, table
+        if 2000 <= need:
+            assert f"since {need}" in computes[table], table
+    assert models.HISTORY["m02_ten_years_of_profit"] == 10 and models.HISTORY["m18_ten_year_earnings_growth"] == 13
 
 
 def test_no_test_is_written_for_kevin():
