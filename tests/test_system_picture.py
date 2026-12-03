@@ -2,7 +2,7 @@
 
 The dashboard's Map tab draws it as the System view. It is drawn by hand, so nothing else would notice when the
 system changes and the picture does not. Each real part of the system is named here with the box that draws it.
-A new container, step or layer with no box, a box that is gone, or a changed run time fails the build."""
+A new container, step, source or layer with no box, a box that is gone, or a changed run time fails the build."""
 
 import re
 from pathlib import Path
@@ -19,7 +19,7 @@ SERVICES = {
     "engine": "mac.docker.engine",
     "daemon": "mac.docker.dagster",
     "webserver": "mac.see.page",
-    "app": "mac.see.dashboard",
+    "app": "mac.see.status",  # Next's own small page. The dashboard Kevin uses is the dash app, in ELSEWHERE
     "seed": None,  # fills dev and staging only. The picture shows production
 }
 
@@ -30,6 +30,12 @@ STEPS = {
     "clean/fundamentals": "mac.docker.live.clean",
     "features/ratios": "mac.docker.live.features",
     "backup/raw": "backup.b2",
+}
+
+# rule: Where each step that brings data in fetches it from, and its box under Data sources
+SOURCES = {
+    "raw/sec": "apis.sec",
+    "raw/price_index": "apis.fred",
 }
 
 # rule: Each layer of the warehouse, and its box inside the live warehouse
@@ -44,7 +50,12 @@ LAYERS = {
 # rule: What the dashboard reads from outside this repo, and its box: Kevin asked for both on 2026-12-02
 READS = {
     "the test suite (alphastream-allure), which runs the checks": "mac.allure",
-    "the tickets on GitHub": "apis.github",
+    "the tickets on GitHub": "github",
+}
+
+# rule: What runs on this Mac from another repo, and its box
+ELSEWHERE = {
+    "the dashboard Kevin uses (the dash repo, its own container)": "mac.see.dashboard",
 }
 
 SKIP = {"vars", "classes", "style", "label", "d2-config", "icon", "shape", "near", "width", "height", "class"}
@@ -97,13 +108,21 @@ def test_every_step_of_the_daily_run_is_named_here_with_its_box():
     assert steps == STEPS.keys(), f"steps that run: {sorted(steps)}. Draw each one and name its box in STEPS"
 
 
+def test_every_step_that_brings_data_in_has_its_source_drawn():
+    fetching = {step for step in STEPS if step.startswith("raw/")}
+    assert fetching == SOURCES.keys(), (
+        f"steps that bring data in: {sorted(fetching)}. Draw where each one fetches "
+        "from under Data sources and name its box in SOURCES"
+    )
+
+
 def test_every_layer_is_named_here_with_its_box():
     assert catalog.LAYERS.keys() == LAYERS.keys(), "a layer was added or removed: draw it, then update LAYERS"
 
 
 def test_every_box_named_here_is_in_the_picture():
     drawn = boxes(PICTURE.read_text())
-    named = {box for part in (SERVICES, STEPS, LAYERS, READS) for box in part.values() if box}
+    named = {box for part in (SERVICES, STEPS, SOURCES, LAYERS, READS, ELSEWHERE) for box in part.values() if box}
     assert not named - drawn, f"{sorted(named - drawn)} are not in {PICTURE.name}"
 
 
