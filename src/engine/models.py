@@ -620,6 +620,30 @@ WHO = {
     "m62_up_against_down_volume": (("O’Neil", "Growth momentum", "More trading on up days than on down days."),),
 }
 
+# The years of figures a model needs before it can score a company, where its rule names a span: a number of years,
+# or the first year when the rule runs from a fixed year. m07's ten years are in its name; m18 compares a three year
+# average with the one ten years earlier, so it needs thirteen. A rule of a year or less, or one that names no span,
+# is not here
+HISTORY = {
+    "m02_ten_years_of_profit": 10,
+    "m03_steady_profit": 10,
+    "m07_return_above_20_for_ten_years": 10,
+    "m08_return_on_kept_profit": 10,
+    "m10_lasting_return_on_capital": 10,
+    "m11_steady_gross_margin": 10,
+    "m55_growth_bought_with_deals": 3,
+    "m18_ten_year_earnings_growth": 13,
+    "m20_profitability_growth": 5,
+    "m57_three_years_of_fast_growth": 3,
+    "m21_interest_covered_seven_times": 7,
+    "m63_debt_outgrowing_income": 3,
+    "m26_low_debt_and_steady_profit": 5,
+    "m31_cash_returned_every_year": 2009,
+    "m59_earnings_surprise": 2,
+    "m41_cheap_against_its_own_past": 5,
+    "m42_value_added_per_kept_dollar": 5,
+}
+
 # Each model's test, by table, written before it runs: what it must beat, its pass mark, its sealed years and its
 # readout date. Kevin writes each one; none is written yet
 TESTS = {}
