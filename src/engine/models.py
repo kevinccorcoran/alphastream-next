@@ -508,6 +508,118 @@ PRIORITY = {
     "m62_up_against_down_volume": 4,
 }
 
+# Who came up with each model: (investor, type of investing, their rule in their own words), by table. From Kevin's
+# Great Stock Pickers page, where each rule carried them until 2 December 2026 (version 26). Where the model measures
+# the rule another way, what it computes says how. Six models come from two investors whose rules compute the same thing
+WHO = {
+    "m01_no_cash_burn": (("Klarman", "Deep value", "The business must not burn cash."),),
+    "m02_ten_years_of_profit": (("Graham", "Deep value", "Profit in every one of the last ten years."),),
+    "m03_steady_profit": (("Buffett", "Quality value", "Steady profit. No turnarounds."),),
+    "m04_steady_sales_and_free_cash": (("Ackman", "Activist", "Steady sales and free cash every year."),),
+    "m05_return_on_capital": (("Greenblatt", "Quant value", "High return on capital."),),
+    "m06_gross_profit_to_assets": (("Asness", "Factor investing", "High gross profit against total assets."),),
+    "m07_return_above_20_for_ten_years": (
+        ("Buffett", "Quality value", "Return on equity above 20 percent for ten years."),
+    ),
+    "m08_return_on_kept_profit": (("Buffett", "Quality value", "Kept profit must earn its keep."),),
+    "m09_light_capital_needs": (("Buffett", "Quality value", "Avoid heavy capital businesses like airlines."),),
+    "m10_lasting_return_on_capital": (
+        ("Ackman", "Activist", "High returns on capital that last."),
+        ("Hohn", "Quality growth", "Barriers to entry show as high returns for years."),
+    ),
+    "m11_steady_gross_margin": (("Hohn", "Quality growth", "Raises prices above inflation."),),
+    "m12_return_on_capital_employed": (("Smith", "Quality growth", "High return on capital employed."),),
+    "m13_gross_margin_in_its_industry": (("Smith", "Quality growth", "High gross margin."),),
+    "m14_cash_conversion": (("Smith", "Quality growth", "Cash conversion near 100 percent."),),
+    "m54_flattering_accounts": (
+        ("Chanos", "Accounting red flags", "Stay away when the accounts flatter the business."),
+    ),
+    "m15_owner_earnings": (("Buffett", "Quality value", "Judge owner earnings. Not reported profit."),),
+    "m16_free_cash_flow": (("Klarman", "Deep value", "Spending on equipment is a real cost."),),
+    "m17_inventory_against_sales": (
+        ("Lynch", "Growth at a reasonable price", "Inventory must not grow faster than sales."),
+    ),
+    "m53_profit_without_cash": (("Chanos", "Accounting red flags", "Profit must show up as cash."),),
+    "m55_growth_bought_with_deals": (("Chanos", "Accounting red flags", "Distrust growth bought with deals."),),
+    "m65_profit_outside_the_business": (
+        (
+            "Dalio",
+            "Global macro",
+            "Separate the profit from the core business from speculative gains and losses on price changes.",
+        ),
+    ),
+    "m66_restated_numbers": (
+        ("Dalio", "Global macro", "He walked away from Chinese companies with shaky accounting and weak controls."),
+    ),
+    "m18_ten_year_earnings_growth": (("Graham", "Deep value", "Earnings per share up a third in ten years."),),
+    "m19_earnings_growth_20_to_25": (
+        ("Lynch", "Growth at a reasonable price", "Earnings growth of 20 to 25 percent."),
+    ),
+    "m20_profitability_growth": (("Asness", "Factor investing", "Profits growing over five years."),),
+    "m57_three_years_of_fast_growth": (("O’Neil", "Growth momentum", "Three years of fast earnings growth."),),
+    "m21_interest_covered_seven_times": (("Graham", "Deep value", "Long-term debt below working capital."),),
+    "m22_net_debt_to_profit": (("Lynch", "Growth at a reasonable price", "Debt a quarter of capital or less."),),
+    "m63_debt_outgrowing_income": (
+        ("Dalio", "Global macro", "Debts rose much faster than the incomes borrowers needed to repay them."),
+    ),
+    "m23_little_debt_and_high_cover": (("Buffett", "Quality value", "Little or no debt."),),
+    "m24_debt_to_profit": (("Ackman", "Activist", "Little debt."),),
+    "m25_downside_check": (("Tepper", "Distressed", "Check the downside first."),),
+    "m26_low_debt_and_steady_profit": (("Asness", "Factor investing", "Low debt and steady profits."),),
+    "m27_interest_cover": (("Smith", "Quality growth", "Interest covered many times."),),
+    "m28_current_ratio_in_its_industry": (
+        ("Graham", "Deep value", "Current assets at least twice current liabilities."),
+    ),
+    "m29_tangible_net_worth": (("Klarman", "Deep value", "Tangible assets over goodwill."),),
+    "m64_debt_due_against_cash": (
+        ("Dalio", "Global macro", "His depression gauge: the cost of servicing debt outpacing cash flows."),
+    ),
+    "m30_few_new_shares_or_debt": (("Asness", "Factor investing", "Few new shares or new debt."),),
+    "m31_cash_returned_every_year": (("Graham", "Deep value", "A dividend every year for twenty years."),),
+    "m32_falling_share_count": (("Lynch", "Growth at a reasonable price", "Buybacks are a good sign."),),
+    "m33_never_raises_money": (("Ackman", "Activist", "Never needs to raise money."),),
+    "m34_buybacks_below_worth": (("Abel", "Quality value", "Buy back shares only below their worth."),),
+    "m56_quarterly_earnings_jump": (("O’Neil", "Growth momentum", "Quarterly earnings up at least a quarter."),),
+    "m58_growth_speeding_up": (("Driehaus", "Growth momentum", "Growth that is speeding up."),),
+    "m59_earnings_surprise": (
+        ("Driehaus", "Growth momentum", "Earnings above what analysts forecast."),
+        ("Dalio", "Global macro", "Prices move on results against what people expected."),
+    ),
+    "m35_new_spinoffs": (
+        ("Klarman", "Deep value", "Look at spinoffs in their first months."),
+        ("Greenblatt", "Quant value", "Spinoffs and special events."),
+    ),
+    "m36_earnings_yield": (("Greenblatt", "Quant value", "High earnings yield."),),
+    "m37_cheap_first_then_quality": (("Greenblatt", "Quant value", "Buy the best 20 to 30 on both ranks."),),
+    "m38_price_to_average_profit": (("Keynes", "Concentrated value", "Buy what is cheap for its likely worth."),),
+    "m39_cheaper_half_on_profit": (("Graham", "Deep value", "Price under 15 times profit and 1.5 times book."),),
+    "m40_net_net_with_profit": (("Graham", "Deep value", "Bargains sell below current assets minus all debts."),),
+    "m41_cheap_against_its_own_past": (("Templeton", "Contrarian value", "Pay the least for each dollar of profit."),),
+    "m42_value_added_per_kept_dollar": (("Buffett", "Quality value", "Each dollar kept must add a dollar of value."),),
+    "m43_price_to_earnings_over_growth": (
+        ("Lynch", "Growth at a reasonable price", "Price to earnings at or below the growth rate."),
+        ("Dalio", "Global macro", "What everyone believes is already in the price."),
+    ),
+    "m44_net_cash_floor": (("Lynch", "Growth at a reasonable price", "Net cash per share sets a floor."),),
+    "m45_net_net_with_cash": (("Klarman", "Deep value", "Buy below current assets minus all debts."),),
+    "m46_margin_of_safety": (("Li Lu", "Concentrated value", "Buy with a margin of safety."),),
+    "m47_cheap_on_three_measures": (("Asness", "Factor investing", "Cheap against book value."),),
+    "m48_free_cash_flow_yield": (("Smith", "Quality growth", "Don’t overpay."),),
+    "m49_price_momentum": (
+        ("Asness", "Factor investing", "Last year’s winners keep winning a while."),
+        ("O’Neil", "Growth momentum", "A relative strength rating of 80 or more."),
+    ),
+    "m60_near_a_new_high": (
+        ("O’Neil", "Growth momentum", "Buy as the price reaches a new high."),
+        ("Driehaus", "Growth momentum", "Buy high and sell higher."),
+    ),
+    "m52_strength_against_its_industry": (("Cohen", "Short-term trading", "Judge a stock against its sector."),),
+    "m50_sound_biggest_fallers": (("Templeton", "Contrarian value", "Buy at the point of greatest fear."),),
+    "m51_bought_after_a_crash": (("Tepper", "Distressed", "Buy after the biggest falls."),),
+    "m61_heavy_volume_at_a_new_high": (("O’Neil", "Growth momentum", "Heavy trading as the price breaks out."),),
+    "m62_up_against_down_volume": (("O’Neil", "Growth momentum", "More trading on up days than on down days."),),
+}
+
 # Each model's test, by table, written before it runs: what it must beat, its pass mark, its sealed years and its
 # readout date. Kevin writes each one; none is written yet
 TESTS = {}

@@ -1,5 +1,5 @@
-"""The models list is plain data that the dashboard parses from git: every model once, under a cohort, with a priority,
-reading only what the clean layer holds or what OTHER_READS names."""
+"""The models list is plain data that the dashboard parses from git: every model once, under a cohort, with a priority
+and who came up with it, reading only what the clean layer holds or what OTHER_READS names."""
 
 import ast
 import re
@@ -20,7 +20,7 @@ def test_the_dashboard_can_read_it_without_running_it():
         for t in node.targets
         if isinstance(t, ast.Name)
     }
-    assert set(found) == {"WHEN", "COHORTS", "OTHER_READS", "MODELS", "PRIORITIES", "PRIORITY", "TESTS"}
+    assert set(found) == {"WHEN", "COHORTS", "OTHER_READS", "MODELS", "PRIORITIES", "PRIORITY", "WHO", "TESTS"}
     assert found["MODELS"] == [tuple(m) for m in models.MODELS]
 
 
@@ -63,6 +63,15 @@ def test_priorities_1_and_2_run_on_filings_and_3_and_4_need_prices():
     for table, _, _, reads in models.MODELS:
         needs_prices = bool({"price", "volume"} & set(reads))
         assert needs_prices == (models.PRIORITY[table] >= 3), table
+
+
+def test_each_model_says_who_came_up_with_it_their_type_and_their_rule():
+    assert set(models.WHO) == {m[0] for m in models.MODELS}
+    for table, people in models.WHO.items():
+        assert 1 <= len(people) <= 2, table
+        for investor, kind, rule in people:
+            assert investor and kind and rule.endswith("."), table
+    assert sum(len(p) == 2 for p in models.WHO.values()) == 6
 
 
 def test_no_test_is_written_for_kevin():
