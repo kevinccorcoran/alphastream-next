@@ -508,7 +508,7 @@ PRIORITY = {
     "m62_up_against_down_volume": 4,
 }
 
-# Who came up with each model: (investor, type of investing, their rule in their own words), by table. From Kevin's
+# Who came up with each model: (investor, type of investing, their rule in plain words, not a quote), by table. From Kevin's
 # Great Stock Pickers page, where each rule carried them until 2 December 2026 (version 26). Where the model measures
 # the rule another way, what it computes says how. Six models come from two investors whose rules compute the same thing
 WHO = {
