@@ -14,6 +14,15 @@
 #   Allure           the test suite on this Mac (alphastream-allure): it reads the copy to run the checks, the dashboard
 #                    shows their results, and its Run tests button asks for a run
 #   GitHub           the tickets, which the dashboard reads
+# Changed at Kevin's ok on 2026-12-03:
+#   Data sources     what used to be External APIs: the SEC, and the price index from FRED (in the daily run since
+#                    2026-11-30), which had no box. GitHub leaves the group: it holds tickets, not data for the model,
+#                    so it sits on its own beside the dashboard
+#   Pipeline         Docker's box holds the pipeline alone, so it says so: the dashboards run in Docker too
+#   Jobs             the engine's box, in plain words
+#   Status page      Next's own small page (the compose service app). Dashboard is the dash app Kevin uses, from its
+#                    own repo: one box had stood for both
+#   Raw, Clean, Features  capitalized as on the Lineage view. Clean to Features builds the ranks too
 # Same conventions as the AlphaStream diagram: its group hues and its four edge kinds, on the dashboard's dark card.
 # Group names are bold and each arrow's label takes its line's color.
 # The dashboard's key under the drawing reads the colors of the four line classes below: orchestrate, ingest,
@@ -48,26 +57,29 @@ classes: {
   serve: {style: {stroke: "#c084fc"; stroke-width: 4; font-size: 20; font-color: "#c084fc"; italic: false}}
 }
 
-apis: External APIs {
+apis: Data sources {
   style: {fill: "#1b2539"; stroke: "#64748b"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#e2e8f0"}
+  # FRED is declared first: the layout then puts the SEC, the main source, on top
+  fred: Price index (FRED) {class: icon; icon: icons/internet-light.png}
   sec: SEC (EDGAR) {class: icon; icon: icons/internet-light.png}
-  github: GitHub {class: icon; icon: icons/git.png}
 }
+
+github: GitHub {class: icon; icon: icons/git.png}
 
 mac: This Mac {
   style: {fill: "#0f2c48"; stroke: "#0288D1"; stroke-width: 2; font-size: 26; bold: true; font-color: "#7dd3fc"}
 
-  docker: Docker {
+  docker: Pipeline (Docker) {
     label.near: bottom-center   # the Save arrow leaves along the top, so the name sits at the bottom
     style: {fill: "#111a2e"; stroke: "#94a3b8"; stroke-dash: 4; font-size: 22; bold: true; font-color: "#e2e8f0"}
-    dagster: "Scheduler\n(Dagster daemon)" {class: icon; icon: icons/dagster.png}
-    engine: engine {class: icon; icon: icons/python.png}
+    dagster: "Scheduler\n(Dagster)" {class: icon; icon: icons/dagster.png}
+    engine: "Jobs\n(Python)" {class: icon; icon: icons/python.png}
 
-    live: Live warehouse  |  DuckDB {
+    live: Live warehouse (DuckDB) {
       style: {fill: "#242d4a"; stroke: "#7986CB"; stroke-width: 2; font-size: 22; bold: true; font-color: "#e2e8f0"}
-      raw: raw {class: icon; icon: icons/database.png}
-      clean: clean {class: icon; icon: icons/database.png}
-      features: features {class: icon; icon: icons/database.png}
+      raw: Raw {class: icon; icon: icons/database.png}
+      clean: Clean {class: icon; icon: icons/database.png}
+      features: Features {class: icon; icon: icons/database.png}
     }
   }
 
@@ -81,7 +93,8 @@ mac: This Mac {
     style: {fill: "#2f284a"; stroke: "#BA68C8"; stroke-width: 2; font-size: 22; bold: true; font-color: "#e2e8f0"}
     dbeaver: DBeaver {class: icon; icon: icons/dbeaver.png}
     dashboard: Dashboard {class: icon; icon: icons/dashboard.png}
-    page: "Run history\n(Dagster UI)" {class: icon; icon: icons/dagster.png}
+    status: Status page {class: icon; icon: icons/dashboard.png}
+    page: "Run history\n(Dagster)" {class: icon; icon: icons/dagster.png}
   }
 
   allure: Allure {class: icon; icon: icons/allure.png}
@@ -102,20 +115,23 @@ mac.docker.dagster -> mac.docker.engine: Daily 13:00 {class: orchestrate}
 # A thin green joint just outside This Mac splits the line, so the label sits clear between the boxes
 joint: "" {shape: rectangle; width: 12; height: 2; style: {fill: "#4ade80"; stroke-width: 0}}
 apis.sec -- joint: History once, then daily {class: ingest}
+apis.fred -- joint: Daily {class: ingest}
 joint -> mac.docker.engine: {class: ingest}
 mac.docker.engine -> mac.data.files: Save {class: ingest}
 mac.docker.engine -> mac.docker.live.raw: Load {class: ingest}
 
 # Transform: each layer reads only the one before it
 mac.docker.live.raw -> mac.docker.live.clean: Clean {class: transform}
-mac.docker.live.clean -> mac.docker.live.features: Ratios {class: transform}
+mac.docker.live.clean -> mac.docker.live.features: Ratios and ranks {class: transform}
 
 # Serve: each run ends by swapping in the copy, which DBeaver and the dashboard open
 mac.docker.live -> mac.data.copy: Copy {class: serve}
 mac.data.copy -> mac.see.dbeaver: {class: serve}
 mac.data.copy -> mac.see.dashboard: {class: serve}
+mac.data.copy -> mac.see.status: {class: serve}
 mac.see.dbeaver -> kevin: {class: serve}
 mac.see.dashboard -> kevin: {class: serve}
+mac.see.status -> kevin: {class: serve}
 
 # The page shows the daemon's run log. It never opens the warehouse
 # A thin purple joint inside Docker keeps the label off Docker's border
@@ -132,5 +148,6 @@ mac.data.copy -> mac.allure: Checks {class: serve}
 mac.allure -> mac.see.dashboard: Results {class: serve}
 mac.see.dashboard -> mac.allure: Run tests {class: orchestrate}
 
-# The tickets: the dashboard reads them from GitHub
-apis.github -> mac.see.dashboard: Tickets {class: ingest}
+# The tickets: the dashboard reads them from GitHub. Written from the dashboard's end (<-), so ELK lays GitHub out
+# after the dashboard, beside it, and its line no longer crosses the whole Mac. The arrow still points at the dashboard
+mac.see.dashboard <- github: Tickets {class: ingest}
