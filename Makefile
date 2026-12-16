@@ -22,7 +22,7 @@ WAREHOUSE_VOLUME ?= engine_warehouse
 DAGSTER_VOLUME ?= engine_dagster
 
 help:  ## list what make can do. Add ENV=dev or ENV=staging to act on that environment
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
 
 setup:  ## first time: packages from the lock, .env from the example, git hooks and settings
 	uv sync --locked
@@ -78,7 +78,16 @@ env-drop:  ## remove dev or staging entirely: containers, volumes and data folde
 	docker volume rm $(WAREHOUSE_VOLUME) $(DAGSTER_VOLUME)
 	rm -rf ./data-$(ENV)
 
-diagrams:  ## redraw the pictures in tools/ from their .d2 files. The dash app draws the system picture
+diagrams:  ## redraw the pictures in tools/ from their .d2 files. The system picture has its own: system-picture
 	for f in $(filter-out tools/system_architecture.d2,$(wildcard tools/*.d2)); do $(D2) "$$f" "$${f%.d2}.png"; done
 
-.PHONY: help setup test lint fmt check build env-init seed up deploy down job env-drop diagrams
+# The Map tab's spacing between layers and inside groups, with a 28 pixel border. d2 draws a PNG at twice the
+# drawing's size, so half of it is the size the Map tab draws. The checksum leaves out the comment lines and blank
+# lines, like the test that compares it (tests/test_system_picture.py)
+system-picture:  ## draw the README's copy of the system picture as the Map tab draws it, and save its checksum
+	$(D2) --scale 0.5 --pad 28 --elk-nodeNodeBetweenLayers 28 --elk-edgeNodeBetweenLayers 14 \
+		--elk-padding "[top=44,left=34,bottom=40,right=34]" tools/system_architecture.d2 docs/pictures/system_architecture.png
+	grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$$' tools/system_architecture.d2 | shasum -a 256 | cut -d' ' -f1 \
+		> docs/pictures/system_architecture.sha256
+
+.PHONY: help setup test lint fmt check build env-init seed up deploy down job env-drop diagrams system-picture
