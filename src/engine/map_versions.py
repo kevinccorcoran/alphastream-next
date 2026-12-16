@@ -4,6 +4,7 @@ catalog.save writes the map anew at the end of every job, over the one before. S
 Lineage, Details and ERD pictures are drawn from with the last version kept, and keeps a new one when it changed:
 a table, view or column added or gone, a description, a view's code, a key, a join, a filter or a layer.
 Counts never make a version on their own, since rows grow every day. Each version keeps its counts all the same.
+Nor does a view's code that DuckDB only wrote back in another order.
 
 A version is one JSON file in $DATA_DIR/map/, named by the UTC moment it was kept, for example 20261130T141500Z.json.
 It is never changed after. It holds exactly what the front end reads from a copy to draw those pictures.
@@ -70,15 +71,48 @@ def snapshot(con: duckdb.DuckDBPyConnection) -> dict[str, list[dict]]:
     return found
 
 
-# a view's * exclude (...) list. DuckDB writes its names back in either order each time it reopens the warehouse
-EXCLUDE = re.compile(r"\bEXCLUDE\s*\(([^()]*)\)", re.I)
+# the lists after a view's star: * exclude (...), * replace (...) and * rename (...). DuckDB writes their items back
+# in another order whenever it writes the view again, as the comment each job saves on it does
+STAR_LIST = re.compile(r"(?<=[*)])\s*(?:EXCLUDE|REPLACE|RENAME)\s*\(", re.I)
 
 
 def _same_code(sql: str | None) -> str | None:
-    """A view's stored code with each exclude list in one order, so a reordered list is not a change."""
+    """A view's stored code with the items of each list after a star in one order, so a reordered list is not a
+    change. The function replace() is left as it is: no star comes before it."""
     if not sql:
         return sql
-    return EXCLUDE.sub(lambda m: "EXCLUDE (" + ", ".join(sorted(n.strip() for n in m.group(1).split(","))) + ")", sql)
+    out, at = [], 0
+    for m in STAR_LIST.finditer(sql):
+        if m.start() < at:
+            continue  # inside a list already put in order
+        items, end = _items(sql, m.end())
+        if end is None:
+            break  # a list that never closes is left as it is
+        out.append(sql[at : m.end()] + ", ".join(sorted(items)) + ")")
+        at = end + 1
+    return "".join(out) + sql[at:]
+
+
+def _items(sql: str, start: int) -> tuple[list[str], int | None]:
+    """The items of the list that starts at start, split at its own commas, and where it closes, or None if it never
+    does. A comma inside brackets or quotes stays in its item."""
+    items, depth, quote, begin = [], 1, None, start
+    for i in range(start, len(sql)):
+        c = sql[i]
+        if quote:
+            quote = None if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if not depth:
+                return [*items, sql[begin:i].strip()], i
+        elif c == "," and depth == 1:
+            items.append(sql[begin:i].strip())
+            begin = i + 1
+    return items, None
 
 
 def _drawn(found: dict[str, list[dict]]) -> dict[str, dict[str, str]]:
@@ -132,7 +166,9 @@ def keep(con: duckdb.DuckDBPyConnection, now: datetime | None = None) -> Path | 
         return None  # an empty warehouse has nothing to draw yet
     parts = fingerprints(found)
     last = latest()
-    if last and last.get("fingerprints") == parts:
+    # the last version as today's rules see it, not by the fingerprints it was kept with: a rule that learned to
+    # ignore something, such as a reordered list, then makes no version of its own
+    if last and fingerprints({part: last[part] for part in PARTS if part in last}) == parts:
         return None
     changed = changes(last, found) if last else {}
     now = now or datetime.now(UTC)
