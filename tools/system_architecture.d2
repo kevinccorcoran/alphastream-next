@@ -42,9 +42,9 @@
 #
 # How it is laid out. The Map tab shrinks the drawing to fit its pane, so each pixel of width saved makes the words
 # bigger. In a window 1112 by 1032, half of Kevin's screen, the smallest word must stay at 9 pixels or more:
-#   The live warehouse stands its layers in a grid of two columns: defects above raw, report above clean, features
-#   under clean. The empty cell keeps raw and clean side by side. A line cannot reach a box inside a grid from
-#   outside it without cutting across, so Load and Copy touch the warehouse's own box.
+#   The live warehouse stands its layers in a grid: defects above raw, report above clean, features under clean.
+#   An empty column between raw and clean leaves room for the Clean line on both sides of its label. A line cannot
+#   reach a box inside a grid from outside it without cutting across, so Load and Copy touch the warehouse's own box.
 #   A line written from its arrow's end (<-) still points the same way. Only the layout reads it the other way round,
 #   so the box it points at comes first. The scheduler's, the tests', the models', the fix runner's and the tickets'
 #   lines are written so. Their boxes then stand beside the rest instead of in a row, and no two lines make a loop
@@ -108,16 +108,22 @@ mac: This Mac {
     engine: "Jobs\n(Python)" {class: icon; icon: icons/python.png}
 
     live: Live warehouse (DuckDB) {
-      # two columns, filled one column at a time: defects and raw, then report, clean and features. The empty cell
-      # puts raw beside clean, so the Clean line runs straight across
-      grid-columns: 2
+      # three rows of three, filled row by row: defects, an empty cell and report; raw, an empty cell and clean; two
+      # empty cells and features. The empty middle column sets clean 129 pixels from raw, so the Clean line and its
+      # arrowhead show on both sides of its label. A wider horizontal-gap would do the same, but d2 also adds the gap
+      # to the grid's two sides, so it costs three times the width
+      grid-rows: 3
+      grid-columns: 3
       grid-gap: 64
       style: {fill: "#242d4a"; stroke: "#7986CB"; stroke-width: 2; font-size: 26; bold: true; font-color: "#e2e8f0"}
       defects: Defects {class: icon; icon: icons/database.png}
-      raw: Raw {class: icon; icon: icons/database.png}
-      spacer: "" {width: 1; height: 1; style.opacity: 0}
+      gap1: "" {width: 1; height: 1; style.opacity: 0}
       report: Report {class: icon; icon: icons/database.png}
+      raw: Raw {class: icon; icon: icons/database.png}
+      gap2: "" {width: 1; height: 1; style.opacity: 0}
       clean: Clean {class: icon; icon: icons/database.png}
+      spacer: "" {width: 1; height: 1; style.opacity: 0}
+      gap3: "" {width: 1; height: 1; style.opacity: 0}
       features: Features {class: icon; icon: icons/database.png}
     }
   }
