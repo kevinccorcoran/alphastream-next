@@ -22,15 +22,19 @@ Measures built on this data come next, in a private repository. No selections ar
 
 The picture reads left to right. Data comes in from two sources, goes through the pipeline and ends in the front end.
 
+Red dashed lines start or ask for work. Green lines bring data in or send it off site. Blue lines build one layer from another. Purple lines carry what is read. A faded box is not built yet.
+
 | Part | What it does |
 |---|---|
 | **Data sources** | Public filings, and an inflation index that puts old dollars and new dollars on one scale. Both are fetched every day. |
 | **Pipeline** | A scheduler starts the jobs once a day. They load the data into the warehouse, the database that holds every table, and build its layers. |
-| **Data folder** | The raw files as received, and a copy of the warehouse. Everything outside the pipeline reads that copy. |
+| **Data folder** | The raw files as received, the dated versions of the lineage map, and a copy of the warehouse. Everything outside the pipeline reads that copy. |
 | **Tests** | Check the copy against the requirements. |
+| **Models** | The measures built on this data, from a private repository. Not built yet, so the box is faded. |
+| **Fix runner** | Runs what the front end asks for, one at a time. It tries a fix for a data problem on a full copy first. Once the fix is confirmed, it merges it and rebuilds the figures. |
 | **Front end** | Shows the job runs, the tables, the data problems and the test results. |
-| **Tickets** | One ticket for each data problem. They are this repository's [issues](https://github.com/kevinccorcoran/alphastream-next/issues). |
-| **Backup** | The raw files go off site every day. The warehouse can be rebuilt from them. |
+| **Code and tickets** | This repository's code, and one ticket for each data problem in its [issues](https://github.com/kevinccorcoran/alphastream-next/issues). A fix is merged here. |
+| **Backup** | The raw files and the lineage map's versions go off site every day. Every layer of the warehouse but Defects can be rebuilt from them. |
 
 ## Lineage
 

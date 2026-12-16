@@ -60,10 +60,10 @@ BACKED_UP = {
 
 # rule: Each launchd job in tools/launchd, and its box
 LAUNCHD = {
-    "com.alphastream-next.trial.plist": "mac.fix",  # runs the trials and the merge and deploys the dashboard asks for
+    "com.alphastream-next.trial.plist": "mac.fix",  # runs the trials and the merge and deploys the front end asks for
 }
 
-# rule: What the dashboard reads from outside this repo, and its box: Kevin asked for both on 2026-12-02
+# rule: What the front end reads from outside this repo, and its box: Kevin asked for both on 2026-12-02
 READS = {
     "the test suite (alphastream-allure), which runs the checks": "mac.allure",
     "the tickets on GitHub": "github",
