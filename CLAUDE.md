@@ -95,7 +95,8 @@ These come from the old system's mistakes. Each one cost it real money or a fals
 - A pull request says in its description which tickets it fixes: `Fixes #N` for the whole ticket, so GitHub closes it when the pull request is merged, and `Part of #N` when some is left. Any other mention changes nothing on the Issues tab. A dash pull request writes `kevinccorcoran/alphastream-next#N`.
 - No AI attribution in commits or pull requests.
 - Never commit `.env` or anything under `data/`.
-- The GitHub repo stays private.
+- The GitHub repo is public since 2026-12-16, to show the work.
+- The models Kevin builds stay private, in `kevinccorcoran/alphastream-next-models`: their tables, formulas, cut-offs and test results. None of that comes here, in code, tickets, pull requests or commit messages. The models list here holds only the investors' rules from books.
 - Write plainly: short sentences, meaning before machinery.
 
 ## Renaming

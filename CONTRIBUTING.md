@@ -1,6 +1,6 @@
 # Contributing
 
-The repo is private. Ask Kevin for an invite to it on GitHub.
+The repo is public. The models Kevin builds live in a private repo of their own, `alphastream-next-models`: ask Kevin for an invite to it on GitHub.
 
 ## Set up
 Install git, Docker (OrbStack or Docker Desktop on a Mac) and uv (https://docs.astral.sh/uv/). Then:
