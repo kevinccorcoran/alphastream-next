@@ -1,18 +1,12 @@
 # AlphaStream Next
 
-AlphaStream Next is a data system. It reads public filings and ranks the items it follows.
+AlphaStream Next is a data system. It reads public filings and ranks the items it follows. It is a new system that comes after [AlphaStream](https://github.com/kevinccorcoran/elt-canonical-data).
 
-This repository holds its pipeline. Every day the pipeline fetches new filings and turns them into figures, ratios and ranks. Each figure is used only from the moment it became public.
-
-Tests check the data against written requirements. The front end is a web app that shows all of it.
-
-AlphaStream Next is a new system that comes after [AlphaStream](https://github.com/kevinccorcoran/elt-canonical-data). AlphaStream chose items from daily data alone. Its choices showed no proven edge. AlphaStream Next starts from the filings.
+This repository holds its pipeline. Every day the pipeline fetches new filings. Tests check the data against written requirements. The front end is a web app that shows all of it.
 
 ## Status
 
-The pipeline is built. It runs every day on one Mac.
-
-It follows about 7,200 items. Some are no longer active. It holds 6.8 million filings. Its ranks go back to 2012.
+The pipeline is built. It runs every day on one Mac. It follows about 7,200 items and holds 6.8 million filings. Its ranks go back to 2012.
 
 The models are the next step. They will choose items from this data. None is built yet.
 
@@ -28,9 +22,9 @@ Green lines bring data in or keep it. Blue lines build the next layer. Purple li
 
 | Part | What it does |
 |---|---|
-| **Data sources** | Public filings and an inflation index. The index puts old dollars and new dollars on one scale. |
-| **Pipeline** | A scheduler starts the jobs once a day. They load the data into the warehouse and build its layers. The warehouse is the database that holds every table. |
-| **Data folder** | The raw files, the lineage map's versions and a copy of the warehouse. Everything outside the pipeline reads that copy. |
+| **Data sources** | Public filings and an inflation index. |
+| **Pipeline** | A scheduler starts the jobs once a day. They load the data into the warehouse and build its layers. |
+| **Data folder** | The raw files, the lineage map's versions and a copy of the warehouse for reading. |
 | **Models** | The models will choose items from this data. They are not built yet. |
 | **Front end** | Shows the job runs, the tables, the data problems and the test results. |
 | **Code and tickets** | This repository's code and a [ticket](https://github.com/kevinccorcoran/alphastream-next/issues) for each data problem. |
