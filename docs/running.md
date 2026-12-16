@@ -4,8 +4,8 @@ How to start alphastream-next, run its jobs and move it to a server. It runs in 
 on Kevin's Mac today and on a Linux server later. The rules for building it are in `CLAUDE.md`,
 and how to work on it is in `CONTRIBUTING.md`.
 
-The system picture is in the dash app, the dashboard for both systems: its Map tab, System view, at
-http://localhost:8050/next/map. The app draws it from `tools/system_architecture.d2` each time.
+The system picture is in the front end, the dash app for both systems: its Map tab, System view, at
+http://localhost:8050/next/map. The front end draws it from `tools/system_architecture.d2` each time.
 
 ## Start
 Install git, Docker and uv (https://docs.astral.sh/uv/). Then:
@@ -19,7 +19,7 @@ image alike. Change packages only with `uv add` or `uv lock`, and commit the loc
 
 ## Run
     docker compose up -d                        # Dagster: runs the pipeline daily, shows runs at http://localhost:3000
-                                                # and the dashboard at http://localhost:8060
+                                                # and the status page at http://localhost:8060
     docker compose run --rm engine status       # one job by hand
 
 The SEC history loads once with `sec-fetch-history`. After that `sec-fetch-daily` adds each day's new filings. `sec-fetch-pages` reads, once, the report pages that show the right sign of a net income figure filed with both; each daily run reads the new ones.
@@ -27,11 +27,33 @@ Every job runs this way. Each one that writes ends by refreshing the copy at `da
 DBeaver opens that copy. Reconnect it to see the latest run.
 After a change is merged, deploy it from main with `make deploy`. Jobs run whatever was built last.
 
+## Jobs
+Each job is one command: `make job JOB=<job>`, or `docker compose run --rm engine <job>`.
+The daily run, at 13:00, runs the five marked daily.
+
+| Job | What it does |
+|---|---|
+| status | Says where everything lives and what the warehouse holds. |
+| refresh-copy | Refreshes the copy without changing anything. The first run creates the warehouse. |
+| sec-fetch-history | Fetches the SEC's full history once and loads it into the raw tables. |
+| sec-reload-history | Loads the raw SEC tables again from the history on disk, without fetching. |
+| sec-fetch-daily | Daily. Fetches each company in the pool that filed since the last run, with the new printed pages, and adds what is new. |
+| price-index-fetch | Daily. Fetches the US consumer price index and adds each month that is new or changed. |
+| sec-fetch-pages | Fetches every printed page that settles a net income figure's sign, the first time. The daily fetch adds the new ones. |
+| clean-build | Daily. Builds the clean layer and the report views again from the raw tables. |
+| features-build | Daily. Builds the features layer again from the clean one. |
+| backup | Daily, in production only. Sends the raw files and the map's versions off site. |
+| backup-init | Creates the off-site backup's repository, once. |
+| defects-save | Keeps the rows of each ticket's data problem not kept yet. Merge and deploy runs it. |
+| defects-report | Prints each kept data problem's before and after, for a comment on its ticket. |
+| seed | Fills dev or staging from production's copy. |
+| compact | Gives the space freed inside the warehouse back to the disk. |
+
 ## Environments
 Production is the default and the only one that pulls from the SEC on its own, runs on a schedule and backs up.
 Two more can run beside it, each with its own warehouse, data folder, run log and ports:
 
-| | Dagster | Dashboard | Holds |
+| | Dagster | Status page | Holds |
 |---|---|---|---|
 | prod | http://localhost:3000 | http://localhost:8060 | everything, filled each day |
 | staging | http://localhost:3001 | http://localhost:8061 | a full copy of production, to try a risky change first |
@@ -45,7 +67,7 @@ Two more can run beside it, each with its own warehouse, data folder, run log an
 
 ![Environments](../tools/environments.png)
 
-## Dashboard
+## Status page
 http://localhost:8060 shows what the warehouse holds and how fresh it is: every layer and table, the newest
 arrival in each, the raw pulls and the free disk. It reads only the copy, so it never holds up a job.
 Reload the page after a run. Without Docker: `uv run python -m app`.
