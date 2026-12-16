@@ -1,5 +1,5 @@
-"""The dashboard: what the warehouse holds and how fresh it is, at http://localhost:8060.
-In Docker: docker compose up -d. On the Mac: .venv/bin/python -m app
+"""The status page: what the warehouse holds and how fresh it is, at http://localhost:8060.
+In Docker: docker compose up -d. On the Mac: .venv/bin/python -m status_page
 It reads only the copy in the data folder, so it can stay open while the engine runs. Reload the page after a run."""
 
 import tomllib
@@ -7,8 +7,8 @@ from datetime import UTC, datetime
 
 from dash import Dash, html
 
-from app import warehouse
 from engine import config
+from status_page import warehouse
 
 NAME = tomllib.loads((config.ROOT / "pyproject.toml").read_text())["project"]["name"]
 ENV = config.environment()

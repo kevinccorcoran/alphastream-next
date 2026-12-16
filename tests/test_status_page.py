@@ -5,7 +5,7 @@ import os
 import duckdb
 import pytest
 
-from app import main, warehouse
+from status_page import main, warehouse
 
 
 @pytest.fixture
@@ -83,7 +83,7 @@ def test_before_the_first_job_the_page_says_so_and_health_fails(data):
     assert main.server.test_client().get("/healthz").status_code == 200
 
 
-def test_the_dashboard_opens_the_copy_read_only(data):
+def test_the_status_page_opens_the_copy_read_only(data):
     _publish(data, "create table t as select 1 as x")
     warehouse._tables.cache_clear()
     warehouse.tables()

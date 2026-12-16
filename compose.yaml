@@ -71,9 +71,9 @@ services:
       retries: 3
       start_period: 60s
 
-  app:   # the status page. It reads only the copy, so it never holds up a job
+  status-page:   # It reads only the copy, so it never holds up a job
     <<: *engine
-    entrypoint: ["gunicorn", "-w", "2", "-b", "0.0.0.0:8060", "--timeout", "120", "app.main:server"]
+    entrypoint: ["gunicorn", "-w", "2", "-b", "0.0.0.0:8060", "--timeout", "120", "status_page.main:server"]
     restart: unless-stopped
     environment:
       ENGINE_ENV: ${ENGINE_ENV:-prod}

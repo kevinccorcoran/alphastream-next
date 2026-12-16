@@ -19,7 +19,7 @@ SERVICES = {
     "engine": "mac.docker.engine",
     "daemon": "mac.docker.dagster",
     "webserver": "mac.see.page",
-    "app": "mac.see.status",  # Next's own small page. The dashboard Kevin uses is the dash app, in ELSEWHERE
+    "status-page": "mac.see.status",  # Next's own small page. The front end Kevin uses is the dash app, in ELSEWHERE
     "seed": None,  # fills dev and staging only. The picture shows production
 }
 

@@ -44,14 +44,6 @@ def pull() -> Path:
     return dest
 
 
-def latest() -> Path:
-    """The newest pull on disk."""
-    found = sorted(config.raw_dir("price_index").glob("*.csv"))
-    if not found:
-        raise RuntimeError("No price index on disk yet. Fetch one: make job JOB=price-index-fetch")
-    return found[-1]
-
-
 def months(path: Path) -> list[tuple[date, float]]:
     """Each month in a pull and its value. A month with no value was never published and is left out."""
     found = []

@@ -28,7 +28,7 @@ DBeaver opens that copy. Reconnect it to see the latest run.
 After a change is merged, deploy it from main with `make deploy`. Jobs run whatever was built last.
 
 ## Jobs
-Each job is one command: `make job JOB=<job>`, or `docker compose run --rm engine <job>`.
+Each job is one command: `make job JOB=<job>`, or `docker compose run --rm engine <job>`. `make job` alone lists them.
 The daily run, at 13:00, runs the five marked daily.
 
 | Job | What it does |
@@ -70,7 +70,7 @@ Two more can run beside it, each with its own warehouse, data folder, run log an
 ## Status page
 http://localhost:8060 shows what the warehouse holds and how fresh it is: every layer and table, the newest
 arrival in each, the raw pulls and the free disk. It reads only the copy, so it never holds up a job.
-Reload the page after a run. Without Docker: `uv run python -m app`.
+Reload the page after a run. Without Docker: `uv run python -m status_page`.
 
 ## Server
 The same `compose.yaml` runs on any Linux machine with Docker. Neither page has a login, so reach a server's

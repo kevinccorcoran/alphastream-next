@@ -101,10 +101,9 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     if "clean.fundamentals" not in held:
         return
     con.execute("create schema if not exists report")
-    if "clean.fundamentals" in held:
-        _latest(con)
-        _trailing_years(con, "raw.price_index" in held)
-        _ratios(con)
+    _latest(con)
+    _trailing_years(con, "raw.price_index" in held)
+    _ratios(con)
 
 
 def _latest(con: duckdb.DuckDBPyConnection) -> None:

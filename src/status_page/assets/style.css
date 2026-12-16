@@ -1,4 +1,4 @@
-/* The dashboard's look, in the diagram's colors. Dash serves this file on its own. */
+/* The status page's look, in the diagram's colors. Dash serves this file on its own. */
 :root {
   --bg: #f5f7fa; --card: #ffffff; --line: #dde3ea; --text: #263238; --muted: #607d8b;
   --accent: #0288d1; --warn: #d32f2f; --warn-bg: #fdecea;
