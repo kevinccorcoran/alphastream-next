@@ -78,7 +78,7 @@ def raw_price_index() -> None:
     key=["backup", "raw"],
     group_name="backup",
     deps=[raw_sec],
-    description="The raw pulls, sent off site as tonight's snapshot after the fetch. "
+    description="The raw pulls, sent off site as today's snapshot after the fetch. "
     "They are the one part of the data that cannot be fetched again.",
 )
 def backup_raw() -> None:

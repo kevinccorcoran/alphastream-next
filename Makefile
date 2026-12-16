@@ -58,7 +58,7 @@ seed:  ## fill dev or staging from production's copy: staging gets all of it, de
 	@test "$(ENV)" != prod || { echo "Production is never seeded. Use ENV=dev or ENV=staging"; exit 1; }
 	$(COMPOSE) $(RUN) seed
 
-up:  ## start Dagster and the dashboard on the image already built
+up:  ## start Dagster and the status page on the image already built
 	$(COMPOSE) up -d
 
 deploy:  ## build from this folder's code and restart on it. Only from main for production

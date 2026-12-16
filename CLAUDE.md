@@ -1,7 +1,7 @@
 # alphastream-next
 
 ## What this is
-A new model built on company fundamentals and trading volume.
+The data system for a new model built on company fundamentals and trading volume. The model itself is built in the private repo `alphastream-next-models`.
 It replaces the old alphastream model. That model found no proven edge over the pool it picked from.
 It runs in Docker with DuckDB: on Kevin's Mac today, on a Linux server later. There is no cloud database.
 
@@ -35,17 +35,17 @@ Ask Kevin before building on any of them. Do not guess.
   Each job also saves the statements it ran to make each table and view (`main.steps`), read from DuckDB's query log.
   Each rule a table's or view's code follows is written beside that code in plain words, on a comment line of its own: `-- rule: Keeps only annual and quarterly reports`. It explains the lines under it, up to a blank line, the next rule or the end of its block. The tests check every table and view has them.
   The filters, the choices that decide which rows a table holds, are each one value in `src/engine/targets.py`: the pool's types and exchanges, the reports the numbers come from, each environment's companies, the first month ranked. The code that applies a filter reads its value there. Every job saves them (`main.filters`) and counts the rows that break each one. The Map tab's Details view draws each as a where on the table it applies to. A new filter needs its entry in `catalog.filters`.
-  Every job saves the map and counts the rows that repeat each key, so each copy carries a checked map. The dashboard's Map tab draws it.
+  Every job saves the map and counts the rows that repeat each key, so each copy carries a checked map. The front end's Map tab draws it.
   Each job also keeps a dated version of the map in `$DATA_DIR/map/` when what the Map tab draws has changed (`src/engine/history.py`). Counts alone never make one. A version is never changed, so the Map tab can draw the map as it was on any date.
   A new table or view needs its entries there, and the tests say so. One without them is flagged on the Map tab. A map that cannot be saved never fails its job.
-- This one repo holds loading, features, the model, checks and reports.
+- This repo holds loading, features, checks and reports. The models live in `alphastream-next-models`.
 - Dagster runs the pipeline, chosen 2026-11-03 instead of Airflow. `src/engine/pipeline.py` makes each layer an asset built by one engine job.
   `docker compose up -d` starts it in two containers from one image: the daemon keeps the schedule and the catch-up and runs the jobs; the webserver shows them at http://localhost:3000 and never opens the warehouse.
   A run still going after 4 hours is cancelled, so a run cut off by a restart cannot hold the one slot forever.
   All of as-next's data is in DuckDB. Dagster keeps only its own run log, a small SQLite file in the `engine_dagster` volume. No Postgres.
   It runs one job at a time, because DuckDB allows one writer. `sec-fetch-daily` runs at 13:00 Amsterdam time.
   When the machine was off at 13:00 or the run failed, the `catch_up` sensor starts it once the machine is back, never inside the quiet hours (`QUIET_HOURS`). One run fetches every day missed since the last one. The ticker list can't be caught up, so a missed day loses that day's copy.
-- The dashboard is the `app` package (Dash) at http://localhost:8060, its own service on the same image.
+- The status page is the `app` package (Dash) at http://localhost:8060, its own service on the same image.
   It reads only the copy, opened fresh after each swap, and the raw folder. It never opens the live warehouse.
 - The compose project is always named `engine`, so an `up` from any checkout replaces the containers instead of doubling them. Both volumes are external, so no compose command can delete them.
 - The containers run as a plain user, uid 1000, which owns the data folder, the live warehouse and Dagster's run log.
@@ -59,13 +59,13 @@ Ask Kevin before building on any of them. Do not guess.
 - Production deploys only from main: `make deploy`. Try a risky change first with `make deploy ENV=staging`.
 - A fix is tried before production with `tools/try_fix.sh <pull request> <columns>`: staging becomes a copy of production, is rebuilt with the pull request's code, and the two copies are compared cell by cell (`src/engine/trial.py`).
   Each change lands in the ticket's columns, in what is built from them, or outside. A fix with anything outside does more than its tickets say.
-  The dashboard's Try fix button asks for one by a file in `.trials/requests`, which launchd watches (`tools/launchd`).
+  The front end's Try fix button asks for one by a file in `.trials/requests`, which launchd watches (`tools/launchd`).
   Its Merge and deploy button then puts a tried fix in production, after Kevin confirms: `tools/merge_deploy.sh` merges it,
   deploys main and rebuilds production's numbers. It refuses code its trial did not try, a trial with anything outside,
   a busy production and the quiet hours.
-- The raw pulls and the map's versions go off site each night after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
+- The raw pulls and the map's versions go off site in the daily run, right after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
-- The Python packages are `engine` and `app`. Neither carries the repo name, so a rename touches nothing in the code.
+- The Python packages are `engine` and `app`. Neither carries the repo name. The front end, the requirement tests and the launchd file name the repo's folder, so a rename touches them too (see Renaming).
 
 ## Data rules
 These come from the old system's mistakes. Each one cost it real money or a false result.
@@ -98,6 +98,7 @@ These come from the old system's mistakes. Each one cost it real money or a fals
 - The GitHub repo is public since 2026-12-16, to show the work.
 - The models Kevin builds stay private, in `kevinccorcoran/alphastream-next-models`: their tables, formulas, cut-offs and test results. None of that comes here, in code, tickets, pull requests or commit messages. The models list here holds only the investors' rules from books.
 - Write plainly: short sentences, meaning before machinery.
+- Use one word for each thing: the words in @docs/words.md.
 
 ## Renaming
-`tools/rename.sh <new-name>` renames the GitHub repo, points the remote at it and updates this file, the README and `pyproject.toml`. Then move the folder by hand.
+`tools/rename.sh <new-name>` renames the GitHub repo, points the remote at it and updates this file, the README and `pyproject.toml`. Then move the folder by hand, point the front end's `NEXT_*` settings and the requirement tests at it, and install the launchd file again (`tools/launchd`).

@@ -1,4 +1,4 @@
-"""Each version of the warehouse's map, kept with its date and time, so the dashboard's Map tab can draw it as it was.
+"""Each version of the warehouse's map, kept with its date and time, so the front end's Map tab can draw it as it was.
 
 catalog.save writes the map anew at the end of every job, over the one before. So each job also compares what the
 Lineage, Details and ERD pictures are drawn from with the last version kept, and keeps a new one when it changed:
@@ -6,8 +6,8 @@ a table, view or column added or gone, a description, a view's code, a key, a jo
 Counts never make a version on their own, since rows grow every day. Each version keeps its counts all the same.
 
 A version is one JSON file in $DATA_DIR/map/, named by the UTC moment it was kept, for example 20261130T141500Z.json.
-It is never changed after. It holds exactly what the dashboard reads from a copy to draw those pictures.
-Production's versions go off site each night with the raw files: nothing else could make them again."""
+It is never changed after. It holds exactly what the front end reads from a copy to draw those pictures.
+Production's versions go off site with the raw files in the daily run: nothing else could make them again."""
 
 import hashlib
 import json

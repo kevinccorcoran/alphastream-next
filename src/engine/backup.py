@@ -1,7 +1,7 @@
-"""The nightly backup of the raw pulls, the one part of the data that cannot be fetched again, and of the map's
+"""The daily backup of the raw pulls, the one part of the data that cannot be fetched again, and of the map's
 versions, which cannot be made again (engine.history).
 
-restic keeps each night as a snapshot: encrypted, versioned, and only new files travel. Nothing is ever pruned,
+restic keeps each day's as a snapshot: encrypted, versioned, and only new files travel. Nothing is ever pruned,
 so a raw file deleted by mistake stays in older snapshots. The warehouse is left out: it can be rebuilt from raw.
 
 Settings, in .env:
@@ -25,7 +25,7 @@ KEYS = (
     "AWS_SECRET_ACCESS_KEY",
     "AWS_DEFAULT_REGION",
 )
-HOST = "engine"  # fixed, so each night finds the last snapshot whatever the container is called
+HOST = "engine"  # fixed, so each run finds the last snapshot whatever the container is called
 
 
 def configured() -> bool:
@@ -56,7 +56,7 @@ def init() -> None:
 
 
 def backup() -> bool:
-    """Send the raw folder as tonight's snapshot, then the map's versions as their own, then check the repository.
+    """Send the raw folder as today's snapshot, then the map's versions as their own, then check the repository.
     False when no backup is set up."""
     if not configured():
         return False

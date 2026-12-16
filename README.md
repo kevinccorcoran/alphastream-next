@@ -92,4 +92,5 @@ The code is in four repositories.
 
 - [Running it](docs/running.md)
 - [Contributing](CONTRIBUTING.md)
+- [Words used here](docs/words.md)
 - [The rules it is built on](CLAUDE.md)
