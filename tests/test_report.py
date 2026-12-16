@@ -1,3 +1,5 @@
+"""The report views, and the dollars they show at today's prices."""
+
 from datetime import date
 
 import duckdb

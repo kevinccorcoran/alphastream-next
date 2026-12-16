@@ -1,0 +1,20 @@
+# Tools
+
+The scripts that try and deploy fixes, and the diagrams with their icons.
+
+## Scripts
+- `try_fix.sh <pull request> <columns>`: tries a fix. Staging becomes a copy of production, is rebuilt with the pull request's code, and the two copies are compared cell by cell. The front end's Try fix button runs it.
+- `merge_deploy.sh <pull request> <sha>`: puts a tried fix in production. It merges the pull request, deploys main and rebuilds production's numbers. The front end's Merge and deploy button runs it, after Kevin confirms. With `--dry-run` it only checks.
+- `trial_runner.sh`: runs the trials and deploys the front end asks for, one at a time, whenever a request lands in `.trials/requests`.
+- `launchd/com.alphastream-next.trial.plist`: the launchd job on the Mac that starts `trial_runner.sh`. Its first lines say how to install it.
+- `rename.sh <new-name>`: renames the GitHub repo and the files that carry its name.
+
+launchd and `trial_runner.sh` call the scripts by their paths, so a move means installing the launchd file again.
+
+## Diagrams
+Each picture is drawn from the `.d2` file beside it. `make diagrams` draws them again with Docker alone.
+- `system_architecture.d2`: what runs where. It has no picture file here: the front end draws it on its Map tab (System) each time, from this folder and from its versions in git, with the icons of the same date. The README shows a dated copy in `docs/pictures`.
+- `environments.d2` and `environments.png`: production, staging and dev side by side, shown in `docs/running.md`.
+- `icons/`: the icons the diagrams use.
+
+The front end reads `system_architecture.d2` and `icons/` by their paths, so keep both where they are.

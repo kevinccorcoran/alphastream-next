@@ -1,3 +1,5 @@
+"""The daily run at 13:00, its catch up after a missed day, and the quiet hours."""
+
 from datetime import datetime, timedelta
 from uuid import uuid4
 
