@@ -1,0 +1,77 @@
+# Running it
+
+How to start alphastream-next, run its jobs and move it to a server. It runs in Docker with DuckDB,
+on Kevin's Mac today and on a Linux server later. The rules for building it are in `CLAUDE.md`,
+and how to work on it is in `CONTRIBUTING.md`.
+
+The system picture is in the dash app, the dashboard for both systems: its Map tab, System view, at
+http://localhost:8050/next/map. The app draws it from `tools/system_architecture.d2` each time.
+
+## Start
+Install git, Docker and uv (https://docs.astral.sh/uv/). Then:
+
+    make setup                                  # .venv from the lock, .env from the example, git hooks
+    make check                                  # lint, format, tests and Dagster's definitions, as CI does
+    make build
+
+`make` alone lists everything else. `uv.lock` holds every package's exact version, for the Mac, CI and the
+image alike. Change packages only with `uv add` or `uv lock`, and commit the lock.
+
+## Run
+    docker compose up -d                        # Dagster: runs the pipeline daily, shows runs at http://localhost:3000
+                                                # and the dashboard at http://localhost:8060
+    docker compose run --rm engine status       # one job by hand
+
+The SEC history loads once with `sec-fetch-history`. After that `sec-fetch-daily` adds each day's new filings. `sec-fetch-pages` reads, once, the report pages that show the right sign of a net income figure filed with both; each daily run reads the new ones.
+Every job runs this way. Each one that writes ends by refreshing the copy at `data/warehouse.duckdb`.
+DBeaver opens that copy. Reconnect it to see the latest run.
+After a change is merged, deploy it from main with `make deploy`. Jobs run whatever was built last.
+
+## Environments
+Production is the default and the only one that pulls from the SEC on its own, runs on a schedule and backs up.
+Two more can run beside it, each with its own warehouse, data folder, run log and ports:
+
+| | Dagster | Dashboard | Holds |
+|---|---|---|---|
+| prod | http://localhost:3000 | http://localhost:8060 | everything, filled each day |
+| staging | http://localhost:3001 | http://localhost:8061 | a full copy of production, to try a risky change first |
+| dev | http://localhost:3002 | http://localhost:8062 | the companies in `TICKERS_SUB` (`src/engine/targets.py`), with their full history |
+
+    make env-init ENV=dev     # once per environment
+    make seed ENV=dev         # fill it from production's copy
+    make deploy ENV=dev       # build this folder's code and start it
+    make job ENV=dev JOB=status
+    make env-drop ENV=staging # remove it when done
+
+![Environments](../tools/environments.png)
+
+## Dashboard
+http://localhost:8060 shows what the warehouse holds and how fresh it is: every layer and table, the newest
+arrival in each, the raw pulls and the free disk. It reads only the copy, so it never holds up a job.
+Reload the page after a run. Without Docker: `uv run python -m app`.
+
+## Server
+The same `compose.yaml` runs on any Linux machine with Docker. Neither page has a login, so reach a server's
+through an SSH tunnel or Tailscale, never an open port.
+
+1. Publish a version: raise `version` in `pyproject.toml`, merge, then `git tag v0.2.0 && git push origin v0.2.0`.
+   GitHub builds the image, checks it and keeps it private at `ghcr.io/kevinccorcoran/alphastream-next`.
+2. Once on the server:
+   - Docker with its compose plugin, and SSH as the only way in.
+   - A folder with `compose.yaml` and a `.env` made from `.env.example`, readable only by its owner (`chmod 600 .env`).
+     Set `ENGINE_IMAGE` to the version, plus `DATA_DIR`, `SEC_USER_AGENT` and the backup settings.
+     Leave `QUIET_HOURS`, `ENGINE_CPUS` and `ENGINE_MEM_LIMIT` empty unless the machine is shared.
+   - The data folder owned by uid 1000, the user inside the image: `sudo install -d -o 1000 -g 1000 <DATA_DIR>`.
+   - The two volumes: `docker volume create engine_warehouse && docker volume create engine_dagster`.
+   - `docker login ghcr.io` with a classic token that has only `read:packages`.
+3. Move, with never two schedulers at once: stop the Mac's daemon (`docker compose stop daemon`), copy the data
+   folder over (`rsync -a data/ <server>:<DATA_DIR>/`), then on the server pull the image, seed the live warehouse
+   from the copy and start:
+
+       docker compose pull
+       docker compose run --rm --entrypoint cp engine /data/warehouse.duckdb /warehouse/warehouse.duckdb
+       docker compose up -d
+
+   The first run fetches every day the move missed. Only a missed day's ticker list is lost.
+4. Upgrade or roll back: set `ENGINE_IMAGE` to another version, then `docker compose pull && docker compose up -d`.
+

@@ -1,77 +1,116 @@
-# alphastream-next
+# AlphaStream Next
 
-The system picture is in the dash app, the dashboard for both systems: its Map tab, System view, at
-http://localhost:8050/next/map. The app draws it from `tools/system_architecture.d2` each time.
+AlphaStream Next is a data system built on public filings. It is a new system, started after [AlphaStream](https://github.com/kevinccorcoran/elt-canonical-data).
 
-A model built on company fundamentals and trading volume. It runs in Docker with DuckDB,
-on Kevin's Mac today and on a Linux server later. The rules for building it are in `CLAUDE.md`,
-and how to work on it is in `CONTRIBUTING.md`.
+It fetches new filings every day and keeps them exactly as received. It cleans them into one table of figures for each item and each quarter. A figure that is corrected later keeps both versions, each with the moment it became public. From those figures it builds ratios and ranks each item among the others. Tests check the data against written requirements. A web app, called the front end below, shows all of it.
 
-## Start
-Install git, Docker and uv (https://docs.astral.sh/uv/). Then:
+AlphaStream worked from daily data alone, and its selections showed no proven edge. AlphaStream Next starts from the filings instead.
 
-    make setup                                  # .venv from the lock, .env from the example, git hooks
-    make check                                  # lint, format, tests and Dagster's definitions, as CI does
-    make build
+## Status
 
-`make` alone lists everything else. `uv.lock` holds every package's exact version, for the Mac, CI and the
-image alike. Change packages only with `uv add` or `uv lock`, and commit the lock.
+The data part is built. It runs every day at 13:00 on one Mac.
 
-## Run
-    docker compose up -d                        # Dagster: runs the pipeline daily, shows runs at http://localhost:3000
-                                                # and the dashboard at http://localhost:8060
-    docker compose run --rm engine status       # one job by hand
+It follows about 7,200 items, including the ones that are no longer active. It holds 6.8 million filings and 257,000 quarters of figures. The ranks go back to September 2012.
 
-The SEC history loads once with `sec-fetch-history`. After that `sec-fetch-daily` adds each day's new filings. `sec-fetch-pages` reads, once, the report pages that show the right sign of a net income figure filed with both; each daily run reads the new ones.
-Every job runs this way. Each one that writes ends by refreshing the copy at `data/warehouse.duckdb`.
-DBeaver opens that copy. Reconnect it to see the latest run.
-After a change is merged, deploy it from main with `make deploy`. Jobs run whatever was built last.
+Each number is used only from the moment it became public. So a test that stands on a past date cannot see what was filed after it. The build stops if any ratio breaks that rule.
 
-## Environments
-Production is the default and the only one that pulls from the SEC on its own, runs on a schedule and backs up.
-Two more can run beside it, each with its own warehouse, data folder, run log and ports:
+Measures built from these figures come next. They live in a private repository. No selections are made yet.
 
-| | Dagster | Dashboard | Holds |
-|---|---|---|---|
-| prod | http://localhost:3000 | http://localhost:8060 | everything, filled each day |
-| staging | http://localhost:3001 | http://localhost:8061 | a full copy of production, to try a risky change first |
-| dev | http://localhost:3002 | http://localhost:8062 | the companies in `TICKERS_SUB` (`src/engine/targets.py`), with their full history |
+## System architecture
 
-    make env-init ENV=dev     # once per environment
-    make seed ENV=dev         # fill it from production's copy
-    make deploy ENV=dev       # build this folder's code and start it
-    make job ENV=dev JOB=status
-    make env-drop ENV=staging # remove it when done
+![What runs where: the data sources on the left, one Mac in the middle and the front end on the right](docs/pictures/system_architecture.png)
 
-![Environments](tools/environments.png)
+The picture reads left to right. Data comes in from two sources, goes through one Mac and ends in the front end. The front end drew this picture on 16 December 2026 from a file kept with the code. A test fails the build when the picture no longer matches what runs.
 
-## Dashboard
-http://localhost:8060 shows what the warehouse holds and how fresh it is: every layer and table, the newest
-arrival in each, the raw pulls and the free disk. It reads only the copy, so it never holds up a job.
-Reload the page after a run. Without Docker: `uv run python -m app`.
+| Part | What it does |
+|---|---|
+| **Data sources** | Public filings and an inflation index. Both are fetched every day. |
+| **Pipeline** | A scheduler starts the jobs every day at 13:00. The jobs load the data into the live warehouse, the database that holds every table. Then they build its layers: raw, clean and features. |
+| **Data folder** | The raw files as received, and a copy of the warehouse. Each job ends by swapping in a new copy. |
+| **Tests** | Checks that read the copy. The front end shows what they found. |
+| **Front end** | The run history, a status page, a query tool and the web app. None of them opens the live warehouse, so none can hold up a job. |
+| **Tickets** | One ticket for each data problem. They are this repository's [issues](https://github.com/kevinccorcoran/alphastream-next/issues). |
+| **Backup** | The raw files go off site every day, encrypted. The warehouse can be rebuilt from them. |
 
-## Server
-The same `compose.yaml` runs on any Linux machine with Docker. Neither page has a login, so reach a server's
-through an SSH tunnel or Tailscale, never an open port.
+Each color of line is one kind of step. Red starts a job. Green brings data in or keeps it. Blue builds the next layer. Purple shows it in the front end.
 
-1. Publish a version: raise `version` in `pyproject.toml`, merge, then `git tag v0.2.0 && git push origin v0.2.0`.
-   GitHub builds the image, checks it and keeps it private at `ghcr.io/kevinccorcoran/alphastream-next`.
-2. Once on the server:
-   - Docker with its compose plugin, and SSH as the only way in.
-   - A folder with `compose.yaml` and a `.env` made from `.env.example`, readable only by its owner (`chmod 600 .env`).
-     Set `ENGINE_IMAGE` to the version, plus `DATA_DIR`, `SEC_USER_AGENT` and the backup settings.
-     Leave `QUIET_HOURS`, `ENGINE_CPUS` and `ENGINE_MEM_LIMIT` empty unless the machine is shared.
-   - The data folder owned by uid 1000, the user inside the image: `sudo install -d -o 1000 -g 1000 <DATA_DIR>`.
-   - The two volumes: `docker volume create engine_warehouse && docker volume create engine_dagster`.
-   - `docker login ghcr.io` with a classic token that has only `read:packages`.
-3. Move, with never two schedulers at once: stop the Mac's daemon (`docker compose stop daemon`), copy the data
-   folder over (`rsync -a data/ <server>:<DATA_DIR>/`), then on the server pull the image, seed the live warehouse
-   from the copy and start:
+## Lineage
 
-       docker compose pull
-       docker compose run --rm --entrypoint cp engine /data/warehouse.duckdb /warehouse/warehouse.duckdb
-       docker compose up -d
+![Where the data comes from: the tables of each layer and the arrows between them](docs/pictures/lineage.png)
 
-   The first run fetches every day the move missed. Only a missed day's ticker list is lost.
-4. Upgrade or roll back: set `ENGINE_IMAGE` to another version, then `docker compose pull && docker compose up -d`.
+Lineage shows where each table comes from. Each box is a table, and a dashed box is a saved query. An arrow runs from a table to what is built from it. The front end drew this picture on 16 December 2026 from the warehouse's own map. Every job saves that map again and checks it against the data.
 
+| Layer | What it holds |
+|---|---|
+| **Raw** | The filings data and the inflation index, exactly as received. |
+| **Clean** | Each item's quarters, every version as it became public. |
+| **Features** | Ratios as they could be known at each moment, and each item's rank among the others. |
+| **Report** | Views for looking only, with each quarter's newest numbers. The measures never read them. |
+| **Defects** | Each problem a fix closed, as the rows that had it before the fix. They are kept once and never changed. |
+
+## Requirements
+
+![The Requirements view: 67 requirements in seven fields, with what each test found](docs/pictures/requirements.png)
+
+A requirement says one thing that must hold, with a number where it can. One of them is "Ranks use figures at most 210 days old". Each requirement has a test, or will have one. The requirements are grouped by field of knowledge.
+
+On 16 December 2026 there are 67 requirements. 8 pass. 7 are known problems, each with a ticket. 52 have no test yet.
+
+A defect is a ticket for a data problem. 28 have been filed and 20 are open. A fix is tried on a full copy first and compared with production cell by cell. The rows that had the problem are kept as they were before the fix.
+
+## Repositories
+
+The code is in four repositories.
+
+- **alphastream-next** (this one, public). It fetches the data, builds the tables and runs the daily job. It also holds the rules the system is built on.
+- **alphastream-next-models** (private). The measures built on this data, and their tests.
+- **dash** (private). The front end, for AlphaStream and AlphaStream Next.
+- **alphastream-allure** (private). The test suite behind the requirements.
+
+## Timeline
+
+All dates are in 2026.
+
+### Data
+- **2 November.** The work starts with a written set of data rules.
+- **3 November.** Public filings are chosen as the source. The first daily fetch runs.
+- **11 November.** The clean tables and the first ratios are in place. The set of items is fixed, and it keeps the ones that are no longer active.
+- **25 November.** Checks find figures that cannot be right. A sign is turned back only when the report itself shows it was turned.
+- **30 November.** Each item is ranked among the others at every month's end, from September 2012. Old dollars and new dollars are put on one scale.
+- **1 December.** A figure filed with both signs is settled by the report's printed page.
+- **2 December.** Each fix keeps the rows that had its problem, as they were before.
+
+### Pipeline
+- **3 November.** A scheduler is chosen to run the jobs.
+- **11 November.** One run a day, at 13:00. A missed day is caught up on the next run.
+- **25 November.** A fix is tried on a full copy first and compared with production cell by cell.
+- **30 November.** The warehouse keeps a dated version of its map each time the map changes.
+
+### Front end
+- **11 November.** A status page shows every table and how new its data is.
+- **23 November.** The Map view draws every table and where it comes from.
+- **25 November.** Data problems are listed as tickets. A fix can be tried and put live from the same view.
+- **2 December.** The Requirements view shows each requirement and what its test found.
+
+### Infra
+- **11 November.** Every part runs in containers on one Mac. Staging and dev copies run beside production. The raw files go off site every day.
+- **16 December.** This repository becomes public. The measures stay in a private one.
+
+### Dev tools
+- **2 November.** Python for the code and DuckDB for the warehouse.
+- **3 November.** Dagster for the schedule.
+- **11 November.** Docker runs every part. The same checks run before every change, on the Mac and on GitHub.
+- **24 November.** Each table's rules are written in plain words beside its code.
+- **2 December.** The tests are grouped into requirements.
+
+### Next
+- Build the measures on this data, in the private repository.
+- Write each test down before it runs: what it must beat, which years it may use and when it is read.
+- Write tests for the 52 requirements that have none yet.
+- Choose a source for daily data.
+
+## Documentation
+
+- [Running it](docs/running.md)
+- [Contributing](CONTRIBUTING.md)
+- [The rules it is built on](CLAUDE.md)
