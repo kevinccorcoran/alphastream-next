@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import duckdb
 import pytest
 
-from engine import catalog, config, history, jobs
+from engine import catalog, config, jobs, map_versions
 
 AT = datetime(2026, 11, 30, 14, 15, tzinfo=UTC)
 
@@ -20,11 +20,11 @@ def con(empty_warehouse, tmp_path, monkeypatch):
 
 
 def versions() -> list[str]:
-    return sorted(p.name for p in history.folder().glob("*.json"))
+    return sorted(p.name for p in map_versions.folder().glob("*.json"))
 
 
-def test_the_first_version_holds_what_the_dashboard_draws_from(con):
-    path = history.keep(con, AT)
+def test_the_first_version_holds_what_the_front_end_draws_from(con):
+    path = map_versions.keep(con, AT)
     assert path.name == "20261130T141500Z.json"
     kept = json.loads(path.read_text())
     assert kept["kept_at"] == "2026-11-30T14:15:00+00:00"
@@ -34,32 +34,32 @@ def test_the_first_version_holds_what_the_dashboard_draws_from(con):
 
 
 def test_nothing_changed_keeps_nothing(con):
-    history.keep(con, AT)
-    assert history.keep(con, AT + timedelta(days=1)) is None
+    map_versions.keep(con, AT)
+    assert map_versions.keep(con, AT + timedelta(days=1)) is None
     assert versions() == ["20261130T141500Z.json"]
 
 
 def test_counts_alone_keep_nothing(con):
-    history.keep(con, AT)
+    map_versions.keep(con, AT)
     con.execute("insert into raw.sec_daily by name select date '2026-11-30' as day")
     catalog.save(con)
-    assert history.keep(con, AT + timedelta(days=1)) is None
+    assert map_versions.keep(con, AT + timedelta(days=1)) is None
 
 
 def test_a_new_column_keeps_a_new_version_and_leaves_the_old_one(con):
-    first = history.keep(con, AT)
+    first = map_versions.keep(con, AT)
     before = first.read_text()
     con.execute("alter table clean.pool add column note varchar")
-    second = history.keep(con, AT + timedelta(days=1))
+    second = map_versions.keep(con, AT + timedelta(days=1))
     assert versions() == ["20261130T141500Z.json", "20261201T141500Z.json"]
     assert first.read_text() == before
     assert "note" in {c["column"] for c in json.loads(second.read_text())["columns"]}
 
 
 def test_a_new_description_keeps_a_new_version(con):
-    history.keep(con, AT)
+    map_versions.keep(con, AT)
     con.execute("comment on table clean.pool is 'Said another way.'")
-    assert history.keep(con, AT + timedelta(hours=1)) is not None
+    assert map_versions.keep(con, AT + timedelta(hours=1)) is not None
 
 
 def test_a_view_duckdb_writes_back_in_another_order_keeps_nothing(tmp_path, monkeypatch):
@@ -73,21 +73,21 @@ def test_a_view_duckdb_writes_back_in_another_order_keeps_nothing(tmp_path, monk
     for day in range(3):
         with duckdb.connect(path) as con:
             con.execute("comment on view report.v is 'Each row.'")
-            kept.append(history.keep(con, AT + timedelta(days=day)))
+            kept.append(map_versions.keep(con, AT + timedelta(days=day)))
     assert kept[0] is not None and kept[1:] == [None, None]
 
 
 def test_a_view_with_new_code_keeps_a_new_version(con):
     con.execute("create schema report; create view report.v as select cik from clean.pool")
-    history.keep(con, AT)
+    map_versions.keep(con, AT)
     con.execute("create or replace view report.v as select cik from clean.pool where cik > 0")
-    assert history.keep(con, AT + timedelta(hours=1)) is not None
+    assert map_versions.keep(con, AT + timedelta(hours=1)) is not None
 
 
 def test_an_empty_warehouse_keeps_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    assert history.keep(duckdb.connect(), AT) is None
-    assert not history.folder().exists()
+    assert map_versions.keep(duckdb.connect(), AT) is None
+    assert not map_versions.folder().exists()
 
 
 def test_each_job_keeps_a_version_when_the_map_changed(tmp_path, monkeypatch, capsys):
@@ -106,7 +106,7 @@ def test_a_job_still_ends_with_its_copy_when_no_version_can_be_kept(tmp_path, mo
     def broken(con):
         raise OSError("disk full")
 
-    monkeypatch.setattr(history, "keep", broken)
+    monkeypatch.setattr(map_versions, "keep", broken)
     jobs.run(lambda con: con.execute("create table t as select 42 as x"))
     with config.connect_copy() as con:
         assert con.execute("select x from t").fetchone() == (42,)

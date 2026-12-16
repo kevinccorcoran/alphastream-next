@@ -50,7 +50,7 @@ jobs:
 
       - name: The pipeline and the status page load
         run: |
-          docker run --rm --entrypoint python engine:ci -c "import engine.pipeline, app.main"
+          docker run --rm --entrypoint python engine:ci -c "import engine.pipeline, status_page.main"
           docker run --rm --entrypoint dagster engine:ci definitions validate -m engine.pipeline
 
       - name: restic is in the image

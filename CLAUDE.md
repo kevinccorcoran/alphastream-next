@@ -19,7 +19,7 @@ Ask Kevin before building on any of them. Do not guess.
 
 ## Commands
 - `make setup` once, `make check` before every push (it is what CI runs), `make` alone lists the rest.
-- One command per job: `docker compose run --rm engine <job>`, or `make job JOB=<job>`.
+- One command per job: `docker compose run --rm engine <job>`, or `make job JOB=<job>`. `make job` alone lists them.
 - Packages change only with `uv add` or `uv lock`, and `uv.lock` is committed with them. `.python-version` pins Python for `.venv`, CI and the image alike.
 
 ## Stack
@@ -36,7 +36,7 @@ Ask Kevin before building on any of them. Do not guess.
   Each rule a table's or view's code follows is written beside that code in plain words, on a comment line of its own: `-- rule: Keeps only annual and quarterly reports`. It explains the lines under it, up to a blank line, the next rule or the end of its block. The tests check every table and view has them.
   The filters, the choices that decide which rows a table holds, are each one value in `src/engine/targets.py`: the pool's types and exchanges, the reports the numbers come from, each environment's companies, the first month ranked. The code that applies a filter reads its value there. Every job saves them (`main.filters`) and counts the rows that break each one. The Map tab's Details view draws each as a where on the table it applies to. A new filter needs its entry in `catalog.filters`.
   Every job saves the map and counts the rows that repeat each key, so each copy carries a checked map. The front end's Map tab draws it.
-  Each job also keeps a dated version of the map in `$DATA_DIR/map/` when what the Map tab draws has changed (`src/engine/history.py`). Counts alone never make one. A version is never changed, so the Map tab can draw the map as it was on any date.
+  Each job also keeps a dated version of the map in `$DATA_DIR/map/` when what the Map tab draws has changed (`src/engine/map_versions.py`). Counts alone never make one. A version is never changed, so the Map tab can draw the map as it was on any date.
   A new table or view needs its entries there, and the tests say so. One without them is flagged on the Map tab. A map that cannot be saved never fails its job.
 - This repo holds loading, features, checks and reports. The models live in `alphastream-next-models`.
 - Dagster runs the pipeline, chosen 2026-11-03 instead of Airflow. `src/engine/pipeline.py` makes each layer an asset built by one engine job.
@@ -45,7 +45,7 @@ Ask Kevin before building on any of them. Do not guess.
   All of as-next's data is in DuckDB. Dagster keeps only its own run log, a small SQLite file in the `engine_dagster` volume. No Postgres.
   It runs one job at a time, because DuckDB allows one writer. `sec-fetch-daily` runs at 13:00 Amsterdam time.
   When the machine was off at 13:00 or the run failed, the `catch_up` sensor starts it once the machine is back, never inside the quiet hours (`QUIET_HOURS`). One run fetches every day missed since the last one. The ticker list can't be caught up, so a missed day loses that day's copy.
-- The status page is the `app` package (Dash) at http://localhost:8060, its own service on the same image.
+- The status page is the `status_page` package (Dash) at http://localhost:8060, its own service on the same image.
   It reads only the copy, opened fresh after each swap, and the raw folder. It never opens the live warehouse.
 - The compose project is always named `engine`, so an `up` from any checkout replaces the containers instead of doubling them. Both volumes are external, so no compose command can delete them.
 - The containers run as a plain user, uid 1000, which owns the data folder, the live warehouse and Dagster's run log.
@@ -65,7 +65,7 @@ Ask Kevin before building on any of them. Do not guess.
   code whose unit tests fail once merged into main, a busy production and the quiet hours.
 - The raw pulls and the map's versions go off site in the daily run, right after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
-- The Python packages are `engine` and `app`. Neither carries the repo name. The front end, the requirement tests and the launchd file name the repo's folder, so a rename touches them too (see Renaming).
+- The Python packages are `engine` and `status_page`. Neither carries the repo name. The front end, the requirement tests and the launchd file name the repo's folder, so a rename touches them too (see Renaming).
 
 ## Data rules
 These come from the old system's mistakes. Each one cost it real money or a false result.

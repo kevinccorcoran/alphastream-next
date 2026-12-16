@@ -6,7 +6,7 @@ The words used here, one for each thing, are in [docs/words.md](docs/words.md).
 
 ## What's where
 - `src/engine`: the pipeline, one file per source, layer or job. [Its README](src/engine/README.md) says what each file does.
-- `src/app`: the status page, at http://localhost:8060.
+- `src/status_page`: the status page, at http://localhost:8060.
 - `tests`: the unit tests, named after the files they test.
 - `tools`: the trial and deploy scripts, the diagrams and their icons.
 - `docs`: how to run it, the words used here, and the README's pictures.

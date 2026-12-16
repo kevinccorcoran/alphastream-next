@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import duckdb
 
-from engine import backup, catalog, clean, config, defects, features, history, pool, price_index, report, sec, seed
+from engine import backup, catalog, clean, config, defects, features, map_versions, pool, price_index, report, sec, seed
 
 
 def run(job, compact: bool = False) -> None:
@@ -27,8 +27,8 @@ def run(job, compact: bool = False) -> None:
             catalog.save(con, ran)
         except Exception as e:  # the map is for looking: the job's own work is done and must reach the copy
             print(f"map: not saved. {type(e).__name__}: {e}", flush=True)
-        try:  # a dated version of the map when the pictures it draws changed, so the dashboard can show it as it was
-            history.keep(con)
+        try:  # a dated version of the map when the pictures it draws changed, so the front end can show it as it was
+            map_versions.keep(con)
         except Exception as e:  # for looking too, so it never fails the job
             print(f"map: no version kept. {type(e).__name__}: {e}", flush=True)
         con.execute("checkpoint")
@@ -87,7 +87,7 @@ def sec_allowed() -> None:
 
 
 def sec_fetch_history() -> None:
-    """Pull the SEC's full history once and load it into the raw schema."""
+    """Fetch the SEC's full history once and load it into the raw schema."""
     sec_allowed()
     folder = sec.pull_bulk()
     run(lambda con: sec.load_bulk(con, folder), compact=True)
@@ -201,3 +201,12 @@ JOBS = {
     "seed": seed_env,
     "compact": compact,
 }
+
+
+def what_each_does() -> dict[str, str]:
+    """What python -m engine lists: each job and the first sentence of its docstring, in the order of JOBS."""
+    said = {}
+    for name, job in JOBS.items():
+        words = " ".join((job.__doc__ or "").split())
+        said[name] = words.split(". ")[0].removesuffix(".") + "."
+    return said

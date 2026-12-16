@@ -23,14 +23,14 @@ The files are listed in the order the data flows. A test fails when a file has n
 
 ## The map
 - `catalog.py`: saves the map at the end of every job: each table, what it is built from, its key and its filters.
-- `history.py`: keeps a dated version of the map each time it changes.
+- `map_versions.py`: keeps a dated version of the map each time it changes.
 
 ## Fixes
 - `defects.py`: names each data problem's rows, so a fix keeps them as they were before it.
 - `trial.py`: compares two copies of the warehouse cell by cell, to try a fix before it goes live.
 
 ## Running
-- `__main__.py`: runs one job by its name.
+- `__main__.py`: runs one job by its name. With no name it lists every job and what it does.
 - `jobs.py`: every job, each a single command.
 - `pipeline.py`: the daily run in Dagster: its schedule, its catch up and one asset per layer.
 - `config.py`: where the data lives, the settings, and opening and swapping the warehouse.

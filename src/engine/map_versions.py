@@ -19,7 +19,7 @@ import duckdb
 
 from engine import config
 
-# what the dashboard reads from a copy to draw the Map tab, the same queries it runs
+# what the front end reads from a copy to draw the Map tab, the same queries it runs
 OBJECTS = """
     select schema_name || '.' || table_name as name, schema_name as layer, 'table' as kind,
            estimated_size as rows, null as sql, comment as about

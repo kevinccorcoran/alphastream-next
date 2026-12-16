@@ -1,4 +1,4 @@
-"""What the dashboard shows. It reads the warehouse copy and the raw folder, never the live warehouse:
+"""What the status page shows. It reads the warehouse copy and the raw folder, never the live warehouse:
 that one is inside Docker and only the engine opens it. Each read opens the copy fresh, so the copy a job
 swaps in shows on the next page load."""
 

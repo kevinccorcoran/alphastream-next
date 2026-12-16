@@ -58,16 +58,18 @@ seed:  ## fill dev or staging from production's copy: staging gets all of it, de
 	@test "$(ENV)" != prod || { echo "Production is never seeded. Use ENV=dev or ENV=staging"; exit 1; }
 	$(COMPOSE) $(RUN) seed
 
+# --remove-orphans: a renamed or dropped service loses its old container, which would keep its port.
+# A job run by hand keeps running
 up:  ## start Dagster and the status page on the image already built
-	$(COMPOSE) up -d
+	$(COMPOSE) up -d --remove-orphans
 
 deploy:  ## build from this folder's code and restart on it. Only from main for production
-	$(COMPOSE) up -d --build
+	$(COMPOSE) up -d --build --remove-orphans
 
 down:  ## stop this environment's containers. Its warehouse and run log stay
 	$(COMPOSE) down
 
-job:  ## run one job by hand, for example: make job JOB=status. ALLOW_SEC=1 pulls from the SEC outside prod
+job:  ## run one job by hand, for example: make job JOB=status. Alone it lists the jobs. ALLOW_SEC=1 fetches from the SEC outside prod
 	$(COMPOSE) $(RUN) $(if $(ALLOW_SEC),-e ALLOW_SEC=$(ALLOW_SEC)) engine $(JOB)
 
 env-drop:  ## remove dev or staging entirely: containers, volumes and data folder. Never production
