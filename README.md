@@ -6,7 +6,7 @@ This repository holds its pipeline. Every day the pipeline fetches new filings a
 
 Tests check the data against written requirements. The front end is a web app that shows all of it.
 
-AlphaStream Next is a new system that comes after [AlphaStream](https://github.com/kevinccorcoran/elt-canonical-data). AlphaStream used daily data alone. Its selections showed no proven edge. AlphaStream Next starts from the filings.
+AlphaStream Next is a new system that comes after [AlphaStream](https://github.com/kevinccorcoran/elt-canonical-data). AlphaStream chose items from daily data alone. Its choices showed no proven edge. AlphaStream Next starts from the filings.
 
 ## Status
 
@@ -14,7 +14,7 @@ The pipeline is built. It runs every day on one Mac.
 
 It follows about 7,200 items. Some are no longer active. It holds 6.8 million filings. Its ranks go back to 2012.
 
-The measures built on this data come next. No selections are made yet.
+The models are the next step. They will choose items from this data. None is built yet.
 
 ## System architecture
 
@@ -31,7 +31,7 @@ Green lines bring data in or keep it. Blue lines build the next layer. Purple li
 | **Data sources** | Public filings and an inflation index. The index puts old dollars and new dollars on one scale. |
 | **Pipeline** | A scheduler starts the jobs once a day. They load the data into the warehouse and build its layers. The warehouse is the database that holds every table. |
 | **Data folder** | The raw files, the lineage map's versions and a copy of the warehouse. Everything outside the pipeline reads that copy. |
-| **Models** | The measures built on this data. They are not built yet. |
+| **Models** | The models will choose items from this data. They are not built yet. |
 | **Front end** | Shows the job runs, the tables, the data problems and the test results. |
 | **Code and tickets** | This repository's code and a [ticket](https://github.com/kevinccorcoran/alphastream-next/issues) for each data problem. |
 | **Backup** | The raw files and the lineage map's versions go off site every day. |
@@ -65,7 +65,7 @@ A defect is a ticket for a data problem. 28 have been filed and 20 are open.
 The code is in four repositories.
 
 - **alphastream-next** (this one, public). It fetches the data, builds the tables and runs the daily job.
-- **alphastream-next-models** (private). The measures built on this data and their tests.
+- **alphastream-next-models** (private). The models and their tests.
 - **dash** (private). The front end for AlphaStream and AlphaStream Next.
 - **alphastream-allure** (private). The tests behind the requirements.
 
@@ -87,8 +87,8 @@ The code is in four repositories.
 - **2026 Q4.** Python for the code, DuckDB for the warehouse and Dagster for the schedule. The same checks run before every change. The tests are grouped into written requirements.
 
 ### Next
-- Build the measures on this data.
-- Write down the rules for judging each test before it runs.
+- Build the models.
+- Write down how each model will be judged before it is tested.
 - Write the tests for the requirements that have none yet.
 - Choose a source for daily data.
 
