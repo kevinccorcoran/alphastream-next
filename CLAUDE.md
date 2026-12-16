@@ -62,7 +62,7 @@ Ask Kevin before building on any of them. Do not guess.
   The front end's Try fix button asks for one by a file in `.trials/requests`, which launchd watches (`tools/launchd`).
   Its Merge and deploy button then puts a tried fix in production, after Kevin confirms: `tools/merge_deploy.sh` merges it,
   deploys main and rebuilds production's numbers. It refuses code its trial did not try, a trial with anything outside,
-  a busy production and the quiet hours.
+  code whose unit tests fail once merged into main, a busy production and the quiet hours.
 - The raw pulls and the map's versions go off site in the daily run, right after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
 - The Python packages are `engine` and `app`. Neither carries the repo name. The front end, the requirement tests and the launchd file name the repo's folder, so a rename touches them too (see Renaming).
