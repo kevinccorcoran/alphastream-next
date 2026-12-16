@@ -1,26 +1,22 @@
+"""A new map version is kept only when what the Map tab draws has changed."""
+
 import json
 from datetime import UTC, datetime, timedelta
 
 import duckdb
 import pytest
 
-from engine import catalog, config, history, jobs, pool, sec
+from engine import catalog, config, history, jobs
 
 AT = datetime(2026, 11, 30, 14, 15, tzinfo=UTC)
 
 
 @pytest.fixture
-def con(tmp_path, monkeypatch):
-    """A warehouse with every raw table, an empty pool and its map, its data folder a fresh one."""
+def con(empty_warehouse, tmp_path, monkeypatch):
+    """The empty warehouse with its map saved, its data folder a fresh one."""
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    con = duckdb.connect()
-    con.execute("create schema raw")
-    for table, columns in sec.TABLES.items():
-        con.execute(f"create table raw.{table} ({columns})")
-    con.execute("create schema clean")
-    con.execute(f"create table clean.pool ({pool.TABLE})")
-    catalog.save(con)
-    return con
+    catalog.save(empty_warehouse)
+    return empty_warehouse
 
 
 def versions() -> list[str]:

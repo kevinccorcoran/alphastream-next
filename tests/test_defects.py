@@ -1,10 +1,12 @@
+"""Each data problem's rows are kept once, as they were before its fix, and its ticket gets the before and after."""
+
 import re
 from pathlib import Path
 
 import duckdb
 import pytest
 
-from engine import catalog, clean, config, defects, features, jobs, pool, price_index, sec
+from engine import catalog, clean, config, defects, features, jobs
 
 SQL = re.compile(r"```sql\n(.*?)\n```", re.S)  # each query a ticket's comment gives
 
@@ -54,14 +56,8 @@ def test_the_report_job_prints_each_kept_problem_between_markers_for_the_merge_a
     assert out.startswith("<<<defect 7>>>\n## Before and after\n") and out.endswith("\n<<<end>>>\n")
 
 
-def test_every_problem_reads_today_s_tables_and_names_its_rows_by_the_map_s_key():
-    con = duckdb.connect()  # every raw table and an empty pool, as the builds read them
-    con.execute("create schema raw")
-    for table, columns in sec.TABLES.items():
-        con.execute(f"create table raw.{table} ({columns})")
-    con.execute(f"create table raw.price_index ({price_index.TABLE})")
-    con.execute("create schema clean")
-    con.execute(f"create table clean.pool ({pool.TABLE})")
+def test_every_problem_reads_today_s_tables_and_names_its_rows_by_the_map_s_key(empty_warehouse):
+    con = empty_warehouse
     clean.build(con)
     features.build(con)
     assert defects.save(con) == list(defects.PROBLEMS)

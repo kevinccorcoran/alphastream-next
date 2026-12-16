@@ -1,3 +1,5 @@
+"""The price index: each month is kept as received, and added again only when its value changes."""
+
 import io
 import json
 from datetime import date

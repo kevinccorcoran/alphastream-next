@@ -1,3 +1,5 @@
+"""The status page: what it shows from the copy, and that it opens the copy read only."""
+
 import os
 
 import duckdb
