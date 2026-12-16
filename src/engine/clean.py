@@ -230,8 +230,8 @@ EQUITY_LINES = [
 # Stand-ins: names that hold the number for some companies and only part of it for others. Each was tested against
 # the totals companies filed beside it in the same filing for the same date (2026-11-21 and 2026-11-30). A company
 # keeps one only where it agreed (STAND_IN_AGREEMENT), or where it never gave the two in one filing for the same date.
-# That is decided from all its filings, later ones too, so a version can depend on filings after it. They rank after
-# the concept's own names, except that a sum ranks above any of its parts.
+# Each filing is judged by the filings up to its own day, so a later one never changes an earlier version (#120). They
+# rank after the concept's own names, except that a sum ranks above any of its parts.
 STAND_INS = {
     # the names before 2018 for sales of goods and of services. Handy & Harman filed only sales of goods, 2010 to 2017
     "revenue": _gaap("SalesRevenueGoodsNet+SalesRevenueServicesNet", "SalesRevenueGoodsNet", "SalesRevenueServicesNet"),
@@ -254,7 +254,7 @@ STAND_INS = {
     "intangibles": _gaap("OtherIntangibleAssetsNet"),
 }
 # A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
-# filing dates where that company gave both in one filing
+# filing dates where that company gave both in one filing, counting the filings up to the one being read
 STAND_IN_TOLERANCE = 0.01
 STAND_IN_AGREEMENT = 0.9
 # Numbers whose stand-in only fills a date that has no figure: it is read until one of the number's own names gives
@@ -343,7 +343,10 @@ def forms(amended: bool = False) -> str:
 def report_dates(facts: str = "raw.sec_facts") -> str:
     """Each report the numbers are read from, with its own date (report_date), as SQL: the date the SEC's index gives
     it, unless no figure of the company ends that day. Then the last day of the period the report covers: the last day,
-    up to the day it was filed, that both a flow and a balance of the report end. facts: where the figures are read."""
+    up to the day it was filed, that both a flow and a balance of the report end. facts: where the figures are read.
+    Later reports count here, unlike in the rules that judge figures (#120): the date only names the period a report
+    covers, a fact of the report, and read from earlier reports alone a new company's first report is misdated, as
+    Tallgrass's of 2013, whose later reports confirm the quarter its index names."""
     return f"""
         with ends as (   -- each day a report's figures end, up to the day it was filed, and whether a flow and a
                          -- balance both end that day, as on the last day of the period a report covers
@@ -469,24 +472,39 @@ def joint_reports() -> str:
               and accession_number in (select accession_number from raw.sec_filings where form in {forms(amended=True)}
                                        group by 1 having count(distinct cik) > 1)
         ),
+        dated as (   -- the day each joint report was filed
+            select accession_number as accn, min(filing_date) as filed
+            from raw.sec_filings
+            where accession_number in (select accn from joint)
+            group by 1
+        ),
         held as (   -- which of them the SEC's tables put the figures under
             select distinct cik, accn from raw.sec_facts where accn in (select accn from joint)
         ),
         pairs as (   -- every two companies on one joint report, and whether each holds its figures
-            select a.accn, a.cik as one, b.cik as other, ha.cik is not null as one_holds, hb.cik is not null as other_holds
+            select a.accn, d.filed, a.cik as one, b.cik as other, ha.cik is not null as one_holds,
+                   hb.cik is not null as other_holds
             from joint a
+            join dated d on d.accn = a.accn
             join joint b on b.accn = a.accn and b.cik <> a.cik
             left join held ha on ha.cik = a.cik and ha.accn = a.accn
             left join held hb on hb.cik = b.cik and hb.accn = a.accn
         ),
-        usual as (   -- of the reports two companies file together, how many each one holds
-            select one, other, count(*) filter (where one_holds) as one_held, count(*) filter (where other_holds) as other_held
+        each_day as (
+            select one, other, filed, count(*) filter (where one_holds) as one_held,
+                   count(*) filter (where other_holds) as other_held
             from pairs
             group by all
+        ),
+        usual as (   -- of the reports two companies filed together up to each day, how many each one holds
+            select one, other, filed, sum(one_held) over upto as one_held, sum(other_held) over upto as other_held
+            from each_day
+            window upto as (partition by one, other order by filed rows unbounded preceding)
         )
         select p.accn, p.one as from_cik, p.other as to_cik, p.other_holds as dropped
         from pairs p
-        join usual u on u.one = p.one and u.other = p.other
+        -- rule: Counts only the reports the two filed together up to the day of the one it gives
+        asof join usual u on u.one = p.one and u.other = p.other and p.filed >= u.filed
         -- rule: Gives a joint report's figures to the one usually holding the two companies' reports
         where p.one_holds and u.other_held >= {JOINT_USUAL} * u.one_held and u.other_held >= {JOINT_AT_LEAST}
         -- rule: Takes the one holding the most, when two could own them
@@ -552,7 +570,7 @@ def _reported(con) -> None:
         ),
         named as (
             select f.cik, c.concept, c.kind, c.priority, c.stand_in, c.tag as name, c.taxonomy,
-                   f.period_start, f.period_end, f.val, f.accn
+                   f.period_start, f.period_end, f.val, f.accn, f.filed
             -- rule: Takes each number filed under one of our names
             from {FACTS} f
             join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
@@ -565,9 +583,10 @@ def _reported(con) -> None:
         ),
         summed as (
             -- rule: Adds up a number's parts when a filing gives them all for the same period
-            select cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, sum(val) as val, accn
+            select cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, sum(val) as val, accn,
+                   min(filed) as filed
             from (select f.cik, p.concept, p.kind, p.priority, p.stand_in, p.taxonomy, p.name, f.tag,
-                         f.period_start, f.period_end, f.accn, min(f.val) as val
+                         f.period_start, f.period_end, f.accn, min(f.val) as val, min(f.filed) as filed
                   from {FACTS} f
                   join parts p on p.taxonomy = f.taxonomy and p.part = f.tag and p.unit = f.unit
                   group by all)
@@ -600,41 +619,59 @@ def _reported(con) -> None:
             -- rule: Reads no profit below operating income from such a filing, whose sign it cannot tell
             where x.cik is null or c.concept not in ('pretax_income', 'income_tax', 'net_income')
         ),
-        part as (   -- a company's revenue name under a fifth of another name's figure in nearly all its reports giving
-                    -- both: only a part, as Mohawk's Revenues beside its sales of goods
-            select a.cik, a.concept, a.name
+        part_seen as (   -- each report giving a company's revenue name beside another, and whether under a fifth of it
+            select a.cik, a.concept, a.name, a.accn, a.period_start, a.period_end, min(a.filed) as filed,
+                   bool_or(abs(a.val) < {PART_SHARE} * b.val) as small
             from candidates a
             join candidates b on b.cik = a.cik and b.concept = a.concept and b.accn = a.accn and b.period_end = a.period_end
                              and b.period_start is not distinct from a.period_start and b.name <> a.name
             where a.concept = 'revenue' and not a.stand_in
-            group by a.cik, a.concept, a.name
-            having count(distinct concat_ws('|', a.accn, a.period_start, a.period_end))
-                       filter (where abs(a.val) < {PART_SHARE} * b.val)
-                   >= {STAND_IN_AGREEMENT} * count(distinct concat_ws('|', a.accn, a.period_start, a.period_end))
+            group by a.cik, a.concept, a.name, a.accn, a.period_start, a.period_end
+        ),
+        part_each_day as (
+            select cik, concept, name, filed, count(*) as seen, count(*) filter (where small) as small
+            from part_seen
+            group by all
+        ),
+        part as (   -- a company's revenue name under a fifth of another name's figure in nearly all its reports giving
+                    -- both up to each day: only a part, as Mohawk's Revenues beside its sales of goods
+            select cik, concept, name, filed,
+                   sum(small) over upto >= {STAND_IN_AGREEMENT} * sum(seen) over upto as is_part
+            from part_each_day
+            window upto as (partition by cik, concept, name order by filed rows unbounded preceding)
         ),
         beside as (   -- each stand-in next to the total its filing gives under the concept's own names ranked above it
-            select s.cik, s.concept, s.name, s.val, first(m.val order by m.priority, m.val) as total
+            select s.cik, s.concept, s.name, s.filed, s.val, first(m.val order by m.priority, m.val) as total
             from candidates s
             join candidates m on m.cik = s.cik and m.concept = s.concept and m.accn = s.accn
                              and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
                              and not m.stand_in and m.priority < s.priority
+            asof left join part x on x.cik = m.cik and x.concept = m.concept and x.name = m.name and s.filed >= x.filed
             where s.stand_in
-              -- a part is no total to test a stand-in against
-              and not exists (select 1 from part x where x.cik = m.cik and x.concept = m.concept and x.name = m.name)
-            group by s.cik, s.concept, s.name, s.accn, s.period_start, s.period_end, s.val
+              -- a part, by the reports up to that day, is no total to test a stand-in against
+              and x.is_part is not true
+            group by s.cik, s.concept, s.name, s.filed, s.accn, s.period_start, s.period_end, s.val
         ),
-        trust as (   -- how often each company's stand-in agreed with the total it filed beside it
-            select cik, concept, name, count(*) as beside,
+        trust_each_day as (
+            select cik, concept, name, filed, count(*) as beside,
                    count(*) filter (where abs(val - total) <= {STAND_IN_TOLERANCE} * abs(total)) as agreed
             from beside
             group by all
         ),
+        trust as (   -- how often each company's stand-in agreed with the total it filed beside it, up to each day
+            select cik, concept, name, filed, sum(beside) over upto as beside, sum(agreed) over upto as agreed
+            from trust_each_day
+            window upto as (partition by cik, concept, name order by filed rows unbounded preceding)
+        ),
         kept as (
+            select * from candidates where not stand_in
+            union all by name
             select c.*
             from candidates c
-            left join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
+            -- rule: Judges a stand-in only by the company's filings up to the day of its own
+            asof left join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name and c.filed >= t.filed
             -- rule: Drops a stand-in that disagrees with the company's own total
-            where not c.stand_in or t.beside is null or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
+            where c.stand_in and (t.beside is null or t.agreed >= {STAND_IN_AGREEMENT} * t.beside)
         ),
         given as (
             -- rule: Notes when one of a number's own names first gave each date, in a report we read
@@ -656,7 +693,7 @@ def _reported(con) -> None:
             select n.cik, n.concept, n.kind, n.priority, n.name,
                    case when n.kind <> 'stock' then n.period_start end as period_start,
                    case when n.taxonomy = 'dei' then s.report_date else n.period_end end as period_end,
-                   n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at, s.report_date
+                   n.val, n.accn, n.filed, s.form, s.acceptance_datetime::timestamptz as public_at, s.report_date
             from kept n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             left join given g on g.cik = n.cik and g.concept = n.concept and g.period_end = n.period_end
@@ -675,13 +712,19 @@ def _reported(con) -> None:
               and (case when n.taxonomy = 'dei' then s.report_date else n.period_end end)
                   <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
         ),
+        part_then as (   -- each revenue name below zero that was only a part, by the reports up to its own day
+            select n.cik, n.concept, n.name, n.filed
+            from (select distinct cik, concept, name, filed from picked where concept = 'revenue' and val < 0) n
+            asof join part x on x.cik = n.cik and x.concept = n.concept and x.name = n.name and n.filed >= x.filed
+            where x.is_part
+        ),
         ranked as (
             select p.*,
                    -- the largest figure the filing gives for the number and period, under any of its names
                    max(p.val) over (partition by p.cik, p.concept, p.period_start, p.period_end, p.accn) as largest,
                    x.cik is not null as part
             from picked p
-            left join part x on x.cik = p.cik and x.concept = p.concept and x.name = p.name
+            left join part_then x on x.cik = p.cik and x.concept = p.concept and x.name = p.name and x.filed = p.filed
         ),
         best as (
             select r.cik, r.concept, r.kind, r.period_start, r.period_end,
@@ -900,7 +943,7 @@ def _worked_liabilities(con) -> None:
         create or replace temp table worked_liabilities as
         with sheet as (
             -- rule: Reads each filing's bottom line and the equity lines under it, one row a date
-            select cik, accn, period_end,
+            select cik, accn, period_end, min(filed) as filed_on,
                    {lines}
             from {FACTS}
             where taxonomy = 'us-gaap' and unit = 'USD' and period_start is null and tag in {tuple(tags)}
@@ -908,21 +951,27 @@ def _worked_liabilities(con) -> None:
         ),
         figures as (
             -- rule: Works out total liabilities: the bottom line less the first full set of equity lines given
-            select cik, accn, period_end, Liabilities as filed,
+            select cik, accn, period_end, filed_on, Liabilities as filed,
                    coalesce({sets}) as val
             from sheet
         ),
-        trust as (   -- how often each company's worked-out total agreed with the total it filed beside it
-            select cik, count(filed) as beside,
+        each_day as (
+            select cik, filed_on, count(filed) as beside,
                    count(*) filter (where abs(val - filed) <= {STAND_IN_TOLERANCE} * abs(filed)) as agreed
             from figures
             where val is not null
-            group by cik
+            group by all
+        ),
+        trust as (   -- how often each company's worked-out total agreed with the total it filed beside it, up to each day
+            select cik, filed_on, sum(beside) over upto as beside, sum(agreed) over upto as agreed
+            from each_day
+            window upto as (partition by cik order by filed_on rows unbounded preceding)
         ),
         dated as (
             select f.cik, f.period_end as q_end, f.val, s.acceptance_datetime::timestamptz as public_at
             from figures f
-            join trust t on t.cik = f.cik
+            -- rule: Judges a worked-out total only by the company's filings up to the day of its own
+            asof join trust t on t.cik = f.cik and f.filed_on >= t.filed_on
             join report_dates s on s.cik = f.cik and s.accession_number = f.accn
             -- rule: Keeps it for a company whose worked-out total agreed with its own, or never met one
             where (t.beside = 0 or t.agreed >= {STAND_IN_AGREEMENT} * t.beside)
