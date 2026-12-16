@@ -15,6 +15,7 @@ launchd and `trial_runner.sh` call the scripts by their paths, so a move means i
 Each picture is drawn from the `.d2` file beside it. `make diagrams` draws them again with Docker alone.
 - `system_architecture.d2`: what runs where. It has no picture file here: the front end draws it on its Map tab (System) each time, from this folder and from its versions in git, with the icons of the same date. The README shows a dated copy in `docs/pictures`: `make system-picture` draws it again, and the tests fail until it does.
 - `environments.d2` and `environments.png`: production, staging and dev side by side, shown in `docs/running.md`.
-- `icons/`: the icons the diagrams use.
+- `icons/`: the icons the diagrams use. A name that ends in `-docker` is a tool's icon with Docker's whale in its corner: the system picture draws each container with one.
+- `container_icon.py <icon> ...`: makes those. `uv run --with pillow python tools/container_icon.py dagster` writes `icons/dagster-docker.png`.
 
 The front end reads `system_architecture.d2` and `icons/` by their paths, so keep both where they are.

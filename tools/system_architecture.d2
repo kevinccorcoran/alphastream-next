@@ -1,68 +1,93 @@
-# alphastream-next as it runs today. The front end draws it as the System view of its Map tab.
+# alphastream-next as it runs today: what runs where. The front end draws it as the System view of its Map tab.
 # The Map tab reads this file as Next's main has it, from git, with the icons of the same commit, so a change shows
 # there once it is merged. It reads the file on disk only when git is out of reach.
 # The README shows a copy, docs/pictures/system_architecture.png. make system-picture draws it with the Map tab's
 # spacing and a 28 pixel border, and saves this file's checksum beside it (system_architecture.sha256). The tests
 # fail when the copy is older than this file. The checksum leaves out the comment lines, so a change to them alone
 # needs no new copy.
-# Drawn with D2 in the style of the AlphaStream diagram (elt-canonical-data tools/alphastream_system_architecture.png):
-# the warehouse opens up to show its layers.
-# Only what runs today, and one faded box for what comes next. A part goes in once it is built. The boxes are Kevin's:
-# confirmed on 2026-11-11, added to on 2026-12-02 (the tests and the tickets), on 2026-12-03 (the price index, the
-# status page) and on 2026-12-16 (the report and defects layers, the map's versions, the fix runner, and the models,
-# faded until one runs).
+# Drawn with D2 in the colors of the AlphaStream diagram (elt-canonical-data tools/alphastream_system_architecture.png).
+#
+# It answers one question: what runs where. Kevin asked for it on 2026-12-16: the picture before this one did not
+# show which containers the system needs, and it answered four questions at once (what runs, how the layers are
+# built, what each button starts, what is backed up). The boxes and the lines are Kevin's, confirmed that day.
+# Every container stands inside a frame whose name says Docker, and its icon carries Docker's whale in its corner:
+# five whales, five containers. The sketch Kevin said yes to marked each one, and of a drawing without the marks he
+# asked whether all the containers were shown. The one other box in such a frame is the live warehouse, a file
+# Docker keeps in a volume: it has no whale. docs/running.md names the containers.
 #   Data sources      the SEC, its history loaded once from bulk files and fetched daily since, and the price index
 #                     from FRED, fetched daily
 #   This Mac
-#     Pipeline        in Docker: the scheduler (Dagster's daemon) starts the jobs (the engine) every day at 13:00,
-#                     Amsterdam time. Only the jobs open the live warehouse. The daily run builds its raw, clean and
-#                     features layers. Report holds views on clean, for looking only. Defects holds each fixed
-#                     problem's rows as they were before its fix, kept by its merge and deploy
+#     Pipeline        one container (the compose service daemon): Dagster's daemon keeps the schedule and the
+#                     catch-up, and runs every job, one at a time, every day at 13:00 Amsterdam time. Only its jobs
+#                     open the live warehouse, a file in a Docker volume. A job run by hand or by a fix starts a
+#                     container of its own for a few minutes (the service engine). It has no box of its own
 #     Data folder     the raw files kept as received, the map's dated versions, and the copy each job that writes
 #                     swaps in at its end
-#     Tests           the test suite on this Mac (alphastream-allure): it reads the copy to run the checks, the
-#                     front end shows their results, and its Run tests button asks for a run
-#     Fix runner      the launchd job on this Mac (tools/launchd). It runs what the front end's Try fix and Merge and
-#                     deploy buttons ask for: a trial rebuilds staging with a pull request's code, and a merge and
-#                     deploy merges it on GitHub and rebuilds production's numbers
-#     Models          not built yet, in their own private repo, so the box is faded. They will read the copy, and the
-#                     front end will show them
-#     Front end       what Kevin opens: the run history (Dagster's own page), DBeaver, Next's own small status page
-#                     (the compose service status-page) and the dashboard (the dash app, from its own repo)
-#   Code and tickets  GitHub: this repo and its tickets. The front end reads the tickets, and a merge and deploy
-#                     merges a tried fix there
+#     Front end       four containers, the pages Kevin opens: the run history (Dagster's own page, the service
+#                     webserver), the test report (alphastream-allure's site), the dashboard (the dash app, from its
+#                     own repo) and Next's own small status page (the service status-page)
+#     SQL client      DBeaver, a program on the Mac
+#     Models          not built yet, in their own private repo, so the box is faded. They will read the copy
+#   Code and tickets  GitHub: this repo and its tickets. The dashboard reads the tickets
 #   Backup            Backblaze B2, encrypted and versioned. It takes the raw files and the map's versions as a step
-#                     of the daily run, right after the fetch (13:02 on 2026-12-02). A catch-up run can take it into
-#                     the evening or the night. Live since 2026-11-11 (#11)
+#                     of the daily run, right after the fetch. Live since 2026-11-11 (#11)
+#
+# What it leaves out, and where that is drawn or written:
+#   The warehouse's layers (raw, clean, features, report, defects): the Map tab's Lineage view.
+#   The fix runner and the test runs, both started on the Mac by launchd, and the lines of the buttons that ask for
+#   them (Run tests, Try fix, Merge and deploy): docs/running.md.
+#   The picture before this one: the System view's Version list still draws it.
 #
 # Kevin's review on 2026-12-03 (he found the names off, How you see it first) set three rules:
-#   A box says what the thing is, then its tool in brackets: Scheduler (Dagster), Tests (Allure), Fix runner (launchd).
-#   A group has a plain name of its own: Data sources, Pipeline (Docker), Data folder, Front end.
+#   A box says what the thing is, then its tool in brackets: Run history (Dagster), Test report (Allure).
+#   A group has a plain name of its own: Data sources, Pipeline (Docker), Data folder, Front end (Docker).
 #   A line says what it does in a word or two. A line into a box whose name already says it has no label.
 #
 # How it is laid out. The Map tab shrinks the drawing to fit its pane, so each pixel of width saved makes the words
-# bigger. In a window 1112 by 1032, half of Kevin's screen, the smallest word must stay at 9 pixels or more:
-#   The live warehouse stands its layers in a grid: defects above raw, report above clean, features under clean.
-#   An empty column between raw and clean leaves room for the Clean line on both sides of its label. A line cannot
-#   reach a box inside a grid from outside it without cutting across, so Load and Copy touch the warehouse's own box.
+# bigger. In a window 1112 by 1032, half of Kevin's screen, the smallest word must stay at 9 pixels or more. It is
+# about 12 here:
+#   The layout counts a box's name in its height, not in its width, so a name wider than its icon sticks out on
+#   both sides. A long name takes two or three lines (Scheduler and jobs, Live warehouse, Warehouse copy, Map
+#   versions). A box that stands at a border, or that a line passes closely, is as wide as its name (the two
+#   sources, the SQL client, the models, GitHub, the backup), so no name runs over a border or under a line.
+#   The layout puts a line's label at the middle of the line, wherever that falls. On a short straight hop the middle
+#   is a clear spot. So a joint, a short bar in the line's color, ends the labelled hop of Save and of Copy inside
+#   the pipeline, and of Daily inside the Mac.
+#   A labelled line takes a column for its label. A plain line does not. The copy's five plain lines leave it as
+#   one line and fan out at a joint, so the SQL client and the models stand in the front end's column, under it.
+#   The test report's line is one of the five. Its box's name says what the line brings, so it has no label.
+#   The layout stands a frame level with the lines that leave it. With two lines to the backup and one to the front
+#   end, the data folder stood at the backup's height, the pipeline with it, and the top left of the Mac was empty.
+#   So the backup's two lines meet at a joint inside the data folder and one line leaves it. The folder and the
+#   pipeline now stand at mid height, about level with the dashboard. Daily stands on a straight hop between two
+#   more joints inside the Mac: a label on the hop that leaves the Mac would put the backup a column further right
+#   than Kevin.
 #   A line written from its arrow's end (<-) still points the same way. Only the layout reads it the other way round,
-#   so the box it points at comes first. The scheduler's, the tests', the models', the fix runner's and the tickets'
-#   lines are written so. Their boxes then stand beside the rest instead of in a row, and no two lines make a loop
-#   for the layout to break.
-#   The layout puts a line's label at its middle. Where that falls on a border, a joint, a short bar in the line's
-#   color, splits the line: inside Data sources, where the two fetches meet; inside the pipeline, on the run log's
-#   line; and on the front end's one line to Kevin, which also stands Kevin, GitHub and the backup in one column.
+#   so the box it points at comes first. GitHub's line is written so. GitHub then stands on the right beside Kevin,
+#   and its line does not cross the whole Mac. A joint on it inside the Mac lifts it away from the front end's line
+#   to Kevin.
+#   The layout stands the front end's four boxes in the order that keeps their lines from crossing.
+#   A container's icon is 80 pixels and every other icon 72: the tool's own mark stays as big as the other icons, and
+#   the whale adds to it. At 82 and more the line from the data sources ends further right, and its label touches
+#   the Mac's border.
+#   The wide Docker frame centres its name. The narrow one keeps its name beside its whale: centred, the name would
+#   run over the whale.
 #   Words are 26 pixels in the drawing, and the margin around it 12.
 #
-# Same conventions as the AlphaStream diagram: its group hues and its four edge kinds, on the front end's dark card.
-# Group names are bold and each arrow's label takes its line's color.
-# The Map tab's key above the drawing reads the colors of the four line classes below: orchestrate, ingest,
-# transform and serve. The plain gray icons, the cloud and the person, have light copies (icons/*-light.png).
+# Same conventions as the AlphaStream diagram: its group hues and its edge kinds, on the front end's dark card.
+# Group names are bold and each arrow's label takes its line's color. The two Docker frames share one look: a dashed
+# line in Docker's blue and its whale. Each container's icon carries the same whale, smaller.
+# The Map tab's key above the drawing reads the colors of the line classes below: ingest, transform and serve. It
+# leaves out a kind this file does not style. No line here starts a job, so the red kind (orchestrate) is gone.
+# The plain gray icons, the cloud and the person, have light copies (icons/*-light.png). A container's icon is its
+# tool's icon with the whale in its corner (icons/*-docker.png). tools/container_icon.py makes one.
 # To look at it alone, from the repo root: d2 tools/system_architecture.d2 system.svg
-# tests/test_system_picture.py names each container, step, source, layer and backed up folder with its box here. It
-# fails the build on a part with no box, a box that is gone, a line whose ends are not boxes, a run time or time
-# zone other than the schedule's, lines into the backup from other folders than it sends, or a README copy older
-# than this file. So a change to the system lands with its picture.
+# tests/test_system_picture.py names each container, volume, step, source and backed up folder with its box here,
+# and says why the layers and the fix runner have none. It fails the build on a part with no box, a box that is
+# gone, a line whose ends are not boxes, a container outside a Docker frame, a box inside one that Docker does not
+# hold, a container without the whale or a whale on anything else, an icon that is not in the icons folder, a run
+# time or time zone other than the schedule's, lines into the backup from other folders than it sends, or a README
+# copy older than this file. So a change to the system lands with its picture.
 # Comments stand on lines of their own.
 
 vars: {
@@ -84,7 +109,19 @@ classes: {
     style.font-size: 26
     style.font-color: "#e2e8f0"
   }
-  orchestrate: {style: {stroke: "#f87171"; stroke-dash: 5; font-size: 26; font-color: "#f87171"; italic: false}}
+  # one container: its tool's icon with Docker's whale in its corner
+  container: {
+    shape: image
+    width: 80
+    height: 80
+    style.font-size: 26
+    style.font-color: "#e2e8f0"
+  }
+  # a frame of containers. Each box in it with the whale on its icon is one container
+  docker: {
+    icon: icons/docker.png
+    style: {fill: "#111a2e"; stroke: "#38bdf8"; stroke-dash: 4; stroke-width: 2; font-size: 26; bold: true; font-color: "#e2e8f0"}
+  }
   ingest: {style: {stroke: "#4ade80"; stroke-width: 2; font-size: 26; font-color: "#4ade80"; italic: false}}
   transform: {style: {stroke: "#60a5fa"; stroke-width: 2; font-size: 26; font-color: "#60a5fa"; italic: false}}
   serve: {style: {stroke: "#c084fc"; stroke-width: 4; font-size: 26; font-color: "#c084fc"; italic: false}}
@@ -92,133 +129,104 @@ classes: {
 
 apis: Data sources {
   style: {fill: "#1b2539"; stroke: "#64748b"; stroke-dash: 4; font-size: 26; bold: true; font-color: "#e2e8f0"}
-  # The SEC is declared first here and its fetch line second: the layout then puts the SEC, the main source, on top
-  sec: "Fundamentals\n(SEC EDGAR)" {class: icon; icon: icons/internet-light.png}
-  fred: "Price index\n(FRED)" {class: icon; icon: icons/internet-light.png}
+  # the SEC is declared first, so the layout puts the main source on top
+  sec: "Fundamentals\n(SEC EDGAR)" {class: icon; icon: icons/internet-light.png; width: 164}
+  fred: "Price index\n(FRED)" {class: icon; icon: icons/internet-light.png; width: 164}
 }
 
 mac: This Mac {
   style: {fill: "#0f2c48"; stroke: "#0288D1"; stroke-width: 2; font-size: 28; bold: true; font-color: "#7dd3fc"}
 
   docker: Pipeline (Docker) {
-    # the run log's line leaves along the top, so the name sits at the bottom
-    label.near: bottom-center
-    style: {fill: "#111a2e"; stroke: "#94a3b8"; stroke-dash: 4; font-size: 26; bold: true; font-color: "#e2e8f0"}
-    dagster: "Scheduler\n(Dagster)" {class: icon; icon: icons/dagster.png}
-    engine: "Jobs\n(Python)" {class: icon; icon: icons/python.png}
-
-    live: Live warehouse (DuckDB) {
-      # three rows of three, filled row by row: defects, an empty cell and report; raw, an empty cell and clean; two
-      # empty cells and features. The empty middle column sets clean 129 pixels from raw, so the Clean line and its
-      # arrowhead show on both sides of its label. A wider horizontal-gap would do the same, but d2 also adds the gap
-      # to the grid's two sides, so it costs three times the width
-      grid-rows: 3
-      grid-columns: 3
-      grid-gap: 64
-      style: {fill: "#242d4a"; stroke: "#7986CB"; stroke-width: 2; font-size: 26; bold: true; font-color: "#e2e8f0"}
-      defects: Defects {class: icon; icon: icons/database.png}
-      gap1: "" {width: 1; height: 1; style.opacity: 0}
-      report: Report {class: icon; icon: icons/database.png}
-      raw: Raw {class: icon; icon: icons/database.png}
-      gap2: "" {width: 1; height: 1; style.opacity: 0}
-      clean: Clean {class: icon; icon: icons/database.png}
-      spacer: "" {width: 1; height: 1; style.opacity: 0}
-      gap3: "" {width: 1; height: 1; style.opacity: 0}
-      features: Features {class: icon; icon: icons/database.png}
-    }
+    class: docker
+    label.near: top-center
+    # one container: Dagster's daemon keeps the schedule and runs every job
+    daemon: "Scheduler\nand jobs\n(Dagster)" {class: container; icon: icons/dagster-docker.png}
+    # a file in a Docker volume, which only the jobs open. No container, so no whale
+    live: "Live\nwarehouse\n(DuckDB)" {class: icon; icon: icons/database.png}
   }
 
   data: Data folder {
     style: {fill: "#242d4a"; stroke: "#7986CB"; stroke-width: 2; font-size: 26; bold: true; font-color: "#e2e8f0"}
     files: Raw files {class: icon; icon: icons/files.png}
-    map: Map versions {class: icon; icon: icons/folder.png}
-    copy: Warehouse copy {class: icon; icon: icons/duckdb.png}
+    map: "Map\nversions" {class: icon; icon: icons/folder.png}
+    copy: "Warehouse\ncopy" {class: icon; icon: icons/duckdb.png}
   }
 
-  allure: "Tests\n(Allure)" {class: icon; icon: icons/allure.png}
-  fix: "Fix runner\n(launchd)" {class: icon; icon: icons/terminal.png}
+  see: Front end (Docker) {
+    class: docker
+    # four containers, one for each page
+    page: "Run history\n(Dagster)" {class: container; icon: icons/dagster-docker.png}
+    tests: "Test report\n(Allure)" {class: container; icon: icons/allure-docker.png}
+    dashboard: "Dashboard\n(Dash)" {class: container; icon: icons/dashboard-docker.png}
+    status: "Status page\n(Dash)" {class: container; icon: icons/dashboard-docker.png}
+  }
+
+  # a program on the Mac, not a container
+  dbeaver: "SQL client\n(DBeaver)" {class: icon; icon: icons/dbeaver.png; width: 124}
   # faded until a model runs
-  models: "Models\n(not built yet)" {class: icon; icon: icons/database.png; style.opacity: 0.45}
-
-  see: Front end {
-    style: {fill: "#2f284a"; stroke: "#BA68C8"; stroke-width: 2; font-size: 26; bold: true; font-color: "#e2e8f0"}
-    page: "Run history\n(Dagster)" {class: icon; icon: icons/dagster.png}
-    dbeaver: "SQL client\n(DBeaver)" {class: icon; icon: icons/dbeaver.png}
-    status: "Status page\n(Dash)" {class: icon; icon: icons/dashboard.png}
-    dashboard: "Dashboard\n(Dash)" {class: icon; icon: icons/dashboard.png}
-  }
+  models: "Models\n(not built yet)" {class: icon; icon: icons/database.png; width: 176; style.opacity: 0.45}
 }
 
 kevin: Kevin {class: icon; icon: icons/user-light.png}
-github: "Code and tickets\n(GitHub)" {class: icon; icon: icons/git.png}
-backup: "Backup\n(Backblaze B2)" {class: icon; icon: icons/internet-light.png}
+github: "Code and tickets\n(GitHub)" {class: icon; icon: icons/git.png; width: 176}
+backup: "Backup\n(Backblaze B2)" {class: icon; icon: icons/internet-light.png; width: 166}
 
-# Orchestrate: Dagster's daemon starts the daily run at 13:00 Amsterdam time, one job at a time.
-# Written from the jobs' end (<-), so the scheduler does not stand in a row before the jobs
-mac.docker.engine <- mac.docker.dagster: "Daily 13:00\nAmsterdam" {class: orchestrate}
+# Ingest: the daily run starts at 13:00 Amsterdam time and fetches the new filings and the month's prices. The line
+# leaves the group, not one source, because one run fetches both
+apis -> mac.docker.daemon: "Fetch daily\n13:00\nAmsterdam" {class: ingest}
 
-# Ingest: each day adds the new filings and the month's prices. Every pull lands as received.
-# The two fetches meet at a thin green joint inside Data sources, so their labels sit clear of the borders
-apis.joint: "" {shape: rectangle; width: 12; height: 2; style: {fill: "#4ade80"; stroke-width: 0}}
-apis.fred -- apis.joint: Fetch {class: ingest}
-apis.sec -- apis.joint: Fetch {class: ingest}
-apis.joint -> mac.docker.engine: {class: ingest}
-mac.docker.engine -> mac.data.files: Save {class: ingest}
-# each job keeps a dated version of the map when what the Map tab draws has changed
-mac.docker.engine -> mac.data.map: {class: ingest}
-mac.docker.engine -> mac.docker.live: Load {class: ingest}
+# Transform: the jobs load what was fetched into the live warehouse and build each layer from the one before it
+mac.docker.daemon -> mac.docker.live: "Load and\nbuild" {class: transform}
 
-# Transform: each layer reads only the one before it. The report's views read clean.
-# Defects has no line: a merge and deploy keeps each fix's problem rows there, and nothing is built from them
-mac.docker.live.raw -> mac.docker.live.clean: Clean {class: transform}
-mac.docker.live.clean -> mac.docker.live.features: Ratios and ranks {class: transform}
-mac.docker.live.clean -> mac.docker.live.report: Newest figures {class: transform}
+# Ingest: every fetch lands in the raw files as received, and each job keeps a dated version of the map when what
+# the Map tab draws has changed. One line leaves the jobs and splits at a joint inside the pipeline, where Save
+# stands clear of the border
+mac.docker.savejoint: "" {shape: rectangle; width: 12; height: 2; style: {fill: "#4ade80"; stroke-width: 0}}
+mac.docker.daemon -- mac.docker.savejoint: Save {class: ingest}
+mac.docker.savejoint -> mac.data.files: {class: ingest}
+mac.docker.savejoint -> mac.data.map: {class: ingest}
 
-# Serve: each job that writes ends by swapping in the copy, which DBeaver, the status page and the dashboard open.
-# The front end has one line to Kevin, not one from each of its four boxes. A thin purple joint on it moves Kevin
-# one step right, into GitHub's column, so Kevin, GitHub and the backup stand in one column and their names do not
-# run into each other
-mac.docker.live -> mac.data.copy: Copy {class: serve}
-mac.data.copy -> mac.see.dbeaver: {class: serve}
-mac.data.copy -> mac.see.status: {class: serve}
-mac.data.copy -> mac.see.dashboard: {class: serve}
-kjoint: "" {shape: rectangle; width: 12; height: 4; style: {fill: "#c084fc"; stroke-width: 0}}
-mac.see -- kjoint: {class: serve}
-kjoint -> kevin: {class: serve}
+# Serve: each job that writes ends by swapping in the copy. A joint inside the pipeline keeps Copy off its border
+mac.docker.copyjoint: "" {shape: rectangle; width: 12; height: 4; style: {fill: "#c084fc"; stroke-width: 0}}
+mac.docker.live -- mac.docker.copyjoint: Copy {class: serve}
+mac.docker.copyjoint -> mac.data.copy: {class: serve}
 
-# The page shows the daemon's run log. It never opens the warehouse.
-# A thin purple joint inside the pipeline keeps the label off its border
-mac.docker.logjoint: "" {shape: rectangle; width: 12; height: 4; style: {fill: "#c084fc"; stroke-width: 0}}
-mac.docker.dagster -- mac.docker.logjoint: Run log {class: serve}
-mac.docker.logjoint -> mac.see.page: {class: serve}
+# Serve: the tests, the dashboard, the status page and DBeaver read the copy, and the test report shows what the
+# tests found. Their lines leave the copy as one and fan out at a joint. The models' line, at the end of this file,
+# leaves the same joint
+mac.readjoint: "" {shape: rectangle; width: 12; height: 4; style: {fill: "#c084fc"; stroke-width: 0}}
+mac.data.copy -- mac.readjoint: {class: serve}
+mac.readjoint -> mac.see.tests: {class: serve}
+mac.readjoint -> mac.see.dashboard: {class: serve}
+mac.readjoint -> mac.see.status: {class: serve}
+mac.readjoint -> mac.dbeaver: {class: serve}
+
+# The run history shows the daemon's run log. It never opens the warehouse
+mac.docker.daemon -> mac.see.page: Run log {class: serve}
 
 # Ingest, outward: the backup sends the raw files and the map's versions off the Mac, encrypted, as a step of the
-# daily run right after the fetch. The tests check these lines come from exactly the folders it sends
-mac.data.files -> backup: Daily {class: ingest}
-mac.data.map -> backup: {class: ingest}
+# daily run right after the fetch. The tests check these lines come from exactly the folders it sends. The two lines
+# meet at a joint inside the data folder, so one line leaves it. Daily stands on the straight hop between the two
+# joints after it, inside the Mac
+mac.data.backupjoint: "" {shape: rectangle; width: 12; height: 2; style: {fill: "#4ade80"; stroke-width: 0}}
+mac.data.files -- mac.data.backupjoint: {class: ingest}
+mac.data.map -- mac.data.backupjoint: {class: ingest}
+mac.dailyjoint: "" {shape: rectangle; width: 12; height: 2; style: {fill: "#4ade80"; stroke-width: 0}}
+mac.downjoint: "" {shape: rectangle; width: 12; height: 2; style: {fill: "#4ade80"; stroke-width: 0}}
+mac.data.backupjoint -- mac.downjoint: {class: ingest}
+mac.downjoint -- mac.dailyjoint: Daily {class: ingest}
+mac.dailyjoint -> backup: {class: ingest}
 
-# The checks: the tests read the copy, the front end shows their results, and its Run tests button asks for a run.
-# Check and Run tests are written from the tests' end (<-), so for the layout all three lines leave the tests and
-# make no loop. The arrows still point at the tests
-mac.allure <- mac.data.copy: Check {class: serve}
-mac.allure -> mac.see.dashboard: Results {class: serve}
-mac.allure <- mac.see.dashboard: Run tests {class: orchestrate}
+# The front end has one line to Kevin, not one from each of its four pages
+mac.see -> kevin: {class: serve}
 
-# Code and tickets: the front end reads the tickets from GitHub. Written from the dashboard's end (<-), so GitHub
-# stands after the dashboard, beside it, and its line does not cross the whole Mac. The arrow still points at the
-# dashboard
-mac.see.dashboard <- github: {class: ingest}
+# Code and tickets: the dashboard reads the tickets from GitHub. Written from the dashboard's end (<-), so GitHub
+# stands after the dashboard, beside Kevin. The arrow still points at the dashboard. The joint inside the Mac lifts
+# the line away from the front end's line to Kevin
+mac.ticketjoint: "" {shape: rectangle; width: 12; height: 2; style: {fill: "#4ade80"; stroke-width: 0}}
+mac.see.dashboard <- mac.ticketjoint: {class: ingest}
+mac.ticketjoint -- github: {class: ingest}
 
-# The fix runner: the front end's Try fix and Merge and deploy buttons each leave a request in .trials/requests,
-# and launchd starts the runner. A trial rebuilds staging with a pull request's code. A merge and deploy merges it
-# on GitHub, deploys main and rebuilds production's numbers. The lines from the dashboard and to the jobs are written
-# from their arrow's end (<-), so for the layout they run with the rest, from the jobs to the dashboard, and make
-# no loop. The arrows still point the real way
-mac.fix <- mac.see.dashboard: Try fix, Deploy {class: orchestrate}
-mac.docker.engine <- mac.fix: Rebuild {class: orchestrate}
-mac.fix -> github: Merge {class: orchestrate}
-
-# The models, faded like their box: they will read the copy, and the front end will show them.
-# Written from the models' end (<-), so they stand beside the copy instead of in a row before the front end
-mac.models <- mac.data.copy: {class: serve; style.opacity: 0.45}
-mac.models -> mac.see.dashboard: {class: serve; style.opacity: 0.45}
+# The models, faded like their box: they will read the copy
+mac.readjoint -> mac.models: {class: serve; style.opacity: 0.45}
