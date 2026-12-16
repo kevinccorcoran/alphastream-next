@@ -6,8 +6,9 @@
 #   tools/merge_deploy.sh --dry-run <pull request> <sha>   checks only, changes nothing
 # The Issues tab's Merge and deploy button asks for it, after Kevin confirms. It refuses unless the last trial tried
 # exactly this code on the staging copy still there and changed nothing outside the tickets' columns, the pull request
-# goes into main with its checks passed, and production is free: outside the quiet hours, no run and no job going.
-# About 10 minutes, and the Mac is slower meanwhile. Its steps sit in data/deploy/status.json for the Issues tab.
+# goes into main with its checks passed, the unit tests pass on main with it merged in, and production is free:
+# outside the quiet hours, no run and no job going.
+# About 12 minutes, and the Mac is slower meanwhile. Its steps sit in data/deploy/status.json for the Issues tab.
 set -euo pipefail
 export PATH="/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1  # launchd runs it: nobody to answer a question
@@ -88,6 +89,23 @@ for t in $(gh pr view "$pr" --json body --jq .body 2>/dev/null | grep -oiE '(fix
   grep -qE "^    $t: Problem\(" <<<"$named" \
     || refuse "#$pr fixes the data problem #$t but does not name its rows in src/engine/defects.py"
 done
+
+# The code that goes live is main with the fix merged in, but the trial tried the fix alone. Main may have moved since,
+# for example by renaming a file the fix still uses, so the unit tests run on the two merged together, in a folder
+# of their own that is removed after. About two minutes. The Issues tab counts it in its merge step
+step="checking the unit tests on main with #$pr merged in"; say "$step"
+merged=$work/merged
+failed=
+git -C "$main" worktree remove --force "$merged" 2>/dev/null || rm -rf "$merged"
+git -C "$main" worktree add -q --detach "$merged" origin/main
+if ! git -C "$merged" -c user.name=merge-deploy -c user.email=merge-deploy@localhost merge -q --no-ff --no-edit "$sha" \
+  >"$err" 2>&1; then
+  failed="#$pr does not merge into main: $(grep -m 1 '^CONFLICT' "$err" || head -n 1 "$err")"
+elif ! (cd "$merged" && env -u VIRTUAL_ENV uv run -q --locked pytest -q -p no:cacheprovider) >"$err" 2>&1; then
+  failed="the unit tests fail on main with #$pr merged in: $(tail -n 1 "$err")"
+fi
+git -C "$main" worktree remove --force "$merged"
+[ -z "$failed" ] || refuse "$failed"
 
 # Production: no Dagster run going or waiting, and no job by hand
 query='{"query": "{ runsOrError(filter: {statuses: [QUEUED, NOT_STARTED, STARTING, STARTED, CANCELING]}) { ... on Runs { results { runId } } } }"}'
