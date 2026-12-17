@@ -2,11 +2,11 @@
 
 AlphaStream Next is a data system. It reads public filings and ranks the items it follows. It is a new system that comes after [AlphaStream](https://github.com/kevinccorcoran/elt-canonical-data).
 
-This repository holds its pipeline. The pipeline fetches new filings once a day. Tests check the data against written requirements. The front end is a web app that shows all of it.
+This repository holds its pipeline. The pipeline fetches new filings once a day. Tests check the data against written requirements. The front end is a web app that shows the data and the test results.
 
 ## Status
 
-The pipeline is built. It runs once a day on one Mac. It follows about 7,200 items and holds 6.8 million filings. Its ranks go back to 2012.
+The pipeline is built. It runs once a day on one Mac. It follows about 7,200 items and holds 6.8 million filings. Its ranks go back to 2012. Tests cover 15 of its 67 requirements.
 
 The models are the next step. They will choose items from this data. None is built yet.
 
