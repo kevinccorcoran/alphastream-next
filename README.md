@@ -27,7 +27,7 @@ Green lines bring data in or keep it. Blue lines build the next layer. Purple li
 | **Data folder** | The raw files, the lineage map's versions and a copy of the warehouse for reading. |
 | **Models** | The models will choose items from this data. They are not built yet. |
 | **Front end** | Shows the job runs, the tables, the data problems and the test results. |
-| **Code and tickets** | This repository's code and a [ticket](https://github.com/kevinccorcoran/alphastream-next/issues) for each data problem. |
+| **Code and tickets** | This repository's code and the [tickets](https://github.com/kevinccorcoran/alphastream-next/issues) for its data problems. |
 | **Backup** | The raw files and the lineage map's versions go off site once a day. |
 
 ## Lineage
@@ -50,7 +50,7 @@ Lineage shows where each table comes from. Each box is a table. An arrow runs fr
 
 A requirement says one thing that must hold. They are grouped by field of knowledge.
 
-In 2026 Q4 there are 67 requirements. 8 pass. 7 are known problems, each with a ticket. 52 have no test yet.
+In 2026 Q4 there are 67 requirements. 8 pass. 7 are known problems. 52 have no test yet.
 
 A defect is a ticket for a data problem. 28 have been filed and 20 are open.
 
@@ -66,7 +66,7 @@ The code is in four repositories.
 ## Timeline
 
 ### Data
-- **2026 Q4.** Public filings are chosen as the source. They are cleaned into figures for each item and each quarter. The items are ranked every month back to 2012. Checks find figures that cannot be right. Each problem becomes a ticket.
+- **2026 Q4.** Public filings are chosen as the source. They are cleaned into figures for each item and each quarter. The items are ranked every month back to 2012. Checks find figures that cannot be right. Problems are filed as tickets.
 
 ### Pipeline
 - **2026 Q4.** The jobs run once a day. A fix is tried on a full copy before it goes live.
