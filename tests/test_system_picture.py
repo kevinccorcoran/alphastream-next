@@ -42,6 +42,7 @@ STEPS = {
     "raw/price_index": "mac.docker.live",
     "clean/fundamentals": "mac.docker.live",
     "features/ratios": "mac.docker.live",
+    "models/build": "mac.docker.live",
     "backup/raw": "backup",
 }
 

@@ -39,6 +39,9 @@ Ask Kevin before building on any of them. Do not guess.
   Each job also keeps a dated version of the map in `$DATA_DIR/map/` when what the Map tab draws has changed (`src/engine/map_versions.py`). Counts alone never make one. A version is never changed, so the Map tab can draw the map as it was on any date.
   A new table or view needs its entries there, and the tests say so. One without them is flagged on the Map tab. A map that cannot be saved never fails its job.
 - This repo holds loading, features, checks and reports. The models live in `alphastream-next-models`.
+  Once a daily run succeeds, the engine runs that repo's build on the live warehouse (`models-build`, `src/engine/models_repo.py`), as the old system's pipeline ran its private dbt project after its own.
+  It adds that repo's own layers, such as `metrics`, and their entries on the map. Their names and formulas stay in that repo.
+  The repo is mounted read only where `MODELS_DIR` points. Production builds only its main branch. A build that fails leaves the daily run's work as it is.
 - Dagster runs the pipeline, chosen 2026-11-03 instead of Airflow. `src/engine/pipeline.py` makes each layer an asset built by one engine job.
   `docker compose up -d` starts it in two containers from one image: the daemon keeps the schedule and the catch-up and runs the jobs; the webserver shows them at http://localhost:3000 and never opens the warehouse.
   A run still going after 4 hours is cancelled, so a run cut off by a restart cannot hold the one slot forever.

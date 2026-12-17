@@ -19,6 +19,7 @@ x-engine: &engine
     ENGINE_ENV: ${ENGINE_ENV:-prod}
     DATA_DIR: /data
     LIVE_DIR: /warehouse
+    MODELS_DIR: /models   # the models repo, private, whose build runs after each daily run (src/engine/models_repo.py)
   init: true
   # This Mac sets 4 CPUs and 4g in .env, so another system's containers keep their share
   cpus: ${ENGINE_CPUS:-0}
@@ -36,6 +37,7 @@ services:
     volumes:
       - ${DATA_DIR:-./data}:/data
       - warehouse:/warehouse
+      - ${MODELS_DIR:-../alphastream-next-models}:/models:ro   # the models repo, read only. Missing: nothing to build
 
   daemon:   # keeps the schedule and the catch-up, and runs every job, one at a time
     <<: *engine
@@ -45,6 +47,7 @@ services:
       - ${DATA_DIR:-./data}:/data
       - warehouse:/warehouse
       - dagster:/dagster-data
+      - ${MODELS_DIR:-../alphastream-next-models}:/models:ro   # the models repo, read only. Missing: nothing to build
     healthcheck:
       test: ["CMD", "dagster-daemon", "liveness-check"]
       interval: 60s
@@ -98,6 +101,7 @@ services:
       - ${DATA_DIR:-./data}:/data
       - warehouse:/warehouse
       - ${PROD_DATA_DIR:-./data}:/prod-data:ro
+      - ${MODELS_DIR:-../alphastream-next-models}:/models:ro   # the models repo, read only. Missing: nothing to build
 
 volumes:
   warehouse:

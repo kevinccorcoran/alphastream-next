@@ -39,6 +39,7 @@ A layer in a folder has one file per table or view, named after it.
 ## Running
 - `__main__.py`: runs one job by its name. With no name it lists every job and what it does.
 - `jobs.py`: every job, each a single command.
+- `models_repo.py`: finds and runs the models repo's build, private, after each daily run, and gives the map its entries.
 - `pipeline.py`: the daily run in Dagster: its schedule, its catch up and one asset per layer.
 - `config.py`: where the data lives, the settings, and opening and swapping the warehouse.
 - `seed.py`: fills dev or staging from production's copy.
