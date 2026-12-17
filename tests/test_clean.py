@@ -759,6 +759,67 @@ def test_the_map_dates_each_report_by_its_owner_s_figures_as_the_build_does(tmp_
     assert con.execute(forms["breaks"]).fetchone()[0] == 0
 
 
+def _co_filed(tmp_path, reports, members):
+    """Each company's quarters, built from JOINT's five reports with a pool. reports: for each report, the companies
+    that file it and the one the SEC's tables put its figures under. members: the companies in the pool. The others
+    are outside it, as co-filers of a member's reports."""
+    facts, filed = {}, {}
+    for i, ((accn, form, end, accepted, fp), (filers, holder)) in enumerate(zip(JOINT, reports, strict=True)):
+        row = {"end": end, "val": 1000 + 100 * i, "accn": accn, "fy": 2024, "fp": fp, "form": form}
+        facts.setdefault(holder, []).append({**row, "filed": accepted[:10]})
+        for cik in filers:
+            filed.setdefault(cik, []).append((accn, form, end, accepted))
+    with zipfile.ZipFile(tmp_path / "companyfacts.zip", "w") as z:
+        for cik in filed:
+            doc = {"facts": {"us-gaap": {"Assets": {"units": {"USD": facts.get(cik, [])}}}}}
+            z.writestr(f"CIK{cik:010d}.json", json.dumps(doc))
+    with zipfile.ZipFile(tmp_path / "submissions.zip", "w") as z:
+        for cik, reports_ in filed.items():
+            recent = {
+                "accessionNumber": [accn for accn, *_ in reports_],
+                "form": [form for _, form, *_ in reports_],
+                "reportDate": [end for _, _, end, _ in reports_],
+                "acceptanceDateTime": [at for *_, at in reports_],
+                "filingDate": [at[:10] for *_, at in reports_],
+            }
+            z.writestr(f"CIK{cik:010d}.json", json.dumps({"name": f"Company {cik}", "filings": {"recent": recent}}))
+    con = duckdb.connect()
+    con.execute("create schema raw")
+    con.execute("set timezone = 'UTC'")
+    sec.load_companyfacts(con, tmp_path / "companyfacts.zip", FETCHED)
+    sec.load_submissions(con, tmp_path / "submissions.zip", FETCHED, set(filed))
+    con.execute("create schema clean")
+    con.execute(f"create table clean.pool ({pool.TABLE})")
+    for cik in filed:
+        con.execute("insert into clean.pool (cik, type, in_pool) values (?, 'ordinary', ?)", [cik, cik in members])
+    clean.build(con)
+    found = {}
+    for cik, quarter in con.execute(
+        "select distinct cik, quarter_end from clean.fundamentals order by 1, 2"
+    ).fetchall():
+        found.setdefault(cik, []).append(quarter)
+    return found
+
+
+ALL_FIVE = [date(2024, 3, 31), date(2024, 6, 30), date(2024, 9, 30), date(2024, 12, 31), date(2025, 3, 31)]
+
+
+def test_a_co_filer_outside_the_pool_gives_its_figures_to_the_member(tmp_path):
+    # NextEra's quarter to September 2026 sat under Florida Power & Light, outside the pool. NextEra held the rest
+    nextera = _co_filed(tmp_path, [({1, 2}, 1)] * 4 + [({1, 2}, 2)], members={1})
+    assert nextera == {1: ALL_FIVE}
+    # FirstEnergy's sat under FirstEnergy Pennsylvania Electric, outside the pool, the first report the two filed
+    # together. FirstEnergy holds the joint reports it files with Jersey Central Power & Light, a member
+    firstenergy = _co_filed(tmp_path, [({1, 3}, 1)] * 4 + [({1, 2, 3}, 2)], members={1, 3})
+    assert firstenergy == {1: ALL_FIVE}
+
+
+def test_a_joint_report_s_figures_never_go_to_a_company_outside_the_pool(tmp_path):
+    # Prologis's reports sit under Prologis Inc., a REIT outside the pool. Its partnership, a member, holds two
+    prologis = _co_filed(tmp_path, [({1, 2}, 2)] * 4 + [({1, 2}, 1)], members={1})
+    assert prologis == {1: [date(2025, 3, 31)]}  # the partnership keeps its own, and the REIT's are not read
+
+
 def test_split_lines_add_up_and_operating_expenses_are_worked_out(tmp_path):
     q1 = "2024-01-01", "2024-03-31"
     con = _warehouse(
@@ -802,7 +863,7 @@ def test_the_type_comes_from_the_pool_and_stays_empty_without_one(con):
     assert con.execute("select distinct type from clean.fundamentals").fetchall() == [(None,)]
     rows = con.execute("select count(*) from clean.fundamentals").fetchone()
     con.execute(f"create table clean.pool ({pool.TABLE})")
-    con.execute("insert into clean.pool (cik, name, type, in_pool) values (1, 'Acme', 'reit', false)")
+    con.execute("insert into clean.pool (cik, name, type, in_pool) values (1, 'Acme', 'reit', true)")
     clean.build(con)
     assert con.execute("select distinct type from clean.fundamentals").fetchall() == [("reit",)]
     assert con.execute("select count(*) from clean.fundamentals").fetchone() == rows  # one row each, as before

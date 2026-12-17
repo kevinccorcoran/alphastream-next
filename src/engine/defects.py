@@ -19,6 +19,7 @@ class Problem:
     table: str  # the table whose rows show it
     key: tuple[str, ...]  # the columns that name one of its rows, as the map has them
     where: str  # the rows that show it, in today's tables
+    reads: tuple[str, ...] = ()  # the other tables its where reads
 
 
 # One entry per ticket, added with its fix and never removed, so the table it saved stays on the map
@@ -28,6 +29,18 @@ PROBLEMS = {
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    131: Problem(
+        "A listed member's 10-K or 10-Q since July 2026 with no figures under it in raw, and none read in the clean "
+        "layer.",
+        "raw.sec_filings",
+        ("cik", "accession_number"),
+        "form in ('10-K', '10-Q') and filing_date >= date '2026-07-01' "
+        "and cik in (select cik from clean.pool where in_pool and listed_until is null) "
+        "and not exists (select 1 from raw.sec_facts x where x.cik = sec_filings.cik "
+        "and x.accn = sec_filings.accession_number) "
+        "and accession_number not in (select accn from clean.reported)",
+        ("clean.pool", "raw.sec_facts", "clean.reported"),
     ),
 }
 

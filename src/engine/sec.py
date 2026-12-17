@@ -7,6 +7,11 @@ report from its API, and adds what is new. Every pull stays on disk whole, exact
 the pool in production and staging (src/engine/pool.py), dev's own list in dev. The SEC asks every program to
 name itself with a contact email (SEC_USER_AGENT in .env) and to stay under 10 requests a second.
 
+With a pool, raw also holds each co-filer: a company outside the pool on a report a member filed, such as Florida
+Power & Light on NextEra's. Since July 2026 the SEC often puts such a report's figures under a co-filer alone. So raw
+keeps the co-filer's record and those reports' filings and figures, and nothing else of it. The clean layer reads them
+under the member (src/engine/clean.py).
+
 A net income figure one report gives with the other sign of another's, at about the same size, has both reports'
 pages fetched too (sec-fetch-pages the first time, then each daily run), since only the printed page shows which sign
 is right (src/engine/pages.py). Each page stays whole on disk, and its lines about net income go to
@@ -263,15 +268,16 @@ def latest_bulk() -> Path:
 def load_bulk(con: duckdb.DuckDBPyConnection, folder: Path) -> None:
     """Rebuild the raw SEC tables from one bulk pull, for this environment's companies only.
     In production and staging that is the pool, decided first from every company's record and today's
-    ticker list, then the numbers of the companies in it. Dev keeps its own list."""
+    ticker list, then the numbers of the companies in it and of their co-filers' reports with them.
+    Dev keeps its own list."""
     con.execute("create schema if not exists raw")
     facts, submissions = folder / "companyfacts.zip", folder / "submissions.zip"
     if targets.tickers() == targets.POOL:
         with zipfile.ZipFile(facts) as z:
             with_numbers = {int(Path(member).stem[3:]) for member in z.namelist()}
         load_submissions(con, submissions, _fetched_at(submissions), with_numbers)
-        only = _decide_pool(con, latest_tickers())
-        load_companyfacts(con, facts, _fetched_at(facts), only)
+        only, co = _decide_pool(con, latest_tickers())
+        load_companyfacts(con, facts, _fetched_at(facts), only, co)
     else:
         only = _targets(con)
         load_companyfacts(con, facts, _fetched_at(facts), only)
@@ -281,27 +287,60 @@ def load_bulk(con: duckdb.DuckDBPyConnection, folder: Path) -> None:
         print(f"raw.{table}  {con.execute(f'select count(*) from raw.{table}').fetchone()[0]:,} rows", flush=True)
 
 
-def _decide_pool(con: duckdb.DuckDBPyConnection, tickers: Path) -> set[int]:
-    """Decide every company loaded so far, keep the record of each that is in, and drop the rest."""
+def _decide_pool(con: duckdb.DuckDBPyConnection, tickers: Path) -> tuple[set[int], dict[int, set[str]]]:
+    """Decide every company loaded so far, keep the record of each that is in and of each co-filer, and drop the
+    rest. A co-filer keeps only the reports it filed together with a member. Returns the members, and each co-filer
+    with those reports' accession numbers."""
     _today_tickers(con, tickers)
     members = pool.save(con, pool.decide(con, "raw.sec_companies", "raw.sec_filings", "today_tickers"), replace=True)
     con.execute("create or replace temp table members as select unnest($1::integer[]) as cik", [sorted(members)])
+    co = _co_filers(con)
     tables = {
         name for (name,) in con.execute("select table_name from duckdb_tables() where schema_name = 'raw'").fetchall()
     }
-    for table in ("sec_companies", "sec_filings", "sec_tickers"):
-        if table in tables:
-            con.execute(f"delete from raw.{table} where cik not in (select cik from members)")
+    con.execute(
+        "delete from raw.sec_companies where cik not in (select cik from members) "
+        "and cik not in (select cik from co_filers)"
+    )
+    con.execute("""
+        delete from raw.sec_filings f where cik not in (select cik from members)
+        and not exists (select 1 from co_filers c where c.cik = f.cik and c.accn = f.accession_number)""")
+    if "sec_tickers" in tables:
+        con.execute("delete from raw.sec_tickers where cik not in (select cik from members)")
     in_pool, total = con.execute("select count(*) filter (where in_pool), count(*) from clean.pool").fetchone()
-    print(f"pool: {in_pool:,} of {total:,} companies in", flush=True)
-    return members
+    print(f"pool: {in_pool:,} of {total:,} companies in, {len(co):,} co-filers of their reports", flush=True)
+    return members, co
+
+
+def _co_filers(con: duckdb.DuckDBPyConnection) -> dict[int, set[str]]:
+    """Each company outside the pool that filed a report together with a member, with those reports' accession
+    numbers, also as the temp table co_filers. Read from raw.sec_filings while it still holds every company's
+    filings, and the temp table members."""
+    reports = pool._sql(tuple(sorted(REPORTS)))
+    con.execute(f"""
+        create or replace temp table co_filers as
+        select distinct o.cik, o.accession_number as accn
+        from raw.sec_filings m
+        join raw.sec_filings o on o.accession_number = m.accession_number and o.cik <> m.cik
+        where m.cik in (select cik from members) and o.cik not in (select cik from members)
+          and m.form in {reports} and o.form in {reports}""")
+    found: dict[int, set[str]] = {}
+    for cik, accn in con.execute("select cik, accn from co_filers").fetchall():
+        found.setdefault(cik, set()).add(accn)
+    return found
 
 
 def load_companyfacts(
-    con: duckdb.DuckDBPyConnection, path: Path, fetched_at: datetime, only: set | None = None
+    con: duckdb.DuckDBPyConnection,
+    path: Path,
+    fetched_at: datetime,
+    only: set | None = None,
+    co: dict[int, set[str]] | None = None,
 ) -> None:
     """Every number each company reported, one row per number per filing it appeared in.
-    A restated number appears again under the later filing, so both versions are kept."""
+    A restated number appears again under the later filing, so both versions are kept.
+    co: each co-filer, with the reports whose numbers it keeps."""
+    co = co or {}
     for table in ("sec_facts", "sec_tags"):
         con.execute(f"create or replace table raw.{table} ({TABLES[table]})")
     insert = f"insert into raw.sec_facts {SELECT['sec_facts']}"
@@ -309,9 +348,10 @@ def load_companyfacts(
     with zipfile.ZipFile(path) as z:
         for n, member in enumerate(z.namelist(), 1):
             cik = int(Path(member).stem[3:])  # the file name is reliable. Inside, some files write it as text
-            if only is not None and cik not in only:
+            if only is not None and cik not in only and cik not in co:
                 continue
-            rows.extend(_fact_rows(cik, json.loads(z.read(member)), labels))
+            found = _fact_rows(cik, json.loads(z.read(member)), labels)
+            rows.extend(found if only is None or cik in only else _of_reports(found, co[cik]))
             if len(rows) >= BATCH:
                 _insert(con, insert, FACTS, rows, fetched_at)
                 rows = []
@@ -386,14 +426,18 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
     days = days_to_pull(con)
     print(f"days to fetch: {', '.join(f'{d}' for d in days) or 'none'}", flush=True)
     for day in days:
-        folder = pull_day(day, ask)
+        folder = pull_day(day, ask, with_co_filers=in_pool)
+        co = {}
         if in_pool:
-            joined = _admit(con, folder, keep)
+            index = (folder / "master.idx").read_text(errors="replace")
+            # a co-filer is fetched only for a member's figures, so it is never decided here
+            joined = _admit(con, folder, keep | set(joint_filers(index, ask)))
             if joined:
                 print(f"{day}: {len(joined)} companies joined the pool", flush=True)
                 load_tickers(con, tickers, joined)
                 keep |= joined
-        load_day(con, folder, day, keep)
+            co = joint_filers(index, keep)
+        load_day(con, folder, day, keep, co)
     if in_pool:
         pool.follow_listings(con, "today_tickers")
     try:  # the pages of reports that gave a net income figure with both signs, new ones only
@@ -420,8 +464,9 @@ def each_filing_once(con: duckdb.DuckDBPyConnection) -> int:
 
 
 def _admit(con: duckdb.DuckDBPyConnection, folder: Path, members: set[int]) -> set[int]:
-    """Decide each company in a day's pull that is not in the pool yet. Returns the ones that are in now.
-    Their decision uses the filings the SEC's API lists as recent, which reach back a year at least."""
+    """Decide each company in a day's pull that is not among members: the pool, and the co-filers fetched only for a
+    member's figures. Returns the ones that are in now. Their decision uses the filings the SEC's API lists as recent,
+    which reach back a year at least."""
     companies, filings = [], []
     for path in sorted((folder / "submissions").glob("*.json.gz")):
         cik = int(path.name[3:13])
@@ -478,19 +523,41 @@ def days_to_pull(con: duckdb.DuckDBPyConnection) -> list[date]:
     return sorted(d for d in listed if d >= start)
 
 
-def reporting_companies(index_text: str) -> list[int]:
-    """Companies on a day's list that filed a report with financial statements."""
-    ciks = set()
+def _reports(index_text: str) -> list[tuple[int, str]]:
+    """Each company on a day's list that filed a report with financial statements, with the report's accession
+    number. A report filed by several companies at once is listed under each of them, with one number."""
+    found = []
     for line in index_text.splitlines():
         parts = line.split("|")
         if len(parts) == 5 and parts[0].isdigit() and parts[2] in REPORTS:
-            ciks.add(int(parts[0]))
-    return sorted(ciks)
+            found.append((int(parts[0]), Path(parts[4]).stem))
+    return found
 
 
-def pull_day(day: date, only: set | None = None) -> Path:
+def reporting_companies(index_text: str) -> list[int]:
+    """Companies on a day's list that filed a report with financial statements."""
+    return sorted({cik for cik, _ in _reports(index_text)})
+
+
+def joint_filers(index_text: str, ciks: set[int] | None) -> dict[int, set[str]]:
+    """Each company on a day's list that filed a report together with one of these companies and is not among them,
+    with those reports' accession numbers."""
+    if ciks is None:
+        return {}
+    on: dict[str, set[int]] = {}
+    for cik, accn in _reports(index_text):
+        on.setdefault(accn, set()).add(cik)
+    found: dict[int, set[str]] = {}
+    for accn, filers in on.items():
+        if filers & ciks:
+            for cik in filers - ciks:
+                found.setdefault(cik, set()).add(accn)
+    return found
+
+
+def pull_day(day: date, only: set | None = None, with_co_filers: bool = False) -> Path:
     """Fetch one day's list of filings, then each company that filed a report, or only those listed.
-    Resumes where a run stopped."""
+    with_co_filers: also each company that filed a report together with one listed. Resumes where a run stopped."""
     folder = config.raw_dir("sec") / "daily" / f"{day:%Y%m%d}"
     notes, index = folder / "notes.jsonl", folder / "master.idx"
     if not index.exists():
@@ -499,11 +566,13 @@ def pull_day(day: date, only: set | None = None) -> Path:
             index,
             notes,
         )
-    ciks = reporting_companies(index.read_text(errors="replace"))
+    text = index.read_text(errors="replace")
+    ciks = reporting_companies(text)
     if only is not None:
         ciks = [cik for cik in ciks if cik in only]
-    print(f"{day}: {len(ciks)} companies filed a report", flush=True)
-    for cik in ciks:
+    co = sorted(joint_filers(text, set(ciks))) if with_co_filers else []
+    print(f"{day}: {len(ciks)} companies filed a report, {len(co)} co-filers with them", flush=True)
+    for cik in ciks + co:
         for kind, url in (("companyfacts", COMPANY_FACTS), ("submissions", SUBMISSIONS)):
             dest = folder / kind / f"CIK{cik:010d}.json.gz"
             if dest.exists():
@@ -516,9 +585,17 @@ def pull_day(day: date, only: set | None = None) -> Path:
     return folder
 
 
-def load_day(con: duckdb.DuckDBPyConnection, folder: Path, day: date, only: set | None = None) -> None:
+def load_day(
+    con: duckdb.DuckDBPyConnection,
+    folder: Path,
+    day: date,
+    only: set | None = None,
+    co: dict[int, set[str]] | None = None,
+) -> None:
     """Add the day's new numbers and filings, and replace the record of each company that filed, or only of
-    the companies listed. Running a day twice adds nothing twice."""
+    the companies listed. co: each co-filer of theirs, with the reports whose numbers and filings it keeps.
+    Running a day twice adds nothing twice."""
+    co = co or {}
     con.execute(f"create table if not exists raw.sec_daily ({TABLES['sec_daily']})")
     fetched = {}
     for line in (folder / "notes.jsonl").read_text().splitlines():
@@ -526,28 +603,31 @@ def load_day(con: duckdb.DuckDBPyConnection, folder: Path, day: date, only: set 
         fetched[note["file"]] = datetime.fromisoformat(note["fetched_at"])
     for table in ("sec_facts", "sec_tags", "sec_companies", "sec_filings"):
         con.execute(f"create or replace temp table new_{table} ({TABLES[table]})")
+
+    def kept(cik: int, rows: list, accn: int = 7) -> list:  # all of a member's rows, a co-filer's of its reports
+        return rows if only is None or cik in only else _of_reports(rows, co[cik], accn)
+
     labels = {}
-    facts = [
-        p for p in sorted((folder / "companyfacts").glob("*.json.gz")) if only is None or int(p.name[3:13]) in only
-    ]
-    for path in facts:
-        rows = _fact_rows(int(path.name[3:13]), json.loads(gzip.decompress(path.read_bytes())), labels)
+    facts = []
+    for path in sorted((folder / "companyfacts").glob("*.json.gz")):
+        cik = int(path.name[3:13])
+        if only is not None and cik not in only and cik not in co:
+            continue
+        facts.append(path)
+        rows = kept(cik, _fact_rows(cik, json.loads(gzip.decompress(path.read_bytes())), labels))
         _insert(
             con, f"insert into new_sec_facts {SELECT['sec_facts']}", FACTS, rows, fetched[f"companyfacts/{path.name}"]
         )
     # Like the history, raw holds only companies that report numbers. Others, such as subsidiaries named on
-    # a parent's report, are skipped
+    # a parent's report that have no numbers of their own, are skipped
     with_numbers = {int(p.name[3:13]) for p in facts} | {
         cik for (cik,) in con.execute("select cik from raw.sec_companies").fetchall()
     }
     for path in sorted((folder / "submissions").glob("*.json.gz")):
-        if int(path.name[3:13]) not in with_numbers or (only is not None and int(path.name[3:13]) not in only):
+        cik = int(path.name[3:13])
+        if cik not in with_numbers or (only is not None and cik not in only and cik not in co):
             continue
-        cik, doc, at = (
-            int(path.name[3:13]),
-            json.loads(gzip.decompress(path.read_bytes())),
-            fetched[f"submissions/{path.name}"],
-        )
+        doc, at = json.loads(gzip.decompress(path.read_bytes())), fetched[f"submissions/{path.name}"]
         _insert(
             con, f"insert into new_sec_companies {SELECT['sec_companies']}", COMPANIES, [_company_row(cik, doc)], at
         )
@@ -555,7 +635,7 @@ def load_day(con: duckdb.DuckDBPyConnection, folder: Path, day: date, only: set 
             con,
             f"insert into new_sec_filings {SELECT['sec_filings']}",
             FILINGS,
-            _filing_rows(cik, doc["filings"]["recent"]),
+            kept(cik, _filing_rows(cik, doc["filings"]["recent"]), 1),
             at,
         )
     added_facts = con.execute("""
@@ -754,6 +834,12 @@ def _fact_rows(cik: int, doc: dict, labels: dict) -> list:
                     for e in entries
                 )
     return rows
+
+
+def _of_reports(rows: list, accns: set[str], accn: int = 7) -> list:
+    """A co-filer's rows of the reports it keeps, those it filed together with a member: its numbers, or with
+    accn=1 its filings."""
+    return [row for row in rows if row[accn] in accns]
 
 
 def _company_row(cik: int, doc: dict) -> tuple:
