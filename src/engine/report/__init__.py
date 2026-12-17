@@ -11,9 +11,9 @@ The clean and features jobs end by building these views again. Each view is buil
 
 import duckdb
 
-from .clean import CONCEPTS, FLOWS, MONEY
-from .features import RATIOS, twelve_months
-from .price_index import BASE_OF, DOLLARS_OF
+from ..clean import CONCEPTS, FLOWS, MONEY
+from ..features import RATIOS, twelve_months
+from ..price_index import BASE_OF, DOLLARS_OF
 
 # Years back from each company's newest quarter: 0 for the twelve months to it, 1 for the twelve months before, and so
 # on. Counted by dates, give or take six weeks, so a missing quarter never shifts the older years.
