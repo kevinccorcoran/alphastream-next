@@ -2,11 +2,11 @@
 
 AlphaStream Next is a data system. It reads public filings and ranks the items it follows. It is a new system that comes after [AlphaStream](https://github.com/kevinccorcoran/elt-canonical-data).
 
-This repository holds its pipeline. The pipeline fetches new filings once a day. Tests check the data against written requirements. The front end is a web app that shows all of it.
+This repository holds its pipeline. The pipeline fetches new filings once a day. Tests check the data against written requirements. The front end is a web app that shows the data and the test results.
 
 ## Status
 
-The pipeline is built. It runs once a day on one Mac. It follows about 7,200 items and holds 6.8 million filings. Its ranks go back to 2012.
+The pipeline is built. It runs once a day on one Mac. It follows about 7,200 items and holds 6.8 million filings. Its ranks go back to 2012. Tests cover 15 of its 67 requirements.
 
 The models are the next step. They will choose items from this data. None is built yet.
 
@@ -27,7 +27,7 @@ Green lines bring data in or keep it. Blue lines build the next layer. Purple li
 | **Data folder** | The raw files, the lineage map's versions and a copy of the warehouse for reading. |
 | **Models** | The models will choose items from this data. They are not built yet. |
 | **Front end** | Shows the job runs, the tables, the data problems and the test results. |
-| **Code and tickets** | This repository's code and a [ticket](https://github.com/kevinccorcoran/alphastream-next/issues) for each data problem. |
+| **Code and tickets** | This repository's code and the [tickets](https://github.com/kevinccorcoran/alphastream-next/issues) for its data problems. |
 | **Backup** | The raw files and the lineage map's versions go off site once a day. |
 
 ## Lineage
@@ -50,7 +50,7 @@ Lineage shows where each table comes from. Each box is a table. An arrow runs fr
 
 A requirement says one thing that must hold. They are grouped by field of knowledge.
 
-In 2026 Q4 there are 67 requirements. 8 pass. 7 are known problems, each with a ticket. 52 have no test yet.
+In 2026 Q4 there are 67 requirements. 8 pass. 7 are known problems. 52 have no test yet.
 
 A defect is a ticket for a data problem. 28 have been filed and 20 are open.
 
@@ -66,7 +66,7 @@ The code is in four repositories.
 ## Timeline
 
 ### Data
-- **2026 Q4.** Public filings are chosen as the source. They are cleaned into figures for each item and each quarter. The items are ranked every month back to 2012. Checks find figures that cannot be right. Each problem becomes a ticket.
+- **2026 Q4.** Public filings are chosen as the source. They are cleaned into figures for each item and each quarter. The items are ranked every month back to 2012. Checks find figures that cannot be right. Problems are filed as tickets.
 
 ### Pipeline
 - **2026 Q4.** The jobs run once a day. A fix is tried on a full copy before it goes live.
