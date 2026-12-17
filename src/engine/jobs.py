@@ -5,7 +5,21 @@ from datetime import UTC, datetime
 
 import duckdb
 
-from engine import backup, catalog, clean, config, defects, features, map_versions, pool, price_index, report, sec, seed
+from engine import (
+    backup,
+    catalog,
+    clean,
+    config,
+    defects,
+    features,
+    map_versions,
+    models_repo,
+    pool,
+    price_index,
+    report,
+    sec,
+    seed,
+)
 
 
 def run(job, compact: bool = False) -> None:
@@ -134,6 +148,16 @@ def features_build() -> None:
     run(job)
 
 
+def models_build() -> None:
+    """Build the models repo's own layers (alphastream-next-models, private) from this warehouse's. The daily run
+    starts it once it succeeds. Without that repo there is nothing to build, and it says why."""
+    reason = models_repo.why_not(config.models_dir())
+    if reason:
+        print(f"models: {reason}. Nothing to build", flush=True)
+        return
+    run(models_repo.find().build)
+
+
 def defects_save() -> None:
     """Keep the rows of each ticket's problem not kept yet, as they are now. The merge and deploy runs it once the new
     code is in and before production's numbers are rebuilt with it, so each fix's before is kept as it was."""
@@ -193,6 +217,7 @@ JOBS = {
     "sec-fetch-pages": sec_fetch_pages,
     "clean-build": clean_build,
     "features-build": features_build,
+    "models-build": models_build,
     "defects-save": defects_save,
     "defects-report": defects_report,
     "price-index-fetch": price_index_fetch,

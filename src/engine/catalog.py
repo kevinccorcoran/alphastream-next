@@ -27,7 +27,7 @@ import time
 
 import duckdb
 
-from engine import checks, clean, defects, targets
+from engine import checks, clean, defects, models_repo, targets
 
 LAYERS = {  # what each layer holds, said on the map
     "raw": "the SEC's data and the price index, exactly as received",
@@ -422,6 +422,8 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
     A column the map names but its table lacks is left out too, and said. Each key is counted against the data.
     ran: the statements this job ran. The tables they made get their steps saved anew; the others keep theirs."""
     started = time.monotonic()
+    extra = models_repo.entries()  # the models repo's own layers, whose entries stay in that repo
+    built_from, keys_of, layers_of = BUILT_FROM | extra["BUILT_FROM"], KEYS | extra["KEYS"], LAYERS | extra["LAYERS"]
     columns: dict[str, set[str]] = {}
     for name, column in con.execute(
         "select schema_name || '.' || table_name, column_name from duckdb_columns() "
@@ -443,14 +445,14 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
             print(f"map: {name} has no {', '.join(missing)}, so it is left off the map", flush=True)
         return not missing
 
-    read_by = {name: [s for s in read if s in columns] for name, read in BUILT_FROM.items() if name in columns}
+    read_by = {name: [s for s in read if s in columns] for name, read in built_from.items() if name in columns}
     for name, sql in views.items():
         query = VIEW_SQL.match(sql)
         read_by[name] = sorted(s for s in (sources(con, query["query"]) if query else set()) if s in columns)
     lineage = [(name, source) for name, read in read_by.items() for source in read or [None]]
-    keys = [(name, key, repeated(con, name, key)) for name, key in KEYS.items() if has(name, key)]
+    keys = [(name, key, repeated(con, name, key)) for name, key in keys_of.items() if has(name, key)]
     links = [link for link in LINKS if has(link[0], link[1]) and has(link[2], link[3])]
-    layers = [(layer, about) for layer, about in LAYERS.items() if any(n.startswith(layer + ".") for n in columns)]
+    layers = [(layer, about) for layer, about in layers_of.items() if any(n.startswith(layer + ".") for n in columns)]
     steps = _steps(con, ran or [], columns)
     try:
         chosen = [f for f in filters(con) if f["name"] in columns]
@@ -473,7 +475,10 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
     found = _checks(con, ran or [], columns)
     unknown = sorted(name for name in columns if name not in read_by)
     if unknown:
-        print(f"map: no entry for {', '.join(unknown)}. Add each to src/engine/catalog.py", flush=True)
+        print(
+            f"map: no entry for {', '.join(unknown)}. Add each to src/engine/catalog.py, or the models repo's build.py",
+            flush=True,
+        )
 
     con.execute("begin")
     try:
