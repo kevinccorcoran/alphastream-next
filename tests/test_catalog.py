@@ -285,7 +285,9 @@ def test_the_map_says_each_filter_as_a_where_on_its_table_with_the_value_behind_
     said = _filters(con)
     assert set(said) == {*catalog.LOADED, "clean.pool", "clean.reported", "clean.fundamentals"}
     for name in catalog.LOADED:  # production holds the pool's companies only, from its first tables on
-        assert said[name] == [("where company in pool", "TICKERS_FULL", "POOL", "src/engine/targets.py", 0)]
+        assert said[name] == [
+            ("where company in pool, or files a report with one", "TICKERS_FULL", "POOL", "src/engine/targets.py", 0)
+        ]
     assert said["clean.pool"] == [
         ("where type = ordinary", "POOL_TYPES", '("ordinary",)', "src/engine/targets.py", 0),
         ("where exchange = Nasdaq or NYSE, or delisted", "POOL_EXCHANGES", '("Nasdaq", "NYSE")', catalog.TARGETS, 0),
@@ -345,7 +347,7 @@ def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsy
     assert said["raw.sec_companies"][0][-1] == 0
     out = capsys.readouterr().out
     assert "clean.pool (1 rows break 'where type = ordinary')" in out
-    assert "raw.sec_filings (1 rows break 'where company in pool')" in out
+    assert "raw.sec_filings (1 rows break 'where company in pool, or files a report with one')" in out
 
 
 def test_dev_s_filter_names_its_own_companies(con, monkeypatch):

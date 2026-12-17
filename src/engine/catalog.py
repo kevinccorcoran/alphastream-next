@@ -99,8 +99,9 @@ BUILT_FROM = {
     "clean.concepts": [],
     # decided from the SEC's company records, their filings and the day's ticker list, also saved in raw.sec_tickers
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
-    "clean.bad_figures": ["raw.sec_facts", "raw.sec_filings", "raw.sec_page_lines", "clean.concepts"],
-    "clean.reported": ["raw.sec_facts", "raw.sec_filings", "clean.concepts", "clean.bad_figures"],
+    # each reads the SEC's numbers with a co-filer's under its member, and none of a company the pool leaves out
+    "clean.bad_figures": ["raw.sec_facts", "raw.sec_filings", "raw.sec_page_lines", "clean.concepts", "clean.pool"],
+    "clean.reported": ["raw.sec_facts", "raw.sec_filings", "clean.concepts", "clean.bad_figures", "clean.pool"],
     "clean.quarter_values": ["clean.reported"],
     "clean.fundamentals": [
         "clean.quarter_values",
@@ -170,7 +171,7 @@ ABOUT |= {
     f"and never changed. {problem.about}"
     for ticket, problem in defects.PROBLEMS.items()
 }
-BUILT_FROM |= {defects.table(ticket): [problem.table] for ticket, problem in defects.PROBLEMS.items()}
+BUILT_FROM |= {defects.table(t): [problem.table, *problem.reads] for t, problem in defects.PROBLEMS.items()}
 KEYS |= {defects.table(ticket): list(problem.key) for ticket, problem in defects.PROBLEMS.items()}
 
 TABLES = {  # the map's own tables, in the main schema
@@ -311,8 +312,13 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     found = []
     chosen = targets.tickers()
     if chosen == targets.POOL:
-        only = "select cik from clean.pool where in_pool"
-        load = ("where company in pool", "TICKERS_FULL", "POOL")
+        # a member, or a co-filer: a company on a report a member filed, kept for that report (src/engine/sec.py)
+        only = (
+            "select cik from clean.pool where in_pool union select o.cik from raw.sec_filings o "
+            "join raw.sec_filings m on m.accession_number = o.accession_number and m.cik <> o.cik "
+            "where m.cik in (select cik from clean.pool where in_pool)"
+        )
+        load = ("where company in pool, or files a report with one", "TICKERS_FULL", "POOL")
     elif chosen is not targets.ALL:
         only = _sql(targets.resolve(con))[1:-1] or "null"
         load = (f"where ticker = {_said(chosen)}", "TICKERS_SUB", _written(chosen))
@@ -375,9 +381,10 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "applies": AT_BUILD,
             # each report dated as the clean layer dates it: by the day its own figures end, read where the build
             # reads them, each joint report's under its owner. The joint reports are worked out once, as in the build
-            "breaks": f"with joint_moved as materialized ({clean.joint_reports()}) "
+            "breaks": f"with joint_moved as materialized ({clean.joint_reports(clean.left_out(con))}) "
             "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
-            f"where not exists (select 1 from ({clean.report_dates('(' + clean.owned_facts('joint_moved') + ')')}) s "
+            "where not exists (select 1 from "
+            f"({clean.report_dates('(' + clean.owned_facts('joint_moved', clean.left_out(con)) + ')')}) s "
             f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",
         },
         {

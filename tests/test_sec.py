@@ -203,6 +203,54 @@ def test_only_companies_that_filed_a_report_are_fetched():
     assert sec.reporting_companies(day_list) == [1, 3]
 
 
+def test_a_day_s_co_filers_are_the_other_companies_on_a_report_one_of_ours_filed():
+    # a report filed by several companies at once is listed under each of them, with one accession number
+    day_list = (
+        "CIK|Company Name|Form Type|Date Filed|File Name\n-----\n"
+        "1|Parent|10-Q|20261102|edgar/data/1/0000000001-26-000001.txt\n"
+        "2|Subsidiary|10-Q|20261102|edgar/data/2/0000000001-26-000001.txt\n"
+        "3|Other|10-Q|20261102|edgar/data/3/0000000003-26-000001.txt\n"
+        "4|Lender|8-K|20261102|edgar/data/4/0000000001-26-000002.txt\n"
+        "1|Parent|8-K|20261102|edgar/data/1/0000000001-26-000002.txt\n"
+    )
+    assert sec.joint_filers(day_list, {1}) == {2: {"0000000001-26-000001"}}  # an 8-K filed together is no report
+    assert sec.joint_filers(day_list, {1, 2}) == {}
+    assert sec.joint_filers(day_list, {3}) == {}
+    assert sec.joint_filers(day_list, None) == {}  # every company is fetched anyway
+    assert sec.reporting_companies(day_list) == [1, 2, 3]
+
+
+def test_a_co_filer_keeps_only_the_reports_it_files_with_a_member(tmp_path, con):
+    for table in ("sec_facts", "sec_tags", "sec_companies", "sec_filings"):
+        con.execute(f"create table raw.{table} ({sec.TABLES[table]})")
+    joint, own = "0000000001-26-000002", "0000000002-26-000001"
+    day = tmp_path / "20261102"
+    files = {
+        "companyfacts/CIK0000000002.json.gz": {
+            "facts": {"us-gaap": {"Revenues": {"units": {"USD": [_revenue(joint, 101), _revenue(own, 7)]}}}}
+        },
+        "submissions/CIK0000000002.json.gz": {"name": "Subsidiary", "filings": {"recent": _filings(joint, own)}},
+    }
+    _write_day(day, files)
+    sec.load_day(con, day, date(2026, 11, 2), {1})  # not a co-filer that day: nothing of it
+    assert con.execute("select count(*) from raw.sec_companies").fetchone() == (0,)
+    for _ in range(2):
+        sec.load_day(con, day, date(2026, 11, 2), {1}, {2: {joint}})
+        assert con.execute("select cik, accn, val from raw.sec_facts").fetchall() == [(2, joint, 101)]
+        assert con.execute("select cik, accession_number from raw.sec_filings").fetchall() == [(2, joint)]
+        assert con.execute("select cik, name from raw.sec_companies").fetchall() == [(2, "Subsidiary")]
+
+
+def _write_day(day, files: dict) -> None:
+    """A day's fetched files, each with its note."""
+    for name, doc in files.items():
+        (day / name).parent.mkdir(parents=True, exist_ok=True)
+        (day / name).write_bytes(gzip.compress(json.dumps(doc).encode()))
+    (day / "notes.jsonl").write_text(
+        "".join(json.dumps({"file": name, "fetched_at": "2026-11-03T06:00:00+00:00"}) + "\n" for name in files)
+    )
+
+
 def test_a_daily_file_is_kept_compressed_with_its_note_on_the_day_list(tmp_path, monkeypatch):
     monkeypatch.setenv("SEC_USER_AGENT", "Test test@example.com")
     source = tmp_path / "source.json"

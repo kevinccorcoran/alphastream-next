@@ -20,7 +20,8 @@ A dead company counts as once listed when it filed a form that only exchange lis
 registration, whichever came first: big companies also register bonds on an exchange, decades after their shares. One that left none of them is left out. Exchanges have
 filed removals online since 2005 and the numbers start in 2009, so few are missed. The price source closes the gap.
 
-The pool is decided while loading, because the companies it leaves out never reach the raw tables."""
+The pool is decided while loading, because the companies it leaves out never reach the raw tables. A co-filer
+of a member's report is the one exception: raw keeps those reports of it, for the member's figures (sec.py)."""
 
 import duckdb
 
