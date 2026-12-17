@@ -2,6 +2,7 @@
 
 The pipeline's code. Each job is one command, `python -m engine <job>`, listed in `jobs.py` and in [docs/running.md](../../docs/running.md#jobs).
 The files are listed in the order the data flows. A test fails when a file has no line here.
+A layer in a folder has one file per table or view, named after it.
 
 ## Sources
 - `sec.py`: fetches the SEC's filings, the history once and then each day's new ones, and loads them into the raw tables.
@@ -19,7 +20,13 @@ The files are listed in the order the data flows. A test fails when a file has n
 - `features.py`: builds the ratios as they could be known at each moment, and each company's rank among the others.
 
 ## Report
-- `report.py`: builds the report views, for reading only. The models never read them.
+- `report/`: the report views, for reading only, each in a file named after it. The models never read them.
+- `report/fundamentals_latest.py`: each quarter's newest version, with its years back.
+- `report/fundamentals_trailing_years.py`: each company's years counted back from its newest quarter, every money line also in today's dollars.
+- `report/income_statement_trailing_years.py`: the income statement's numbers of those years.
+- `report/balance_sheet_trailing_years.py`: the balance sheet's numbers of those years.
+- `report/cash_flow_trailing_years.py`: the cash flow statement's numbers of those years.
+- `report/ratios_latest.py`: the ratios worked out from each quarter's newest numbers.
 
 ## The map
 - `catalog.py`: saves the map at the end of every job: each table, what it is built from, its key and its filters.
