@@ -470,6 +470,11 @@ def _never_negative() -> str:
     return "(" + ", ".join(f"'{c}'" for c in NEVER_NEGATIVE) + ")"
 
 
+def _shares() -> str:
+    """The average share counts a quarter's is worked out from, SHARES_EPS's, as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in SHARES_EPS) + ")"
+
+
 def _fills_only() -> str:
     """The numbers with a stand-in that only fills a date, FILLS_ONLY's and FILLS_ONLY_NAMES', as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in (*FILLS_ONLY, *FILLS_ONLY_NAMES)) + ")"
@@ -624,8 +629,9 @@ def _joint_reports(con) -> None:
 
 def _reported(con) -> None:
     """Every reported number we use, one row per change, before the checks: the temp table reported_all.
-    A flow or an average is kept only when it spans whole quarters, or a flow the nine months of a year of 12 and 16
-    week quarters. A figure for a day after its report went public is a slip in the filing and is
+    A flow, or an average share count a quarter's is worked out from (SHARES_EPS), is kept only when it spans whole
+    quarters, or a flow the nine months of a year of 12 and 16 week quarters. Any other average is kept only when it
+    spans one quarter. A figure for a day after its report went public is a slip in the filing and is
     never read: Energy Focus's report of August 2012 gave figures for the quarter ending December 2019. Reads
     report_dates."""
     con.execute(f"""
@@ -828,7 +834,9 @@ def _reported(con) -> None:
         select * from best
         -- rule: Keeps only periods of one to four whole quarters
         where kind = 'stock' or (nq between 1 and 4
-                                 and abs(date_diff('day', period_start, period_end) - nq * {QUARTER_DAYS}) <= 20)
+                                 and abs(date_diff('day', period_start, period_end) - nq * {QUARTER_DAYS}) <= 20
+                                 -- rule: Keeps an average over more than one quarter only for a basic share count
+                                 and (kind = 'flow' or nq = 1 or concept in {_shares()}))
               -- rule: Keeps a nine months of 36 weeks, from a year of 12 week quarters and one of 16
               or (kind = 'flow' and date_diff('day', period_start, period_end) = {NINE_MONTHS_OF_WEEKS})
         -- rule: Keeps a number only when it changed
@@ -1032,7 +1040,7 @@ def _quarter_values(con) -> None:
         from below b
         left join own_quarters o on o.cik = b.cik and o.q_end = b.q_end and o.public_at = b.public_at""")
     never_negative = _never_negative()
-    shares = "(" + ", ".join(f"'{c}'" for c in SHARES_EPS) + ")"
+    shares = _shares()
     con.execute(f"""
         create or replace table clean.quarter_values as
         with flows as (
