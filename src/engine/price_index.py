@@ -23,7 +23,6 @@ from engine import config, sec
 SERIES = "CPIAUCNS"
 URL = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={SERIES}"
 TABLE = "month date, value double, fetched_at timestamptz"
-AGENT = "Mozilla/5.0 (compatible)"  # FRED asks for no name, so nothing about this Mac or its owner goes with it
 # The model's dollars are this month's: its prices came out on 2012-09-14, before the first decision date
 # (targets.RANKS_FROM). Moved back only with the first decision date. The features build stops if they came out later
 BASE_OF = "2012-08-01"
@@ -33,7 +32,9 @@ DOLLARS_OF = "2026-10-01"
 
 
 def _open(url: str):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=60)
+    # The request goes with Python's own name, which says nothing about this Mac or its owner, as FRED asks.
+    # Since December 2026 FRED drops a request that poses as a browser: the daily fetch timed out on every try
+    return urllib.request.urlopen(urllib.request.Request(url), timeout=60)
 
 
 def pull() -> Path:
@@ -41,14 +42,6 @@ def pull() -> Path:
     dest = config.raw_dir("price_index") / f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}.csv"
     sec.download(URL, dest, dest.parent / "notes.jsonl", opener=_open)
     return dest
-
-
-def latest() -> Path:
-    """The newest pull on disk."""
-    found = sorted(config.raw_dir("price_index").glob("*.csv"))
-    if not found:
-        raise RuntimeError("No price index on disk yet. Fetch one: make job JOB=price-index-fetch")
-    return found[-1]
 
 
 def months(path: Path) -> list[tuple[date, float]]:

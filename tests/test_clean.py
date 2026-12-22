@@ -1331,3 +1331,73 @@ def test_no_nine_months_is_worked_out_from_quarters_with_a_gap(tmp_path):
     rows = [r if r[0] != "A3" else ("A3", "2024-07-02", "2024-09-30", 120) for r in THREE_QUARTERS]
     con = _warehouse(tmp_path, _us_gaap(Revenues=rows))
     assert date(2024, 12, 31) not in [q for q, *_ in _quarters(con, "revenue")]
+
+
+def test_a_figure_for_a_day_after_its_report_went_public_is_never_read(tmp_path, monkeypatch):
+    # Energy Focus's report of August 2012 gave figures for the quarter ending December 2019. Once a real report
+    # covered that quarter, the slip stood as its first version, seven years early
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + NEXT_YEAR)
+    facts = _us_gaap(Revenues=REVENUE + [("A1", *Q4_2025, 999), ("G4", *Q4_2025, 130)],
+                     Assets=ASSETS + [("A1", None, Q4_2025[1], 5000)])  # fmt: skip
+    con = _warehouse(tmp_path, facts)
+    rows = _quarters(con, "revenue, total_assets, strftime(public_at, '%Y-%m-%d')")
+    assert [row[2:] for row in rows if row[0] == date(2025, 12, 31)] == [(130, None, "2026-02-15")]
+    assert not con.execute(f"""
+        select count(*) from clean.fundamentals
+        where quarter_end > timezone('{clean.ZONE}', public_at)::date""").fetchone()[0]
+
+
+QUARTERS_FILED = CASH_FLOW + [("A2", "2024-04-01", "2024-06-30", 15), ("A3", "2024-07-01", "2024-09-30", 20)]
+
+
+def test_six_or_nine_months_net_income_the_size_of_its_year_s_is_left_out_when_its_quarters_show_another(
+    tmp_path, monkeypatch
+):
+    # Spirit AeroSystems' reports of May and August 2025 gave 2024's whole loss as a profit of that size for its six
+    # and nine months, whose quarters add up to other figures, so its fourth quarter read twice the year's loss
+    later = [("G1", "2024-01-01", "2024-06-30", -70), ("G2", "2024-01-01", "2024-09-30", 70)]
+    con, income = _cash_flow(tmp_path, monkeypatch, later, "NetIncomeLoss", rows=QUARTERS_FILED)
+    assert income == {
+        date(2024, 3, 31): [(10, "2024-05-01")],
+        date(2024, 6, 30): [(15, "2024-08-01")],
+        date(2024, 9, 30): [(20, "2024-11-01")],
+        date(2024, 12, 31): [(25, "2025-02-15")],
+    }
+    assert _bad(con) == [("wrong dates", "left out", "G1", -70, 70), ("wrong dates", "left out", "G2", 70, 70)]
+
+
+def test_months_the_size_of_the_year_s_stand_when_their_own_quarters_add_up_to_them(tmp_path, monkeypatch):
+    # SunEdison's report of August 2013 restated its half year of 2012 to a loss of 175.8 million, the size of a year
+    # public by then, and gave the two quarters again, which add up to it
+    later = [("G2", "2024-01-01", "2024-03-31", 30), ("G2", "2024-04-01", "2024-06-30", 40),
+             ("G2", "2024-01-01", "2024-06-30", 70)]  # fmt: skip
+    con, income = _cash_flow(tmp_path, monkeypatch, later, "NetIncomeLoss", rows=QUARTERS_FILED)
+    assert income[date(2024, 6, 30)] == [(15, "2024-08-01"), (40, "2025-08-01")]
+    assert _bad(con) == []
+
+
+def test_months_the_size_of_the_year_s_are_left_out_when_they_replace_another_figure_and_a_quarter_is_not_filed(
+    tmp_path, monkeypatch
+):
+    # GrafTech's annual report of February 2021 gave 2018's nine months as the whole year's 854.2 million, after 624.6
+    con, income = _cash_flow(tmp_path, monkeypatch, [("G2", "2024-01-01", "2024-09-30", 70)], "NetIncomeLoss")
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == [("wrong dates", "left out", "G2", 70, 70)]
+
+
+def test_months_the_size_of_the_year_s_stand_with_nothing_to_test_them_by(tmp_path, monkeypatch):
+    # Graf Global lost 45 dollars in 2023, all of it in its first half, and gave that half year only a year later
+    rows = [("A1", "2024-01-01", "2024-03-31", 70), ("A4", *YEAR_2024, 70)]
+    con, income = _cash_flow(
+        tmp_path, monkeypatch, [("G2", "2024-01-01", "2024-06-30", 70)], "NetIncomeLoss", rows=rows
+    )
+    assert income[date(2024, 6, 30)] == [(0, "2025-08-01")]
+    assert _bad(con) == []
+
+
+def test_nine_months_that_equal_a_year_filed_after_them_are_not_bad(tmp_path, monkeypatch):
+    # a fourth quarter that earned nothing: the nine months came first, so nothing then showed them wrong
+    year = [row for row in CASH_FLOW if row[0] != "A4"] + [("A4", *YEAR_2024, 45)]
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=year)
+    assert income[date(2024, 12, 31)] == [(0, "2025-02-15")]
+    assert _bad(con) == []
