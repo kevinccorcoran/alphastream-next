@@ -24,7 +24,10 @@ version that was public on its decision date. Rules built in:
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
     out from them, as each was known then, so its fourth quarter is the year less its three quarters. Such a quarter
     stays blank when it comes out below zero on a number that never is (NEVER_NEGATIVE): in the copy of 2026-12-22
-    351 quarters are filled this way and 28 stay blank. A figure restated in a later year's report, paired with one
+    351 quarters are filled this way and 28 stay blank. On a cash flow line (CASH_FLOW_LINES) such nine months stands
+    only where a nine months the company filed itself agrees with it, as 21 of 96 did in that copy: Aspen's quarterly
+    reports tagged year to date figures as single quarters, which put its fourth quarter to June 2024 at 91.1 million
+    where its reports imply 154.9 million. A figure restated in a later year's report, paired with one
     as first filed, never makes a cost negative (NEVER_NEGATIVE): HP's fiscal 2014 year, restated two years on after
     the split, minus its nine months as first filed gave -26.4 billion. Such a quarter keeps the value it had
   - a filing can give one quarter twice, with different starts and figures: net income from 1 July and from 2 July.
@@ -356,6 +359,24 @@ QUARTER_DAYS = 91.31
 # A year of three 12 week quarters and one of 16, as PepsiCo's and Costco's, gives a nine months of 36 weeks: 251 days
 # from its first day to its last, 23 short of three quarters. It counts as three
 NINE_MONTHS_OF_WEEKS = 36 * 7 - 1
+# The cash flow statement's lines. Nine months of one worked out from its quarters stands only where a nine months the
+# company filed itself agrees with it, within CONFIRMED_WITHIN, from a start and to an end each within NEAR_DAYS of
+# its own. Checked 2026-12-22 against the printed reports: of ten fourth quarters worked out this way, 7 matched and 3
+# were far off. Aspen's quarterly reports tagged year to date figures as single quarters, IPALCO's quarters came from
+# its equity statement, and Exelon's mixed two kinds of depreciation. The company's own nine months confirmed 21 of
+# the 96 such quarters in the copy of that day
+CASH_FLOW_LINES = (
+    "operating_cash_flow",
+    "depreciation_amortization",
+    "stock_compensation",
+    "capex",
+    "investing_cash_flow",
+    "financing_cash_flow",
+    "dividends_paid",
+    "buybacks",
+)
+NEAR_DAYS = 10
+CONFIRMED_WITHIN = 0.005
 # A report its index misdates moves at most this many days back to the last day its figures cover: a report signed
 # some weeks after its quarter, as Kadant's was. One whose figures all end further back has wrong dates on its
 # figures, as Taylor Devices' report for its quarter to 2012-02-29 gives only figures for 2011-05-31
@@ -453,6 +474,11 @@ def report_dates(facts: str = "raw.sec_facts") -> str:
 def _never_negative() -> str:
     """NEVER_NEGATIVE as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in NEVER_NEGATIVE) + ")"
+
+
+def _cash_flow_lines() -> str:
+    """CASH_FLOW_LINES as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in CASH_FLOW_LINES) + ")"
 
 
 def _fills_only() -> str:
@@ -910,12 +936,23 @@ def _quarter_values(con) -> None:
             asof left join own c on c.cik = m.cik and c.concept = m.concept and c.period_start = m.e2 + 1
                                 and c.period_end = m.e3 and c.public_at <= m.t
             where m.e3 is null or c.public_at is not null
+        ),
+        confirmed as (
+            select w.* from worked w
+            -- rule: Keeps a cash flow line's worked out nine months only where its own nine months agrees
+            where w.concept not in {_cash_flow_lines()}
+               or exists (select 1 from clean.reported n
+                          where n.cik = w.cik and n.concept = w.concept and n.kind = 'flow' and n.nq = 3
+                            and abs(date_diff('day', n.period_start, w.period_start)) <= {NEAR_DAYS}
+                            and abs(date_diff('day', n.period_end, w.period_end)) <= {NEAR_DAYS}
+                            and n.public_at <= w.public_at
+                            and abs(n.val - w.val) <= {CONFIRMED_WITHIN} * greatest(abs(w.val), 1))
         )
         select cik, concept, kind, period_start, period_end, val, accn, public_at, nq, years_later, largest,
                business_sold, false as worked
         from clean.reported where kind = 'flow'
         union all by name
-        select * from worked""")
+        select * from confirmed""")
     con.execute("""
         create or replace temp table durations as   -- each period a number is filed for, and when it first went public
         select cik, concept, period_start as s, period_end as e, nq, min(public_at) as known, bool_or(worked) as worked
