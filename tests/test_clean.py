@@ -840,6 +840,34 @@ def test_a_worked_out_total_never_replaces_one_the_company_filed_for_its_date(tm
     assert later[Q1_END] == [700, 700]  # the later report's equity makes a second version, without its 750
 
 
+def _cost(tmp_path, cost_in_q1=None, gross_in_q2=80):
+    """Cost of revenue by quarter, for a company giving revenue and gross profit for Q1 and Q2, and a cost for Q1."""
+    q1, q2 = ("2024-01-01", "2024-03-31"), ("2024-04-01", "2024-06-30")
+    names = {
+        "Revenues": [("A1", *q1, 100), ("A2", *q2, 110)],
+        "GrossProfit": [("A1", *q1, 70), ("A2", *q2, gross_in_q2)],
+    }
+    if cost_in_q1 is not None:
+        names["CostOfRevenue"] = [("A1", *q1, cost_in_q1)]
+    con = _warehouse(tmp_path, _us_gaap(**names))
+    return {quarter: cost for quarter, _, cost in _quarters(con, "cost_of_revenue")}
+
+
+def test_cost_of_revenue_a_filing_leaves_out_is_revenue_minus_gross_profit(tmp_path):
+    assert _cost(tmp_path) == {Q1_END: 30, Q2_END: 30}  # it never gave a cost, so none disagreed
+
+
+def test_a_company_keeps_worked_out_cost_only_where_its_own_cost_agreed(tmp_path):
+    assert _cost(tmp_path, cost_in_q1=30) == {Q1_END: 30, Q2_END: 30}
+    # its gross profit is not revenue less its own cost, so revenue less gross profit is never its cost
+    assert _cost(tmp_path, cost_in_q1=20) == {Q1_END: 20, Q2_END: None}
+
+
+def test_worked_out_cost_is_only_above_zero(tmp_path):
+    assert _cost(tmp_path, gross_in_q2=110)[Q2_END] is None
+    assert _cost(tmp_path, gross_in_q2=120)[Q2_END] is None
+
+
 # Five reports a parent (company 1) files together with its subsidiary (company 2): both list each one
 JOINT = [
     ("J1", "10-Q", "2024-03-31", "2024-05-01T20:00:00.000Z", "Q1"),

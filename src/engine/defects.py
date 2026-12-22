@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import duckdb
 
-from .clean import ANCHORS, NEVER_NEGATIVE, QUARTER_DAYS
+from .clean import ANCHORS, NEVER_NEGATIVE, QUARTER_DAYS, cost_agrees
 
 SCHEMA = "defects"
 
@@ -31,6 +31,14 @@ PROBLEMS = {
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    174: Problem(
+        "Cost of revenue left blank where a quarter gives revenue and gross profit, at a company whose own cost agreed "
+        "with revenue less gross profit or that never gave all three.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"cost_of_revenue is null and revenue > gross_profit and cik in ({cost_agrees()})",
+        reads=("clean.quarter_values",),
     ),
     169: Problem(
         "A quarter's revenue left blank while its company files it under an industry's own name, such as a utility's "
