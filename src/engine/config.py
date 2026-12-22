@@ -40,6 +40,12 @@ def is_prod() -> bool:
     return environment() == "prod"
 
 
+def models_dir() -> Path | None:
+    """Where the models repo (alphastream-next-models, private) is: mounted at /models in Docker. None when unset."""
+    folder = setting("MODELS_DIR")
+    return Path(folder).expanduser() if folder else None
+
+
 def data_dir() -> Path:
     return Path(setting("DATA_DIR") or ROOT / "data").expanduser()
 
@@ -73,7 +79,22 @@ def connect(read_only: bool = False) -> duckdb.DuckDBPyConnection:
 
 
 def duckdb_settings() -> dict:
-    return {"threads": int(setting("ENGINE_THREADS", "4")), "memory_limit": setting("ENGINE_MEMORY", "3GB")}
+    return {"threads": int(setting("ENGINE_THREADS", "4")), "memory_limit": setting("ENGINE_MEMORY") or memory()}
+
+
+CAP = Path("/sys/fs/cgroup/memory.max")  # the container's memory cap: a number of bytes, or "max" for none
+
+
+def memory(cap: Path = CAP) -> str:
+    """DuckDB's memory when ENGINE_MEMORY is unset: 3GB, or half the container's cap when that is less.
+    Inside the daemon's container a job shares the cap with the daemon and its code server, and DuckDB needs
+    some room past its own limit: on 2026-11-25 a clean build with DuckDB at 3GB took the daemon past 4g and
+    was killed."""
+    try:
+        half = int(cap.read_text()) // 2 // 10**6
+    except (OSError, ValueError):
+        return "3GB"
+    return "3GB" if half >= 3000 else f"{half}MB"
 
 
 def connect_copy() -> duckdb.DuckDBPyConnection:
@@ -101,7 +122,7 @@ def publish_copy() -> Path:
     if live.with_name(live.name + ".wal").exists():
         raise RuntimeError(f"{live} is still open or was not closed cleanly")
     copy.parent.mkdir(parents=True, exist_ok=True)
-    tmp = copy.with_name(copy.name + ".tmp")
+    tmp = copy.with_name(copy.name + ".new")  # never .tmp: DuckDB names its spill folder for a database that way
     shutil.copyfile(live, tmp)
     copy.with_name(copy.name + ".wal").unlink(
         missing_ok=True

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Runs the trials the Issues tab asks for (tools/trial_runner.sh) whenever a request lands in .trials/requests.
+     On this Mac: cp tools/launchd/com.alphastream-next.trial.plist ~/Library/LaunchAgents/ and then
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.alphastream-next.trial.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.alphastream-next.trial</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/bash</string><string>/Users/kevin/repos/alphastream-next/tools/trial_runner.sh</string></array>
+  <key>WatchPaths</key>
+  <array><string>/Users/kevin/repos/alphastream-next/.trials/requests</string></array>
+  <key>StandardOutPath</key><string>/Users/kevin/Library/Logs/alphastream-next-trial.log</string>
+  <key>StandardErrorPath</key><string>/Users/kevin/Library/Logs/alphastream-next-trial.log</string>
+</dict>
+</plist>
