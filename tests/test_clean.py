@@ -582,6 +582,52 @@ def test_a_revenue_stand_in_within_2_percent_never_replaces_a_figure_the_company
     assert found[date(2024, 12, 31)] == [1300]  # the year less nine months, as the company's own names gave them
 
 
+def _per_unit(tmp_path, **names):
+    """Basic and diluted earnings per share and basic average shares in each version of each quarter, for a company
+    filing these names, each given as its unit and its rows."""
+    facts = {"us-gaap": {tag: {"units": {unit: _entries(rows)}} for tag, (unit, rows) in names.items()}}
+    con = _warehouse(tmp_path, {"cik": 1, "facts": facts})
+    found = {}
+    for quarter, _, *figures in _quarters(con, "eps_basic, eps_diluted, shares_basic_average"):
+        found.setdefault(quarter, []).append(tuple(figures))
+    return found
+
+
+def test_a_partnership_that_files_per_unit_gets_earnings_per_share_and_average_units(tmp_path):
+    # Enterprise Products Partners files its earnings and average units per unit, never per share
+    found = _per_unit(
+        tmp_path,
+        NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax=(
+            "USD/shares",
+            [("A1", "2024-01-01", "2024-03-31", 0.65), ("A2", "2024-04-01", "2024-06-30", -0.12)],
+        ),
+        NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted=(
+            "USD/shares",
+            [("A1", "2024-01-01", "2024-03-31", 0.64)],
+        ),
+        WeightedAverageLimitedPartnershipUnitsOutstanding=("shares", [("A1", "2024-01-01", "2024-03-31", 2170)]),
+    )
+    assert found[Q1_END] == [(0.65, 0.64, 2170)]
+    assert found[Q2_END] == [(-0.12, None, None)]  # a loss per unit fills its quarter too
+
+
+def test_per_share_figures_beside_a_per_unit_one_stand_and_are_never_replaced_by_it(tmp_path):
+    found = _per_unit(
+        tmp_path,
+        EarningsPerShareBasic=("USD/shares", [("A1", "2024-01-01", "2024-03-31", 0.65)]),
+        NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax=(
+            "USD/shares",
+            [
+                ("A1", "2024-01-01", "2024-03-31", 0.65),
+                ("A2", "2024-04-01", "2024-06-30", 0.70),
+                ("A5", "2024-01-01", "2024-03-31", 0.60),  # the first quarter again, per unit, in a later report
+            ],
+        ),
+    )
+    assert found[Q1_END] == [(0.65, None, None)]
+    assert found[Q2_END] == [(0.70, None, None)]  # per unit where it is all there is
+
+
 def _investments(tmp_path, **names):
     """Short-term investments in each version of each quarter, for a company filing these names beside its assets."""
     assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
@@ -697,6 +743,41 @@ def test_the_older_name_is_never_read_for_a_day_after_its_report_went_public(tmp
     # Penumbra's second quarter report gave its June figure a second time, dated September
     early = _investments(tmp_path, AvailableForSaleSecuritiesCurrent=[("A2", None, "2024-09-30", 156)])
     assert early[Q3_END] == [None]
+
+
+def _assets(tmp_path, **names):
+    """Total assets in each version of each quarter, for a company filing these names."""
+    con = _warehouse(tmp_path, _us_gaap(**names))
+    found = {}
+    for quarter, _, held in _quarters(con, "total_assets"):
+        found.setdefault(quarter, []).append(held)
+    return found
+
+
+def test_a_company_that_files_only_its_balance_sheet_s_bottom_line_gets_total_assets(tmp_path):
+    # CPS Technologies and Fonar file the total of their liabilities and equity, never total assets
+    bottom = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)]
+    assert _assets(tmp_path, LiabilitiesAndStockholdersEquity=bottom) == {Q1_END: [1000], Q2_END: [1100]}
+
+
+def test_total_assets_beside_the_bottom_line_keep_their_own_figure(tmp_path):
+    found = _assets(
+        tmp_path,
+        Assets=[("A1", None, "2024-03-31", 1000)],
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1005), ("A2", None, "2024-06-30", 1100)],
+    )
+    assert found[Q1_END] == [1000]  # within 1% beside total assets, which win
+    assert found[Q2_END] == [1100]  # the bottom line where it is all there is
+
+
+def test_the_bottom_line_never_replaces_total_assets_the_company_gave_for_its_date(tmp_path):
+    found = _assets(
+        tmp_path,
+        Assets=[("A1", None, "2024-03-31", 1000)],
+        LiabilitiesAndStockholdersEquity=[("A4", None, "2024-03-31", 950), ("A4", None, "2024-12-31", 1200)],
+    )
+    assert found[Q1_END] == [1000]
+    assert found[date(2024, 12, 31)] == [1200]
 
 
 def _liabilities(tmp_path, **names):
@@ -879,6 +960,9 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert cost.index("us-gaap:CostOfGoodsSold+CostOfServices") < cost.index("us-gaap:CostOfGoodsSold")
     assert [stand_in for _, stand_in in clean.names("revenue")][-3:] == [True, True, True]
     assert clean.names("short_term_investments")[-1] == ("us-gaap:AvailableForSaleSecuritiesCurrent", True)
+    assert clean.names("total_assets")[-1] == ("us-gaap:LiabilitiesAndStockholdersEquity", True)
+    assert all(clean.names(c)[-1] == (f"us-gaap:{name}", True) for c, name in clean.PER_UNIT.items())
+    assert set(clean.FILLS_BELOW_ZERO) <= set(clean.FILLS_ONLY_NAMES)
     assert all(clean.CONCEPTS[c][0] == "stock" and c in clean.STAND_INS for c in clean.FILLS_ONLY)
     assert all(name in clean.STAND_INS[c] for c, names in clean.FILLS_ONLY_NAMES.items() for name in names)
     assert set(clean.NEAR_FILLS) <= set(clean.STAND_INS)
