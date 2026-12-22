@@ -65,7 +65,7 @@ version that was public on its decision date. Rules built in:
 
 import duckdb
 
-from . import checks, pool, price_index, targets
+from . import bars, checks, pool, price_index, targets
 
 
 def _gaap(*tags):
@@ -440,6 +440,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     _worked_liabilities(con)
     _prices(con)
     _fundamentals(con)
+    bars.build(con)
 
 
 def _prices(con) -> None:

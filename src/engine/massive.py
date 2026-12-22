@@ -31,6 +31,7 @@ DAILY = HOST + "/v2/aggs/grouped/locale/us/market/stocks/{day}?adjusted=false"
 REACH = 720  # days back the first run starts: inside the free plan's 2 years. No run asks for a session older
 LATE = 7  # days back a weekday with no bars is asked for again: a holiday, or a session Massive published late
 WINDOW = 60  # days back each run fetches the splits and dividends again, so a late or corrected one is caught
+HISTORY_FROM = date(2003, 1, 1)  # the old system's copy of the bars begins in 2003: its splits from then on
 SPACING = 12.5  # seconds between requests: 5 a minute, the free plan's limit
 PAGES = 1000  # more pages than any list has: a list that never ends stops the fetch
 NEW_YORK = ZoneInfo("America/New_York")
@@ -252,3 +253,10 @@ def daily(con: duckdb.DuckDBPyConnection, now: datetime | None = None) -> None:
     print(f"massive: {len(days)} sessions to fetch", flush=True)
     for day in days:
         load(con, fetch_day(day))
+
+
+def history(con: duckdb.DuckDBPyConnection) -> None:
+    """Fetch and add every split Massive lists since HISTORY_FROM, once. The old system's copy of the bars, adjusted
+    for each split up to the day it was fetched, is put back as traded with them. Its own list misses most."""
+    for path in fetch_events("splits", HISTORY_FROM):
+        load_events(con, "splits", path)

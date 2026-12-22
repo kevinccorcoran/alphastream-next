@@ -43,6 +43,7 @@ KEYS = {
     "clean.pool": ["cik"],
     "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
+    "clean.bars": ["ticker", "day"],
 }
 LONG = {"clean.reported", "clean.quarter_values"}  # one number a row, named in its concept column
 WIDE = "clean.fundamentals"  # one column per number

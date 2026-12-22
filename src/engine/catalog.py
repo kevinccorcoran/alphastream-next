@@ -30,8 +30,9 @@ import duckdb
 from engine import checks, clean, defects, models_repo, targets
 
 LAYERS = {  # what each layer holds, said on the map
-    "raw": "the SEC's data, the price index and Massive's daily bars, exactly as received",
-    "clean": "each company's quarters, every version as it went public",
+    "raw": "the SEC's data, the price index, Massive's daily bars and the old system's copy of them, exactly as "
+    "received",
+    "clean": "each company's quarters, every version as it went public, and each stock's bars as traded",
     "features": "ratios as they could be known at each moment, and each company's place in the pool",
     "report": "views for looking only, with each quarter's newest numbers. The model never reads them",
     "defects": "each problem a fix closed, as the rows that had it before the fix, kept once and never changed",
@@ -58,6 +59,17 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "added again only when what it says changes. One Massive withdraws stays.",
     "raw.massive_dividends": "Each dividend Massive lists, with its ex-dividend day and the cash paid per share as "
     "paid. A dividend is added again only when what it says changes. One Massive withdraws stays.",
+    "raw.old_bars": "The old system's copy of Massive's daily bars for the stocks it followed, back to 2003, as "
+    "exported once from its Postgres: prices adjusted for each split up to the day it fetched them, and most volumes "
+    "stored as an integer's raw bits. processed_at is when it fetched each, on Amsterdam's clock.",
+    "raw.old_delisted_bars": "The same for the stocks it followed that were delisted.",
+    "raw.old_splits": "The splits the old system kept, a small part of Massive's list.",
+    "raw.old_dividends": "The dividends the old system kept.",
+    "raw.old_tickers": "The tickers the old system followed, with each one's company (cik), exchange, type and the "
+    "days it was listed and delisted, as it last saw them.",
+    "clean.bars": "Each stock's open, high, low, close and volume for each session, as traded: Massive's daily bars, "
+    "and before them the old system's copy put back as traded. source says which. A ticker is as the source gives "
+    "it, not yet tied to a company.",
     "clean.concepts": "The numbers the warehouse keeps, such as revenue, and the SEC names each one is read from, "
     "in priority order.",
     "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
@@ -106,6 +118,11 @@ BUILT_FROM = {
     "raw.massive_daily": [],
     "raw.massive_splits": [],
     "raw.massive_dividends": [],
+    "raw.old_bars": [],
+    "raw.old_delisted_bars": [],
+    "raw.old_splits": [],
+    "raw.old_dividends": [],
+    "raw.old_tickers": [],
     "clean.concepts": [],
     # decided from the SEC's company records, their filings and the day's ticker list, also saved in raw.sec_tickers
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
@@ -122,6 +139,13 @@ BUILT_FROM = {
     ],
     "features.ratios_as_known": ["clean.fundamentals"],
     "features.ranks": ["features.ratios_as_known", "clean.pool"],
+    "clean.bars": [
+        "raw.massive_daily",
+        "raw.massive_splits",
+        "raw.old_bars",
+        "raw.old_delisted_bars",
+        "raw.old_splits",
+    ],
 }
 
 # The columns that name one row of each table. Only clean.fundamentals and the features tables enforce theirs, with an
@@ -137,7 +161,13 @@ KEYS = {
     "raw.massive_daily": ["ticker", "day", "fetched_at"],  # a session fetched again adds only bars new or changed
     "raw.massive_splits": ["id", "fetched_at"],  # Massive's own id for each event
     "raw.massive_dividends": ["id", "fetched_at"],
+    "raw.old_bars": ["ticker", "date"],  # one copy of the old system's tables, exported once
+    "raw.old_delisted_bars": ["ticker", "date"],
+    "raw.old_splits": ["id"],
+    "raw.old_dividends": ["id"],
+    "raw.old_tickers": ["ticker"],
     "clean.pool": ["cik"],
+    "clean.bars": ["ticker", "day"],
     "clean.concepts": ["concept", "priority"],
     "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
@@ -218,7 +248,15 @@ LOADED = (
     "raw.sec_tickers",
     "raw.sec_page_lines",
 )  # held for the chosen companies only
-BARS = ("raw.massive_daily", "raw.massive_splits", "raw.massive_dividends")  # every US stock, by ticker alone
+BY_TICKER = (  # every stock, by ticker alone
+    "raw.massive_daily",
+    "raw.massive_splits",
+    "raw.massive_dividends",
+    "raw.old_bars",
+    "raw.old_delisted_bars",
+    "raw.old_splits",
+    "raw.old_dividends",
+)
 # a statement that makes or fills a table or view: its name, then what it is made from
 MAKES = re.compile(
     r"^\s*(?:create\s+(?:or\s+replace\s+)?(?P<temp>temp(?:orary)?\s+)?(?P<kind>table|view)\s+"
@@ -347,7 +385,7 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             f"select ticker from raw.sec_tickers where cik in ({only}) "
             f"union select unnest(tickers) from raw.sec_companies where cik in ({only})"
         )
-        for name in BARS:
+        for name in BY_TICKER:
             found.append(
                 dict(
                     zip(("condition", "variable", "value"), load, strict=True),
@@ -358,6 +396,15 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
                     f"(select 1 from ({tickers}) k where k.ticker = b.ticker)",
                 )
             )
+        found.append(  # the old system's tickers, by their company
+            dict(
+                zip(("condition", "variable", "value"), load, strict=True),
+                name="raw.old_tickers",
+                set_in=TARGETS,
+                applies=AT_SEED,
+                breaks=f"select count(*) from raw.old_tickers where cik is null or cik not in ({only})",
+            )
+        )
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
     found += [
         {

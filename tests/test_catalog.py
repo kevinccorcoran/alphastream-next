@@ -12,6 +12,7 @@ from engine import (
     features,
     jobs,
     massive,
+    old_prices,
     pool,
     price_index,
     report,
@@ -30,7 +31,7 @@ def con():
     for table, columns in sec.TABLES.items():
         con.execute(f"create table raw.{table} ({columns})")
     con.execute(f"create table raw.price_index ({price_index.TABLE})")
-    for table, columns in massive.TABLES.items():
+    for table, columns in {**massive.TABLES, **old_prices.TABLES}.items():
         con.execute(f"create table raw.{table} ({columns})")
     con.execute("create schema clean")
     con.execute(f"create table clean.pool ({pool.TABLE})")
