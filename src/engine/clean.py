@@ -25,7 +25,7 @@ version that was public on its decision date. Rules built in:
     out from them, as each was known then, so its fourth quarter is the year less its three quarters. Such a quarter
     stays blank when it comes out below zero on a number that never is (NEVER_NEGATIVE): in the copy of 2026-12-22
     351 quarters are filled this way and 28 stay blank. On a cash flow line (CASH_FLOW_LINES) such nine months stands
-    only where a nine months the company filed itself agrees with it, as 21 of 96 did in that copy: Aspen's quarterly
+    only where a nine months the company filed itself agrees with it, as 14 of 75 did in that copy: Aspen's quarterly
     reports tagged year to date figures as single quarters, which put its fourth quarter to June 2024 at 91.1 million
     where its reports imply 154.9 million. A figure restated in a later year's report, paired with one
     as first filed, never makes a cost negative (NEVER_NEGATIVE): HP's fiscal 2014 year, restated two years on after
@@ -373,10 +373,10 @@ QUARTER_DAYS = 91.31
 NINE_MONTHS_OF_WEEKS = 36 * 7 - 1
 # The cash flow statement's lines. Nine months of one worked out from its quarters stands only where a nine months the
 # company filed itself agrees with it, within CONFIRMED_WITHIN, from a start and to an end each within NEAR_DAYS of
-# its own. Checked 2026-12-22 against the printed reports: of ten fourth quarters worked out this way, 7 matched and 3
+# its own. Checked 2026-12-22 against the printed reports: of five fourth quarters worked out this way, 2 matched and 3
 # were far off. Aspen's quarterly reports tagged year to date figures as single quarters, IPALCO's quarters came from
-# its equity statement, and Exelon's mixed two kinds of depreciation. The company's own nine months confirmed 21 of
-# the 96 such quarters in the copy of that day
+# its equity statement, and Exelon's mixed two kinds of depreciation. The company's own nine months confirmed 14 of
+# the 75 such quarters in the copy of that day
 CASH_FLOW_LINES = (
     "operating_cash_flow",
     "depreciation_amortization",

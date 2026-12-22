@@ -1599,8 +1599,8 @@ def test_a_cash_flow_fourth_quarter_from_three_quarters_stays_blank_with_no_nine
 
 
 def test_a_cash_flow_fourth_quarter_from_three_quarters_stands_where_its_own_nine_months_agrees(tmp_path):
-    # NetApp's later annual report gave its year from 1 May 2020, its third quarter's report the nine months from
-    # 25 April: 149 million, as its three quarters add up to
+    # Synaptics' annual report gave its year from 26 June 2016, its third quarter's report the nine months from 1 July:
+    # 46.3 million, what its three quarters add up to
     rows = THREE_QUARTERS + [("A3", "2023-12-28", "2024-09-30", 330)]
     con = _warehouse(tmp_path, _us_gaap(NetCashProvidedByUsedInOperatingActivities=rows))
     assert [(q, v) for q, _, v in _quarters(con, "operating_cash_flow")][-1] == (date(2024, 12, 31), 130)
