@@ -286,6 +286,9 @@ STAND_INS = {
         "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization"
     ),
     "intangibles": _gaap("OtherIntangibleAssetsNet"),
+    # The balance sheet's bottom line, which always equals total assets: CPS Technologies and Fonar file only it.
+    # Tested 2026-12-22 on the copy: it agreed within 1% with total assets on 235,876 of the 237,061 dates giving both
+    "total_assets": _gaap(LIABILITIES_AND_EQUITY),
 }
 # A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
 # filing dates where that company gave both in one filing
@@ -299,11 +302,13 @@ STAND_IN_AGREEMENT = 0.9
 FILLS_ONLY = ("short_term_investments",)
 # Stand-ins that only fill a date, as FILLS_ONLY's do, while the number's other stand-ins read as before. Revenue's
 # industry names, read like the others, changed 283 versions at 37 companies whose revenue was already there: AES's
-# annual reports repeat its quarters under its utility name, some of them restated. Filling only, they change none
+# annual reports repeat its quarters under its utility name, some of them restated. Filling only, they change none.
+# The balance sheet's bottom line fills total assets the same way, so a total a company gave always stands
 FILLS_ONLY_NAMES = {
     "revenue": _gaap(
         "RegulatedAndUnregulatedOperatingRevenue", "OilAndGasRevenue", "RevenueMineralSales", "ElectricUtilityRevenue"
     ),
+    "total_assets": _gaap(LIABILITIES_AND_EQUITY),
 }
 # A revenue stand-in a company's total dropped still fills a date, as one in FILLS_ONLY does, when it came within this
 # share of that total on nearly all (STAND_IN_AGREEMENT) the dates giving both: the same figure, rounded or moved a
