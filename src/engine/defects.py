@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 import duckdb
 
+from .clean import NEVER_NEGATIVE, QUARTER_DAYS
+
 SCHEMA = "defects"
 
 
@@ -19,6 +21,7 @@ class Problem:
     table: str  # the table whose rows show it
     key: tuple[str, ...]  # the columns that name one of its rows, as the map has them
     where: str  # the rows that show it, in today's tables
+    reads: tuple[str, ...] = ()  # the other tables its where reads, for the map
 
 
 # One entry per ticket, added with its fix and never removed, so the table it saved stays on the map
@@ -28,6 +31,29 @@ PROBLEMS = {
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    111: Problem(
+        "A fourth quarter left blank though its year is filed, and its three quarters or its six months and third "
+        "quarter, with no nine months.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end) in (
+            select y.cik, y.period_end
+            from clean.reported y
+            join clean.reported a on a.cik = y.cik and a.concept = y.concept and a.nq in (1, 2)
+                                 and a.period_start = y.period_start
+            join clean.reported c on c.cik = y.cik and c.concept = y.concept and c.nq = 1
+                                 and abs(date_diff('day', c.period_end, y.period_end) - {QUARTER_DAYS}) <= 30
+            left join clean.reported b on a.nq = 1 and b.cik = y.cik and b.concept = y.concept and b.nq = 1
+                                      and b.period_start = a.period_end + 1 and c.period_start = b.period_end + 1
+            where y.kind = 'flow' and y.nq = 4
+              and (b.cik is not null or (a.nq = 2 and c.period_start = a.period_end + 1))
+              and not exists (select 1 from clean.reported n where n.cik = y.cik and n.concept = y.concept
+                              and n.kind = 'flow' and n.nq = 3 and n.period_start = y.period_start)
+              and not exists (select 1 from clean.quarter_values v where v.cik = y.cik and v.concept = y.concept
+                              and v.q_end = y.period_end)
+              and not (y.concept in {NEVER_NEGATIVE} and y.val < a.val + coalesce(b.val, 0) + c.val))""",
+        ("clean.reported", "clean.quarter_values"),
     ),
 }
 

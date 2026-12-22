@@ -1333,6 +1333,21 @@ def test_no_nine_months_is_worked_out_from_quarters_with_a_gap(tmp_path):
     assert date(2024, 12, 31) not in [q for q, *_ in _quarters(con, "revenue")]
 
 
+def test_a_fourth_quarter_is_the_year_less_six_months_and_the_third_quarter_when_no_nine_months_is_filed(tmp_path):
+    rows = [r for r in THREE_QUARTERS if r[0] != "A2"] + [("A2", "2024-01-01", "2024-06-30", 210)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=rows))
+    assert [(q, v) for q, _, v in _quarters(con, "revenue")] == [
+        (date(2024, 3, 31), 100), (date(2024, 6, 30), 110), (date(2024, 9, 30), 120), (date(2024, 12, 31), 130)
+    ]  # fmt: skip
+
+
+def test_a_fourth_quarter_from_three_quarters_that_comes_out_below_zero_stays_blank(tmp_path):
+    # a year of 300 after three quarters of 330: the year is only a part, or the quarters were restated apart from it
+    rows = [r if r[0] != "A4" else ("A4", "2024-01-01", "2024-12-31", 300) for r in THREE_QUARTERS]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=rows))
+    assert date(2024, 12, 31) not in [q for q, *_ in _quarters(con, "revenue")]
+
+
 def test_a_figure_for_a_day_after_its_report_went_public_is_never_read(tmp_path, monkeypatch):
     # Energy Focus's report of August 2012 gave figures for the quarter ending December 2019. Once a real report
     # covered that quarter, the slip stood as its first version, seven years early
