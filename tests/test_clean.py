@@ -745,6 +745,41 @@ def test_the_older_name_is_never_read_for_a_day_after_its_report_went_public(tmp
     assert early[Q3_END] == [None]
 
 
+def _assets(tmp_path, **names):
+    """Total assets in each version of each quarter, for a company filing these names."""
+    con = _warehouse(tmp_path, _us_gaap(**names))
+    found = {}
+    for quarter, _, held in _quarters(con, "total_assets"):
+        found.setdefault(quarter, []).append(held)
+    return found
+
+
+def test_a_company_that_files_only_its_balance_sheet_s_bottom_line_gets_total_assets(tmp_path):
+    # CPS Technologies and Fonar file the total of their liabilities and equity, never total assets
+    bottom = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)]
+    assert _assets(tmp_path, LiabilitiesAndStockholdersEquity=bottom) == {Q1_END: [1000], Q2_END: [1100]}
+
+
+def test_total_assets_beside_the_bottom_line_keep_their_own_figure(tmp_path):
+    found = _assets(
+        tmp_path,
+        Assets=[("A1", None, "2024-03-31", 1000)],
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1005), ("A2", None, "2024-06-30", 1100)],
+    )
+    assert found[Q1_END] == [1000]  # within 1% beside total assets, which win
+    assert found[Q2_END] == [1100]  # the bottom line where it is all there is
+
+
+def test_the_bottom_line_never_replaces_total_assets_the_company_gave_for_its_date(tmp_path):
+    found = _assets(
+        tmp_path,
+        Assets=[("A1", None, "2024-03-31", 1000)],
+        LiabilitiesAndStockholdersEquity=[("A4", None, "2024-03-31", 950), ("A4", None, "2024-12-31", 1200)],
+    )
+    assert found[Q1_END] == [1000]
+    assert found[date(2024, 12, 31)] == [1200]
+
+
 def _liabilities(tmp_path, **names):
     """Total liabilities in each version of each quarter, for a company filing these names."""
     con = _warehouse(tmp_path, _us_gaap(**names))
@@ -925,6 +960,7 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert cost.index("us-gaap:CostOfGoodsSold+CostOfServices") < cost.index("us-gaap:CostOfGoodsSold")
     assert [stand_in for _, stand_in in clean.names("revenue")][-3:] == [True, True, True]
     assert clean.names("short_term_investments")[-1] == ("us-gaap:AvailableForSaleSecuritiesCurrent", True)
+    assert clean.names("total_assets")[-1] == ("us-gaap:LiabilitiesAndStockholdersEquity", True)
     assert all(clean.names(c)[-1] == (f"us-gaap:{name}", True) for c, name in clean.PER_UNIT.items())
     assert set(clean.FILLS_BELOW_ZERO) <= set(clean.FILLS_ONLY_NAMES)
     assert all(clean.CONCEPTS[c][0] == "stock" and c in clean.STAND_INS for c in clean.FILLS_ONLY)
