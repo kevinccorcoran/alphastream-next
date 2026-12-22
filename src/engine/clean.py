@@ -20,10 +20,13 @@ version that was public on its decision date. Rules built in:
     have not given, and only above zero. So does a revenue stand-in a company's total dropped, when it came within 2%
     of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
-    as cash flow is reported, become single quarters by subtracting the period before. A figure restated in a
-    later year's report, paired with one as first filed, never makes a cost negative (NEVER_NEGATIVE):
-    HP's fiscal 2014 year, restated two years on after the split, minus its nine months as first filed gave
-    -26.4 billion. Such a quarter keeps the value it had
+    as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
+    first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
+    out from them, as each was known then, so its fourth quarter is the year less its three quarters. Such a quarter
+    stays blank when it comes out below zero on a number that never is (NEVER_NEGATIVE): in the copy of 2026-12-22
+    351 quarters are filled this way and 28 stay blank. A figure restated in a later year's report, paired with one
+    as first filed, never makes a cost negative (NEVER_NEGATIVE): HP's fiscal 2014 year, restated two years on after
+    the split, minus its nine months as first filed gave -26.4 billion. Such a quarter keeps the value it had
   - a filing can give one quarter twice, with different starts and figures: net income from 1 July and from 2 July.
     The one that starts the day after the company's previous quarter ended, as known then, is read. Else the one
     nearest a quarter long. Two filings that went public at the same moment give the higher accession number's
@@ -817,18 +820,86 @@ def _leave_out(con) -> None:
 
 def _quarter_values(con) -> None:
     """Every version of every single quarter number: cik, concept, quarter end, value, public_at."""
+    con.execute(f"""
+        create or replace temp table flows as   -- every flow figure, and nine months worked out where none is filed
+        with own as (   -- each single quarter and six months as filed
+            select cik, concept, period_start, period_end, nq, val, public_at, accn, years_later
+            from clean.reported where kind = 'flow' and nq in (1, 2)
+        ),
+        spans as (select distinct cik, concept, period_start, period_end, nq from own),
+        years as (
+            select distinct y.cik, y.concept, y.period_start as s, y.period_end as e
+            from clean.reported y
+            where y.kind = 'flow' and y.nq = 4
+              -- rule: Works out nine months only for a year no filing gives nine months of
+              and not exists (select 1 from clean.reported n
+                               where n.cik = y.cik and n.concept = y.concept and n.kind = 'flow' and n.nq = 3
+                                 and n.period_start = y.period_start)
+        ),
+        chains as (   -- the parts nine months is made of: ending e1, e2 and e3, or e1 and e2 with no third
+            select y.cik, y.concept, y.s, a.period_end as e1, b.period_end as e2, c.period_end as e3
+            from years y
+            -- rule: From three quarters in a row: the first starts the year, the last ends a quarter before it
+            join spans a on a.cik = y.cik and a.concept = y.concept and a.nq = 1 and a.period_start = y.s
+            join spans b on b.cik = y.cik and b.concept = y.concept and b.nq = 1 and b.period_start = a.period_end + 1
+            join spans c on c.cik = y.cik and c.concept = y.concept and c.nq = 1 and c.period_start = b.period_end + 1
+                        and abs(date_diff('day', c.period_end, y.e) - {QUARTER_DAYS}) <= 30
+            union all
+            select y.cik, y.concept, y.s, h.period_end as e1, c.period_end as e2, null::date as e3
+            from years y
+            -- rule: Or from six months and the quarter after it, which ends a quarter before the year
+            join spans h on h.cik = y.cik and h.concept = y.concept and h.nq = 2 and h.period_start = y.s
+            join spans c on c.cik = y.cik and c.concept = y.concept and c.nq = 1 and c.period_start = h.period_end + 1
+                        and abs(date_diff('day', c.period_end, y.e) - {QUARTER_DAYS}) <= 30
+        ),
+        chosen as (
+            select * from chains
+            -- rule: Takes the three quarters over six months and a quarter when a year has both
+            qualify row_number() over (partition by cik, concept, s, coalesce(e3, e2) order by e3 is null, e1, e2) = 1
+        ),
+        moments as (   -- each moment one of the parts changed
+            select distinct c.*, o.public_at as t
+            from chosen c
+            join own o on o.cik = c.cik and o.concept = c.concept
+                      and ((o.period_start = c.s and o.period_end = c.e1)
+                           or (o.period_start = c.e1 + 1 and o.period_end = c.e2)
+                           or (o.period_start = c.e2 + 1 and o.period_end = c.e3))
+        ),
+        worked as (
+            -- rule: Adds the parts up as each was known at that moment, once all of them are known
+            select m.cik, m.concept, 'flow' as kind, m.s as period_start, coalesce(m.e3, m.e2) as period_end,
+                   a.val + b.val + case when m.e3 is null then 0 else c.val end as val, '' as accn,
+                   m.t as public_at, 3 as nq,
+                   greatest(a.years_later, b.years_later, coalesce(c.years_later, a.years_later)) as years_later,
+                   a.val + b.val + case when m.e3 is null then 0 else c.val end as largest,
+                   null::boolean as business_sold, true as worked
+            from moments m
+            asof join own a on a.cik = m.cik and a.concept = m.concept and a.period_start = m.s
+                           and a.period_end = m.e1 and a.public_at <= m.t
+            asof join own b on b.cik = m.cik and b.concept = m.concept and b.period_start = m.e1 + 1
+                           and b.period_end = m.e2 and b.public_at <= m.t
+            asof left join own c on c.cik = m.cik and c.concept = m.concept and c.period_start = m.e2 + 1
+                                and c.period_end = m.e3 and c.public_at <= m.t
+            where m.e3 is null or c.public_at is not null
+        )
+        select cik, concept, kind, period_start, period_end, val, accn, public_at, nq, years_later, largest,
+               business_sold, false as worked
+        from clean.reported where kind = 'flow'
+        union all by name
+        select * from worked""")
     con.execute("""
         create or replace temp table durations as   -- each period a number is filed for, and when it first went public
-        select cik, concept, period_start as s, period_end as e, nq, min(public_at) as known
-        from clean.reported where kind = 'flow'
-        group by all""")
+        select cik, concept, period_start as s, period_end as e, nq, min(public_at) as known, bool_or(worked) as worked
+        from flows
+        group by cik, concept, period_start, period_end, nq""")
     con.execute("""
         create or replace temp table quarters as
         with pairs as (   -- a year to date figure and the one a quarter shorter from the same start
             select d.cik, d.concept, d.e as q_end, d.s, p.e as prev_e
             from durations d
             join durations p on p.cik = d.cik and p.concept = d.concept and p.s = d.s and p.nq = d.nq - 1
-            where d.nq >= 2
+            -- rule: Uses worked out nine months only as the months before a year
+            where d.nq >= 2 and not d.worked
             qualify row_number() over (partition by d.cik, d.concept, d.e order by d.s desc, p.e desc) = 1
         )
         select cik, concept, q_end, max(s) as s, max(prev_e) as prev_e
@@ -840,16 +911,17 @@ def _quarter_values(con) -> None:
         create or replace temp table flow_events as   -- each moment a number behind a quarter changed
         select distinct q.*, r.public_at as t
         from quarters q
-        join clean.reported r on r.cik = q.cik and r.concept = q.concept and r.kind = 'flow'
+        join flows r on r.cik = q.cik and r.concept = q.concept
          and ((r.period_end = q.q_end and (r.nq = 1 or r.period_start = q.s))
               or (r.period_start = q.s and r.period_end = q.prev_e))""")
     con.execute(f"""
         create or replace temp table flow_pairs as   -- at each moment, a quarter's own figure or the two it comes from
         with ytd as (
             select cik, concept, period_start, period_end, val, public_at, nq, years_later, largest, business_sold,
+                   worked,
                    -- a figure that differs from its period's first one is restated
                    val is distinct from first_value(val) over w as restated
-            from clean.reported where kind = 'flow'
+            from flows
             window w as (partition by cik, concept, period_start, period_end order by public_at, accn)
             -- rule: Keeps the higher accession number's figure when two filings went public at once
             qualify public_at is distinct from lead(public_at) over w
@@ -875,6 +947,7 @@ def _quarter_values(con) -> None:
                y.val as y_val, y.years_later as y_later, y.restated as y_restated, y.largest as y_largest,
                y.business_sold as y_sold,
                p.val as p_val, p.years_later as p_later, p.restated as p_restated, p.largest as p_largest, p.nq as p_nq,
+               p.worked as p_worked,
                -- a figure the checks emptied is there, with no value: it cannot be known from that moment on
                (d.public_at is not null and d.val is null) or (y.public_at is not null and y.val is null)
                or (p.public_at is not null and p.val is null) as in_doubt
@@ -932,6 +1005,8 @@ def _quarter_values(con) -> None:
                                  else f.filed end,
 
                             case
+                                 -- rule: Three summed quarters never turn revenue or a cost negative
+                                 when f.p_worked and f.concept in {never_negative} and f.y_val < f.p_val then null
                                  -- rule: Revenue below zero stays only when confirmed, else comes from full figures
                                  when f.concept = 'revenue' and f.y_val < f.p_val
                                       then case when b.confirmed then f.y_val - f.p_val else b.full_quarter end
