@@ -14,7 +14,8 @@ raw.sec_page_lines.
 
 A report whose figures the SEC's tables hold none of, though it came with a data file of its own, has that file fetched
 (sec-fetch-files the first time, then each daily run), and its figures go to raw.sec_file_facts (src/engine/data_files.py).
-Only when no other report the tables hold figures of gives its date. Each file stays whole on disk."""
+Only for a report filed since 2012, and when no other report the tables hold figures of gives its date. Each file stays
+whole on disk."""
 
 import gzip
 import hashlib
@@ -760,11 +761,15 @@ def load_page(con: duckdb.DuckDBPyConnection, cik: int, accn: str, document: str
 
 # ---- Data files ----
 
+# Data files are read only for reports filed since this day. Smaller companies filed their first ones in 2011, and
+# Matches's of August 2011 gave each of its six months' cash flows a second time, as its second quarter
+FILES_SINCE = date(2012, 1, 1)
+
 
 def files_to_read(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, str, date]]:
     """Each report whose data file is to be read and has not been: a 10-K or 10-Q, or an amendment, filed with a data
-    file, whose figures the SEC's tables hold none of, under any company, and whose date no other report they hold
-    figures of gives. Its company, accession number, form and the day it was filed."""
+    file since FILES_SINCE, whose figures the SEC's tables hold none of, under any company, and whose date no other
+    report they hold figures of gives. Its company, accession number, form and the day it was filed."""
     con.execute(f"create table if not exists raw.sec_file_facts ({TABLES['sec_file_facts']})")
     forms = ", ".join(f"'{form}'" for form in (*targets.REPORT_FORMS, *(f"{f}/A" for f in targets.REPORT_FORMS)))
     return con.execute(f"""
@@ -775,7 +780,7 @@ def files_to_read(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, str, d
         )
         select s.cik, s.accession_number, s.form, s.filing_date
         from raw.sec_filings s
-        where s.form in ({forms}) and (s.is_xbrl or s.is_inline_xbrl)
+        where s.form in ({forms}) and (s.is_xbrl or s.is_inline_xbrl) and s.filing_date >= '{FILES_SINCE}'
           and s.accession_number not in (select accn from held)
           and not exists (select 1 from dated d where d.cik = s.cik and d.report_date = s.report_date)
           and not exists (select 1 from raw.sec_file_facts r

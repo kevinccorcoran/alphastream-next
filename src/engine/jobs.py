@@ -129,7 +129,7 @@ def sec_fetch_pages() -> None:
 
 def sec_fetch_files() -> None:
     """Fetch the data file of each report whose figures the SEC's tables hold none of, and keep its figures. Each daily
-    run fetches the new ones; this fetches all of them, the first time: about 300 reports."""
+    run fetches the new ones; this fetches all of them, the first time: about 300 reports, filed since 2012."""
     sec_allowed()
     run(sec.pull_files)
 

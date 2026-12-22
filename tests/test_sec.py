@@ -379,7 +379,7 @@ DATA_FILE = b"""<?xml version="1.0" encoding="utf-8"?>
 
 def _reports(tmp_path, con):
     """Acme's reports: A's figures are in the SEC's tables. B and C came with a data file and the tables hold none of
-    their figures. D came with none, E is dated the day A is, and F is no report."""
+    their figures. D came with none, E is dated the day A is, F is no report, and G was filed before 2012."""
     entries = [{"start": "2024-01-01", "end": "2024-03-31", "val": 100, "accn": "A", "fy": 2024, "fp": "Q1",
                 "form": "10-Q", "filed": "2024-05-01"}]  # fmt: skip
     facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": entries}}}}}
@@ -391,6 +391,7 @@ def _reports(tmp_path, con):
         ("D", "10-Q", "2024-09-30", "2024-11-01", 0, 0),
         ("E", "10-Q/A", "2024-03-31", "2024-06-01", 1, 0),
         ("F", "8-K", "2024-07-15", "2024-07-15", 1, 1),
+        ("G", "10-Q", "2011-06-30", "2011-08-18", 1, 0),
     ]
     recent = {
         "accessionNumber": [r[0] for r in reports],

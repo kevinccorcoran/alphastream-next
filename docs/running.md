@@ -22,7 +22,7 @@ image alike. Change packages only with `uv add` or `uv lock`, and commit the loc
                                                 # and the status page at http://localhost:8060
     docker compose run --rm engine status       # one job by hand
 
-The SEC history loads once with `sec-fetch-history`. After that `sec-fetch-daily` adds each day's new filings. `sec-fetch-pages` reads, once, the report pages that show the right sign of a net income figure filed with both; each daily run reads the new ones. `sec-fetch-files` reads, once, the data file of each report whose figures the SEC's tables hold none of; each daily run reads the new ones.
+The SEC history loads once with `sec-fetch-history`. After that `sec-fetch-daily` adds each day's new filings. `sec-fetch-pages` reads, once, the report pages that show the right sign of a net income figure filed with both; each daily run reads the new ones. `sec-fetch-files` reads, once, the data file of each report filed since 2012 whose figures the SEC's tables hold none of; each daily run reads the new ones.
 Every job runs this way. Each one that writes ends by refreshing the copy at `data/warehouse.duckdb`.
 DBeaver opens that copy. Reconnect it to see the latest run.
 After a change is merged, deploy it from main with `make deploy`. Jobs run whatever was built last.
@@ -59,7 +59,7 @@ The daily run, at 13:00, runs the six marked daily.
 | price-index-fetch | Daily. Fetches the US consumer price index and adds each month that is new or changed. |
 | massive-fetch | Daily. Fetches every US stock's bars from Massive for each session since the last run, with the splits and dividends, and adds what is new. The first run reaches about 2 years back. |
 | sec-fetch-pages | Fetches every printed page that settles a net income figure's sign, the first time. The daily fetch adds the new ones. |
-| sec-fetch-files | Fetches the data file of every report whose figures the SEC's tables hold none of, the first time. The daily fetch adds the new ones. |
+| sec-fetch-files | Fetches the data file of every report filed since 2012 whose figures the SEC's tables hold none of, the first time. The daily fetch adds the new ones. |
 | clean-build | Daily. Builds the clean layer and the report views again from the raw tables. |
 | features-build | Daily. Builds the features layer again from the clean one. |
 | backup | Daily, in production only. Sends the raw files and the map's versions off site. |
