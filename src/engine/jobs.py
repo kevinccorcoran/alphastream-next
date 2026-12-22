@@ -5,7 +5,22 @@ from datetime import UTC, datetime
 
 import duckdb
 
-from engine import backup, catalog, clean, config, features, pool, report, sec, seed
+from engine import (
+    backup,
+    catalog,
+    clean,
+    config,
+    defects,
+    features,
+    map_versions,
+    massive,
+    models_repo,
+    pool,
+    price_index,
+    report,
+    sec,
+    seed,
+)
 
 
 def run(job, compact: bool = False) -> None:
@@ -27,6 +42,10 @@ def run(job, compact: bool = False) -> None:
             catalog.save(con, ran)
         except Exception as e:  # the map is for looking: the job's own work is done and must reach the copy
             print(f"map: not saved. {type(e).__name__}: {e}", flush=True)
+        try:  # a dated version of the map when the pictures it draws changed, so the front end can show it as it was
+            map_versions.keep(con)
+        except Exception as e:  # for looking too, so it never fails the job
+            print(f"map: no version kept. {type(e).__name__}: {e}", flush=True)
         con.execute("checkpoint")
     if compact:
         config.compact()
@@ -83,7 +102,7 @@ def sec_allowed() -> None:
 
 
 def sec_fetch_history() -> None:
-    """Pull the SEC's full history once and load it into the raw schema."""
+    """Fetch the SEC's full history once and load it into the raw schema."""
     sec_allowed()
     folder = sec.pull_bulk()
     run(lambda con: sec.load_bulk(con, folder), compact=True)
@@ -99,6 +118,13 @@ def sec_fetch_daily() -> None:
     """Fetch every company in the pool that filed a report since the last run from the SEC's API, and add what is new."""
     sec_allowed()
     run(sec.daily)
+
+
+def sec_fetch_pages() -> None:
+    """Fetch the pages of the reports that gave a net income figure with both signs, and keep their lines about net
+    income. Each daily run fetches the new ones; this fetches all of them, the first time: about 3,000 pages."""
+    sec_allowed()
+    run(sec.pull_pages)
 
 
 def clean_build() -> None:
@@ -121,6 +147,61 @@ def features_build() -> None:
         report.build(con)
 
     run(job)
+
+
+def models_build() -> None:
+    """Build the models repo's own layers (alphastream-next-models, private) from this warehouse's. The daily run
+    starts it once it succeeds. Without that repo there is nothing to build, and it says why."""
+    reason = models_repo.why_not(config.models_dir())
+    if reason:
+        print(f"models: {reason}. Nothing to build", flush=True)
+        return
+    run(models_repo.find().build)
+
+
+def defects_save() -> None:
+    """Keep the rows of each ticket's problem not kept yet, as they are now. The merge and deploy runs it once the new
+    code is in and before production's numbers are rebuilt with it, so each fix's before is kept as it was."""
+    run(defects.save)
+
+
+def defects_report() -> None:
+    """Print each kept problem's before and after, for a comment on its ticket. Reads the copy."""
+    with config.connect_copy() as con:
+        for ticket in defects.PROBLEMS:
+            text = defects.report(con, ticket)
+            if text:
+                print(f"<<<defect {ticket}>>>\n{text}<<<end>>>", flush=True)
+
+
+def price_index_fetch() -> None:
+    """Fetch the US consumer price index and add each month that is new or changed. The clean build after it, in the
+    daily run, gives the newest quarters their twins at August 2012's prices. FRED is not the SEC, so every environment
+    may."""
+    path = price_index.pull()
+
+    def job(con):
+        price_index.load(con, path)
+
+    run(job)
+
+
+def massive_allowed() -> None:
+    """The free plan allows 5 requests a minute for the one key every environment shares. Production fetches on its
+    schedule. Dev and staging fetch only when asked, while production is not fetching."""
+    if not config.is_prod() and config.setting("ALLOW_MASSIVE") != "1":
+        env = config.environment()
+        raise RuntimeError(
+            f"{env} does not fetch from Massive unless asked: production does. To fetch here once, "
+            f"while production is not fetching: make job ENV={env} JOB=massive-fetch ALLOW_MASSIVE=1"
+        )
+
+
+def massive_fetch() -> None:
+    """Fetch every US stock's daily bars from Massive for each session since the last run, as traded, with the
+    splits and dividends of the last 60 days, and add what is new. The first run reaches about 2 years back."""
+    massive_allowed()
+    run(massive.daily)
 
 
 def compact() -> None:
@@ -152,10 +233,25 @@ JOBS = {
     "sec-fetch-history": sec_fetch_history,
     "sec-reload-history": sec_reload_history,
     "sec-fetch-daily": sec_fetch_daily,
+    "sec-fetch-pages": sec_fetch_pages,
     "clean-build": clean_build,
     "features-build": features_build,
+    "models-build": models_build,
+    "defects-save": defects_save,
+    "defects-report": defects_report,
+    "price-index-fetch": price_index_fetch,
+    "massive-fetch": massive_fetch,
     "backup": backup_raw,
     "backup-init": backup_init,
     "seed": seed_env,
     "compact": compact,
 }
+
+
+def what_each_does() -> dict[str, str]:
+    """What python -m engine lists: each job and the first sentence of its docstring, in the order of JOBS."""
+    said = {}
+    for name, job in JOBS.items():
+        words = " ".join((job.__doc__ or "").split())
+        said[name] = words.split(". ")[0].removesuffix(".") + "."
+    return said

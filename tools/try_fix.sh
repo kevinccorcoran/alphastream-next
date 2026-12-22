@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Try a pull request's fix on staging before it reaches production, then compare staging before and after it.
 #   tools/try_fix.sh <pull request> [columns]     for example: tools/try_fix.sh 68 operating_cash_flow,net_income
-#   tools/try_fix.sh --compare-only <pull request> [columns]   compares again, as after a change to the compare
+#   tools/try_fix.sh --compare-only <pull request> [columns]   compares again, as after a change to the compare. It
+#     stamps the code the full trial built staging with, and refuses when the pull request differs or has new code since
 # The columns are the ones the fix's tickets name: a change anywhere else counts as outside (src/engine/trial.py).
 # Staging becomes a copy of production again, raw files included, and that copy is kept as the before. Staging is then
 # rebuilt with the pull request's code, and the two copies are compared cell by cell. Production is only read.
@@ -42,7 +43,17 @@ fi
 step="reading pull request #$pr"; say "$step"
 git -C "$main" fetch -q origin "pull/$pr/head"
 sha=$(git -C "$main" rev-parse FETCH_HEAD)
-if [ -z "$compare_only" ]; then
+built=$out/built  # which pull request and code the last full trial built staging with, and that copy: "<pr> <sha> <copy>"
+# The staging copy's inode and modified time. Linux's stat comes first: there -f reads the disk, not the file
+copy() { stat -c %i:%Y "$staging/warehouse.duckdb" 2>/dev/null || stat -f %i:%m "$staging/warehouse.duckdb"; }  # Linux, Mac
+if [ -n "$compare_only" ]; then
+  # A rerun compares the build that is there, so its report names that build's code, never newer code
+  read -r built_pr built_sha built_copy 2>/dev/null <"$built" || { echo "No full trial built staging: run one." >&2; exit 5; }
+  [ "$built_pr" = "$pr" ] || { echo "Staging was built for #$built_pr, not #$pr: run the full trial." >&2; exit 5; }
+  [ "$built_sha" = "$sha" ] || { echo "#$pr has new code since staging was built: run the full trial." >&2; exit 5; }
+  [ "$built_copy" = "$(copy)" ] || { echo "Staging changed since the full trial built it: run it again." >&2; exit 5; }
+else
+  rm -f "$built"
   git -C "$main" worktree remove --force "$tree" 2>/dev/null || rm -rf "$tree"
   git -C "$main" worktree add -q --detach "$tree" "$sha"
   ln -sf "$main/.env" "$tree/.env"
@@ -63,6 +74,7 @@ if [ -z "$compare_only" ]; then
   run job JOB=clean-build
   step="rebuilding the ratios with the fix"; say "$step"
   run job JOB=features-build
+  echo "$pr $sha $(copy)" >"$built"
 fi
 
 step="comparing before and after"; say "$step"

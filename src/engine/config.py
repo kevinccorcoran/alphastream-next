@@ -40,6 +40,12 @@ def is_prod() -> bool:
     return environment() == "prod"
 
 
+def models_dir() -> Path | None:
+    """Where the models repo (alphastream-next-models, private) is: mounted at /models in Docker. None when unset."""
+    folder = setting("MODELS_DIR")
+    return Path(folder).expanduser() if folder else None
+
+
 def data_dir() -> Path:
     return Path(setting("DATA_DIR") or ROOT / "data").expanduser()
 

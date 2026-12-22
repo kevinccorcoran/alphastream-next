@@ -3,12 +3,20 @@
 tools/try_fix.sh copies production into staging, keeps that copy as the before, rebuilds staging with a pull
 request's code and calls this on the two copies. Both start from the same raw files, so every difference comes from
 the fix, or from a tie. Each difference lands in one of four groups:
-  ticket   a number in the columns the fix's tickets name, or a version of a quarter that held only such numbers
+  ticket   a number in the columns the fix's tickets name, or a version of a quarter that held only such numbers,
+           or any version of a quarter the fix added or removed whole with such numbers, or one of the SEC's names
+           the build reads for such a number. Or, when a ticket names quarter_end, a rank whose quarter the fix moved
+           or emptied, with all it read from that quarter
   built    a ratio of a company the fix changed, from the quarter it changed to two years on: a ratio reads up to
-           seven quarters back. Or a number the clean step works out from the ticket's, such as free cash flow
+           seven quarters back. Or a number the clean step works out from the ticket's, such as free cash flow. Or
+           what a ratio row copies from its own version, such as its fiscal year, when that changed in the ticket.
+           Or a rank from the first day one of the fix's subsidiaries leaves the ranks: the pool is smaller from then.
+           Or a rank on a day the fix moved or emptied another company's quarter: that day's pool ranks differently
   tie      a quarter a rebuild may take either way, fix or no fix: one filing gives two single quarter figures for
            it, with different starts and values, and the build takes either. 336 in production on 2026-11-24
   outside  everything else. A fix that changes anything outside does more than its tickets say
+A figure's twin in 2012 dollars, such as revenue_real, lands with its figure when both moved. One that moved alone is
+outside: the prices it reads changed, which no ticket names.
 Tables or columns only one side has are listed apart: a fix may add one, such as the list of bad figures it found.
 And 20 changed figures, picked at random, each with a link to its filing, to check by eye against the statement as
 printed. The fix reads the filing's tagged numbers, never the page as printed, so that is a fair test.
@@ -30,21 +38,34 @@ KEYS = {
     "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "public_at"],
-    "features.ratios": ["cik", "quarter_end", "public_at"],
+    "features.ratios_as_known": ["cik", "quarter_end", "public_at"],
+    "features.ranks": ["cik", "decision_date"],
     "clean.pool": ["cik"],
+    "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
 }
 LONG = {"clean.reported", "clean.quarter_values"}  # one number a row, named in its concept column
 WIDE = "clean.fundamentals"  # one column per number
-BUILT = {"features.ratios"}  # built from clean.fundamentals: follows the numbers it reads
+BUILT = {"features.ratios_as_known"}  # built from clean.fundamentals: follows the numbers it reads
+# each company's place in the pool on a date: one company's change moves every rank that day, so a change follows
+# from any change in the ratios public by then, or in the pool, or in the subsidiaries the ranks leave out from a day on
+RANKS = "features.ranks"
+SUBSIDIARIES = "clean.subsidiaries"  # each one never ranked from its day on (since)
 NUMBERED = {"version"}  # each version's number in turn: one taken away renumbers the rest, so it is not compared
 FOUND = {"clean.bad_figures"}  # what a fix's own checks found: listed, never outside
+# the SEC's names the build reads for each number: a name for one of the ticket's numbers is the ticket's own change
+NAMES = "clean.concepts"
 # the numbers clean.fundamentals works out from others (clean.py): a change in one follows its inputs
 DERIVED = {
     "free_cash_flow": ["operating_cash_flow", "capex"],
     "gross_profit": ["revenue", "cost_of_revenue"],
     "operating_expenses": ["revenue", "cost_of_revenue", "gross_profit", "operating_income"],
+    # the balance sheet's bottom line, which is its total assets, less its equity
+    "total_liabilities": ["total_assets", "equity"],
 }
+# each money figure's twin in 2012 dollars beside it in clean.fundamentals (clean.py): it moves with its figure, and
+# on its own only when the prices it reads change
+TWIN = "_real"
 LAYERS = ("clean", "features", "predictions", "backtest")  # what a build makes. Raw stays as received
 REACH_DAYS = 2 * 366 + 45  # a ratio reads up to seven quarters back
 SAME = 1e-9  # two numbers this close, for their size, are one: a sum may round differently from one run to the next
@@ -56,6 +77,12 @@ TIE_DAYS = (80, 100)  # a single quarter's length in days, for a copy whose figu
 def filing_url(cik: int, accn: str) -> str:
     """The filing's page on the SEC's site, which links its documents."""
     return f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accn.replace('-', '')}/{accn}-index.htm"
+
+
+def _figure(column: str, columns: list[str]) -> str:
+    """The figure a twin in 2012 dollars belongs to, or the column itself when it is no twin."""
+    figure = column.removesuffix(TWIN)
+    return figure if figure != column and figure in columns else column
 
 
 def _q(name: str) -> str:
@@ -172,6 +199,14 @@ def compare(
                        concept, {_what(d)}, count(*) from {d} group by all""",
             table,
         )
+    if NAMES in paired:
+        d, _ = paired[NAMES]
+        changes += _rows(
+            con,
+            f"""select case when concept in (select c from ticket) then 'ticket' else 'outside' end,
+                       concept, {_what(d)}, count(*) from {d} group by all""",
+            NAMES,
+        )
     if "clean.quarter_values" not in paired:  # nothing to place the ticket's numbers by: every version is outside
         con.execute(
             "create temp table d_clean_quarter_values (cik integer, concept varchar, q_end date, public_at timestamptz)"
@@ -180,31 +215,53 @@ def compare(
     con.execute(
         "create temp table touched as select distinct cik, q_end from d_clean_quarter_values where concept in (select c from ticket)"
     )
+    # the versions whose own columns the ticket names changed: a ratio row copies some of them, such as its fiscal year
+    con.execute("create temp table ticket_versions (cik integer, quarter_end date, public_at timestamptz)")
 
     if WIDE in paired:
         d, rest = paired[WIDE]
         same_quarter = f"exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)"
         for column in rest:
-            from_ticket = set(DERIVED.get(column, [])) & set(columns)
+            figure = _figure(column, rest)
+            from_ticket = set(DERIVED.get(figure, [])) & set(columns)
             group = (
                 "'ticket'"
-                if column in columns
+                if figure in columns
                 else f"case {f'when {same_quarter} then ' + repr('built') if from_ticket else ''} "
-                f"when {tied(d, ', '.join(map(repr, [column, *DERIVED.get(column, [])])), 'quarter_end')} "
+                f"when {tied(d, ', '.join(map(repr, [figure, *DERIVED.get(figure, [])])), 'quarter_end')} "
                 "then 'tie' else 'outside' end"
             )
+            if figure != column and column not in columns:
+                group = f"case when {_differs(figure, common[WIDE][figure])} then {group} else 'outside' end"
             changes += _rows(
                 con,
                 f"""select {group}, '{column}', 'changed', count(*) from {d}
                     where had and has and {_differs(column, common[WIDE][column])} group by all""",
                 WIDE,
             )
-        # a version that comes or goes: in the ticket when only the ticket's numbers changed at that moment
+        mine = [c for c in rest if c in columns or _figure(c, rest) in columns]
+        if mine:
+            con.execute(
+                f"insert into ticket_versions select cik, quarter_end, public_at from {d} "
+                f"where had and has and ({' or '.join(_differs(c, common[WIDE][c]) for c in mine)})"
+            )
+        # the quarters only one side has: the fix added or removed them whole
+        con.execute(
+            f"""create temp table whole as
+                (select distinct cik, quarter_end from a.{WIDE} except select distinct cik, quarter_end from b.{WIDE})
+                union all
+                (select distinct cik, quarter_end from b.{WIDE} except select distinct cik, quarter_end from a.{WIDE})"""
+        )
+        # a version that comes or goes: in the ticket when only the ticket's numbers changed at that moment, or when
+        # its whole quarter came or went with the ticket's numbers, a later report's version of it too
         changes += _rows(
             con,
             f"""with qv as (select cik, q_end, public_at, bool_and(concept in (select c from ticket)) as only_ticket
                            from d_clean_quarter_values group by all)
                 select case when qv.only_ticket then 'ticket'
+                            when exists (select 1 from whole w where w.cik = {d}.cik and w.quarter_end = {d}.quarter_end)
+                                 and exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)
+                            then 'ticket'
                             when exists (select 1 from ties t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)
                             then 'tie' else 'outside' end,
                        '(whole version)', {_what(d)}, count(*)
@@ -218,6 +275,8 @@ def compare(
                   and {d}.quarter_end between t.q_end and t.q_end + interval {days} day)"""
         group = (
             f"case when {near.format(t='touched', d=d, days=REACH_DAYS)} then 'built' "
+            f"when exists (select 1 from ticket_versions v where v.cik = {d}.cik and v.quarter_end = {d}.quarter_end "
+            f"and v.public_at = {d}.public_at) then 'built' "
             f"when {near.format(t='ties', d=d, days=REACH_DAYS)} then 'tie' else 'outside' end"
         )
         for column in rest:
@@ -232,7 +291,50 @@ def compare(
             f"select {group}, '(whole row)', {_what(d)}, count(*) from {d} where not (had and has) group by all",
             table,
         )
-    for table in [t for t in paired if t not in LONG and t != WIDE and t not in BUILT]:
+    if RANKS in paired:
+        d, rest = paired[RANKS]
+        pool_moved = (
+            "clean.pool" in paired and con.execute(f"select count(*) from {paired['clean.pool'][0]}").fetchone()[0]
+        )
+        first = None
+        if "features.ratios_as_known" in paired:
+            first = con.execute(
+                f"select min(timezone('America/New_York', public_at))::date from {paired['features.ratios_as_known'][0]}"
+            ).fetchone()[0]
+        # the first day a subsidiary the fix listed, dropped or moved leaves the ranks or comes back: from then on
+        # each date's pool differs by that company, so every rank that day may move
+        left = None
+        if SUBSIDIARIES in paired:
+            s = paired[SUBSIDIARIES][0]
+            left = con.execute(f"select least(min(since__b), min(since__a)) from {s}").fetchone()[0]
+        elif SUBSIDIARIES in now or SUBSIDIARIES in was:  # a list only one side has: each one in it counts
+            side = "a" if SUBSIDIARIES in now else "b"
+            left = con.execute(f"select min(since) from {side}.{SUBSIDIARIES}").fetchone()[0]
+        days = [f"{d}.decision_date >= date '{day}'" for day in (first, left) if day]
+        reach = "true" if pool_moved else (" or ".join(days) or "false")
+        # a ticket that names quarter_end changes which quarter a rank reads: a rank whose quarter moved or emptied is
+        # the ticket's own change, with all it read from that quarter, and every rank that day may move with it
+        moved = "false"
+        if "quarter_end" in columns and "quarter_end" in rest:
+            moved = f"({d}.had and {d}.has and {d}.quarter_end__b is distinct from {d}.quarter_end__a)"
+            con.execute(
+                f"create or replace temp table moved_days as select distinct decision_date from {d} where {moved}"
+            )
+            reach = f"({reach}) or {d}.decision_date in (select decision_date from moved_days)"
+        group = f"case when {moved} then 'ticket' when {reach} then 'built' else 'outside' end"
+        for column in rest:
+            changes += _rows(
+                con,
+                f"""select {group}, '{column}', 'changed', count(*)
+                    from {d} where had and has and {_differs(column, common[RANKS][column])} group by all""",
+                RANKS,
+            )
+        changes += _rows(
+            con,
+            f"select {group}, '(whole row)', {_what(d)}, count(*) from {d} where not (had and has) group by all",
+            RANKS,
+        )
+    for table in [t for t in paired if t not in LONG and t not in (WIDE, RANKS, NAMES) and t not in BUILT]:
         d, _ = paired[table]
         changes += _rows(con, f"select 'outside', '(whole row)', {_what(d)}, count(*) from {d} group by all", table)
     # tables with no key written down: whole rows, counted both ways

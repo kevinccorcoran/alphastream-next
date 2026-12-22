@@ -40,7 +40,7 @@ BEFORE = """
         (3, 'Other Co', '2020-03-31', 1, '2020-05-03 12:00', 9e6, 1e6, 0.1),
         (4, 'Tie Co', '2020-06-30', 1, '2020-08-04 12:00', 4e6, null, null)
     ) t(cik, name, quarter_end, version, public_at, revenue, net_income, operating_cash_flow);
-    create table features.ratios as select cik, quarter_end::date as quarter_end, version,
+    create table features.ratios_as_known as select cik, quarter_end::date as quarter_end, version,
         public_at::timestamptz as public_at, ttm_net_income::double as ttm_net_income, net_margin::double as net_margin
         from (values
         (1, '2020-06-30', 1, '2020-08-01 12:00', 10e6, 0.1),
@@ -62,13 +62,13 @@ AFTER = """;
     delete from clean.fundamentals where net_income = 7e9;
     update clean.fundamentals set version = 1 where cik = 2;
     update clean.fundamentals set revenue = 9.5e6, operating_cash_flow = 0.1 + 1e-12 where cik = 3;
-    update features.ratios set ttm_net_income = 20e6 where cik = 1 and quarter_end = '2020-06-30';
-    update features.ratios set ttm_net_income = 11e6 where cik = 1 and quarter_end = '2023-06-30';
-    update features.ratios set net_margin = 0.21 where cik = 3;
+    update features.ratios_as_known set ttm_net_income = 20e6 where cik = 1 and quarter_end = '2020-06-30';
+    update features.ratios_as_known set ttm_net_income = 11e6 where cik = 1 and quarter_end = '2023-06-30';
+    update features.ratios_as_known set net_margin = 0.21 where cik = 3;
     -- this rebuild took Tie Co's other figure: no fix did that
     update clean.quarter_values set val = 4.1e6 where cik = 4;
     update clean.fundamentals set revenue = 4.1e6, gross_profit = 3.1e6 where cik = 4;
-    update features.ratios set net_margin = 0.31 where cik = 4;
+    update features.ratios_as_known set net_margin = 0.31 where cik = 4;
     create table clean.bad_figures as select * from (values (1, 'net_income', 'wrong sign', 'turned back'),
         (2, 'net_income', 'wrong scale', 'left out')) t(cik, concept, kind, fix)"""
 
@@ -101,13 +101,19 @@ def test_each_difference_lands_in_the_ticket_in_what_is_built_from_it_or_outside
         # the version that held only the wrong copy goes; the next one's number moves up and is not a change
         ("clean.fundamentals", "(whole version)", "removed", "ticket", 1),
         ("clean.fundamentals", "revenue", "changed", "outside", 1),  # cash flow off by rounding is no change
-        ("features.ratios", "ttm_net_income", "changed", "built", 1),  # a quarter after the one turned back
-        ("features.ratios", "ttm_net_income", "changed", "outside", 1),  # three years on: out of a ratio's reach
-        ("features.ratios", "net_margin", "changed", "outside", 1),  # a company the ticket never touched
+        ("features.ratios_as_known", "ttm_net_income", "changed", "built", 1),  # a quarter after the one turned back
+        (
+            "features.ratios_as_known",
+            "ttm_net_income",
+            "changed",
+            "outside",
+            1,
+        ),  # three years on: out of a ratio's reach
+        ("features.ratios_as_known", "net_margin", "changed", "outside", 1),  # a company the ticket never touched
         ("clean.quarter_values", "revenue", "changed", "tie", 1),  # Tie Co: the other of two figures, no fix
         ("clean.fundamentals", "revenue", "changed", "tie", 1),
         ("clean.fundamentals", "gross_profit", "changed", "tie", 1),  # worked out from the tied revenue
-        ("features.ratios", "net_margin", "changed", "tie", 1),
+        ("features.ratios_as_known", "net_margin", "changed", "tie", 1),
     }
     assert report["totals"] == {"ticket": 6, "built": 1, "tie": 4, "outside": 5}
     assert report["tables_new"] == [{"table": "clean.bad_figures", "rows": 2}]
@@ -132,7 +138,7 @@ def test_a_fix_whose_tickets_name_every_column_it_moves_has_nothing_outside(tmp_
     report = trial.compare(before, after, ["net_income", "revenue"])
     outside = {(c["table"], c["column"]) for c in report["changes"] if c["group"] == "outside"}
     # revenue is the ticket's now; what is left outside is the ratios the ticket's numbers cannot reach
-    assert outside == {("features.ratios", "ttm_net_income")}
+    assert outside == {("features.ratios_as_known", "ttm_net_income")}
     assert report["totals"]["outside"] == 1
 
 
@@ -149,6 +155,100 @@ def test_a_number_worked_out_from_the_tickets_is_built_from_them(tmp_path):
     assert ("clean.fundamentals", "free_cash_flow", "changed", "built", 1) in found  # cash from operations less capex
     found = grouped(trial.compare(before, after, ["net_income"]))
     assert ("clean.fundamentals", "free_cash_flow", "changed", "outside", 1) in found  # not worked out from net income
+
+
+def test_a_twin_in_2012_dollars_lands_where_its_figure_does(tmp_path):
+    twins = ["net_income", "revenue", "gross_profit"]
+    add = "".join(f"; alter table clean.fundamentals add column {c}_real double" for c in twins)
+    priced = "; update clean.fundamentals set " + ", ".join(f"{c}_real = {c} * 1.4" for c in twins)
+    before = make(tmp_path / "before.duckdb", BEFORE + add + priced)
+    # the fix's figures, each twin priced again, and one twin that moved without its figure, as when its prices change
+    after = make(
+        tmp_path / "after.duckdb",
+        BEFORE
+        + add
+        + priced
+        + AFTER
+        + priced
+        + "; update clean.fundamentals set net_income_real = 1.5e6 where cik = 3",
+    )
+    found = grouped(trial.compare(before, after, ["net_income"]))
+    assert {(c, g, n) for t, c, w, g, n in found if t == "clean.fundamentals" and w == "changed"} == {
+        ("net_income", "ticket", 1),  # Turned Co's sign turned back
+        ("net_income_real", "ticket", 1),
+        ("revenue", "outside", 1),  # Other Co's revenue, which no ticket names
+        ("revenue_real", "outside", 1),
+        ("revenue", "tie", 1),  # Tie Co's other figure
+        ("revenue_real", "tie", 1),
+        ("gross_profit", "tie", 1),
+        ("gross_profit_real", "tie", 1),
+        ("net_income_real", "outside", 1),  # Other Co's twin moved alone
+    }
+    found = grouped(trial.compare(before, after, ["net_income", "revenue"]))
+    assert ("clean.fundamentals", "revenue_real", "changed", "ticket", 2) in found
+    assert ("clean.fundamentals", "gross_profit_real", "changed", "built", 1) in found  # from the ticket's revenue
+
+
+def test_a_new_name_for_a_ticket_s_number_is_the_ticket_s_own_change(tmp_path):
+    before = make(tmp_path / "before.duckdb", BEFORE)
+    after = make(
+        tmp_path / "after.duckdb", BEFORE + "; insert into clean.concepts values ('net_income', 2), ('revenue', 2)"
+    )
+    found = grouped(trial.compare(before, after, ["net_income"]))
+    assert ("clean.concepts", "net_income", "added", "ticket", 1) in found  # a name for the ticket's number
+    assert ("clean.concepts", "revenue", "added", "outside", 1) in found  # a name for a number no ticket names
+
+
+def test_a_quarter_s_fiscal_name_moves_with_its_version_and_its_ratio_row_follows(tmp_path):
+    # Noble's quarters to 2009: the joint report a fix gave back to Noble named them, though no number moved
+    tables = """
+        create schema clean; create schema features;
+        create table clean.quarter_values as select * from (values
+            (1, 'net_income', date '2009-06-30', 5e6, timestamptz '2009-08-01 12:00')) t(cik, concept, q_end, val, public_at);
+        create table clean.fundamentals as select * from (values
+            (1, date '2009-06-30', 1, timestamptz '2009-08-01 12:00', null::integer, null::varchar, 5e6))
+            t(cik, quarter_end, version, public_at, fiscal_year, fiscal_quarter, net_income);
+        create table features.ratios_as_known as select * from (values
+            (1, date '2009-06-30', 1, timestamptz '2009-08-01 12:00', null::integer, null::varchar, 0.1))
+            t(cik, quarter_end, version, public_at, fiscal_year, fiscal_quarter, net_margin)"""
+    named = """;
+        update clean.fundamentals set fiscal_year = 2009, fiscal_quarter = 'Q2';
+        update features.ratios_as_known set fiscal_year = 2009, fiscal_quarter = 'Q2'"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + named)
+    assert grouped(trial.compare(before, after, ["net_income", "fiscal_year", "fiscal_quarter"])) == {
+        ("clean.fundamentals", "fiscal_year", "changed", "ticket", 1),
+        ("clean.fundamentals", "fiscal_quarter", "changed", "ticket", 1),
+        ("features.ratios_as_known", "fiscal_year", "changed", "built", 1),  # copied from its version
+        ("features.ratios_as_known", "fiscal_quarter", "changed", "built", 1),
+    }
+    # names no ticket gives are outside, and so is a ratio row that copies them
+    assert {group for *_, group, _ in grouped(trial.compare(before, after, ["net_income"]))} == {"outside"}
+
+
+def test_each_version_of_a_quarter_the_fix_adds_whole_comes_with_it(tmp_path):
+    # Anywhere's quarter to 2011-12-31: a later report gave its figure all along, but the quarter had no report of
+    # its own until the fix gave it the joint report that names it. Each of its versions comes, the later one too
+    tables = """
+        create schema clean;
+        create table clean.quarter_values as select * from (values
+            (1, 'net_income', date '2011-12-31', 5e6, timestamptz '2014-02-27 12:00'),
+            (2, 'net_income', date '2011-12-31', 7e6, timestamptz '2012-03-01 12:00')) t(cik, concept, q_end, val, public_at);
+        create table clean.fundamentals as select * from (values
+            (2, date '2011-12-31', 1, timestamptz '2012-03-01 12:00', 7e6)) t(cik, quarter_end, version, public_at, net_income)"""
+    fixed = """;
+        insert into clean.quarter_values values (1, 'net_income', date '2011-12-31', 4e6, timestamptz '2012-03-02 12:00');
+        insert into clean.fundamentals values (1, date '2011-12-31', 1, timestamptz '2012-03-02 12:00', 4e6),
+            (1, date '2011-12-31', 2, timestamptz '2014-02-27 12:00', 5e6),
+            -- a version of a quarter that was there already, at a moment no number changed: no fix did that
+            (2, date '2011-12-31', 2, timestamptz '2013-03-01 12:00', 7e6)"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + fixed)
+    assert grouped(trial.compare(before, after, ["net_income"])) == {
+        ("clean.quarter_values", "net_income", "added", "ticket", 1),
+        ("clean.fundamentals", "(whole version)", "added", "ticket", 2),
+        ("clean.fundamentals", "(whole version)", "added", "outside", 1),
+    }
 
 
 def test_every_number_the_clean_step_works_out_names_its_inputs_here():
@@ -211,3 +311,90 @@ def test_ready_on_the_command_line_says_why_not(tmp_path, capsys):
     assert capsys.readouterr().out.strip() == "its pull request has new code since the try"
     assert trial.ready_main([str(tmp_path / "none.json"), "abc", str(after)]) == 1
     assert capsys.readouterr().out.strip() == "it has not been tried"
+
+
+def test_a_rank_moves_with_the_ratios_public_by_its_date_and_otherwise_is_outside(tmp_path):
+    tables = """
+        create schema features;
+        create table features.ratios_as_known as select * from (values
+            (1, date '2021-03-31', timestamptz '2021-05-02 12:00', 0.1),
+            (2, date '2021-03-31', timestamptz '2021-05-03 12:00', 0.2)) t(cik, quarter_end, public_at, net_margin);
+        create table features.ranks as select * from (values
+            (1, date '2020-12-31', 0.0), (2, date '2020-12-31', 1.0),
+            (1, date '2021-05-31', 0.0), (2, date '2021-05-31', 1.0)) t(cik, decision_date, net_margin_rank);"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(
+        tmp_path / "after.duckdb",
+        tables
+        + """
+        update features.ratios_as_known set net_margin = 0.3 where cik = 1;
+        update features.ranks set net_margin_rank = 1 - net_margin_rank;  -- both dates move""",
+    )
+    changes = grouped(trial.compare(before, after, ["net_income"]))
+    assert ("features.ranks", "net_margin_rank", "changed", "built", 2) in changes  # after the ratio went public
+    assert ("features.ranks", "net_margin_rank", "changed", "outside", 2) in changes  # before it: nothing moved them
+
+
+def test_a_rank_moves_from_the_day_a_subsidiary_leaves_the_ranks_and_before_it_is_outside(tmp_path):
+    # Entergy Arkansas files its reports with Entergy: from its first such report it is never ranked, so each later
+    # date's pool is one company smaller and the others' ranks shift
+    tables = """
+        create schema clean; create schema features;
+        create table features.ranks as select * from (values
+            (1, date '2020-12-31', 0.0), (2, date '2020-12-31', 1 / 3), (3, date '2020-12-31', 2 / 3),
+            (4, date '2020-12-31', 1.0), (1, date '2021-05-31', 0.0), (2, date '2021-05-31', 1 / 3),
+            (3, date '2021-05-31', 2 / 3), (4, date '2021-05-31', 1.0)) t(cik, decision_date, net_margin_rank)"""
+    listed = """;
+        create table clean.subsidiaries as select * from (values
+            (2, 4, date '2021-03-31', 'files its reports with its parent')) t(cik, parent_cik, since, reason);
+        delete from features.ranks where cik = 2 and decision_date >= date '2021-03-31';
+        update features.ranks set net_margin_rank = 0.5 where cik = 3 and decision_date >= date '2021-03-31';
+        -- a rank before that day moves too, which the list cannot explain
+        update features.ranks set net_margin_rank = 0.1 where cik = 1 and decision_date = date '2020-12-31'"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + listed)
+    report = trial.compare(before, after, ["net_income"])
+    assert grouped(report) == {
+        ("features.ranks", "(whole row)", "removed", "built", 1),  # the subsidiary, from its day
+        ("features.ranks", "net_margin_rank", "changed", "built", 1),  # another company, in the smaller pool
+        ("features.ranks", "net_margin_rank", "changed", "outside", 1),  # before the day: nothing moved it
+    }
+    assert report["tables_new"] == [{"table": "clean.subsidiaries", "rows": 1}]
+    # a list both copies have: a day moved earlier reaches back to the earlier day
+    earlier = make(
+        tmp_path / "earlier.duckdb",
+        tables
+        + listed
+        + "; update clean.subsidiaries set since = date '2020-12-01'; delete from features.ranks where cik = 2",
+    )
+    assert ("features.ranks", "(whole row)", "removed", "built", 1) in grouped(
+        trial.compare(after, earlier, ["net_income"])
+    )
+
+
+def test_a_rank_whose_quarter_the_ticket_empties_is_the_ticket_s_and_the_rest_of_its_day_is_built(tmp_path):
+    # Daxor's last report covers 2011: a fix that ranks no company on a quarter too old empties its row in 2026, and
+    # the others' ranks that day move in the smaller pool
+    tables = """
+        create schema features;
+        create table features.ranks as select * from (values
+            (1, date '2026-09-30', date '2026-06-30', 0.0), (2, date '2026-09-30', date '2026-06-30', 1.0),
+            (1, date '2026-10-31', date '2026-06-30', 0.0), (2, date '2026-10-31', date '2026-06-30', 0.5),
+            (3, date '2026-10-31', date '2011-12-31', 1.0)) t(cik, decision_date, quarter_end, net_margin_rank)"""
+    emptied = """;
+        update features.ranks set quarter_end = null, net_margin_rank = null where cik = 3;
+        update features.ranks set net_margin_rank = 1.0 where cik = 2 and decision_date = date '2026-10-31';
+        -- a rank on a day no quarter moved, which the fix cannot explain
+        update features.ranks set net_margin_rank = 0.5 where cik = 2 and decision_date = date '2026-09-30'"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + emptied)
+    assert grouped(trial.compare(before, after, ["quarter_end"])) == {
+        ("features.ranks", "quarter_end", "changed", "ticket", 1),  # the old quarter, emptied
+        ("features.ranks", "net_margin_rank", "changed", "ticket", 1),  # with the rank it gave
+        ("features.ranks", "net_margin_rank", "changed", "built", 1),  # another company, that day
+        ("features.ranks", "net_margin_rank", "changed", "outside", 1),  # a day no quarter moved
+    }
+    # a ticket that does not name quarter_end does not explain it
+    assert ("features.ranks", "quarter_end", "changed", "outside", 1) in grouped(
+        trial.compare(before, after, ["net_income"])
+    )
