@@ -3,7 +3,21 @@ import re
 import duckdb
 import pytest
 
-from engine import catalog, checks, clean, config, defects, features, jobs, pool, price_index, report, sec, targets
+from engine import (
+    catalog,
+    checks,
+    clean,
+    config,
+    defects,
+    features,
+    jobs,
+    massive,
+    pool,
+    price_index,
+    report,
+    sec,
+    targets,
+)
 
 RULE = re.compile(r"^(?P<indent> *)-- rule: (?P<rule>.+?)\s*$")  # a rule in plain words, on a line of its own
 
@@ -16,6 +30,8 @@ def con():
     for table, columns in sec.TABLES.items():
         con.execute(f"create table raw.{table} ({columns})")
     con.execute(f"create table raw.price_index ({price_index.TABLE})")
+    for table, columns in massive.TABLES.items():
+        con.execute(f"create table raw.{table} ({columns})")
     con.execute("create schema clean")
     con.execute(f"create table clean.pool ({pool.TABLE})")
     return con
@@ -353,10 +369,12 @@ def test_dev_s_filter_names_its_own_companies(con, monkeypatch):
     monkeypatch.setattr(targets, "TICKERS_SUB", ["AAPL", 5])
     con.execute("insert into raw.sec_companies (cik, name, tickers) values (1, 'Apple', ['AAPL']), (5, 'Gone', [])")
     con.execute("insert into raw.sec_filings (cik, accession_number) values (1, 'a'), (9, 'b')")
+    con.execute("insert into raw.massive_daily (ticker, day) values ('AAPL', '2026-12-18'), ('XYZ', '2026-12-18')")
     catalog.save(con)
     said = _filters(con)
     assert said["raw.sec_companies"] == [("where ticker = AAPL or 5", "TICKERS_SUB", '("AAPL", 5)', catalog.TARGETS, 0)]
     assert said["raw.sec_filings"][0][-1] == 1  # one company here is not on dev's list
+    assert said["raw.massive_daily"] == [("where ticker = AAPL or 5", "TICKERS_SUB", '("AAPL", 5)', catalog.TARGETS, 1)]
     assert said["clean.pool"][0][0] == "where type = ordinary"  # the pool's own filters read the same everywhere
 
 

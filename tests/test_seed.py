@@ -65,15 +65,19 @@ def test_dev_holds_exactly_its_listed_companies_and_production_is_untouched(env,
     built = []
     monkeypatch.setattr(seed.clean, "build", lambda con: built.append("clean"))
     monkeypatch.setattr(seed.features, "build", lambda con: built.append("features"))
+    with duckdb.connect(str(tmp_path / "prod" / "warehouse.duckdb")) as con:  # bars keyed by ticker alone
+        con.execute("create table raw.massive_daily as select * from (values ('MSFT'), ('AAPL'), ('XYZ')) t(ticker)")
     before = (tmp_path / "prod" / "warehouse.duckdb").read_bytes()
     seed.seed()
     with duckdb.connect(str(tmp_path / "warehouse" / "warehouse.duckdb"), read_only=True) as con:
+        bars = {t for (t,) in con.execute("select ticker from raw.massive_daily").fetchall()}
         facts = {cik for (cik,) in con.execute("select cik from raw.sec_facts").fetchall()}
         companies = {cik for (cik,) in con.execute("select cik from raw.sec_companies").fetchall()}
         tags = con.execute("select count(*) from raw.sec_tags").fetchone()
         in_pool = {cik for (cik,) in con.execute("select cik from clean.pool").fetchall()}
     assert facts == companies == in_pool == {789019, 320193, 1418091}
     assert tags == (1,)  # tables without companies come whole
+    assert bars == {"MSFT", "AAPL"}  # a table keyed by ticker keeps the listed companies' tickers
     assert built == ["clean", "features"]
     assert (tmp_path / "prod" / "warehouse.duckdb").read_bytes() == before
 

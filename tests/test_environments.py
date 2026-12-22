@@ -34,6 +34,14 @@ def test_dev_pulls_from_the_sec_only_when_asked(env, monkeypatch):
     jobs.sec_allowed()  # asked, so no refusal
 
 
+def test_dev_fetches_from_massive_only_when_asked(env, monkeypatch):
+    env("dev")
+    with pytest.raises(RuntimeError, match="ALLOW_MASSIVE=1"):
+        jobs.massive_fetch()
+    monkeypatch.setenv("ALLOW_MASSIVE", "1")
+    jobs.massive_allowed()  # asked, so no refusal
+
+
 def test_a_dev_pull_asks_the_sec_only_about_the_listed_companies(env, tmp_path, monkeypatch):
     env("dev")
     day = sec.date(2026, 11, 10)
@@ -64,6 +72,7 @@ def test_outside_production_nothing_runs_on_its_own_and_the_daily_job_only_rebui
     assert {k.to_user_string() for k in keys} == {
         "raw/sec",
         "raw/price_index",
+        "raw/massive",
         "clean/fundamentals",
         "features/ratios",
         "backup/raw",
