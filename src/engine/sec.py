@@ -362,7 +362,8 @@ def load_submissions(con: duckdb.DuckDBPyConnection, path: Path, fetched_at: dat
 def daily(con: duckdb.DuckDBPyConnection) -> None:
     """Save today's ticker list, then fetch every company that filed a report since the last run and add what is new.
     With a pool, a company on Nasdaq or NYSE that is not in it yet is decided when it reports: a new listing,
-    or a SPAC that merged, joins with its whole history. Then each member's listing follows today's list."""
+    or a SPAC that merged, joins with its whole history. Then every listing follows today's list, in the pool
+    or not, and a member that just left says why."""
     _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
     con.execute(f"create table if not exists raw.sec_daily ({TABLES['sec_daily']})")
     tickers = pull_tickers()  # first, so today's copy is on disk even when something below stops the run
@@ -396,10 +397,42 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
         load_day(con, folder, day, keep)
     if in_pool:
         pool.follow_listings(con, "today_tickers")
+        explain_exits(con)
     try:  # the pages of reports that gave a net income figure with both signs, new ones only
         pull_pages(con)
     except Exception as e:  # tomorrow's run fetches what is missing: a page never stops the day's numbers
         print(f"report pages: stopped, the rest wait for the next run. {type(e).__name__}: {e}", flush=True)
+
+
+def explain_exits(con: duckdb.DuckDBPyConnection) -> None:
+    """Why each member that left did so. One that just left files no more reports, so its last filings never
+    arrive with a day's pull: they are fetched once, kept as received, and added. Then every delisted
+    company without a reason gets one from the filings on hand."""
+    left = pool.unexplained(con)
+    if left:
+        folder = config.raw_dir("sec") / "left" / f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
+        con.execute(f"create or replace temp table left_filings ({TABLES['sec_filings']})")
+        for cik in left:
+            dest = folder / f"CIK{cik:010d}.json.gz"
+            try:
+                note = download(SUBMISSIONS.format(cik=cik), dest, folder / "notes.jsonl")
+            except urllib.error.HTTPError as e:
+                if e.code != 404:  # the SEC no longer lists it: its reason comes from what is on hand
+                    raise
+                continue
+            rows = _filing_rows(cik, json.loads(gzip.decompress(dest.read_bytes()))["filings"]["recent"])
+            _insert(
+                con,
+                f"insert into left_filings {SELECT['sec_filings']}",
+                FILINGS,
+                rows,
+                datetime.fromisoformat(note["fetched_at"]),
+            )
+        con.execute("""
+            insert into raw.sec_filings select n.* from left_filings n
+            anti join raw.sec_filings old on old.cik = n.cik and old.accession_number = n.accession_number""")
+        print(f"left the exchange: {len(left)} companies, their last filings fetched", flush=True)
+    pool.explain_exits(con, "raw.sec_filings")
 
 
 def each_filing_once(con: duckdb.DuckDBPyConnection) -> int:
@@ -421,11 +454,13 @@ def each_filing_once(con: duckdb.DuckDBPyConnection) -> int:
 
 def _admit(con: duckdb.DuckDBPyConnection, folder: Path, members: set[int]) -> set[int]:
     """Decide each company in a day's pull that is not in the pool yet. Returns the ones that are in now.
-    Their decision uses the filings the SEC's API lists as recent, which reach back a year at least."""
+    Like the history load, only companies that report numbers are decided.
+    Their decision uses the filings the SEC's API lists as recent, which reach back a year at least. A company
+    decided before keeps what its full history showed: its first report and its first listed day."""
     companies, filings = [], []
     for path in sorted((folder / "submissions").glob("*.json.gz")):
         cik = int(path.name[3:13])
-        if cik in members:
+        if cik in members or not (folder / "companyfacts" / path.name).exists():
             continue
         doc = json.loads(gzip.decompress(path.read_bytes()))
         companies.append(_company_row(cik, doc))
@@ -437,7 +472,8 @@ def _admit(con: duckdb.DuckDBPyConnection, folder: Path, members: set[int]) -> s
     now = datetime.now(UTC)
     _insert(con, f"insert into candidate_companies {SELECT['sec_companies']}", COMPANIES, companies, now)
     _insert(con, f"insert into candidate_filings {SELECT['sec_filings']}", FILINGS, filings, now)
-    return pool.save(con, pool.decide(con, "candidate_companies", "candidate_filings", "today_tickers"))
+    known = pool.exists(con)
+    return pool.save(con, pool.decide(con, "candidate_companies", "candidate_filings", "today_tickers", known))
 
 
 def _targets(con: duckdb.DuckDBPyConnection) -> set[int] | None:

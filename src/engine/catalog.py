@@ -60,7 +60,8 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "paid. A dividend is added again only when what it says changes. One Massive withdraws stays.",
     "clean.concepts": "The numbers the warehouse keeps, such as revenue, and the SEC names each one is read from, "
     "in priority order.",
-    "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
+    "clean.pool": "Every company's type and listing, whether it is in the pool the model picks from and why, "
+    "and why a delisted one left.",
     "clean.reported": "Every reported number the warehouse uses, under the number it stands for, "
     "with the time it became public.",
     "clean.bad_figures": "Each figure a check found that cannot be right, with its kind, the figure it was "
