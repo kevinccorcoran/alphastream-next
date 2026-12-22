@@ -1534,7 +1534,13 @@ def test_a_report_the_sec_s_tables_hold_none_of_is_read_from_its_own_data_file(t
     con = _warehouse(tmp_path, facts)
     assert date(2024, 9, 30) not in {q for q, *_ in _quarters(con, "revenue")}
     _file_figures(
-        con, "A3", [("Revenues", "2024-07-01", "2024-09-30", 120), ("Revenues", "2024-01-01", "2024-09-30", 330)]
+        con,
+        "A3",
+        [
+            ("Revenues", "2024-07-01", "2024-09-30", 120),
+            ("Revenues", "2024-01-01", "2024-09-30", 330),
+            ("Assets", None, "2024-09-30", 1100),
+        ],
     )
     clean.build(con)
     rows = {(q, v): rest for q, v, *rest in _quarters(con, "fiscal_quarter, revenue, strftime(public_at, '%Y-%m-%d')")}
@@ -1547,3 +1553,26 @@ def test_a_report_the_sec_s_tables_hold_any_figure_of_is_read_from_them_alone(co
     clean.build(con)
     rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, total_assets")}
     assert rows[(date(2024, 9, 30), 1)] == [120, None]
+
+
+def test_a_data_file_gives_only_the_period_its_report_covers(tmp_path):
+    # Stardust Power's data file of May 2024 gave its first quarter of 2023 with the sign turned: an earlier period
+    # stays as the reports that gave it before
+    facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": _entries(
+        [r for r in REVENUE if r[0] != "A3"])}}}}}  # fmt: skip
+    con = _warehouse(tmp_path, facts)
+    _file_figures(
+        con,
+        "A3",
+        [
+            ("Revenues", "2024-07-01", "2024-09-30", 120),
+            ("Revenues", "2024-01-01", "2024-09-30", 330),
+            ("Revenues", "2024-01-01", "2024-03-31", -100),
+            ("Assets", None, "2024-09-30", 1100),
+        ],
+    )
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 3, 31), 1)] == [100, "2024-05-01"]  # as its own report gave it
+    assert date(2024, 3, 31) not in {q for (q, v) in rows if v > 1}  # and no version from the data file
+    assert rows[(date(2024, 9, 30), 1)] == [120, "2024-11-01"]
