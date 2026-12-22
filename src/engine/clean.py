@@ -293,6 +293,15 @@ DERIVED = {
         "coalesce(total_liabilities.val, worked_liabilities.val)",
         "Works out total liabilities when not filed: the balance sheet's bottom line less equity",
     ),
+    # only for a company in worked_cost (cost_agrees). Tested 2026-12-22: where all three were given, revenue less
+    # gross profit agreed within 1% with the cost filed beside them in 94% of 125,674 quarters. It gives 5,554 latest
+    # quarters at 449 companies their cost, as Microsoft's four quarters to June 2008: its 2009 annual report gives
+    # them only revenue, gross profit and net income. 163 companies' own cost disagreed, so they keep the blank
+    "cost_of_revenue": (
+        "coalesce(cost_of_revenue.val, case when worked_cost.cik is not null and revenue.val > gross_profit.val "
+        "then revenue.val - gross_profit.val end)",
+        "Works out cost of revenue when not filed: revenue minus gross profit, only above zero",
+    ),
 }
 QUARTER_DAYS = 91.31
 # A year of three 12 week quarters and one of 16, as PepsiCo's and Costco's, gives a nine months of 36 weeks: 251 days
@@ -438,6 +447,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     _leave_out(con)
     _quarter_values(con)
     _worked_liabilities(con)
+    con.execute(f"create or replace temp table worked_cost as {cost_agrees()}")
     _prices(con)
     _fundamentals(con)
 
@@ -954,6 +964,36 @@ def _worked_liabilities(con) -> None:
         qualify val is distinct from lag(val) over (partition by cik, q_end order by public_at)""")
 
 
+def cost_agrees() -> str:
+    """The companies that keep cost of revenue worked out from revenue and gross profit (DERIVED), one row each. As a
+    stand-in: one whose revenue less gross profit agreed with the cost it filed beside them (STAND_IN_AGREEMENT), or
+    that never gave all three for one quarter. Decided from each quarter's figures as last known."""
+    return f"""
+        with latest as (
+            -- rule: Reads each quarter's revenue, cost of revenue and gross profit as last known
+            select cik, q_end, concept, val
+            from clean.quarter_values
+            where concept in ('revenue', 'cost_of_revenue', 'gross_profit')
+            qualify row_number() over (partition by cik, concept, q_end order by public_at desc) = 1
+        ),
+        quarters as (
+            select cik,
+                   min(val) filter (where concept = 'revenue') - min(val) filter (where concept = 'gross_profit') as val,
+                   min(val) filter (where concept = 'cost_of_revenue') as filed
+            from latest
+            group by cik, q_end
+        ),
+        trust as (   -- how often each company's revenue less gross profit agreed with the cost it filed beside them
+            select cik, count(filed) as beside,
+                   count(*) filter (where abs(val - filed) <= {STAND_IN_TOLERANCE} * abs(filed)) as agreed
+            from quarters
+            where val is not null
+            group by cik
+        )
+        -- rule: Keeps worked out cost where the company's own cost agreed, or it never gave all three
+        select cik from trust where beside = 0 or agreed >= {STAND_IN_AGREEMENT} * beside"""
+
+
 def _fundamentals(con) -> None:
     """One row per company, per quarter, per version, with every number as known at that version's public_at."""
     con.execute(f"""
@@ -979,7 +1019,8 @@ def _fundamentals(con) -> None:
         ]
         + [
             "asof left join worked_liabilities on worked_liabilities.cik = v.cik "
-            "and worked_liabilities.q_end = v.q_end and worked_liabilities.public_at <= v.public_at"
+            "and worked_liabilities.q_end = v.q_end and worked_liabilities.public_at <= v.public_at",
+            "left join worked_cost on worked_cost.cik = v.cik",
         ]
     )
     # each column on its own line. A worked out one comes with its rule, and a blank line ends what the rule explains

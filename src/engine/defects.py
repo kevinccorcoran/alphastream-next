@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 import duckdb
 
+from .clean import cost_agrees
+
 SCHEMA = "defects"
 
 
@@ -19,6 +21,7 @@ class Problem:
     table: str  # the table whose rows show it
     key: tuple[str, ...]  # the columns that name one of its rows, as the map has them
     where: str  # the rows that show it, in today's tables
+    reads: tuple[str, ...] = ()  # the other tables its where reads, for the map
 
 
 # One entry per ticket, added with its fix and never removed, so the table it saved stays on the map
@@ -28,6 +31,14 @@ PROBLEMS = {
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    174: Problem(
+        "Cost of revenue left blank where a quarter gives revenue and gross profit, at a company whose own cost agreed "
+        "with revenue less gross profit or that never gave all three.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"cost_of_revenue is null and revenue > gross_profit and cik in ({cost_agrees()})",
+        ("clean.quarter_values",),
     ),
 }
 
