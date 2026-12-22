@@ -12,7 +12,7 @@ import pytest
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="engine-tests-")
 os.environ.pop("LIVE_DIR", None)
 
-from engine import config, massive, pool, price_index, sec  # noqa: E402  (after DATA_DIR is set)
+from engine import config, massive, old_prices, pool, price_index, sec  # noqa: E402  (after DATA_DIR is set)
 
 
 @pytest.fixture(autouse=True)
@@ -43,7 +43,7 @@ def empty_warehouse():
     for table, columns in sec.TABLES.items():
         con.execute(f"create table raw.{table} ({columns})")
     con.execute(f"create table raw.price_index ({price_index.TABLE})")
-    for table, columns in massive.TABLES.items():
+    for table, columns in {**massive.TABLES, **old_prices.TABLES}.items():
         con.execute(f"create table raw.{table} ({columns})")
     con.execute("create schema clean")
     con.execute(f"create table clean.pool ({pool.TABLE})")

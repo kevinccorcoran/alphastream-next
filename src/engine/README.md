@@ -9,6 +9,7 @@ A layer in a folder has one file per table or view, named after it.
 - `pages.py`: reads a report's printed page, which settles the sign of a net income figure filed with both signs.
 - `price_index.py`: fetches the US consumer price index, which puts old dollars and new dollars on one scale.
 - `massive.py`: fetches every US stock's daily bars from Massive, as traded, with the splits and dividends.
+- `old_prices.py`: loads the old system's copy of the daily bars, back to 2003, exported once from its Postgres.
 
 ## The pool
 - `pool.py`: decides which companies are in the pool, `clean.pool`, and so which companies' SEC data production holds.
@@ -16,6 +17,8 @@ A layer in a folder has one file per table or view, named after it.
 ## Clean
 - `checks.py`: finds the figures that cannot be right, `clean.bad_figures`, before the quarters are built.
 - `clean.py`: builds the clean layer: each company's figures for each quarter, every version as it became public.
+- `bars.py`: builds `clean.bars`, each stock's bars as traded: Massive's, and before them the old system's copy put
+  back as traded.
 
 ## Features
 - `features.py`: builds the ratios as they could be known at each moment, and each company's rank among the others.

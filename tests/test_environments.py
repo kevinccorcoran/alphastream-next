@@ -38,6 +38,8 @@ def test_dev_fetches_from_massive_only_when_asked(env, monkeypatch):
     env("dev")
     with pytest.raises(RuntimeError, match="ALLOW_MASSIVE=1"):
         jobs.massive_fetch()
+    with pytest.raises(RuntimeError, match="ALLOW_MASSIVE=1"):
+        jobs.massive_fetch_history()
     monkeypatch.setenv("ALLOW_MASSIVE", "1")
     jobs.massive_allowed()  # asked, so no refusal
 
