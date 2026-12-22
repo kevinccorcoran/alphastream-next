@@ -1010,9 +1010,70 @@ def test_the_report_layer_shows_each_quarter_s_newest_version(con):
     assert con.execute("select distinct years_ago from report.fundamentals_latest").fetchall() == [(0,)]  # one year
 
 
-def test_earnings_per_share_comes_only_from_a_quarter_s_own_figure(con):
+def test_earnings_per_share_never_comes_from_a_longer_period_s_per_share_figure(con):
+    # the year's 4.6 less its quarters' is no quarter's figure: with no share counts filed, Q3 and Q4 stay blank
     rows = {q: rest for q, v, *rest in _quarters(con, "fiscal_quarter, eps_basic") if v == 1}
     assert [rows[q] for q in sorted(rows)] == [["Q1", 1.0], ["Q2", 1.1], ["Q3", None], ["Q4", None]]
+
+
+# Net income to the nine months and the year, so the fourth quarter's is 130
+INCOME = [("A3", "2024-01-01", "2024-09-30", 330), ("A4", "2024-01-01", "2024-12-31", 460)]
+
+
+def _shares(tmp_path, counts, income=INCOME, kind="basic"):
+    """Each quarter's newest average share count and EPS, basic or diluted, for a company that files these counts."""
+    tag = {
+        "basic": "WeightedAverageNumberOfSharesOutstandingBasic",
+        "diluted": "WeightedAverageNumberOfDilutedSharesOutstanding",
+    }
+    facts = _us_gaap(NetIncomeLoss=income)
+    facts["facts"]["us-gaap"][tag[kind]] = {"units": {"shares": _entries(counts)}}
+    rows = _quarters(_warehouse(tmp_path, facts), f"shares_{kind}_average, eps_{kind}")
+    return {q: (count, eps) for q, _, count, eps in rows}  # the last version of each quarter
+
+
+def test_a_fourth_quarter_s_share_count_is_worked_out_from_its_year_and_its_eps_from_net_income(tmp_path):
+    # Apple's annual reports give no quarter to September: the year's count times its 366 days, less each quarter's
+    # times its days, over the fourth quarter's 92
+    counts = [
+        ("A1", "2024-01-01", "2024-03-31", 100),
+        ("A2", "2024-04-01", "2024-06-30", 102),
+        ("A3", "2024-07-01", "2024-09-30", 104),
+        ("A4", "2024-01-01", "2024-12-31", 103),
+    ]
+    count, eps = _shares(tmp_path, counts)[date(2024, 12, 31)]
+    assert count == pytest.approx((103 * 366 - 100 * 91 - 102 * 91 - 104 * 92) / 92)
+    assert eps == pytest.approx(130 / count)
+    # a diluted count stays blank: a quarter with a loss counts no options while its year may, so they add up loosely
+    (tmp_path / "diluted").mkdir()
+    assert _shares(tmp_path / "diluted", counts, kind="diluted")[date(2024, 12, 31)] == (None, None)
+
+
+def test_only_a_basic_share_count_is_read_over_more_than_one_quarter(tmp_path):
+    # no quarter is worked out from a longer period's diluted count or EPS, so they stay unread, as before
+    year, gaap = ("A4", "2024-01-01", "2024-12-31"), {}
+    for tag in ("WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfDilutedSharesOutstanding"):
+        gaap[tag] = {"units": {"shares": _entries([("A1", "2024-01-01", "2024-03-31", 100), (*year, 103)])}}
+    for tag in ("EarningsPerShareBasic", "EarningsPerShareDiluted"):
+        gaap[tag] = {"units": {"USD/shares": _entries([(*year, 4.5)])}}
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
+    longer = con.execute("select distinct concept from clean.reported where kind = 'average' and nq > 1").fetchall()
+    assert longer == [("shares_basic_average",)]
+
+
+def test_a_quarter_given_only_in_its_year_so_far_takes_its_count_from_it(tmp_path):
+    counts = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-01-01", "2024-06-30", 101)]
+    assert _shares(tmp_path, counts)[date(2024, 6, 30)][0] == pytest.approx((101 * 182 - 100 * 91) / 91)
+
+
+def test_a_worked_out_share_count_stays_blank_after_a_split_or_with_a_quarter_missing(tmp_path):
+    # a 4 for 1 split in the fourth quarter: the year on the new basis, its quarters on the old
+    split = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 100),
+             ("A3", "2024-07-01", "2024-09-30", 100), ("A4", "2024-01-01", "2024-12-31", 400)]  # fmt: skip
+    assert _shares(tmp_path, split)[date(2024, 12, 31)] == (None, None)
+    missing = [r for r in split if r[0] != "A2"][:2] + [("A4", "2024-01-01", "2024-12-31", 100)]  # no second quarter
+    (tmp_path / "missing").mkdir()
+    assert _shares(tmp_path / "missing", missing)[date(2024, 12, 31)] == (None, None)
 
 
 def test_gross_profit_is_worked_out_when_the_filing_leaves_it_out(con):

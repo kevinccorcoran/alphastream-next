@@ -101,6 +101,25 @@ PROBLEMS = {
               and not (y.concept in {NEVER_NEGATIVE} and y.val < a.val + coalesce(b.val, 0) + c.val))""",
         reads=("clean.reported", "clean.quarter_values"),
     ),
+    178: Problem(
+        "A fourth quarter, or a second or third given only in its year so far, with no basic average share count, "
+        "though its year so far's count is filed and so is each quarter's before it.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""exists (
+            select 1
+            from raw.sec_facts y
+            join clean.concepts c on c.taxonomy = y.taxonomy and c.tag = y.tag and c.unit = y.unit
+            where y.cik = fundamentals.cik and y.period_end = fundamentals.quarter_end
+              and y.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and round(date_diff('day', y.period_start, y.period_end) / {QUARTER_DAYS}) between 2 and 4
+              and c.concept = 'shares_basic_average' and fundamentals.shares_basic_average is null
+              and (select count(distinct p.quarter_end) from clean.fundamentals p
+                   where p.cik = y.cik and p.quarter_end > y.period_start and p.quarter_end < y.period_end
+                     and p.shares_basic_average is not null)
+                  = round(date_diff('day', y.period_start, y.period_end) / {QUARTER_DAYS}) - 1)""",
+        reads=("raw.sec_facts", "clean.concepts"),
+    ),
     181: Problem(
         "A second or third quarter's buybacks or dividends left blank though its six or nine months are filed, "
         "because a quarter before it filed its cash flow but left the payment out.",
