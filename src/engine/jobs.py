@@ -127,6 +127,13 @@ def sec_fetch_pages() -> None:
     run(sec.pull_pages)
 
 
+def sec_fetch_files() -> None:
+    """Fetch the data file of each report whose figures the SEC's tables hold none of, and keep its figures. Each daily
+    run fetches the new ones; this fetches all of them, the first time: about 300 reports."""
+    sec_allowed()
+    run(sec.pull_files)
+
+
 def clean_build() -> None:
     """Rebuild the clean layer from the raw SEC tables: each company's quarters, every version as it went public.
     Then the report views that show it."""
@@ -234,6 +241,7 @@ JOBS = {
     "sec-reload-history": sec_reload_history,
     "sec-fetch-daily": sec_fetch_daily,
     "sec-fetch-pages": sec_fetch_pages,
+    "sec-fetch-files": sec_fetch_files,
     "clean-build": clean_build,
     "features-build": features_build,
     "models-build": models_build,

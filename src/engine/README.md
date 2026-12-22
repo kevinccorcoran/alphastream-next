@@ -7,6 +7,7 @@ A layer in a folder has one file per table or view, named after it.
 ## Sources
 - `sec.py`: fetches the SEC's filings, the history once and then each day's new ones, and loads them into the raw tables.
 - `pages.py`: reads a report's printed page, which settles the sign of a net income figure filed with both signs.
+- `data_files.py`: reads a report's own data file, for a report whose figures the SEC's tables hold none of.
 - `price_index.py`: fetches the US consumer price index, which puts old dollars and new dollars on one scale.
 - `massive.py`: fetches every US stock's daily bars from Massive, as traded, with the splits and dividends.
 
