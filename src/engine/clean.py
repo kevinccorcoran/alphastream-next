@@ -16,9 +16,9 @@ version that was public on its decision date. Rules built in:
     is the sum of its parts, for a filing that reports every part
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
-    date. A stand-in of a number in FILLS_ONLY only fills a date its own names have not given, and only above zero.
-    So does a revenue stand-in a company's total dropped, when it came within 2% of that total nearly always
-    (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it
+    date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
+    have not given, and only above zero. So does a revenue stand-in a company's total dropped, when it came within 2%
+    of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A figure restated in a
     later year's report, paired with one as first filed, never makes a cost negative (NEVER_NEGATIVE):
@@ -252,8 +252,23 @@ EQUITY_LINES = [
 # That is decided from all its filings, later ones too, so a version can depend on filings after it. They rank after
 # the concept's own names, except that a sum ranks above any of its parts.
 STAND_INS = {
-    # the names before 2018 for sales of goods and of services. Handy & Harman filed only sales of goods, 2010 to 2017
-    "revenue": _gaap("SalesRevenueGoodsNet+SalesRevenueServicesNet", "SalesRevenueGoodsNet", "SalesRevenueServicesNet"),
+    # The names before 2018 for sales of goods and of services. Handy & Harman filed only sales of goods, 2010 to 2017.
+    # Then an industry's own names for its whole revenue: a utility's operating revenue, which is all DTE Energy files,
+    # an oil company's oil and gas revenue, a miner's mineral sales and an electric utility's revenue. Tested
+    # 2026-12-22 on the dates they would fill, against what the filing's costs and operating income add up to: each
+    # came out smaller, so a part, about as rarely as revenue's own names do (3 to 11%): 0%, 9%, 0.4% and 9%. Left out
+    # as too often a part: contracts 15%, real estate 16%, health care 17%, oil and gas sales 25%, regulated operating
+    # revenue 72%. Beside a total under revenue's own names they agree on 61%, 22%, 32% and 15% of dates: a filing
+    # that gives both often holds the industry line as a part, and the company test drops it there
+    "revenue": _gaap(
+        "SalesRevenueGoodsNet+SalesRevenueServicesNet",
+        "SalesRevenueGoodsNet",
+        "SalesRevenueServicesNet",
+        "RegulatedAndUnregulatedOperatingRevenue",
+        "OilAndGasRevenue",
+        "RevenueMineralSales",
+        "ElectricUtilityRevenue",
+    ),
     "cost_of_revenue": _gaap("CostOfGoodsSold+CostOfServices"),
     "research_and_development": _gaap("ResearchAndDevelopmentExpenseSoftwareExcludingAcquiredInProcessCost"),
     # many companies file selling and admin costs as two lines with no total
@@ -282,6 +297,14 @@ STAND_IN_AGREEMENT = 0.9
 # 246 million its own name gave, HCA's below zero and Penumbra's September a quarter early. Graded 2026-12-01 for
 # this number only
 FILLS_ONLY = ("short_term_investments",)
+# Stand-ins that only fill a date, as FILLS_ONLY's do, while the number's other stand-ins read as before. Revenue's
+# industry names, read like the others, changed 283 versions at 37 companies whose revenue was already there: AES's
+# annual reports repeat its quarters under its utility name, some of them restated. Filling only, they change none
+FILLS_ONLY_NAMES = {
+    "revenue": _gaap(
+        "RegulatedAndUnregulatedOperatingRevenue", "OilAndGasRevenue", "RevenueMineralSales", "ElectricUtilityRevenue"
+    ),
+}
 # A revenue stand-in a company's total dropped still fills a date, as one in FILLS_ONLY does, when it came within this
 # share of that total on nearly all (STAND_IN_AGREEMENT) the dates giving both: the same figure, rounded or moved a
 # little. Tested 2026-12-22 on the copy: of the 1,746 sales of goods or of services names companies dropped, 33 came
@@ -408,8 +431,19 @@ def _never_negative() -> str:
 
 
 def _fills_only() -> str:
-    """FILLS_ONLY as SQL reads a list."""
-    return "(" + ", ".join(f"'{c}'" for c in FILLS_ONLY) + ")"
+    """The numbers with a stand-in that only fills a date, FILLS_ONLY's and FILLS_ONLY_NAMES', as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in (*FILLS_ONLY, *FILLS_ONLY_NAMES)) + ")"
+
+
+def _fills(row: str) -> str:
+    """SQL for whether the row is a stand-in that only fills a date: any of a FILLS_ONLY number's, or one named in
+    FILLS_ONLY_NAMES."""
+    numbers = ", ".join(f"'{c}'" for c in FILLS_ONLY)
+    named = ", ".join(f"'{c}:{name}'" for c, names in FILLS_ONLY_NAMES.items() for name in names)
+    return (
+        f"({row}.stand_in and ({row}.concept in ({numbers})"
+        f" or {row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named})))"
+    )
 
 
 def _near_fills() -> str:
@@ -664,9 +698,9 @@ def _reported(con) -> None:
         ),
         kept as (
             select c.*,
-                   -- rule: Marks the stand-ins that only fill a date: FILLS_ONLY's, and near ones a company dropped
-                   c.stand_in and (c.concept in {_fills_only()}
-                                   or coalesce(t.agreed < {STAND_IN_AGREEMENT} * t.beside, false)) as fills_only
+                   -- rule: Marks the stand-ins that only fill a date: FILLS_ONLY's, named ones and near ones dropped
+                   {_fills("c")} or (c.stand_in and coalesce(t.agreed < {STAND_IN_AGREEMENT} * t.beside, false))
+                       as fills_only
             from candidates c
             left join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
             -- rule: Drops a stand-in that disagrees with the company's own total
