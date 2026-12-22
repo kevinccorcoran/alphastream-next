@@ -161,14 +161,8 @@ def test_each_faulty_blank_is_kept_with_its_cause_ticket_and_action_and_an_expec
     assert rows[(1, "cost_of_revenue", 4)] == ["left out", 190, "fixable", 174, None, False]
     assert rows[(1, "operating_cash_flow", 1)] == ["before first filed", 204, "remove record", None, None, False]
     assert rows[(1, "operating_cash_flow", 2)] == ["year to date", 204, "fixable", 181, None, False]
-    assert rows[(1, "total_assets", 4)] == [
-        "liabilities and equity",
-        220,
-        "fixable",
-        180,
-        "us-gaap:LiabilitiesAndStockholdersEquity",
-        False,
-    ]
+    # the clean layer reads the bottom line as total assets' own name, so it is no like name to look at
+    assert rows[(1, "total_assets", 4)] == ["liabilities and equity", 220, "fixable", 180, None, False]
     assert rows[(1, "shares", 3)] == ["left out", 228, "look", None, "acme:SharesOutstandingClassA", False]
     # a figure beyond the core that the company never gives, and one its filed statement leaves out, are expected
     assert (1, "inventory", 1) not in rows and (1, "cost_of_revenue", 2) not in rows
