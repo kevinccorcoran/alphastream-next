@@ -24,7 +24,9 @@ The pool is decided while loading, because the companies it leaves out never rea
 
 import duckdb
 
-EXCHANGES = ("Nasdaq", "NYSE")
+from engine import targets
+
+EXCHANGES = targets.POOL_EXCHANGES  # a filter, set in src/engine/targets.py
 REPORTS = ("10-K", "10-Q", "20-F", "40-F", "10-K/A", "10-Q/A", "20-F/A", "40-F/A")
 ANNUAL = ("10-K", "20-F", "40-F")
 LISTED = ("8-A12B", "8-A12B/A", "10-12B", "10-12B/A")  # a share class registered on an exchange
@@ -33,7 +35,10 @@ REMOVED = ("25-NSE", "25", "15-12B")  # a share class taken off an exchange
 SPAC_NAME = r"(?i)\bacquisition\s+(corp|corporation|co|company|inc|ltd|limited|holdings|group|i|ii|iii|iv|v|vi)\b|blank check|\bspac\b"
 TYPES = ["spac", "fund", "no_reports", "foreign", "reit", "bank", "ordinary"]
 TABLE = """cik integer, name varchar, type varchar, ticker varchar, exchange varchar, listed_from date,
-           listed_until date, in_pool boolean, reason varchar, decided_at timestamptz"""
+           listed_until date, in_pool boolean, reason varchar, decided_at timestamptz,
+           reported_from date, reported_until date"""
+# Added after the first pools were saved. An older pool table gets them, empty, the next time it is written
+LATER_COLUMNS = {"reported_from": "date", "reported_until": "date"}
 
 
 def _sql(values: tuple) -> str:
@@ -59,14 +64,17 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
         ),
         t as (
             select cik,
+                   -- rule: Takes each company's best exchange: Nasdaq or NYSE first
                    arg_min(exchange, case when exchange in {_sql(EXCHANGES)} then 0
                                           when exchange = 'OTC' then 1 else 2 end) as exchange
             from {tickers}
             group by cik
         ),
         typed as (
-            select c.cik, c.name, c.tickers[1] as ticker, t.exchange, f.registered, f.removed, f.last_report,
+            select c.cik, c.name, c.tickers[1] as ticker, t.exchange, f.registered, f.removed, f.first_report,
+                   f.last_report,
                    least(f.registered, f.first_report) as first_seen,
+                   -- rule: Gives each company one type: SPAC by industry code or name, fund, REIT, bank or ordinary
                    case when c.sic = '6770' or regexp_matches(c.name, '{SPAC_NAME}') then 'spac'
                         when c.entity_type = 'investment' or c.sic in ('6221', '6189') then 'fund'
                         when not coalesce(f.reports, false) then 'no_reports'
@@ -80,7 +88,8 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
         ),
         judged as (
             select *,
-                   case when type <> 'ordinary' then null
+                   -- rule: Says where each ordinary company trades, or once traded
+                   case when type not in {_sql(targets.POOL_TYPES)} then null
                         when exchange in {_sql(EXCHANGES)} then 'trades on Nasdaq or NYSE'
                         when exchange <> 'OTC' then 'trades on another exchange'
                         when registered is not null or removed is not null then 'delisted, once on an exchange'
@@ -89,15 +98,21 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
             from typed
         )
         select cik, name, type, ticker, exchange,
+               -- rule: Keeps each delisted member for the years it traded
                case when in_pool then first_seen end as listed_from,
                case when in_pool and exchange is distinct from 'Nasdaq' and exchange is distinct from 'NYSE'
                     then coalesce(removed, last_report) end as listed_until,
+
                in_pool,
                coalesce(listing, case type when 'spac' then 'a SPAC' when 'fund' then 'a fund or trust'
                                            when 'no_reports' then 'no financial reports'
                                            when 'foreign' then 'a foreign filer' when 'reit' then 'a REIT'
                                            when 'bank' then 'a bank, insurer or broker' end) as reason,
-               now() as decided_at
+               now() as decided_at,
+               -- every company's first and last financial report, in the pool or not: how many of each type
+               -- reported in a year. As of the decision
+               first_report as reported_from, last_report as reported_until
+        -- rule: Takes in ordinary companies on Nasdaq or NYSE, or once on an exchange
         from (select *, coalesce(listing in ('trades on Nasdaq or NYSE', 'delisted, once on an exchange'), false) as in_pool
               from judged)""")
     return "decided"
@@ -110,9 +125,20 @@ def save(con: duckdb.DuckDBPyConnection, decided: str, replace: bool = False) ->
         con.execute(f"create or replace table clean.pool ({TABLE})")
     else:
         con.execute(f"create table if not exists clean.pool ({TABLE})")
+        for column, kind in LATER_COLUMNS.items():
+            con.execute(f"alter table clean.pool add column if not exists {column} {kind}")
         con.execute(f"delete from clean.pool where cik in (select cik from {decided})")
-    con.execute(f"insert into clean.pool select * from {decided}")
+    con.execute(f"insert into clean.pool by name select * from {decided}")
     return {cik for (cik,) in con.execute(f"select cik from {decided} where in_pool").fetchall()}
+
+
+def exists(con: duckdb.DuckDBPyConnection) -> bool:
+    """Whether this warehouse holds a pool yet. A copy seeded before the pool existed has none."""
+    found = con.execute(
+        "select count(*) from information_schema.tables "
+        "where table_catalog = current_database() and table_schema = 'clean' and table_name = 'pool'"
+    ).fetchone()
+    return found[0] > 0
 
 
 def members(con: duckdb.DuckDBPyConnection) -> set[int]:

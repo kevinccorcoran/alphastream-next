@@ -22,7 +22,7 @@ WAREHOUSE_VOLUME ?= engine_warehouse
 DAGSTER_VOLUME ?= engine_dagster
 
 help:  ## list what make can do. Add ENV=dev or ENV=staging to act on that environment
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
 
 setup:  ## first time: packages from the lock, .env from the example, git hooks and settings
 	uv sync --locked
@@ -58,17 +58,19 @@ seed:  ## fill dev or staging from production's copy: staging gets all of it, de
 	@test "$(ENV)" != prod || { echo "Production is never seeded. Use ENV=dev or ENV=staging"; exit 1; }
 	$(COMPOSE) $(RUN) seed
 
-up:  ## start Dagster and the dashboard on the image already built
-	$(COMPOSE) up -d
+# --remove-orphans: a renamed or dropped service loses its old container, which would keep its port.
+# A job run by hand keeps running
+up:  ## start Dagster and the status page on the image already built
+	$(COMPOSE) up -d --remove-orphans
 
 deploy:  ## build from this folder's code and restart on it. Only from main for production
-	$(COMPOSE) up -d --build
+	$(COMPOSE) up -d --build --remove-orphans
 
 down:  ## stop this environment's containers. Its warehouse and run log stay
 	$(COMPOSE) down
 
-job:  ## run one job by hand, for example: make job JOB=status. ALLOW_SEC=1 pulls from the SEC outside prod
-	$(COMPOSE) $(RUN) $(if $(ALLOW_SEC),-e ALLOW_SEC=$(ALLOW_SEC)) engine $(JOB)
+job:  ## run one job by hand, for example: make job JOB=status. Alone it lists the jobs. ALLOW_SEC=1 or ALLOW_MASSIVE=1 fetches from that source outside prod
+	$(COMPOSE) $(RUN) $(if $(ALLOW_SEC),-e ALLOW_SEC=$(ALLOW_SEC)) $(if $(ALLOW_MASSIVE),-e ALLOW_MASSIVE=$(ALLOW_MASSIVE)) engine $(JOB)
 
 env-drop:  ## remove dev or staging entirely: containers, volumes and data folder. Never production
 	@test "$(ENV)" != prod || { echo "Production is never dropped"; exit 1; }
@@ -76,7 +78,16 @@ env-drop:  ## remove dev or staging entirely: containers, volumes and data folde
 	docker volume rm $(WAREHOUSE_VOLUME) $(DAGSTER_VOLUME)
 	rm -rf ./data-$(ENV)
 
-diagrams:  ## redraw every picture in tools/ from its .d2 file
-	for f in tools/*.d2; do $(D2) "$$f" "$${f%.d2}.png"; done
+diagrams:  ## redraw the pictures in tools/ from their .d2 files. The system picture has its own: system-picture
+	for f in $(filter-out tools/system_architecture.d2,$(wildcard tools/*.d2)); do $(D2) "$$f" "$${f%.d2}.png"; done
 
-.PHONY: help setup test lint fmt check build env-init seed up deploy down job env-drop diagrams
+# The Map tab's spacing between layers and inside groups, with a 28 pixel border. d2 draws a PNG at twice the
+# drawing's size, so half of it is the size the Map tab draws. The checksum leaves out the comment lines and blank
+# lines, like the test that compares it (tests/test_system_picture.py)
+system-picture:  ## draw the README's copy of the system picture as the Map tab draws it, and save its checksum
+	$(D2) --scale 0.5 --pad 28 --elk-nodeNodeBetweenLayers 28 --elk-edgeNodeBetweenLayers 14 \
+		--elk-padding "[top=44,left=34,bottom=40,right=34]" tools/system_architecture.d2 docs/pictures/system_architecture.png
+	grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$$' tools/system_architecture.d2 | shasum -a 256 | cut -d' ' -f1 \
+		> docs/pictures/system_architecture.sha256
+
+.PHONY: help setup test lint fmt check build env-init seed up deploy down job env-drop diagrams system-picture

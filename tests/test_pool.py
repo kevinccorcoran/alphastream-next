@@ -8,7 +8,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from engine import config, pool, sec
+from engine import config, pool, sec, targets
 
 # cik: (name, sic, entity type, [(form, filing date)], [(ticker, exchange)] on today's list)
 COMPANIES = {
@@ -118,6 +118,40 @@ def test_only_ordinary_companies_that_trade_or_traded_on_nasdaq_or_nyse_are_in(d
     assert dates[13] == (date(2010, 5, 1), date(2020, 6, 1))
     assert dates[14] == (date(1994, 9, 1), None)  # from its first report, not its bonds' registration
     assert dates[2] == (None, None)
+
+
+def test_the_pool_takes_the_types_named_in_targets(monkeypatch):
+    monkeypatch.setattr(targets, "POOL_TYPES", ("ordinary", "reit"))
+    con = duckdb.connect()
+    tables(con)
+    pool.save(con, pool.decide(con, "c", "f", "t"), replace=True)
+    members = {
+        cik: reason for cik, reason in con.execute("select cik, reason from clean.pool where in_pool").fetchall()
+    }
+    assert members[7] == "trades on Nasdaq or NYSE"  # the REIT is in now
+    assert 1 in members and 8 not in members  # ordinary ones as before, and a bank stays out
+
+
+def test_every_company_keeps_its_first_and_last_report_in_the_pool_or_not(decided):
+    reported = dict(
+        (
+            (cik, (start, end))
+            for cik, start, end in decided.execute(
+                "select cik, reported_from, reported_until from clean.pool"
+            ).fetchall()
+        )
+    )
+    assert reported[2] == (date(2026, 2, 1), date(2026, 2, 1))  # a SPAC, out of the pool, still counted
+    assert reported[5] == (date(2015, 2, 1), date(2026, 4, 1))  # a 10-K, then a 20-F
+    assert reported[9] == (date(2022, 7, 1), date(2022, 7, 1))
+    assert reported[4] == (None, None)  # no financial reports
+
+
+def test_a_pool_saved_before_the_report_years_takes_new_decisions(decided):
+    decided.execute("alter table clean.pool drop column reported_from")
+    decided.execute("alter table clean.pool drop column reported_until")
+    pool.save(decided, pool.decide(decided, "c", "f", "t"))
+    assert decided.execute("select reported_from from clean.pool where cik = 2").fetchone() == (date(2026, 2, 1),)
 
 
 def test_no_pool_yet_says_how_to_build_one():

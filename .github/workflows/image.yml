@@ -48,9 +48,9 @@ jobs:
       - name: The image runs the Python that .python-version names
         run: test "$(docker run --rm --entrypoint python engine:ci -c 'import platform; print(platform.python_version())')" = "$(cat .python-version)"
 
-      - name: The pipeline and the dashboard load
+      - name: The pipeline and the status page load
         run: |
-          docker run --rm --entrypoint python engine:ci -c "import engine.pipeline, app.main"
+          docker run --rm --entrypoint python engine:ci -c "import engine.pipeline, status_page.main"
           docker run --rm --entrypoint dagster engine:ci definitions validate -m engine.pipeline
 
       - name: restic is in the image

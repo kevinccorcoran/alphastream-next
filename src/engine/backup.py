@@ -1,6 +1,7 @@
-"""The nightly backup of the raw pulls, the one part of the data that cannot be fetched again.
+"""The daily backup of the raw pulls, the one part of the data that cannot be fetched again, and of the map's
+versions, which cannot be made again (engine.map_versions).
 
-restic keeps each night as a snapshot: encrypted, versioned, and only new files travel. Nothing is ever pruned,
+restic keeps each day's as a snapshot: encrypted, versioned, and only new files travel. Nothing is ever pruned,
 so a raw file deleted by mistake stays in older snapshots. The warehouse is left out: it can be rebuilt from raw.
 
 Settings, in .env:
@@ -13,7 +14,7 @@ Only production backs up. Dev and staging hold copies of it, and would mix their
 import os
 import subprocess
 
-from engine import config
+from engine import config, map_versions
 
 KEYS = (
     "RESTIC_REPOSITORY",
@@ -24,7 +25,7 @@ KEYS = (
     "AWS_SECRET_ACCESS_KEY",
     "AWS_DEFAULT_REGION",
 )
-HOST = "engine"  # fixed, so each night finds the last snapshot whatever the container is called
+HOST = "engine"  # fixed, so each run finds the last snapshot whatever the container is called
 
 
 def configured() -> bool:
@@ -55,10 +56,13 @@ def init() -> None:
 
 
 def backup() -> bool:
-    """Send the raw folder as tonight's snapshot, then check the repository. False when no backup is set up."""
+    """Send the raw folder as today's snapshot, then the map's versions as their own, then check the repository.
+    False when no backup is set up."""
     if not configured():
         return False
     raw = config.data_dir() / "raw"
     _restic("backup", str(raw), "--host", HOST, "--tag", "raw")
+    if map_versions.folder().exists():  # each version of the map the jobs kept. Nothing could make them again
+        _restic("backup", str(map_versions.folder()), "--host", HOST, "--tag", "map")
     _restic("check")
     return True
