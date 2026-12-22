@@ -45,20 +45,33 @@ def _staging(source: Path) -> None:
 
 
 def _dev(source: Path) -> None:
-    """The listed companies, each with every row production holds for it, and their places in the pool.
-    Then clean, features and the report views rebuilt."""
+    """The listed companies, each with every row production holds for it, and their places in the pool. A table keyed
+    by ticker alone keeps their tickers' rows. Then clean, features and the report views rebuilt."""
 
     def build(tmp: Path) -> None:
         with duckdb.connect(str(tmp), config=config.duckdb_settings()) as con:
             con.execute(f"attach '{source}' as prod (read_only)")
             keep = targets.resolve(con, "prod.raw")
             con.execute("create temp table keep as select unnest($1::integer[]) as cik", [keep])
+            # their tickers, for the tables a source keys by ticker alone, such as the daily bars
+            con.execute(
+                """create temp table keep_tickers as
+                   select ticker from prod.raw.sec_tickers where cik in (select cik from keep)
+                   union select unnest(tickers) from prod.raw.sec_companies where cik in (select cik from keep)"""
+            )
             con.execute("create schema raw")
-            for table, has_cik in con.execute(
-                """select table_name, bool_or(column_name = 'cik') from information_schema.columns
+            for table, has_cik, has_ticker in con.execute(
+                """select table_name, bool_or(column_name = 'cik'), bool_or(column_name = 'ticker')
+                   from information_schema.columns
                    where table_catalog = 'prod' and table_schema = 'raw' group by 1 order by 1"""
             ).fetchall():
-                where = "where cik in (select cik from keep)" if has_cik else ""
+                where = (
+                    "where cik in (select cik from keep)"
+                    if has_cik
+                    else "where ticker in (select ticker from keep_tickers)"
+                    if has_ticker
+                    else ""
+                )
                 con.execute(f"create table raw.{table} as select * from prod.raw.{table} {where}")
             if con.execute(
                 "select count(*) from duckdb_tables() where database_name = 'prod' and schema_name = 'clean' "

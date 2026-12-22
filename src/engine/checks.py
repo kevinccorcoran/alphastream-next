@@ -52,7 +52,15 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
     is held against the assets of the report before. A figure found too big is no yardstick for the copies that come
     after it: Dyadic's next report gave -2.85 million, which stands
   - wrong dates: a quarter's figure that is the year so far, as Spirit AeroSystems filed its second and third quarters
-    of 2016. The quarter is worked out from the year so far instead
+    of 2016. The quarter is worked out from the year so far instead. And a half year or nine months' net income the
+    size of its whole year's, with the year public before it, when the figure's own months show another: Spirit's
+    reports of May and August 2025 gave 2024's whole loss of 2,139.8 million as a profit of that size for its six and
+    nine months, whose quarters add up to losses of 1,032.0 and 1,508.9 million, so its fourth quarter read twice the
+    year's loss. An earlier version stands. A figure its own quarters add up to stands, whatever its year: SunEdison's
+    restated half year of 2012, and Primo Water's of 2014, a loss of 10.0 million beside a year's profit of 10.0. With
+    a quarter not filed, the figure for those months just before it is the test. With nothing to test it by it
+    stands, as the 45 dollars Graf Global lost in 2023, all in its first half. Graded on all 57 such figures in
+    production's numbers on 2026-12-02: 42 left out, each at least 7% from its quarters, and 15 stand
   - zero over a figure: a zero filed over a figure that was not zero. Dentsply Sirona's amended annual report for 2021
     gave its first quarter's cash from operations as zero, after 49 million. The figure stands
 A version that gives the figure as first filed again is never bad: Edgewell's report for 2026 turned 2024's back.
@@ -173,7 +181,9 @@ KINDS = {
     "sign: turned back. Or filed again with its sign turned: left out when the first copy's report bears it out, "
     "else emptied, and a quarter is worked out from the year so far.",
     "zero over a figure": "A zero filed over a figure that was not zero. The figure stands.",
-    "wrong dates": "A quarter's figure that is the year so far. The quarter is worked out from the year so far.",
+    "wrong dates": "A quarter's figure that is the year so far: the quarter is worked out from the year so far. Or "
+    "a half year or nine months' net income the size of the whole year's that its own quarters do not add up to: an "
+    "earlier version stands.",
 }
 
 
@@ -518,6 +528,41 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: st
                            where p.cik = y.cik and p.concept = y.concept and p.period_start = y.period_start
                              and p.nq = y.nq - 1 and p.public_at <= q.public_at and p.val <> 0)
         ),
+        year_sized as (   -- a half year or nine months' net income beside a whole year of its size, public by then
+            select m.cik, m.concept, m.period_start, m.period_end, m.nq, m.accn, m.form, m.public_at, m.n, m.filed,
+                   m.val, y.val as year_val
+            from versions m
+            join versions y on y.cik = m.cik and y.concept = m.concept and y.period_start = m.period_start
+                           and y.nq = 4 and y.public_at <= m.public_at
+            -- rule: Finds six or nine months' net income the size of its year's, public before it
+            where m.concept = 'net_income' and m.nq in (2, 3) and m.val <> 0 and abs(m.val) = abs(y.val)
+            qualify row_number() over (partition by m.cik, m.accn, m.period_start, m.period_end
+                                       order by y.public_at desc, y.accn desc) = 1
+        ),
+        own_quarters as (   -- the single quarters such a figure spans, each as known when it went public, added up
+            select cik, accn, period_start, period_end, count(*) as quarters, sum(val) as total
+            from (select c.cik, c.accn, c.period_start, c.period_end, q.val
+                  from year_sized c
+                  join versions q on q.cik = c.cik and q.concept = c.concept and q.nq = 1
+                                 and q.period_start >= c.period_start and q.period_end <= c.period_end
+                                 and q.public_at <= c.public_at
+                  qualify row_number() over (partition by c.cik, c.accn, c.period_start, c.period_end, q.period_end
+                                             order by q.public_at desc, q.accn desc, q.period_start desc) = 1)
+            group by all
+        ),
+        whole_year as (
+            select c.cik, c.concept, c.period_start, c.period_end, c.nq, c.accn, c.form, c.public_at, c.filed as val,
+                   c.year_val as against, 'wrong dates' as kind, '{LEFT_OUT}' as fix
+            from year_sized c
+            left join own_quarters o on o.cik = c.cik and o.accn = c.accn and o.period_start = c.period_start
+                                    and o.period_end = c.period_end
+            left join versions b on b.cik = c.cik and b.concept = c.concept and b.period_start = c.period_start
+                                and b.period_end = c.period_end and b.n = c.n - 1
+            -- rule: Only when its own quarters, as known then, add up to another figure
+            where case when o.quarters = c.nq then abs(o.total - c.val) > {ADDS_UP} * abs(c.val)
+                       -- rule: Or, with a quarter not filed, when it replaced a different figure for its months
+                       else coalesce(abs(b.val - c.val) > {ADDS_UP} * abs(c.val), false) end
+        ),
         found as (
             select * from turned_back
             union all by name
@@ -526,6 +571,8 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: st
             select * from too_big
             union all by name
             select * from year_so_far
+            union all by name
+            select * from whole_year
         )
         select cik, concept, kind, fix, period_start, period_end, nq, accn, form, public_at, val, against
         from found

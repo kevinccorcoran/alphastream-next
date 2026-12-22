@@ -27,13 +27,14 @@ import time
 
 import duckdb
 
-from engine import checks, clean, targets
+from engine import checks, clean, defects, models_repo, targets
 
 LAYERS = {  # what each layer holds, said on the map
-    "raw": "the SEC's data and the price index, exactly as received",
+    "raw": "the SEC's data, the price index and Massive's daily bars, exactly as received",
     "clean": "each company's quarters, every version as it went public",
     "features": "ratios as they could be known at each moment, and each company's place in the pool",
     "report": "views for looking only, with each quarter's newest numbers. The model never reads them",
+    "defects": "each problem a fix closed, as the rows that had it before the fix, kept once and never changed",
 }
 
 ABOUT = {  # what each table and view holds, saved as its comment
@@ -50,6 +51,13 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "gave with the other sign. Line 0 says the page was read. The pages stay whole on disk.",
     "raw.price_index": "The US consumer price index each month, from FRED: what the same basket of everyday goods "
     "costs, with 1982 to 1984 at 100. A month is added again only when its value changes.",
+    "raw.massive_daily": "Every US stock's open, high, low, close and volume for each session, from Massive: prices "
+    "as traded, never adjusted for a later split or dividend, and volume from every US venue. A session is fetched "
+    "until it has bars, for a week at most, so a later correction to a bar is not caught.",
+    "raw.massive_splits": "Each stock split Massive lists, with the day it takes effect and its ratio. A split is "
+    "added again only when what it says changes. One Massive withdraws stays.",
+    "raw.massive_dividends": "Each dividend Massive lists, with its ex-dividend day and the cash paid per share as "
+    "paid. A dividend is added again only when what it says changes. One Massive withdraws stays.",
     "clean.concepts": "The numbers the warehouse keeps, such as revenue, and the SEC names each one is read from, "
     "in priority order.",
     "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
@@ -95,6 +103,9 @@ BUILT_FROM = {
     "raw.sec_daily": [],
     "raw.sec_page_lines": [],
     "raw.price_index": [],
+    "raw.massive_daily": [],
+    "raw.massive_splits": [],
+    "raw.massive_dividends": [],
     "clean.concepts": [],
     # decided from the SEC's company records, their filings and the day's ticker list, also saved in raw.sec_tickers
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
@@ -123,6 +134,9 @@ KEYS = {
     "raw.sec_daily": ["day"],
     "raw.sec_page_lines": ["accession_number", "line"],
     "raw.price_index": ["month", "fetched_at"],  # a month again only when its value changed
+    "raw.massive_daily": ["ticker", "day", "fetched_at"],  # a session fetched again adds only bars new or changed
+    "raw.massive_splits": ["id", "fetched_at"],  # Massive's own id for each event
+    "raw.massive_dividends": ["id", "fetched_at"],
     "clean.pool": ["cik"],
     "clean.concepts": ["concept", "priority"],
     "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
@@ -163,6 +177,15 @@ LINKS = [
     ),
 ]
 
+# Each problem a fix closed keeps the rows that had it, one table per ticket (src/engine/defects.py)
+ABOUT |= {
+    defects.table(ticket): f"The rows that had ticket #{ticket}'s problem before its fix went live, kept as they were "
+    f"and never changed. {problem.about}"
+    for ticket, problem in defects.PROBLEMS.items()
+}
+BUILT_FROM |= {defects.table(ticket): [problem.table] for ticket, problem in defects.PROBLEMS.items()}
+KEYS |= {defects.table(ticket): list(problem.key) for ticket, problem in defects.PROBLEMS.items()}
+
 TABLES = {  # the map's own tables, in the main schema
     "layers": "name varchar, about varchar",
     # one row per source. A table or view that nothing in the warehouse feeds has one row, with no source.
@@ -187,6 +210,7 @@ TABLES = {  # the map's own tables, in the main schema
 TARGETS = "src/engine/targets.py"
 AT_LOAD = "A new value applies when the history is loaded again."
 AT_BUILD = "A new value applies at the next daily run."
+AT_SEED = "A new value applies when the environment is seeded again."
 LOADED = (
     "raw.sec_companies",
     "raw.sec_filings",
@@ -194,6 +218,7 @@ LOADED = (
     "raw.sec_tickers",
     "raw.sec_page_lines",
 )  # held for the chosen companies only
+BARS = ("raw.massive_daily", "raw.massive_splits", "raw.massive_dividends")  # every US stock, by ticker alone
 # a statement that makes or fills a table or view: its name, then what it is made from
 MAKES = re.compile(
     r"^\s*(?:create\s+(?:or\s+replace\s+)?(?P<temp>temp(?:orary)?\s+)?(?P<kind>table|view)\s+"
@@ -317,6 +342,22 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
                     breaks=f"select count(*) from (select distinct cik from {name}) where cik not in ({only})",
                 )
             )
+    if chosen != targets.POOL and chosen is not targets.ALL:  # dev's seed keeps the bars of its companies' tickers
+        tickers = (
+            f"select ticker from raw.sec_tickers where cik in ({only}) "
+            f"union select unnest(tickers) from raw.sec_companies where cik in ({only})"
+        )
+        for name in BARS:
+            found.append(
+                dict(
+                    zip(("condition", "variable", "value"), load, strict=True),
+                    name=name,
+                    set_in=TARGETS,
+                    applies=AT_SEED,
+                    breaks=f"select count(*) from {name} b where not exists "
+                    f"(select 1 from ({tickers}) k where k.ticker = b.ticker)",
+                )
+            )
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
     found += [
         {
@@ -412,6 +453,8 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
     A column the map names but its table lacks is left out too, and said. Each key is counted against the data.
     ran: the statements this job ran. The tables they made get their steps saved anew; the others keep theirs."""
     started = time.monotonic()
+    extra = models_repo.entries()  # the models repo's own layers, whose entries stay in that repo
+    built_from, keys_of, layers_of = BUILT_FROM | extra["BUILT_FROM"], KEYS | extra["KEYS"], LAYERS | extra["LAYERS"]
     columns: dict[str, set[str]] = {}
     for name, column in con.execute(
         "select schema_name || '.' || table_name, column_name from duckdb_columns() "
@@ -433,14 +476,14 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
             print(f"map: {name} has no {', '.join(missing)}, so it is left off the map", flush=True)
         return not missing
 
-    read_by = {name: [s for s in read if s in columns] for name, read in BUILT_FROM.items() if name in columns}
+    read_by = {name: [s for s in read if s in columns] for name, read in built_from.items() if name in columns}
     for name, sql in views.items():
         query = VIEW_SQL.match(sql)
         read_by[name] = sorted(s for s in (sources(con, query["query"]) if query else set()) if s in columns)
     lineage = [(name, source) for name, read in read_by.items() for source in read or [None]]
-    keys = [(name, key, repeated(con, name, key)) for name, key in KEYS.items() if has(name, key)]
+    keys = [(name, key, repeated(con, name, key)) for name, key in keys_of.items() if has(name, key)]
     links = [link for link in LINKS if has(link[0], link[1]) and has(link[2], link[3])]
-    layers = [(layer, about) for layer, about in LAYERS.items() if any(n.startswith(layer + ".") for n in columns)]
+    layers = [(layer, about) for layer, about in layers_of.items() if any(n.startswith(layer + ".") for n in columns)]
     steps = _steps(con, ran or [], columns)
     try:
         chosen = [f for f in filters(con) if f["name"] in columns]
@@ -463,7 +506,10 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
     found = _checks(con, ran or [], columns)
     unknown = sorted(name for name in columns if name not in read_by)
     if unknown:
-        print(f"map: no entry for {', '.join(unknown)}. Add each to src/engine/catalog.py", flush=True)
+        print(
+            f"map: no entry for {', '.join(unknown)}. Add each to src/engine/catalog.py, or the models repo's build.py",
+            flush=True,
+        )
 
     con.execute("begin")
     try:

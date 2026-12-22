@@ -1,3 +1,5 @@
+"""Where the data lives, how each job ends with a matching copy, and how much memory DuckDB takes."""
+
 import subprocess
 import sys
 

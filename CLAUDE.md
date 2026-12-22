@@ -1,7 +1,7 @@
 # alphastream-next
 
 ## What this is
-A new model built on company fundamentals and trading volume.
+The data system for a new model built on company fundamentals and trading volume. The model itself is built in the private repo `alphastream-next-models`.
 It replaces the old alphastream model. That model found no proven edge over the pool it picked from.
 It runs in Docker with DuckDB: on Kevin's Mac today, on a Linux server later. There is no cloud database.
 
@@ -15,11 +15,11 @@ Ask Kevin before building on any of them. Do not guess.
 - Every SEC request carries `SEC_USER_AGENT` from `.env`. Stay under 10 requests a second.
 - The SEC's acceptance time (`acceptanceDateTime`) is true UTC. Filing headers show the same moment in US Eastern. Checked on 2026-11-03.
 - Price index: the US consumer price index (CPI-U, all items, not seasonally adjusted), from FRED, chosen 2026-11-30 (`price-index-fetch`, in the daily run). It makes old dollars and new ones the same size: every figure in dollars in `clean.fundamentals` has a twin beside it (`revenue_real`), at August 2012's prices (`BASE_OF` in `src/engine/price_index.py`), the last month whose prices every decision date knew, so the ratios get them too. The report views show them in today's dollars (`DOLLARS_OF`, October 2026), for looking only. Requests to FRED carry no name or email.
-- Prices and volume: not chosen yet.
+- Prices and volume: Massive's grouped daily bars, chosen 2026-12-22 (`massive-fetch`, in the daily run): every US stock's bars for each session, as traded (`adjusted=false`), with volume from every US venue, plus its splits and dividends. Its free plan is enough: 5 requests a minute, 2 years back. The key, `MASSIVE_API_KEY` in `.env`, goes only in a header, never in a URL, because the notes go off site. A session is fetched once it is the next day in New York.
 
 ## Commands
 - `make setup` once, `make check` before every push (it is what CI runs), `make` alone lists the rest.
-- One command per job: `docker compose run --rm engine <job>`, or `make job JOB=<job>`.
+- One command per job: `docker compose run --rm engine <job>`, or `make job JOB=<job>`. `make job` alone lists them.
 - Packages change only with `uv add` or `uv lock`, and `uv.lock` is committed with them. `.python-version` pins Python for `.venv`, CI and the image alike.
 
 ## Stack
@@ -30,41 +30,45 @@ Ask Kevin before building on any of them. Do not guess.
 - Raw pulls stay exactly as received under `$DATA_DIR/raw/<source>/`, one folder per pull. Each file sits beside a note of its URL, arrival time and checksum.
 - The warehouse has one schema per layer. `raw` holds each source's data as received. Then come `clean`, `features`, `predictions` and `backtest`.
   `report` holds views for looking only, such as each quarter's newest numbers. They show corrections made later, so the model never reads them.
+  `defects` holds each fixed problem's rows from before its fix, kept once and never changed (`src/engine/defects.py`).
   `main` holds the warehouse's map of itself (`src/engine/catalog.py`): what each table and view is built from, each table's key and the columns that point at another table. What each one holds is saved as its own comment.
   Each job also saves the statements it ran to make each table and view (`main.steps`), read from DuckDB's query log.
   Each rule a table's or view's code follows is written beside that code in plain words, on a comment line of its own: `-- rule: Keeps only annual and quarterly reports`. It explains the lines under it, up to a blank line, the next rule or the end of its block. The tests check every table and view has them.
   The filters, the choices that decide which rows a table holds, are each one value in `src/engine/targets.py`: the pool's types and exchanges, the reports the numbers come from, each environment's companies, the first month ranked. The code that applies a filter reads its value there. Every job saves them (`main.filters`) and counts the rows that break each one. The Map tab's Details view draws each as a where on the table it applies to. A new filter needs its entry in `catalog.filters`.
-  Every job saves the map and counts the rows that repeat each key, so each copy carries a checked map. The dashboard's Map tab draws it.
-  Each job also keeps a dated version of the map in `$DATA_DIR/map/` when what the Map tab draws has changed (`src/engine/history.py`). Counts alone never make one. A version is never changed, so the Map tab can draw the map as it was on any date.
+  Every job saves the map and counts the rows that repeat each key, so each copy carries a checked map. The front end's Map tab draws it.
+  Each job also keeps a dated version of the map in `$DATA_DIR/map/` when what the Map tab draws has changed (`src/engine/map_versions.py`). Counts alone never make one. A version is never changed, so the Map tab can draw the map as it was on any date.
   A new table or view needs its entries there, and the tests say so. One without them is flagged on the Map tab. A map that cannot be saved never fails its job.
-- This one repo holds loading, features, the model, checks and reports.
+- This repo holds loading, features, checks and reports. The models live in `alphastream-next-models`.
+  Once a daily run succeeds, the engine runs that repo's build on the live warehouse (`models-build`, `src/engine/models_repo.py`), as the old system's pipeline ran its private dbt project after its own.
+  It adds that repo's own layers, such as `metrics`, and their entries on the map. Their names and formulas stay in that repo.
+  The repo is mounted read only where `MODELS_DIR` points. Production builds only its main branch. A build that fails leaves the daily run's work as it is.
 - Dagster runs the pipeline, chosen 2026-11-03 instead of Airflow. `src/engine/pipeline.py` makes each layer an asset built by one engine job.
   `docker compose up -d` starts it in two containers from one image: the daemon keeps the schedule and the catch-up and runs the jobs; the webserver shows them at http://localhost:3000 and never opens the warehouse.
   A run still going after 4 hours is cancelled, so a run cut off by a restart cannot hold the one slot forever.
   All of as-next's data is in DuckDB. Dagster keeps only its own run log, a small SQLite file in the `engine_dagster` volume. No Postgres.
   It runs one job at a time, because DuckDB allows one writer. `sec-fetch-daily` runs at 13:00 Amsterdam time.
   When the machine was off at 13:00 or the run failed, the `catch_up` sensor starts it once the machine is back, never inside the quiet hours (`QUIET_HOURS`). One run fetches every day missed since the last one. The ticker list can't be caught up, so a missed day loses that day's copy.
-- The dashboard is the `app` package (Dash) at http://localhost:8060, its own service on the same image.
+- The status page is the `status_page` package (Dash) at http://localhost:8060, its own service on the same image.
   It reads only the copy, opened fresh after each swap, and the raw folder. It never opens the live warehouse.
 - The compose project is always named `engine`, so an `up` from any checkout replaces the containers instead of doubling them. Both volumes are external, so no compose command can delete them.
 - The containers run as a plain user, uid 1000, which owns the data folder, the live warehouse and Dagster's run log.
 
 ## Environments
-- Production is the default: the schedule, the SEC pulls and the backup run only there. Add `ENV=dev` or `ENV=staging` to any `make` command to act on another.
+- Production is the default: the schedule, the SEC pulls, the Massive fetch and the backup run only there. Add `ENV=dev` or `ENV=staging` to any `make` command to act on another.
 - Each has its own warehouse volume, data folder, run log, ports and image, set in `envs/<env>.env`. Prod 3000 and 8060, staging 3001 and 8061, dev 3002 and 8062.
 - Which companies each environment holds lives in `src/engine/targets.py`, like the old system's `ingestion_targets.py`: `TICKERS_SUB` for dev, each with its full history, and `TICKERS_FULL`, the pool, for staging and production. An entry that matches nothing stops the seed. Staging is a full copy of production, made before a risky change and dropped after.
-- Both are filled from production's copy with `make seed ENV=<env>`, never from its live warehouse. In them the daily job rebuilds only clean and features, and an SEC pull needs `ALLOW_SEC=1` while production is not pulling.
-- The pool (`src/engine/pool.py`, table `clean.pool`) is what the model picks from: ordinary companies on Nasdaq or NYSE, which Kevin can trade, and dead ones that once were, for the years they traded. Production and staging hold only those companies. The raw files on disk stay whole, so a change of rule needs only `sec-reload-history`.
+- Both are filled from production's copy with `make seed ENV=<env>`, never from its live warehouse. In them the daily job rebuilds only clean and features. An SEC pull needs `ALLOW_SEC=1` and a Massive fetch `ALLOW_MASSIVE=1`, while production is not fetching.
+- The pool (`src/engine/pool.py`, table `clean.pool`) is what the model picks from: ordinary companies on Nasdaq or NYSE, which Kevin can trade, and dead ones that once were, for the years they traded. Production and staging hold only those companies' SEC data. Massive's bars hold every US stock: the pool applies when they are read. The raw files on disk stay whole, so a change of rule needs only `sec-reload-history`.
 - Production deploys only from main: `make deploy`. Try a risky change first with `make deploy ENV=staging`.
 - A fix is tried before production with `tools/try_fix.sh <pull request> <columns>`: staging becomes a copy of production, is rebuilt with the pull request's code, and the two copies are compared cell by cell (`src/engine/trial.py`).
   Each change lands in the ticket's columns, in what is built from them, or outside. A fix with anything outside does more than its tickets say.
-  The dashboard's Try fix button asks for one by a file in `.trials/requests`, which launchd watches (`tools/launchd`).
+  The front end's Try fix button asks for one by a file in `.trials/requests`, which launchd watches (`tools/launchd`).
   Its Merge and deploy button then puts a tried fix in production, after Kevin confirms: `tools/merge_deploy.sh` merges it,
   deploys main and rebuilds production's numbers. It refuses code its trial did not try, a trial with anything outside,
-  a busy production and the quiet hours.
-- The raw pulls and the map's versions go off site each night after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
+  code whose unit tests fail once merged into main, a busy production and the quiet hours.
+- The raw pulls and the map's versions go off site in the daily run, right after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
-- The Python packages are `engine` and `app`. Neither carries the repo name, so a rename touches nothing in the code.
+- The Python packages are `engine` and `status_page`. Neither carries the repo name. The front end, the requirement tests and the launchd file name the repo's folder, so a rename touches them too (see Renaming).
 
 ## Data rules
 These come from the old system's mistakes. Each one cost it real money or a false result.
@@ -90,11 +94,14 @@ These come from the old system's mistakes. Each one cost it real money or a fals
 
 ## Working rules
 - Work on a branch, open a pull request, and merge it with a merge commit (`--no-ff`). Never commit straight to main.
+- A fix for a data problem keeps the problem as it was. Its pull request names the ticket's problem in `src/engine/defects.py`: the table and a where that finds its rows in today's tables. The merge and deploy keeps those rows as `defects.t<ticket>_before` before production's numbers are rebuilt, then posts on the ticket the queries for before and after, with both counts. A kept table is never replaced. The merge and deploy refuses a fix for a data problem that names no rows.
 - A pull request says in its description which tickets it fixes: `Fixes #N` for the whole ticket, so GitHub closes it when the pull request is merged, and `Part of #N` when some is left. Any other mention changes nothing on the Issues tab. A dash pull request writes `kevinccorcoran/alphastream-next#N`.
 - No AI attribution in commits or pull requests.
 - Never commit `.env` or anything under `data/`.
-- The GitHub repo stays private.
+- The GitHub repo is public since 2026-12-16, to show the work.
+- The models Kevin builds stay private, in `kevinccorcoran/alphastream-next-models`: their tables, formulas, cut-offs and test results. None of that comes here, in code, tickets, pull requests or commit messages. The models list here holds only the investors' rules from books.
 - Write plainly: short sentences, meaning before machinery.
+- Use one word for each thing: the words in @docs/words.md.
 
 ## Renaming
-`tools/rename.sh <new-name>` renames the GitHub repo, points the remote at it and updates this file, the README and `pyproject.toml`. Then move the folder by hand.
+`tools/rename.sh <new-name>` renames the GitHub repo, points the remote at it and updates this file, the README and `pyproject.toml`. Then move the folder by hand, point the front end's `NEXT_*` settings and the requirement tests at it, and install the launchd file again (`tools/launchd`).

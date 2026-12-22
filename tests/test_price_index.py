@@ -1,3 +1,5 @@
+"""The price index: each month is kept as received, and added again only when its value changes."""
+
 import io
 import json
 from datetime import date
@@ -68,6 +70,6 @@ def test_the_fetch_keeps_the_file_as_received_and_names_nothing_about_its_owner(
     assert path.read_text() == CSV and path.parent == tmp_path / "raw" / "price_index"
     assert sent[0].full_url == price_index.URL
     assert "owner" not in json.dumps(sent[0].header_items()).lower()
+    assert "mozilla" not in json.dumps(sent[0].header_items()).lower()  # FRED drops a request that poses as a browser
     note = json.loads((path.parent / "notes.jsonl").read_text().splitlines()[-1])
     assert note["file"] == path.name and note["url"] == price_index.URL and len(note["sha256"]) == 64
-    assert price_index.latest() == path

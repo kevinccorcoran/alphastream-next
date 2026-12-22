@@ -1,3 +1,5 @@
+"""Reading a figure's sign from a report's printed page."""
+
 from engine import pages
 
 # Small pages shaped like the reports read by hand on 2026-12-01
