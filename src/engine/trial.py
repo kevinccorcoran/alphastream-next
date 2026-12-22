@@ -59,6 +59,7 @@ NAMES = "clean.concepts"
 DERIVED = {
     "free_cash_flow": ["operating_cash_flow", "capex"],
     "gross_profit": ["revenue", "cost_of_revenue"],
+    "cost_of_revenue": ["revenue", "gross_profit"],
     "operating_expenses": ["revenue", "cost_of_revenue", "gross_profit", "operating_income"],
     # the balance sheet's bottom line, which is its total assets, less its equity
     "total_liabilities": ["total_assets", "equity"],
