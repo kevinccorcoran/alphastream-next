@@ -40,6 +40,7 @@ VOLUMES = {
 STEPS = {
     "raw/sec": "mac.docker.live",
     "raw/price_index": "mac.docker.live",
+    "raw/massive": "mac.docker.live",
     "clean/fundamentals": "mac.docker.live",
     "features/ratios": "mac.docker.live",
     "models/build": "mac.docker.live",
@@ -50,6 +51,7 @@ STEPS = {
 SOURCES = {
     "raw/sec": "apis.sec",
     "raw/price_index": "apis.fred",
+    "raw/massive": "apis.massive",
 }
 
 # rule: Each folder the backup sends, by its name in the data folder, and its box under Data folder

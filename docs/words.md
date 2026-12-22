@@ -14,6 +14,7 @@ One word for each thing, used in the code, the docs and the tickets. A word in b
 | setting | A value that differs between machines, in `.env`. |
 | fetch | Getting a source's files and keeping them exactly as received. "Pull" means only a pull request. (pull, download) |
 | load | Putting fetched files into the raw tables. |
+| bar | One stock's open, high, low, close and volume for one session, as traded. |
 | build | Making a layer from the one below it. |
 | models build | The private models repo's own build, which the engine runs on the live warehouse once a daily run succeeds (`models-build`). Its tables and their entries on the map stay in that repo. |
 | keep | Saving something that never changes again, such as a map version or a defect's rows. |

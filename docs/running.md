@@ -47,7 +47,7 @@ Two things run on the Mac itself, outside Docker, and only when a button in the 
 
 ## Jobs
 Each job is one command: `make job JOB=<job>`, or `docker compose run --rm engine <job>`. `make job` alone lists them.
-The daily run, at 13:00, runs the five marked daily.
+The daily run, at 13:00, runs the six marked daily.
 
 | Job | What it does |
 |---|---|
@@ -57,6 +57,7 @@ The daily run, at 13:00, runs the five marked daily.
 | sec-reload-history | Loads the raw SEC tables again from the history on disk, without fetching. |
 | sec-fetch-daily | Daily. Fetches each company in the pool that filed since the last run, with the new printed pages, and adds what is new. |
 | price-index-fetch | Daily. Fetches the US consumer price index and adds each month that is new or changed. |
+| massive-fetch | Daily. Fetches every US stock's bars from Massive for each session since the last run, with the splits and dividends, and adds what is new. The first run reaches about 2 years back. |
 | sec-fetch-pages | Fetches every printed page that settles a net income figure's sign, the first time. The daily fetch adds the new ones. |
 | clean-build | Daily. Builds the clean layer and the report views again from the raw tables. |
 | features-build | Daily. Builds the features layer again from the clean one. |
@@ -68,7 +69,8 @@ The daily run, at 13:00, runs the five marked daily.
 | compact | Gives the space freed inside the warehouse back to the disk. |
 
 ## Environments
-Production is the default and the only one that pulls from the SEC on its own, runs on a schedule and backs up.
+Production is the default and the only one that pulls from the SEC and Massive on its own, runs on a schedule and
+backs up.
 Two more can run beside it, each with its own warehouse, data folder, run log and ports:
 
 | | Dagster | Status page | Holds |
@@ -99,7 +101,7 @@ through an SSH tunnel or Tailscale, never an open port.
 2. Once on the server:
    - Docker with its compose plugin, and SSH as the only way in.
    - A folder with `compose.yaml` and a `.env` made from `.env.example`, readable only by its owner (`chmod 600 .env`).
-     Set `ENGINE_IMAGE` to the version, plus `DATA_DIR`, `SEC_USER_AGENT` and the backup settings.
+     Set `ENGINE_IMAGE` to the version, plus `DATA_DIR`, `SEC_USER_AGENT`, `MASSIVE_API_KEY` and the backup settings.
      Leave `QUIET_HOURS`, `ENGINE_CPUS` and `ENGINE_MEM_LIMIT` empty unless the machine is shared.
    - The data folder owned by uid 1000, the user inside the image: `sudo install -d -o 1000 -g 1000 <DATA_DIR>`.
    - The two volumes: `docker volume create engine_warehouse && docker volume create engine_dagster`.

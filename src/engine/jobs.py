@@ -13,6 +13,7 @@ from engine import (
     defects,
     features,
     map_versions,
+    massive,
     models_repo,
     pool,
     price_index,
@@ -185,6 +186,24 @@ def price_index_fetch() -> None:
     run(job)
 
 
+def massive_allowed() -> None:
+    """The free plan allows 5 requests a minute for the one key every environment shares. Production fetches on its
+    schedule. Dev and staging fetch only when asked, while production is not fetching."""
+    if not config.is_prod() and config.setting("ALLOW_MASSIVE") != "1":
+        env = config.environment()
+        raise RuntimeError(
+            f"{env} does not fetch from Massive unless asked: production does. To fetch here once, "
+            f"while production is not fetching: make job ENV={env} JOB=massive-fetch ALLOW_MASSIVE=1"
+        )
+
+
+def massive_fetch() -> None:
+    """Fetch every US stock's daily bars from Massive for each session since the last run, as traded, with the
+    splits and dividends of the last 60 days, and add what is new. The first run reaches about 2 years back."""
+    massive_allowed()
+    run(massive.daily)
+
+
 def compact() -> None:
     """Give the space freed inside the warehouse back to the disk. The history jobs do this on their own."""
     run(lambda con: None, compact=True)
@@ -221,6 +240,7 @@ JOBS = {
     "defects-save": defects_save,
     "defects-report": defects_report,
     "price-index-fetch": price_index_fetch,
+    "massive-fetch": massive_fetch,
     "backup": backup_raw,
     "backup-init": backup_init,
     "seed": seed_env,

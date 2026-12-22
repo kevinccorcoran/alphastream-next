@@ -75,6 +75,18 @@ def raw_price_index() -> None:
 
 
 @dg.asset(
+    key=["raw", "massive"],
+    group_name="raw",
+    retry_policy=dg.RetryPolicy(max_retries=2, delay=600),
+    description="Every US stock's open, high, low, close and volume for each session since the last run, as traded, "
+    "from Massive, with the splits and dividends of the last 60 days. It runs first, so its files go off site with "
+    "the day's backup. A fetch that is retried goes off site with the next day's.",
+)
+def raw_massive() -> None:
+    jobs.massive_fetch()
+
+
+@dg.asset(
     key=["backup", "raw"],
     group_name="backup",
     deps=[raw_sec],
@@ -191,7 +203,7 @@ def after_daily(context: dg.RunStatusSensorContext):
 
 
 defs = dg.Definitions(
-    assets=[raw_sec, raw_price_index, clean_fundamentals, features_ratios, backup_raw, models_build],
+    assets=[raw_sec, raw_price_index, raw_massive, clean_fundamentals, features_ratios, backup_raw, models_build],
     jobs=[daily, models],
     schedules=[daily_schedule],
     sensors=[catch_up, after_daily],
