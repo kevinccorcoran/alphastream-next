@@ -17,7 +17,7 @@ version that was public on its decision date. Rules built in:
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
     date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
-    have not given, and only above zero. So does a revenue stand-in a company's total dropped, when it came within 2%
+    have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
     of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
@@ -249,6 +249,12 @@ EQUITY_LINES = [
     ["StockholdersEquity", "TemporaryEquityCarryingAmountAttributableToParent"],
     ["StockholdersEquity"],
 ]
+# A partnership's names for its per share figures, per unit
+PER_UNIT = {
+    "eps_basic": "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax",
+    "eps_diluted": "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted",
+    "shares_basic_average": "WeightedAverageLimitedPartnershipUnitsOutstanding",
+}
 # Stand-ins: names that hold the number for some companies and only part of it for others. Each was tested against
 # the totals companies filed beside it in the same filing for the same date (2026-11-21 and 2026-11-30). A company
 # keeps one only where it agreed (STAND_IN_AGREEMENT), or where it never gave the two in one filing for the same date.
@@ -279,6 +285,12 @@ STAND_INS = {
         "SellingAndMarketingExpense+GeneralAndAdministrativeExpense", "SellingExpense+GeneralAndAdministrativeExpense"
     ),
     "income_tax": _gaap("IncomeTaxExpenseBenefitContinuingOperations"),
+    # A partnership's earnings and average units per unit, which it files in place of per share: Enterprise Products
+    # Partners files only them. Tested 2026-12-22 on the copy, on the quarters giving both: within 1% of basic
+    # earnings per share on 147 of 155, of diluted on 111 of 118, and of basic average shares on 114 of 124
+    "eps_basic": _gaap(PER_UNIT["eps_basic"]),
+    "eps_diluted": _gaap(PER_UNIT["eps_diluted"]),
+    "shares_basic_average": _gaap(PER_UNIT["shares_basic_average"]),
     # the name before 2018 for available-for-sale securities held as current assets, replaced by the debt-only name.
     # Apple filed it for most quarters from 2008 to its 2018 annual report. Tested 2026-11-30: it agreed with the
     # total beside it on half the filing dates giving both, so it only fills a date (FILLS_ONLY)
@@ -302,12 +314,17 @@ STAND_IN_AGREEMENT = 0.9
 FILLS_ONLY = ("short_term_investments",)
 # Stand-ins that only fill a date, as FILLS_ONLY's do, while the number's other stand-ins read as before. Revenue's
 # industry names, read like the others, changed 283 versions at 37 companies whose revenue was already there: AES's
-# annual reports repeat its quarters under its utility name, some of them restated. Filling only, they change none
+# annual reports repeat its quarters under its utility name, some of them restated. Filling only, they change none.
+# A partnership's per unit figures fill the same way: on the copy, 39 quarters a partnership's own names gave came
+# again per unit in a later report, over 1% apart, and read like the others they would have replaced them
 FILLS_ONLY_NAMES = {
     "revenue": _gaap(
         "RegulatedAndUnregulatedOperatingRevenue", "OilAndGasRevenue", "RevenueMineralSales", "ElectricUtilityRevenue"
     ),
+    **{concept: _gaap(name) for concept, name in PER_UNIT.items()},
 }
+# Per share figures, which a loss puts below zero: such a stand-in of one fills a date below zero too
+FILLS_BELOW_ZERO = ("eps_basic", "eps_diluted")
 # A revenue stand-in a company's total dropped still fills a date, as one in FILLS_ONLY does, when it came within this
 # share of that total on nearly all (STAND_IN_AGREEMENT) the dates giving both: the same figure, rounded or moved a
 # little. Tested 2026-12-22 on the copy: of the 1,746 sales of goods or of services names companies dropped, 33 came
@@ -447,6 +464,11 @@ def _fills(row: str) -> str:
         f"({row}.stand_in and ({row}.concept in ({numbers})"
         f" or {row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named})))"
     )
+
+
+def _fills_below_zero() -> str:
+    """FILLS_BELOW_ZERO as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in FILLS_BELOW_ZERO) + ")"
 
 
 def _near_fills() -> str:
@@ -741,7 +763,9 @@ def _reported(con) -> None:
               and (not n.fills_only or g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
               -- rule: Reads such a stand-in only above zero, never for a day after it went public
               and (not n.fills_only
-                   or (n.val > 0 and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date))
+                   -- rule: Reads one of a per share figure below zero too, as a loss gives it
+                   or ((n.val > 0 or n.concept in {_fills_below_zero()})
+                       and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date))
               -- rule: Reads only its own last quarter from an annual report that misdates two or more quarters
               and not (n.period_start is not null
                        and abs(date_diff('day', n.period_start, n.period_end) - {QUARTER_DAYS}) <= 20
