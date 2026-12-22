@@ -55,6 +55,8 @@ version that was public on its decision date. Rules built in:
     is left out. A figure no report can settle is emptied from then on, and so is each quarter worked out from it. A
     quarter filed again with its sign turned is worked out from the year so far, as Interpublic's fourth quarter
     of 2016 comes to 317.6 million: its report for 2016 gave it as -336.9 million, the next year's as 336.9 million
+  - once the quarters are built, the checks on the numbers (src/engine/faulty.py) empty each figure they find wrong
+    from the version it went public in, and keep every faulty figure in clean.faulty_records
   - per share figures and average share counts do not add up across quarters, so they come only
     from a filing's own three month figure. Q4 has none, because the annual report gives the year
   - a re-reported number that did not change is not a new version
@@ -67,7 +69,7 @@ version that was public on its decision date. Rules built in:
 
 import duckdb
 
-from . import checks, pool, price_index, targets
+from . import checks, faulty, pool, price_index, targets
 
 
 def _gaap(*tags):
@@ -488,7 +490,9 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     _quarter_values(con)
     _worked_liabilities(con)
     _prices(con)
+    faulty.leave_out_wrong(con)
     _fundamentals(con)
+    faulty.build(con)
 
 
 def _prices(con) -> None:
@@ -1029,7 +1033,7 @@ def _fundamentals(con) -> None:
         group by all""")
     joins = "\n        ".join(
         [
-            f"asof left join (select * from clean.quarter_values where concept = '{c}') {c} "
+            f"asof left join (select * from kept_values where concept = '{c}') {c} "
             f"on {c}.cik = v.cik and {c}.q_end = v.q_end and {c}.public_at <= v.public_at"
             for c in CONCEPTS
         ]

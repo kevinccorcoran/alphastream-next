@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 import duckdb
 
+from . import faulty
+
 SCHEMA = "defects"
 
 
@@ -75,6 +77,43 @@ PROBLEMS = {
               and s.acceptance_datetime::timestamptz <= fundamentals.public_at
         )""",
         reads=("raw.sec_facts", "raw.sec_filings", "clean.concepts"),
+    ),
+    # the figures the checks on the numbers find wrong (src/engine/faulty.py), emptied from the version they went
+    # public in
+    71: Problem(
+        "Cash from operations that turned the sign of the version before, the same size, with nothing to settle it.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        faulty.wrong("sign turned", "operating_cash_flow"),
+        reads=("clean.quarter_values",),
+    ),
+    73: Problem(
+        "Cash from operations a thousand times too big for the company's quarters before it and its own assets.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        faulty.wrong("too big", "operating_cash_flow"),
+        reads=("clean.quarter_values",),
+    ),
+    75: Problem(
+        "Net income that turned the sign of the version before, the same size, with nothing to settle it.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        faulty.wrong("sign turned", "net_income"),
+        reads=("clean.quarter_values",),
+    ),
+    78: Problem(
+        "Net income a thousand times too big for the company's quarters before it and its own assets.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        faulty.wrong("too big", "net_income"),
+        reads=("clean.quarter_values",),
+    ),
+    107: Problem(
+        "Revenue a thousand times too big for the company's quarters before it and its own assets.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        faulty.wrong("too big", "revenue"),
+        reads=("clean.quarter_values",),
     ),
 }
 
