@@ -1446,6 +1446,44 @@ def test_a_fourth_quarter_from_three_quarters_that_comes_out_below_zero_stays_bl
     assert date(2024, 12, 31) not in [q for q, *_ in _quarters(con, "revenue")]
 
 
+def _buybacks(tmp_path, buybacks, operating=CASH_FLOW, **other):
+    """Each quarter's newest buybacks, for a company that files these buybacks and cash from operations."""
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=operating, PaymentsForRepurchaseOfCommonStock=buybacks, **other
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "buybacks")
+    return {q: v for q, _, v in rows}  # the last version of each quarter
+
+
+def test_a_quarter_after_one_whose_statement_left_the_line_out_takes_its_year_so_far(tmp_path):
+    # Boston Scientific's report for its first quarter of 2026 filed its cash flow with no buybacks, its six months
+    # 2.0 billion. The first quarter made none: the second is the six months, and the first stays blank
+    buybacks = [
+        ("A2", "2024-01-01", "2024-06-30", 200),
+        ("A3", "2024-01-01", "2024-09-30", 260),
+        ("A4", "2024-01-01", "2024-12-31", 300),
+    ]
+    assert _buybacks(tmp_path, buybacks) == {
+        date(2024, 3, 31): None, date(2024, 6, 30): 200, date(2024, 9, 30): 60, date(2024, 12, 31): 40
+    }  # fmt: skip
+
+
+def test_a_third_quarter_is_its_nine_months_less_the_quarters_before_that_gave_the_line(tmp_path):
+    # the second quarter's report filed its cash flow with no buybacks, so no six months: the first quarter's 50 is all
+    buybacks = [("A1", "2024-01-01", "2024-03-31", 50), ("A3", "2024-01-01", "2024-09-30", 120)]
+    assert _buybacks(tmp_path, buybacks) == {
+        date(2024, 3, 31): 50, date(2024, 6, 30): None, date(2024, 9, 30): 70, date(2024, 12, 31): None
+    }  # fmt: skip
+
+
+def test_a_quarter_stays_blank_when_a_report_before_it_filed_no_statement(tmp_path):
+    # no cash from operations for the first quarter: its buybacks cannot be told, so neither can the second quarter's
+    operating = [r for r in CASH_FLOW if r[0] != "A1"]
+    revenue = [("A2", "2024-04-01", "2024-06-30", 110)]  # so the second quarter has a row
+    quarters = _buybacks(tmp_path, [("A2", "2024-01-01", "2024-06-30", 200)], operating, Revenues=revenue)
+    assert quarters[date(2024, 6, 30)] is None
+
+
 def test_a_figure_for_a_day_after_its_report_went_public_is_never_read(tmp_path, monkeypatch):
     # Energy Focus's report of August 2012 gave figures for the quarter ending December 2019. Once a real report
     # covered that quarter, the slip stood as its first version, seven years early
