@@ -56,6 +56,8 @@ def test_the_raw_pulls_are_backed_up_right_after_each_fetch():
     steps = [n.name for n in pipeline.defs.resolve_job_def("daily").nodes_in_topological_order]
     assert steps.index("backup__raw") == steps.index("raw__sec") + 1
     assert pipeline.backup_raw.dependency_keys == {dg.AssetKey(["raw", "sec"])}
+    # the bars have no tie to the backup: their name puts them before it, so their files go off site the same day
+    assert steps.index("raw__massive") < steps.index("backup__raw")
 
 
 def test_without_quiet_hours_the_catch_up_starts_at_once(monkeypatch):

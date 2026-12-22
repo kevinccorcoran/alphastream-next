@@ -3,7 +3,21 @@ import re
 import duckdb
 import pytest
 
-from engine import catalog, checks, clean, config, defects, features, jobs, pool, price_index, report, sec, targets
+from engine import (
+    catalog,
+    checks,
+    clean,
+    config,
+    defects,
+    features,
+    jobs,
+    massive,
+    pool,
+    price_index,
+    report,
+    sec,
+    targets,
+)
 
 RULE = re.compile(r"^(?P<indent> *)-- rule: (?P<rule>.+?)\s*$")  # a rule in plain words, on a line of its own
 
@@ -16,6 +30,8 @@ def con():
     for table, columns in sec.TABLES.items():
         con.execute(f"create table raw.{table} ({columns})")
     con.execute(f"create table raw.price_index ({price_index.TABLE})")
+    for table, columns in massive.TABLES.items():
+        con.execute(f"create table raw.{table} ({columns})")
     con.execute("create schema clean")
     con.execute(f"create table clean.pool ({pool.TABLE})")
     return con

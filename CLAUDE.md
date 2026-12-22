@@ -15,7 +15,7 @@ Ask Kevin before building on any of them. Do not guess.
 - Every SEC request carries `SEC_USER_AGENT` from `.env`. Stay under 10 requests a second.
 - The SEC's acceptance time (`acceptanceDateTime`) is true UTC. Filing headers show the same moment in US Eastern. Checked on 2026-11-03.
 - Price index: the US consumer price index (CPI-U, all items, not seasonally adjusted), from FRED, chosen 2026-11-30 (`price-index-fetch`, in the daily run). It makes old dollars and new ones the same size: every figure in dollars in `clean.fundamentals` has a twin beside it (`revenue_real`), at August 2012's prices (`BASE_OF` in `src/engine/price_index.py`), the last month whose prices every decision date knew, so the ratios get them too. The report views show them in today's dollars (`DOLLARS_OF`, October 2026), for looking only. Requests to FRED carry no name or email.
-- Prices and volume: not chosen yet.
+- Prices and volume: Massive's grouped daily bars, chosen 2026-12-22 (`massive-fetch`, in the daily run): every US stock's bars for each session, as traded (`adjusted=false`), with volume from every US venue, plus its splits and dividends. Its free plan is enough: 5 requests a minute, 2 years back. The key, `MASSIVE_API_KEY` in `.env`, goes only in a header, never in a URL, because the notes go off site. A session is fetched once it is the next day in New York.
 
 ## Commands
 - `make setup` once, `make check` before every push (it is what CI runs), `make` alone lists the rest.

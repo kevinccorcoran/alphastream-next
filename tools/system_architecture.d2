@@ -14,8 +14,8 @@
 # five whales, five containers. The sketch Kevin said yes to marked each one, and of a drawing without the marks he
 # asked whether all the containers were shown. The one other box in such a frame is the live warehouse, a file
 # Docker keeps in a volume: it has no whale. docs/running.md names the containers.
-#   Data sources      the SEC, its history loaded once from bulk files and fetched daily since, and the price index
-#                     from FRED, fetched daily
+#   Data sources      the SEC, its history loaded once from bulk files and fetched daily since, the price index
+#                     from FRED, fetched daily, and every US stock's daily bars from Massive, fetched daily
 #   This Mac
 #     Pipeline        one container (the compose service daemon): Dagster's daemon keeps the schedule and the
 #                     catch-up, and runs every job, one at a time, every day at 13:00 Amsterdam time. Only its jobs
@@ -129,8 +129,9 @@ classes: {
 
 apis: Data sources {
   style: {fill: "#1b2539"; stroke: "#64748b"; stroke-dash: 4; font-size: 26; bold: true; font-color: "#e2e8f0"}
-  # the SEC is declared first, so the layout puts the main source on top
+  # the SEC is declared first, so the layout puts the main source in the middle, beside the fetch line
   sec: "Fundamentals\n(SEC EDGAR)" {class: icon; icon: icons/internet-light.png; width: 164}
+  massive: "Prices and volume\n(Massive)" {class: icon; icon: icons/internet-light.png; width: 164}
   fred: "Price index\n(FRED)" {class: icon; icon: icons/internet-light.png; width: 164}
 }
 
@@ -172,8 +173,8 @@ kevin: Kevin {class: icon; icon: icons/user-light.png}
 github: "Code and tickets\n(GitHub)" {class: icon; icon: icons/git.png; width: 176}
 backup: "Backup\n(Backblaze B2)" {class: icon; icon: icons/internet-light.png; width: 166}
 
-# Ingest: the daily run starts at 13:00 Amsterdam time and fetches the new filings and the month's prices. The line
-# leaves the group, not one source, because one run fetches both
+# Ingest: the daily run starts at 13:00 Amsterdam time and fetches the new filings, the month's prices and the
+# sessions' bars. The line leaves the group, not one source, because one run fetches them all
 apis -> mac.docker.daemon: "Fetch daily\n13:00\nAmsterdam" {class: ingest}
 
 # Transform: the jobs load what was fetched into the live warehouse and build each layer from the one before it

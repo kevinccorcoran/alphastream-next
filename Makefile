@@ -69,8 +69,8 @@ deploy:  ## build from this folder's code and restart on it. Only from main for 
 down:  ## stop this environment's containers. Its warehouse and run log stay
 	$(COMPOSE) down
 
-job:  ## run one job by hand, for example: make job JOB=status. Alone it lists the jobs. ALLOW_SEC=1 fetches from the SEC outside prod
-	$(COMPOSE) $(RUN) $(if $(ALLOW_SEC),-e ALLOW_SEC=$(ALLOW_SEC)) engine $(JOB)
+job:  ## run one job by hand, for example: make job JOB=status. Alone it lists the jobs. ALLOW_SEC=1 or ALLOW_MASSIVE=1 fetches from that source outside prod
+	$(COMPOSE) $(RUN) $(if $(ALLOW_SEC),-e ALLOW_SEC=$(ALLOW_SEC)) $(if $(ALLOW_MASSIVE),-e ALLOW_MASSIVE=$(ALLOW_MASSIVE)) engine $(JOB)
 
 env-drop:  ## remove dev or staging entirely: containers, volumes and data folder. Never production
 	@test "$(ENV)" != prod || { echo "Production is never dropped"; exit 1; }

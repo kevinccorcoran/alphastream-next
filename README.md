@@ -14,7 +14,7 @@ The models are the next step. They will choose items from this data. None is bui
 
 ![What runs where: the data sources on the left, one Mac in the middle and the front end on the right](docs/pictures/system_architecture.png)
 
-The picture reads left to right. Data goes from two sources through the pipeline to the front end.
+The picture reads left to right. Data goes from three sources through the pipeline to the front end.
 
 The pipeline and the front end run in five Docker containers. A small whale marks each one.
 
@@ -22,7 +22,7 @@ Green lines bring data in or keep it. Blue lines build the next layer. Purple li
 
 | Part | What it does |
 |---|---|
-| **Data sources** | Public filings and an inflation index. |
+| **Data sources** | Public filings, an inflation index, and each stock's daily prices and volume. |
 | **Pipeline** | A scheduler starts the jobs once a day. They load the data into the warehouse and build its layers. |
 | **Data folder** | The raw files, the lineage map's versions and a copy of the warehouse for reading. |
 | **Models** | The models will choose items from this data. They are not built yet. |
@@ -66,7 +66,7 @@ The code is in four repositories.
 ## Timeline
 
 ### Data
-- **2026 Q4.** Public filings are chosen as the source. They are cleaned into figures for each item and each quarter. The items are ranked every month back to 2012. Checks find figures that cannot be right. Problems are filed as tickets.
+- **2026 Q4.** Public filings are chosen as the source. They are cleaned into figures for each item and each quarter. The items are ranked every month back to 2012. Checks find figures that cannot be right. Problems are filed as tickets. Daily prices and volume are chosen too: every US stock's bars, fetched each day.
 
 ### Pipeline
 - **2026 Q4.** The jobs run once a day. A fix is tried on a full copy before it goes live.
@@ -84,7 +84,6 @@ The code is in four repositories.
 - Build the models.
 - Write down how each model will be judged before it is tested.
 - Write the tests for the requirements that have none yet.
-- Choose a source for daily data.
 
 ## Documentation
 
