@@ -1,3 +1,5 @@
+"""The off-site backup: the raw files and the map's versions go to restic, and a failed backup fails the run."""
+
 import subprocess
 
 import pytest
@@ -9,7 +11,6 @@ from engine import backup, config, jobs
 def calls(tmp_path, monkeypatch):
     """Every restic call, recorded instead of run."""
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(config, "_env_file", lambda: {})
     made = []
     monkeypatch.setattr(subprocess, "run", lambda args, env, check: made.append((args, env)))
     return made

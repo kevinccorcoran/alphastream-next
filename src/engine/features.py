@@ -27,6 +27,9 @@ compared only with the pool on the same day.
     public by then. Never one public after it: the build stops if any is
   - a quarter dated after the day it went public is never the newest one. A few filings carry such a date, and one
     would hold a company's place still for years, until its real quarters passed that date
+  - a company whose newest quarter ended more than NEWEST_AT_MOST_DAYS before the date gets no rank that day. It
+    missed a report, and old numbers would stand beside everyone else's new ones: Daxor's last report covers 2011, and
+    it was still ranked on it in 2026. It stays in the pool, with no quarter and no figures, until its next report
   - each figure's rank runs from 0, the lowest, to 1, the highest, beside the figure itself and how many companies
     it was taken among. An empty figure gets no rank and does not count
   - five size groups by twelve month revenue, 1 the smallest, and each figure's rank again inside its group"""
@@ -164,6 +167,11 @@ RANKED = [
 ]
 SIZE_GROUPS = 5
 ZONE = "America/New_York"  # a filing counts on a date when it was public by the end of that day here
+# A company that files on time is never further behind than this. The SEC gives a year's report at most 90 days after
+# the year ends, and 15 more to a company that asks for them (Rule 12b-25). A 53 week year's last quarter runs 98 days,
+# so the quarter before it ended at most 203 days back, a few more when a deadline falls on a weekend. On production's
+# ranks of 2026-12-02, 12 rows of 615,052 sat between 201 and 210 days and 10,885 beyond
+NEWEST_AT_MOST_DAYS = 210
 
 
 def rank(con: duckdb.DuckDBPyConnection) -> None:
@@ -217,7 +225,9 @@ def rank(con: duckdb.DuckDBPyConnection) -> None:
         -- rule: Takes the pick public by the end of the decision date in New York, never a later one
         asof left join known k on k.cik = l.cik and l.known_by > k.public_at
         left join features.ratios_as_known r
-               on r.cik = k.cik and r.quarter_end = k.pick.quarter_end and r.version = k.pick.version""")
+               on r.cik = k.cik and r.quarter_end = k.pick.quarter_end and r.version = k.pick.version
+              -- rule: Ranks no company on a quarter that ended over {NEWEST_AT_MOST_DAYS} days before the date
+              and l.decision_date - k.pick.quarter_end <= {NEWEST_AT_MOST_DAYS}""")
     pool_ranks = ",\n               ".join(
         f"{f}, case when {f} is not null then percent_rank() over "
         f"(partition by decision_date, {f} is null order by {f}) end as {f}_rank, "

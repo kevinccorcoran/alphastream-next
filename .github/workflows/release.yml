@@ -1,5 +1,5 @@
 # A version tag publishes the image a server runs:  git tag v0.2.0 && git push origin v0.2.0
-# The image stays private, like the repo, at ghcr.io/kevinccorcoran/alphastream-next.
+# The image stays private at ghcr.io/kevinccorcoran/alphastream-next: a new image starts private, even from a public repo.
 name: Release
 
 on:

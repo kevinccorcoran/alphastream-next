@@ -22,6 +22,10 @@ version that was public on its decision date. Rules built in:
     later year's report, paired with one as first filed, never makes a cost negative (NEVER_NEGATIVE):
     HP's fiscal 2014 year, restated two years on after the split, minus its nine months as first filed gave
     -26.4 billion. Such a quarter keeps the value it had
+  - a filing can give one quarter twice, with different starts and figures: net income from 1 July and from 2 July.
+    The one that starts the day after the company's previous quarter ended, as known then, is read. Else the one
+    nearest a quarter long. Two filings that went public at the same moment give the higher accession number's
+    figure. So every rebuild of the same data reads the same figures
   - revenue worked out below zero stays only when the company's own figures confirm it, as Arvinas's put its
     fourth quarter of 2023 at -43.1 million. Otherwise it is worked out again from the largest figure each
     report gives: BNSF's annual reports file Revenues as about 100 million beside the full 23 billion under
@@ -137,7 +141,24 @@ CONCEPTS = {
         ),
     ),
     "stock_compensation": ("flow", "USD", _gaap("ShareBasedCompensation", "AllocatedShareBasedCompensationExpense")),
-    "capex": ("flow", "USD", _gaap("PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets")),
+    # Capital spending. When a filing has neither of the usual two names, it takes the one that filing uses for the
+    # same spending: Verizon's other productive assets, an oil company's oil and gas properties, a landlord's
+    # capital improvements
+    "capex": (
+        "flow",
+        "USD",
+        _gaap(
+            "PaymentsToAcquirePropertyPlantAndEquipment",
+            "PaymentsToAcquireProductiveAssets",
+            "PaymentsToAcquireOtherProductiveAssets",
+            "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+            "PaymentsToAcquireMachineryAndEquipment",
+            "PaymentsToExploreAndDevelopOilAndGasProperties",
+            "PaymentsToAcquireOilAndGasPropertyAndEquipment",
+            "PaymentsToAcquireOilAndGasProperty",
+            "PaymentsForCapitalImprovements",
+        ),
+    ),
     "investing_cash_flow": (
         "flow",
         "USD",
@@ -523,7 +544,9 @@ def _joint_reports(con) -> None:
 def _reported(con) -> None:
     """Every reported number we use, one row per change, before the checks: the temp table reported_all.
     A flow is kept only when it spans whole quarters, or the nine months of a year of 12 and 16 week quarters, an
-    average only when it spans one. Reads report_dates."""
+    average only when it spans one. A figure for a day after its report went public is a slip in the filing and is
+    never read: Energy Focus's report of August 2012 gave figures for the quarter ending December 2019. Reads
+    report_dates."""
     con.execute(f"""
         create or replace temp table reported_all as
         with quarter_income as (   -- net income for one quarter, as each report gave it
@@ -649,6 +672,8 @@ def _reported(con) -> None:
             from candidates n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             where n.concept in {_fills_only()} and not n.stand_in and s.form in {forms(amended=True)}
+              -- rule: Takes no date from a report that went public before that day
+              and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
             group by all
         ),
         sold as (   -- the periods each filing shows a business sold, closed or up for sale in
@@ -676,6 +701,9 @@ def _reported(con) -> None:
                        and abs(date_diff('day', n.period_start, n.period_end) - {QUARTER_DAYS}) <= 20
                        and exists (select 1 from misdated m where m.cik = n.cik and m.accn = n.accn
                                      and (m.late or n.period_end <> s.report_date)))
+              -- rule: Reads no figure for a day after its report went public
+              and (case when n.taxonomy = 'dei' then s.report_date else n.period_end end)
+                  <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
         ),
         ranked as (
             select p.*,
@@ -747,8 +775,10 @@ def _leave_out(con) -> None:
 def _quarter_values(con) -> None:
     """Every version of every single quarter number: cik, concept, quarter end, value, public_at."""
     con.execute("""
-        create or replace temp table durations as
-        select distinct cik, concept, period_start as s, period_end as e, nq from clean.reported where kind = 'flow'""")
+        create or replace temp table durations as   -- each period a number is filed for, and when it first went public
+        select cik, concept, period_start as s, period_end as e, nq, min(public_at) as known
+        from clean.reported where kind = 'flow'
+        group by all""")
     con.execute("""
         create or replace temp table quarters as
         with pairs as (   -- a year to date figure and the one a quarter shorter from the same start
@@ -770,18 +800,35 @@ def _quarter_values(con) -> None:
         join clean.reported r on r.cik = q.cik and r.concept = q.concept and r.kind = 'flow'
          and ((r.period_end = q.q_end and (r.nq = 1 or r.period_start = q.s))
               or (r.period_start = q.s and r.period_end = q.prev_e))""")
-    con.execute("""
+    con.execute(f"""
         create or replace temp table flow_pairs as   -- at each moment, a quarter's own figure or the two it comes from
-        with direct as (select cik, concept, period_end, val, public_at from clean.reported where kind = 'flow' and nq = 1),
-        ytd as (
+        with ytd as (
             select cik, concept, period_start, period_end, val, public_at, nq, years_later, largest, business_sold,
                    -- a figure that differs from its period's first one is restated
-                   val is distinct from first_value(val) over (partition by cik, concept, period_start, period_end
-                                                               order by public_at, accn) as restated
+                   val is distinct from first_value(val) over w as restated
             from clean.reported where kind = 'flow'
+            window w as (partition by cik, concept, period_start, period_end order by public_at, accn)
+            -- rule: Keeps the higher accession number's figure when two filings went public at once
+            qualify public_at is distinct from lead(public_at) over w
+        ),
+        ends as (   -- each day one of the company's periods ends, and when that was first public
+            select cik, e, min(known) as known from durations group by all
+        ),
+        direct as (   -- each quarter's own figure, one a moment
+            select f.cik, f.concept, f.period_end, f.val, f.public_at
+            from ytd f
+            left join ends n on n.cik = f.cik and n.e = f.period_start - 1 and n.known <= f.public_at
+            where f.nq = 1
+            -- rule: Takes one figure when a filing gives a quarter twice, with different starts
+            qualify row_number() over (
+                partition by f.cik, f.concept, f.period_end, f.public_at
+                -- rule: First the one starting the day after the company's previous quarter ended, as known then
+                order by n.e is null,
+                -- rule: Then the one nearest a quarter long, then the earlier start
+                         abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}), f.period_start) = 1
         )
         -- y is the year so far, ending with the quarter. p is the figure a quarter shorter, from the same start
-        select ev.cik, ev.concept, ev.q_end, ev.s, ev.prev_e, ev.t as public_at, d.val as filed,
+        select ev.cik, ev.concept, ev.q_end, ev.s, ev.prev_e, ev.t as public_at, d.val as filed, d.public_at as filed_at,
                y.val as y_val, y.years_later as y_later, y.restated as y_restated, y.largest as y_largest,
                y.business_sold as y_sold,
                p.val as p_val, p.years_later as p_later, p.restated as p_restated, p.largest as p_largest, p.nq as p_nq,
@@ -801,10 +848,11 @@ def _quarter_values(con) -> None:
         with below as (select * from flow_pairs where concept = 'revenue' and filed is null and y_val < p_val),
         own_quarters as (   -- the single quarters the months before are made of, each as known at that moment
             select cik, q_end, public_at, count(*) as quarters, sum(val) as total
-            from (select b.cik, b.q_end, b.public_at, d.period_end, arg_max(d.val, d.public_at) as val
+            from (select b.cik, b.q_end, b.public_at, d.q_end as quarter, arg_max(d.filed, d.public_at) as val
                   from below b
-                  join clean.reported d on d.cik = b.cik and d.concept = 'revenue' and d.kind = 'flow' and d.nq = 1
-                   and d.period_end > b.s and d.period_end <= b.prev_e and d.public_at <= b.public_at
+                  -- rule: Reads each quarter's own figure as the quarters do, one a moment
+                  join flow_pairs d on d.cik = b.cik and d.concept = 'revenue' and d.filed_at is not null
+                   and d.q_end > b.s and d.q_end <= b.prev_e and d.public_at <= b.public_at
                   group by all)
             group by all
         )

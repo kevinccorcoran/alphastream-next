@@ -333,3 +333,68 @@ def test_a_rank_moves_with_the_ratios_public_by_its_date_and_otherwise_is_outsid
     changes = grouped(trial.compare(before, after, ["net_income"]))
     assert ("features.ranks", "net_margin_rank", "changed", "built", 2) in changes  # after the ratio went public
     assert ("features.ranks", "net_margin_rank", "changed", "outside", 2) in changes  # before it: nothing moved them
+
+
+def test_a_rank_moves_from_the_day_a_subsidiary_leaves_the_ranks_and_before_it_is_outside(tmp_path):
+    # Entergy Arkansas files its reports with Entergy: from its first such report it is never ranked, so each later
+    # date's pool is one company smaller and the others' ranks shift
+    tables = """
+        create schema clean; create schema features;
+        create table features.ranks as select * from (values
+            (1, date '2020-12-31', 0.0), (2, date '2020-12-31', 1 / 3), (3, date '2020-12-31', 2 / 3),
+            (4, date '2020-12-31', 1.0), (1, date '2021-05-31', 0.0), (2, date '2021-05-31', 1 / 3),
+            (3, date '2021-05-31', 2 / 3), (4, date '2021-05-31', 1.0)) t(cik, decision_date, net_margin_rank)"""
+    listed = """;
+        create table clean.subsidiaries as select * from (values
+            (2, 4, date '2021-03-31', 'files its reports with its parent')) t(cik, parent_cik, since, reason);
+        delete from features.ranks where cik = 2 and decision_date >= date '2021-03-31';
+        update features.ranks set net_margin_rank = 0.5 where cik = 3 and decision_date >= date '2021-03-31';
+        -- a rank before that day moves too, which the list cannot explain
+        update features.ranks set net_margin_rank = 0.1 where cik = 1 and decision_date = date '2020-12-31'"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + listed)
+    report = trial.compare(before, after, ["net_income"])
+    assert grouped(report) == {
+        ("features.ranks", "(whole row)", "removed", "built", 1),  # the subsidiary, from its day
+        ("features.ranks", "net_margin_rank", "changed", "built", 1),  # another company, in the smaller pool
+        ("features.ranks", "net_margin_rank", "changed", "outside", 1),  # before the day: nothing moved it
+    }
+    assert report["tables_new"] == [{"table": "clean.subsidiaries", "rows": 1}]
+    # a list both copies have: a day moved earlier reaches back to the earlier day
+    earlier = make(
+        tmp_path / "earlier.duckdb",
+        tables
+        + listed
+        + "; update clean.subsidiaries set since = date '2020-12-01'; delete from features.ranks where cik = 2",
+    )
+    assert ("features.ranks", "(whole row)", "removed", "built", 1) in grouped(
+        trial.compare(after, earlier, ["net_income"])
+    )
+
+
+def test_a_rank_whose_quarter_the_ticket_empties_is_the_ticket_s_and_the_rest_of_its_day_is_built(tmp_path):
+    # Daxor's last report covers 2011: a fix that ranks no company on a quarter too old empties its row in 2026, and
+    # the others' ranks that day move in the smaller pool
+    tables = """
+        create schema features;
+        create table features.ranks as select * from (values
+            (1, date '2026-09-30', date '2026-06-30', 0.0), (2, date '2026-09-30', date '2026-06-30', 1.0),
+            (1, date '2026-10-31', date '2026-06-30', 0.0), (2, date '2026-10-31', date '2026-06-30', 0.5),
+            (3, date '2026-10-31', date '2011-12-31', 1.0)) t(cik, decision_date, quarter_end, net_margin_rank)"""
+    emptied = """;
+        update features.ranks set quarter_end = null, net_margin_rank = null where cik = 3;
+        update features.ranks set net_margin_rank = 1.0 where cik = 2 and decision_date = date '2026-10-31';
+        -- a rank on a day no quarter moved, which the fix cannot explain
+        update features.ranks set net_margin_rank = 0.5 where cik = 2 and decision_date = date '2026-09-30'"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + emptied)
+    assert grouped(trial.compare(before, after, ["quarter_end"])) == {
+        ("features.ranks", "quarter_end", "changed", "ticket", 1),  # the old quarter, emptied
+        ("features.ranks", "net_margin_rank", "changed", "ticket", 1),  # with the rank it gave
+        ("features.ranks", "net_margin_rank", "changed", "built", 1),  # another company, that day
+        ("features.ranks", "net_margin_rank", "changed", "outside", 1),  # a day no quarter moved
+    }
+    # a ticket that does not name quarter_end does not explain it
+    assert ("features.ranks", "quarter_end", "changed", "outside", 1) in grouped(
+        trial.compare(before, after, ["net_income"])
+    )

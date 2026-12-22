@@ -1,9 +1,9 @@
 # The engine runs the same way on this Mac and on a server.
 #   docker compose up -d                   starts the daemon, which runs the pipeline on schedule, the page of runs
-#                                          at http://localhost:3000 and the dashboard at http://localhost:8060
+#                                          at http://localhost:3000 and the status page at http://localhost:8060
 #   docker compose run --rm engine <job>   runs one job by hand
 # The live warehouse sits in Docker's own storage and only the engine opens it. After each job
-# the engine swaps a fresh copy into the data folder, which DBeaver and the dashboard open.
+# the engine swaps a fresh copy into the data folder, which DBeaver, the status page and the front end open.
 # What differs between machines comes from .env. Unset means no limit.
 # Production is the default. Dev and staging run beside it, each with its own warehouse, data folder, run log,
 # ports and image, from envs/<env>.env through make: make deploy ENV=staging, make job ENV=dev JOB=status
@@ -19,6 +19,7 @@ x-engine: &engine
     ENGINE_ENV: ${ENGINE_ENV:-prod}
     DATA_DIR: /data
     LIVE_DIR: /warehouse
+    MODELS_DIR: /models   # the models repo, private, whose build runs after each daily run (src/engine/models_repo.py)
   init: true
   # This Mac sets 4 CPUs and 4g in .env, so another system's containers keep their share
   cpus: ${ENGINE_CPUS:-0}
@@ -36,6 +37,7 @@ services:
     volumes:
       - ${DATA_DIR:-./data}:/data
       - warehouse:/warehouse
+      - ${MODELS_DIR:-../alphastream-next-models}:/models:ro   # the models repo, read only. Missing: nothing to build
 
   daemon:   # keeps the schedule and the catch-up, and runs every job, one at a time
     <<: *engine
@@ -45,6 +47,7 @@ services:
       - ${DATA_DIR:-./data}:/data
       - warehouse:/warehouse
       - dagster:/dagster-data
+      - ${MODELS_DIR:-../alphastream-next-models}:/models:ro   # the models repo, read only. Missing: nothing to build
     healthcheck:
       test: ["CMD", "dagster-daemon", "liveness-check"]
       interval: 60s
@@ -71,13 +74,13 @@ services:
       retries: 3
       start_period: 60s
 
-  app:   # the dashboard. It reads only the copy, so it never holds up a job
+  status-page:   # It reads only the copy, so it never holds up a job
     <<: *engine
-    entrypoint: ["gunicorn", "-w", "2", "-b", "0.0.0.0:8060", "--timeout", "120", "app.main:server"]
+    entrypoint: ["gunicorn", "-w", "2", "-b", "0.0.0.0:8060", "--timeout", "120", "status_page.main:server"]
     restart: unless-stopped
     environment:
       ENGINE_ENV: ${ENGINE_ENV:-prod}
-      WEB_PORT: ${WEB_PORT:-3000}   # for the dashboard's link to the page of runs
+      WEB_PORT: ${WEB_PORT:-3000}   # for the status page's link to the page of runs
       DATA_DIR: /data   # no LIVE_DIR: the live warehouse is out of its reach
     healthcheck:   # healthy means the copy opens, so the page can show data
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8060/healthz', timeout=8)"]
@@ -98,6 +101,7 @@ services:
       - ${DATA_DIR:-./data}:/data
       - warehouse:/warehouse
       - ${PROD_DATA_DIR:-./data}:/prod-data:ro
+      - ${MODELS_DIR:-../alphastream-next-models}:/models:ro   # the models repo, read only. Missing: nothing to build
 
 volumes:
   warehouse:

@@ -219,6 +219,92 @@ def test_a_name_that_gives_zero_loses_to_one_that_gives_the_number(tmp_path):
     assert [(q, revenue) for q, _, revenue in _quarters(con, "revenue")] == [(date(2024, 12, 31), 130)]
 
 
+def _backwards(facts):
+    """The same facts with each name's figures listed the other way round."""
+    return {
+        **facts,
+        "facts": {
+            taxonomy: {tag: {"units": {u: rows[::-1] for u, rows in t["units"].items()}} for tag, t in tags.items()}
+            for taxonomy, tags in facts["facts"].items()
+        },
+    }
+
+
+def _rebuilt(tmp_path, facts, columns):
+    """Each quarter's versions as (quarter end, version, these columns). The same raw data is built again on one
+    thread, and once more with each name's figures listed the other way round: clean.fundamentals comes out the same
+    each time, cell for cell, or the test fails."""
+
+    def fundamentals(con):
+        return con.execute("select * from clean.fundamentals order by cik, quarter_end, version").fetchall()
+
+    con = _warehouse(tmp_path, facts)
+    first = fundamentals(con)
+    con.execute("set threads = 1")
+    clean.build(con)
+    assert fundamentals(con) == first
+    assert fundamentals(_warehouse(tmp_path, _backwards(facts))) == first
+    return _quarters(con, columns)
+
+
+def _net_income(tmp_path, rows):
+    """Each quarter's net income versions, {quarter end: [value, ...]}, when the reports give these figures. Built
+    twice, the same both times."""
+    versions = {}
+    for q, _, value in _rebuilt(tmp_path, _us_gaap(NetIncomeLoss=rows), "net_income"):
+        versions.setdefault(q, []).append(value)
+    return versions
+
+
+def test_a_quarter_a_filing_gives_twice_is_the_one_that_starts_the_day_after_the_quarter_before(tmp_path):
+    # the third quarter report gives net income from 1 July and from 2 July. The second quarter ended on 30 June
+    versions = _net_income(tmp_path, REVENUE + [("A3", "2024-07-02", "2024-09-30", 999)])
+    assert versions[date(2024, 9, 30)] == [120]
+    assert versions[date(2024, 12, 31)] == [130]  # the year less nine months, as before
+
+
+def test_the_one_that_starts_after_the_quarter_before_wins_though_the_other_is_nearer_a_quarter_long(tmp_path):
+    # the second quarter report gives net income from 31 March and from 1 April. The first quarter ended on 31 March,
+    # so the quarter is the one from 1 April, though 31 March to 30 June is nearer a quarter's length
+    versions = _net_income(tmp_path, REVENUE + [("A2", "2024-03-31", "2024-06-30", 999)])
+    assert versions[date(2024, 6, 30)] == [110, 105]
+
+
+def test_a_quarter_given_twice_with_no_quarter_known_before_it_is_the_one_nearest_a_quarter_long(tmp_path):
+    # the company's first report gives net income from 29 December and from 1 January, and nothing came before it:
+    # 1 January to 31 March is nearer a quarter's length than 29 December to 31 March
+    rows = [("A1", "2023-12-29", "2024-03-31", 999), ("A1", "2024-01-01", "2024-03-31", 100)]
+    assert _net_income(tmp_path, rows) == {date(2024, 3, 31): [100]}
+
+
+def test_a_quarter_known_only_later_never_decides_which_one_a_filing_gave_twice(tmp_path):
+    # the first report gives net income from 1 January and from 2 January. The annual report, out a year later, gives
+    # a quarter ending on 1 January: when the first report went public, nothing known ended the day before either
+    rows = [("A1", "2024-01-01", "2024-03-31", 100), ("A1", "2024-01-02", "2024-03-31", 999)]
+    assert _net_income(tmp_path, rows + [("A4", "2023-10-02", "2024-01-01", 50)]) == {date(2024, 3, 31): [100]}
+
+
+def test_two_filings_that_went_public_at_once_give_the_higher_accession_number_s_figure(tmp_path, monkeypatch):
+    # two reports for the third quarter accepted in the same second, each with its own quarter and nine months
+    monkeypatch.setitem(
+        globals(), "FILINGS", FILINGS + [("A3b", "10-Q", "2024-09-30", "2024-11-01T20:00:00.000Z", "Q3")]
+    )
+    versions = _net_income(
+        tmp_path, REVENUE + [("A3b", "2024-07-01", "2024-09-30", 130), ("A3b", "2024-01-01", "2024-09-30", 340)]
+    )
+    assert versions[date(2024, 9, 30)] == [130]
+    assert versions[date(2024, 12, 31)] == [120]  # the year less the nine months the higher number gave
+
+
+def test_revenue_below_zero_is_confirmed_by_the_quarters_as_they_read_a_quarter_given_twice(tmp_path):
+    # a fourth quarter below zero stays when the months before add up from their own quarters. The third quarter
+    # report also gives revenue from 30 June: the quarters read the one from 1 July, and so does that check
+    rows = [row for row in REVENUE if row[0] != "A4"]
+    rows += [("A4", "2024-01-01", "2024-12-31", 300), ("A3", "2024-06-30", "2024-09-30", 500)]
+    rebuilt = _rebuilt(tmp_path, _us_gaap(Revenues=rows), "revenue, strftime(public_at, '%Y-%m-%d')")
+    assert [(revenue, day) for q, _, revenue, day in rebuilt if q == date(2024, 12, 31)] == [(-30, "2025-02-15")]
+
+
 def _revenue_q4(tmp_path, year, **other):
     """Q4 2024's revenue as (value, the day it went public) per version, when the annual report gives the year as
     this under Revenues, with these other names filed beside it."""
@@ -1219,4 +1305,74 @@ def test_revenue_filed_again_smaller_after_a_report_a_thousand_times_too_big_sta
     rows, later = [("A1", "2024-01-01", "2024-03-31", 648e6)], [("G1", "2024-01-01", "2024-03-31", 648e3)]
     con, revenue = _cash_flow(tmp_path, monkeypatch, later, "Revenues", rows, earlier=True, assets=assets)
     assert revenue[date(2024, 3, 31)] == [(648e6, "2024-05-01"), (648e3, "2025-05-01")]
+    assert _bad(con) == []
+
+
+def test_a_figure_for_a_day_after_its_report_went_public_is_never_read(tmp_path, monkeypatch):
+    # Energy Focus's report of August 2012 gave figures for the quarter ending December 2019. Once a real report
+    # covered that quarter, the slip stood as its first version, seven years early
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + NEXT_YEAR)
+    facts = _us_gaap(Revenues=REVENUE + [("A1", *Q4_2025, 999), ("G4", *Q4_2025, 130)],
+                     Assets=ASSETS + [("A1", None, Q4_2025[1], 5000)])  # fmt: skip
+    con = _warehouse(tmp_path, facts)
+    rows = _quarters(con, "revenue, total_assets, strftime(public_at, '%Y-%m-%d')")
+    assert [row[2:] for row in rows if row[0] == date(2025, 12, 31)] == [(130, None, "2026-02-15")]
+    assert not con.execute(f"""
+        select count(*) from clean.fundamentals
+        where quarter_end > timezone('{clean.ZONE}', public_at)::date""").fetchone()[0]
+
+
+QUARTERS_FILED = CASH_FLOW + [("A2", "2024-04-01", "2024-06-30", 15), ("A3", "2024-07-01", "2024-09-30", 20)]
+
+
+def test_six_or_nine_months_net_income_the_size_of_its_year_s_is_left_out_when_its_quarters_show_another(
+    tmp_path, monkeypatch
+):
+    # Spirit AeroSystems' reports of May and August 2025 gave 2024's whole loss as a profit of that size for its six
+    # and nine months, whose quarters add up to other figures, so its fourth quarter read twice the year's loss
+    later = [("G1", "2024-01-01", "2024-06-30", -70), ("G2", "2024-01-01", "2024-09-30", 70)]
+    con, income = _cash_flow(tmp_path, monkeypatch, later, "NetIncomeLoss", rows=QUARTERS_FILED)
+    assert income == {
+        date(2024, 3, 31): [(10, "2024-05-01")],
+        date(2024, 6, 30): [(15, "2024-08-01")],
+        date(2024, 9, 30): [(20, "2024-11-01")],
+        date(2024, 12, 31): [(25, "2025-02-15")],
+    }
+    assert _bad(con) == [("wrong dates", "left out", "G1", -70, 70), ("wrong dates", "left out", "G2", 70, 70)]
+
+
+def test_months_the_size_of_the_year_s_stand_when_their_own_quarters_add_up_to_them(tmp_path, monkeypatch):
+    # SunEdison's report of August 2013 restated its half year of 2012 to a loss of 175.8 million, the size of a year
+    # public by then, and gave the two quarters again, which add up to it
+    later = [("G2", "2024-01-01", "2024-03-31", 30), ("G2", "2024-04-01", "2024-06-30", 40),
+             ("G2", "2024-01-01", "2024-06-30", 70)]  # fmt: skip
+    con, income = _cash_flow(tmp_path, monkeypatch, later, "NetIncomeLoss", rows=QUARTERS_FILED)
+    assert income[date(2024, 6, 30)] == [(15, "2024-08-01"), (40, "2025-08-01")]
+    assert _bad(con) == []
+
+
+def test_months_the_size_of_the_year_s_are_left_out_when_they_replace_another_figure_and_a_quarter_is_not_filed(
+    tmp_path, monkeypatch
+):
+    # GrafTech's annual report of February 2021 gave 2018's nine months as the whole year's 854.2 million, after 624.6
+    con, income = _cash_flow(tmp_path, monkeypatch, [("G2", "2024-01-01", "2024-09-30", 70)], "NetIncomeLoss")
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == [("wrong dates", "left out", "G2", 70, 70)]
+
+
+def test_months_the_size_of_the_year_s_stand_with_nothing_to_test_them_by(tmp_path, monkeypatch):
+    # Graf Global lost 45 dollars in 2023, all of it in its first half, and gave that half year only a year later
+    rows = [("A1", "2024-01-01", "2024-03-31", 70), ("A4", *YEAR_2024, 70)]
+    con, income = _cash_flow(
+        tmp_path, monkeypatch, [("G2", "2024-01-01", "2024-06-30", 70)], "NetIncomeLoss", rows=rows
+    )
+    assert income[date(2024, 6, 30)] == [(0, "2025-08-01")]
+    assert _bad(con) == []
+
+
+def test_nine_months_that_equal_a_year_filed_after_them_are_not_bad(tmp_path, monkeypatch):
+    # a fourth quarter that earned nothing: the nine months came first, so nothing then showed them wrong
+    year = [row for row in CASH_FLOW if row[0] != "A4"] + [("A4", *YEAR_2024, 45)]
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=year)
+    assert income[date(2024, 12, 31)] == [(0, "2025-02-15")]
     assert _bad(con) == []

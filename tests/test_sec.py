@@ -1,3 +1,5 @@
+"""The SEC's data: each download kept as received, every reported number loaded, and each filing once."""
+
 import gzip
 import json
 import zipfile
@@ -28,7 +30,6 @@ def con():
 
 def test_the_sec_needs_a_name_and_email(monkeypatch):
     monkeypatch.delenv("SEC_USER_AGENT", raising=False)
-    monkeypatch.setattr(config, "_env_file", lambda: {})
     with pytest.raises(RuntimeError, match="SEC_USER_AGENT"):
         sec.user_agent()
 

@@ -75,19 +75,46 @@ def raw_price_index() -> None:
 
 
 @dg.asset(
+    key=["raw", "massive"],
+    group_name="raw",
+    retry_policy=dg.RetryPolicy(max_retries=2, delay=600),
+    description="Every US stock's open, high, low, close and volume for each session since the last run, as traded, "
+    "from Massive, with the splits and dividends of the last 60 days. It runs first, so its files go off site with "
+    "the day's backup. A fetch that is retried goes off site with the next day's.",
+)
+def raw_massive() -> None:
+    jobs.massive_fetch()
+
+
+@dg.asset(
     key=["backup", "raw"],
     group_name="backup",
     deps=[raw_sec],
-    description="The raw pulls, sent off site as tonight's snapshot after the fetch. "
+    description="The raw pulls, sent off site as today's snapshot after the fetch. "
     "They are the one part of the data that cannot be fetched again.",
 )
 def backup_raw() -> None:
     jobs.backup_raw()
 
 
-daily = dg.define_asset_job(
-    "daily", selection=dg.AssetSelection.all() if PROD else dg.AssetSelection.groups("clean", "features")
+@dg.asset(
+    key=["models", "build"],
+    group_name="models",
+    deps=[features_ratios],
+    description="The models repo's own layers (alphastream-next-models, private), such as Kevin's metrics, built "
+    "from this warehouse's once a daily run succeeds. Without that repo there is nothing to build.",
 )
+def models_build() -> None:
+    jobs.models_build()
+
+
+daily = dg.define_asset_job(
+    "daily",
+    selection=dg.AssetSelection.all() - dg.AssetSelection.groups("models")
+    if PROD
+    else dg.AssetSelection.groups("clean", "features"),
+)
+models = dg.define_asset_job("models", selection=dg.AssetSelection.groups("models"))
 
 
 def last_run_time(now: datetime) -> datetime:
@@ -163,10 +190,22 @@ def catch_up(context: dg.SensorEvaluationContext):
     return dg.RunRequest(run_key=f"catch-up {since:%Y-%m-%d}")  # once per missed 13:00
 
 
+@dg.run_status_sensor(
+    run_status=dg.DagsterRunStatus.SUCCESS,
+    monitored_jobs=[daily],
+    request_job=models,
+    default_status=dg.DefaultSensorStatus.RUNNING if PROD else dg.DefaultSensorStatus.STOPPED,
+    description="Once a daily run succeeds, start the models repo's build, as the old system's pipeline started its "
+    "private dbt project after its own. A build that fails leaves the daily run's work as it is.",
+)
+def after_daily(context: dg.RunStatusSensorContext):
+    return dg.RunRequest(run_key=f"after {context.dagster_run.run_id}")
+
+
 defs = dg.Definitions(
-    assets=[raw_sec, raw_price_index, clean_fundamentals, features_ratios, backup_raw],
-    jobs=[daily],
+    assets=[raw_sec, raw_price_index, raw_massive, clean_fundamentals, features_ratios, backup_raw, models_build],
+    jobs=[daily, models],
     schedules=[daily_schedule],
-    sensors=[catch_up],
+    sensors=[catch_up, after_daily],
     executor=dg.in_process_executor,
 )
