@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import duckdb
 
-from .clean import NEVER_NEGATIVE, QUARTER_DAYS
+from .clean import ANCHORS, NEVER_NEGATIVE, QUARTER_DAYS
 
 SCHEMA = "defects"
 
@@ -119,6 +119,38 @@ PROBLEMS = {
                      and p.shares_basic_average is not null)
                   = round(date_diff('day', y.period_start, y.period_end) / {QUARTER_DAYS}) - 1)""",
         reads=("raw.sec_facts", "clean.concepts"),
+    ),
+    181: Problem(
+        "A second or third quarter's buybacks or dividends left blank though its six or nine months are filed, "
+        "because a quarter before it filed its cash flow but left the payment out.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end) in (
+            select d.cik, d.period_end
+            from clean.reported d
+            join (values {", ".join(f"('{line}', '{anchor}')" for anchor, lines in ANCHORS.items() for line in lines)})
+                 x (concept, anchor) on x.concept = d.concept
+            join clean.reported a on a.cik = d.cik and a.concept = x.anchor and a.kind = 'flow' and a.nq = 1
+                                 and a.period_start = d.period_start
+            left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = x.anchor and b.kind = 'flow'
+                                      and b.nq = 2 and b.period_start = d.period_start and b.period_end > a.period_end
+            left join clean.reported p on p.cik = d.cik and p.concept = d.concept and p.kind = 'flow' and p.nq = 1
+                                      and ((p.period_start = d.period_start and p.period_end = a.period_end)
+                                           or (p.period_start = a.period_end + 1 and p.period_end = b.period_end))
+            where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
+              and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {QUARTER_DAYS}) <= 30
+              and not exists (select 1 from clean.reported n where n.cik = d.cik and n.concept = d.concept
+                              and n.kind = 'flow' and n.nq = d.nq - 1 and n.period_start = d.period_start)
+              and not exists (select 1 from clean.reported z where z.cik = d.cik and z.concept = d.concept
+                              and z.kind = 'flow' and ((z.period_end = a.period_end and z.period_start <> d.period_start)
+                                   or (z.period_end = b.period_end and z.period_start <> a.period_end + 1)))
+              and not exists (select 1 from clean.quarter_values v where v.cik = d.cik and v.concept = d.concept
+                              and v.q_end = d.period_end)
+            group by d.cik, d.period_end, d.concept, d.val
+            having not (d.concept in {NEVER_NEGATIVE}
+                        and d.val < coalesce(max(p.val) filter (where p.period_start = d.period_start), 0)
+                                    + coalesce(max(p.val) filter (where p.period_start <> d.period_start), 0)))""",
+        reads=("clean.reported", "clean.quarter_values"),
     ),
     180: Problem(
         "A quarter with no total assets, though the company filed the total of its liabilities and equity for that "

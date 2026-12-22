@@ -27,6 +27,11 @@ version that was public on its decision date. Rules built in:
     351 quarters are filled this way and 28 stay blank. A figure restated in a later year's report, paired with one
     as first filed, never makes a cost negative (NEVER_NEGATIVE): HP's fiscal 2014 year, restated two years on after
     the split, minus its nine months as first filed gave -26.4 billion. Such a quarter keeps the value it had
+  - six or nine months of buybacks or dividends whose months before no filing gives take the quarters before them, as
+    each was known then. A quarter before whose report filed its cash flow, with cash from operations (ANCHORS), but
+    left the payment out counts as nothing: Boston Scientific's report for its first quarter of 2026 filed its cash
+    flow with no buybacks, so its second quarter is its six months' 2.0 billion. The quarter stays blank while a
+    report before it is missing, and the quarter before never takes a figure from it
   - a filing can give one quarter twice, with different starts and figures: net income from 1 July and from 2 July.
     The one that starts the day after the company's previous quarter ended, as known then, is read. Else the one
     nearest a quarter long. Two filings that went public at the same moment give the higher accession number's
@@ -391,6 +396,13 @@ SHARES_EPS = {"shares_basic_average": "eps_basic"}  # basic only: diluted counts
 # such guard, 6% came out over twice or under half their own count. Within it 3,794 stay, 97% of them within 5% of
 # their own and 94% within 1%
 AVERAGE_STEP = 1.25
+# A quarter's report filed its cash flow statement when it gave cash from operations, the statement's anchor. Buybacks
+# or dividends that statement left out count as nothing in the year so far after it: Boston Scientific's report for
+# its first quarter of 2026 filed its cash flow with no buybacks. Tested 2026-12-22 on the quarters companies gave
+# themselves beside such a year so far: it matched 90% of 145 buybacks and 89% of 107 dividends within 0.5%. Every
+# other line matched less, down to 2% for pretax income: it was mostly there under a name the build does not read.
+# Those stay blank until their other names are read
+ANCHORS = {"operating_cash_flow": ("dividends_paid", "buybacks")}
 # A revenue quarter worked out below zero is real only when the company's own figures confirm it: the months before
 # it add up from their own quarters within this share, and the quarter takes back at most this share of them.
 # More is a mismatch, as when the year's figure is only a part of the total
@@ -473,6 +485,11 @@ def _never_negative() -> str:
 def _shares() -> str:
     """The average share counts a quarter's is worked out from, SHARES_EPS's, as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in SHARES_EPS) + ")"
+
+
+def _anchors() -> str:
+    """ANCHORS as SQL rows: each line with its statement's anchor."""
+    return ", ".join(f"('{line}', '{anchor}')" for anchor, lines in ANCHORS.items() for line in lines)
 
 
 def _fills_only() -> str:
@@ -933,12 +950,73 @@ def _quarter_values(con) -> None:
             asof left join own c on c.cik = m.cik and c.concept = m.concept and c.period_start = m.e2 + 1
                                 and c.period_end = m.e3 and c.public_at <= m.t
             where m.e3 is null or c.public_at is not null
+        ),
+        anchors (concept, anchor) as (values {_anchors()}),
+        alone as (   -- a six or nine months with no months before it filed, the quarters before it ending e1 and e2,
+                     -- and when the statement's anchor first gave each
+            select d.cik, d.concept, d.period_start as s, a.period_end as e1, b.period_end as e2,
+                   min(a.public_at) as k1, min(b.public_at) as k2
+            from clean.reported d
+            join anchors x on x.concept = d.concept
+            -- rule: Finds the quarters before by the statement's anchor, from the same start
+            join clean.reported a on a.cik = d.cik and a.concept = x.anchor and a.kind = 'flow' and a.nq = 1
+                                 and a.period_start = d.period_start
+            left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = x.anchor and b.kind = 'flow'
+                                      and b.nq = 2 and b.period_start = d.period_start and b.period_end > a.period_end
+            where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
+              and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {QUARTER_DAYS}) <= 30
+              -- rule: Works out the months before only for a year so far no filing gives them for
+              and not exists (select 1 from clean.reported n
+                               where n.cik = d.cik and n.concept = d.concept and n.kind = 'flow' and n.nq = d.nq - 1
+                                 and n.period_start = d.period_start)
+              -- rule: Never where a filing gives the line for another period ending with a quarter before
+              and not exists (select 1 from clean.reported z
+                               where z.cik = d.cik and z.concept = d.concept and z.kind = 'flow'
+                                 and ((z.period_end = a.period_end and z.period_start <> d.period_start)
+                                      or (z.period_end = b.period_end and z.period_start <> a.period_end + 1)))
+            group by d.cik, d.concept, d.period_start, a.period_end, b.period_end
+            qualify row_number() over (partition by d.cik, d.concept, d.period_start, coalesce(b.period_end, a.period_end)
+                                       order by a.period_end) = 1
+        ),
+        alone_moments as (   -- each moment a quarter before changed, or its statement first went public
+            select distinct m.*, o.public_at as t
+            from alone m
+            join own o on o.cik = m.cik and o.concept = m.concept and o.nq = 1
+                      and ((o.period_start = m.s and o.period_end = m.e1)
+                           or (o.period_start = m.e1 + 1 and o.period_end = m.e2))
+            union
+            select m.*, m.k1 as t from alone m
+            union
+            select m.*, m.k2 as t from alone m where m.e2 is not null
+        ),
+        before as (
+            -- rule: Adds up the quarters before as each was known then
+            select m.cik, m.concept, 'flow' as kind, m.s as period_start, coalesce(m.e2, m.e1) as period_end,
+                   -- rule: Counts a quarter before whose filed statement left the line out as nothing
+                   case when a.public_at is null then 0 else a.val end
+                       + case when b.public_at is null then 0 else b.val end as val,
+
+                   '' as accn, m.t as public_at, case when m.e2 is null then 1 else 2 end as nq,
+                   greatest(coalesce(a.years_later, 0), coalesce(b.years_later, 0)) as years_later,
+                   case when a.public_at is null then 0 else a.val end
+                       + case when b.public_at is null then 0 else b.val end as largest,
+                   null::boolean as business_sold, true as worked
+            from alone_moments m
+            asof left join own a on a.cik = m.cik and a.concept = m.concept and a.period_start = m.s
+                                and a.period_end = m.e1 and a.public_at <= m.t
+            asof left join own b on b.cik = m.cik and b.concept = m.concept and b.period_start = m.e1 + 1
+                                and b.period_end = m.e2 and b.public_at <= m.t
+            -- rule: Waits until each quarter before gave the line or filed its statement
+            where (a.public_at is not null or m.k1 <= m.t)
+              and (m.e2 is null or b.public_at is not null or m.k2 <= m.t)
         )
         select cik, concept, kind, period_start, period_end, val, accn, public_at, nq, years_later, largest,
                business_sold, false as worked
         from clean.reported where kind = 'flow'
         union all by name
-        select * from worked""")
+        select * from worked
+        union all by name
+        select * from before""")
     con.execute("""
         create or replace temp table durations as   -- each period a number is filed for, and when it first went public
         select cik, concept, period_start as s, period_end as e, nq, min(public_at) as known, bool_or(worked) as worked
@@ -950,12 +1028,16 @@ def _quarter_values(con) -> None:
             select d.cik, d.concept, d.e as q_end, d.s, p.e as prev_e
             from durations d
             join durations p on p.cik = d.cik and p.concept = d.concept and p.s = d.s and p.nq = d.nq - 1
-            -- rule: Uses worked out nine months only as the months before a year
+            -- rule: Uses worked out months only as the months before a year so far
             where d.nq >= 2 and not d.worked
-            qualify row_number() over (partition by d.cik, d.concept, d.e order by d.s desc, p.e desc) = 1
+            -- rule: Prefers months before that a filing gives over worked out ones, for a year so far
+            qualify row_number() over (partition by d.cik, d.concept, d.e
+                                       order by p.worked and d.nq < 4, d.s desc, p.e desc) = 1
         )
         select cik, concept, q_end, max(s) as s, max(prev_e) as prev_e
-        from (select cik, concept, e as q_end, null::date as s, null::date as prev_e from durations where nq = 1
+        -- rule: Never writes worked out months into a quarter before as its own figure
+        from (select cik, concept, e as q_end, null::date as s, null::date as prev_e from durations
+              where nq = 1 and not worked
               union all by name
               select * from pairs)
         group by all""")
@@ -985,7 +1067,8 @@ def _quarter_values(con) -> None:
             select f.cik, f.concept, f.period_end, f.val, f.public_at
             from ytd f
             left join ends n on n.cik = f.cik and n.e = f.period_start - 1 and n.known <= f.public_at
-            where f.nq = 1
+            -- rule: Reads a quarter's own figure only as filed, never from months worked out
+            where f.nq = 1 and not f.worked
             -- rule: Takes one figure when a filing gives a quarter twice, with different starts
             qualify row_number() over (
                 partition by f.cik, f.concept, f.period_end, f.public_at
@@ -1058,7 +1141,7 @@ def _quarter_values(con) -> None:
                                  else f.filed end,
 
                             case
-                                 -- rule: Three summed quarters never turn revenue or a cost negative
+                                 -- rule: Months worked out from the quarters before never turn revenue or a cost negative
                                  when f.p_worked and f.concept in {never_negative} and f.y_val < f.p_val then null
                                  -- rule: Revenue below zero stays only when confirmed, else comes from full figures
                                  when f.concept = 'revenue' and f.y_val < f.p_val
