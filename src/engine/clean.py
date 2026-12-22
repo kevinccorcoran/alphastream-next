@@ -141,7 +141,24 @@ CONCEPTS = {
         ),
     ),
     "stock_compensation": ("flow", "USD", _gaap("ShareBasedCompensation", "AllocatedShareBasedCompensationExpense")),
-    "capex": ("flow", "USD", _gaap("PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets")),
+    # Capital spending. When a filing has neither of the usual two names, it takes the one that filing uses for the
+    # same spending: Verizon's other productive assets, an oil company's oil and gas properties, a landlord's
+    # capital improvements
+    "capex": (
+        "flow",
+        "USD",
+        _gaap(
+            "PaymentsToAcquirePropertyPlantAndEquipment",
+            "PaymentsToAcquireProductiveAssets",
+            "PaymentsToAcquireOtherProductiveAssets",
+            "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+            "PaymentsToAcquireMachineryAndEquipment",
+            "PaymentsToExploreAndDevelopOilAndGasProperties",
+            "PaymentsToAcquireOilAndGasPropertyAndEquipment",
+            "PaymentsToAcquireOilAndGasProperty",
+            "PaymentsForCapitalImprovements",
+        ),
+    ),
     "investing_cash_flow": (
         "flow",
         "USD",
