@@ -27,11 +27,11 @@ version that was public on its decision date. Rules built in:
     351 quarters are filled this way and 28 stay blank. A figure restated in a later year's report, paired with one
     as first filed, never makes a cost negative (NEVER_NEGATIVE): HP's fiscal 2014 year, restated two years on after
     the split, minus its nine months as first filed gave -26.4 billion. Such a quarter keeps the value it had
-  - a six or nine months whose months before no filing gives takes the quarters before it, as each was known then. A
-    quarter before whose report filed the statement, with its anchor (ANCHORS), but left the line out counts as
-    nothing: Boston Scientific's report for its first quarter of 2026 filed its cash flow with no buybacks, so its
-    second quarter is its six months' 2.0 billion. The quarter stays blank while a report before it is missing, and
-    the quarter before never takes a figure from it
+  - six or nine months of buybacks or dividends whose months before no filing gives take the quarters before them, as
+    each was known then. A quarter before whose report filed its cash flow, with cash from operations (ANCHORS), but
+    left the payment out counts as nothing: Boston Scientific's report for its first quarter of 2026 filed its cash
+    flow with no buybacks, so its second quarter is its six months' 2.0 billion. The quarter stays blank while a
+    report before it is missing, and the quarter before never takes a figure from it
   - a filing can give one quarter twice, with different starts and figures: net income from 1 July and from 2 July.
     The one that starts the day after the company's previous quarter ended, as known then, is read. Else the one
     nearest a quarter long. Two filings that went public at the same moment give the higher accession number's
@@ -359,32 +359,13 @@ NEVER_NEGATIVE = (
     "dividends_paid",
     "buybacks",
 )
-# A quarter's report filed a statement when it gave the statement's anchor: net income on the income statement, cash
-# from operations on the cash flow statement. A line that statement left out counts as nothing in the year so far after
-# it: Boston Scientific's report for its first quarter of 2026 filed its cash flow with no buybacks
-ANCHORS = {
-    "net_income": (
-        "revenue",
-        "cost_of_revenue",
-        "gross_profit",
-        "research_and_development",
-        "selling_general_admin",
-        "operating_expenses",
-        "operating_income",
-        "interest_expense",
-        "pretax_income",
-        "income_tax",
-    ),
-    "operating_cash_flow": (
-        "depreciation_amortization",
-        "stock_compensation",
-        "capex",
-        "investing_cash_flow",
-        "financing_cash_flow",
-        "dividends_paid",
-        "buybacks",
-    ),
-}
+# A quarter's report filed its cash flow statement when it gave cash from operations, the statement's anchor. Buybacks
+# or dividends that statement left out count as nothing in the year so far after it: Boston Scientific's report for
+# its first quarter of 2026 filed its cash flow with no buybacks. Tested 2026-12-22 on the quarters companies gave
+# themselves beside such a year so far: it matched 90% of 145 buybacks and 89% of 107 dividends within 0.5%. Every
+# other line matched less, down to 2% for pretax income: it was mostly there under a name the build does not read.
+# Those stay blank until their other names are read
+ANCHORS = {"operating_cash_flow": ("dividends_paid", "buybacks")}
 # A revenue quarter worked out below zero is real only when the company's own figures confirm it: the months before
 # it add up from their own quarters within this share, and the quarter takes back at most this share of them.
 # More is a mismatch, as when the year's figure is only a part of the total

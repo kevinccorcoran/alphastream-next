@@ -1476,6 +1476,16 @@ def test_a_third_quarter_is_its_nine_months_less_the_quarters_before_that_gave_t
     }  # fmt: skip
 
 
+def test_another_line_a_quarter_s_statement_left_out_stays_blank_after_it(tmp_path):
+    # capex left out of the first quarter's cash flow was mostly there under a name the build does not read
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=CASH_FLOW,
+        PaymentsToAcquirePropertyPlantAndEquipment=[("A2", "2024-01-01", "2024-06-30", 200)],
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "capex")
+    assert {q: v for q, _, v in rows}[date(2024, 6, 30)] is None
+
+
 def test_a_quarter_stays_blank_when_a_report_before_it_filed_no_statement(tmp_path):
     # no cash from operations for the first quarter: its buybacks cannot be told, so neither can the second quarter's
     operating = [r for r in CASH_FLOW if r[0] != "A1"]

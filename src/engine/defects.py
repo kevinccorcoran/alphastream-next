@@ -102,8 +102,8 @@ PROBLEMS = {
         reads=("clean.reported", "clean.quarter_values"),
     ),
     181: Problem(
-        "A second or third quarter left blank though its six or nine months are filed, because a quarter before it "
-        "filed the statement but left the line out.",
+        "A second or third quarter's buybacks or dividends left blank though its six or nine months are filed, "
+        "because a quarter before it filed its cash flow but left the payment out.",
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         f"""(cik, quarter_end) in (
