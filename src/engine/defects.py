@@ -133,6 +133,46 @@ PROBLEMS = {
                                     + coalesce(max(p.val) filter (where p.period_start <> d.period_start), 0)))""",
         reads=("clean.reported", "clean.quarter_values"),
     ),
+    180: Problem(
+        "A quarter with no total assets, though the company filed the total of its liabilities and equity for that "
+        "date, which always equals them.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """total_assets is null and exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            -- the bottom line above zero for the quarter's last day, in a report public by the row's version
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.taxonomy = 'us-gaap'
+              and f.tag = 'LiabilitiesAndStockholdersEquity' and f.unit = 'USD' and f.period_start is null
+              and f.val > 0 and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
+    ),
+    179: Problem(
+        "A quarter with no earnings per share or average shares, though the company, a partnership, filed them per "
+        "unit for that quarter.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            -- a quarter's own figure per unit for a number the row lacks, in a report public by the row's version
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.taxonomy = 'us-gaap'
+              and abs(date_diff('day', f.period_start, f.period_end) - 91) <= 20
+              and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+              and ((fundamentals.eps_basic is null
+                    and f.tag = 'NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax')
+                   or (fundamentals.eps_diluted is null
+                       and f.tag = 'NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted')
+                   or (fundamentals.shares_basic_average is null
+                       and f.tag = 'WeightedAverageLimitedPartnershipUnitsOutstanding'))
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
+    ),
 }
 
 
