@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import duckdb
 
 from . import faulty
+from .clean import NEVER_NEGATIVE, QUARTER_DAYS
 
 SCHEMA = "defects"
 
@@ -77,6 +78,69 @@ PROBLEMS = {
               and s.acceptance_datetime::timestamptz <= fundamentals.public_at
         )""",
         reads=("raw.sec_facts", "raw.sec_filings", "clean.concepts"),
+    ),
+    111: Problem(
+        "A fourth quarter left blank though its year is filed, and its three quarters or its six months and third "
+        "quarter, with no nine months.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end) in (
+            select y.cik, y.period_end
+            from clean.reported y
+            join clean.reported a on a.cik = y.cik and a.concept = y.concept and a.nq in (1, 2)
+                                 and a.period_start = y.period_start
+            join clean.reported c on c.cik = y.cik and c.concept = y.concept and c.nq = 1
+                                 and abs(date_diff('day', c.period_end, y.period_end) - {QUARTER_DAYS}) <= 30
+            left join clean.reported b on a.nq = 1 and b.cik = y.cik and b.concept = y.concept and b.nq = 1
+                                      and b.period_start = a.period_end + 1 and c.period_start = b.period_end + 1
+            where y.kind = 'flow' and y.nq = 4
+              and (b.cik is not null or (a.nq = 2 and c.period_start = a.period_end + 1))
+              and not exists (select 1 from clean.reported n where n.cik = y.cik and n.concept = y.concept
+                              and n.kind = 'flow' and n.nq = 3 and n.period_start = y.period_start)
+              and not exists (select 1 from clean.quarter_values v where v.cik = y.cik and v.concept = y.concept
+                              and v.q_end = y.period_end)
+              and not (y.concept in {NEVER_NEGATIVE} and y.val < a.val + coalesce(b.val, 0) + c.val))""",
+        reads=("clean.reported", "clean.quarter_values"),
+    ),
+    180: Problem(
+        "A quarter with no total assets, though the company filed the total of its liabilities and equity for that "
+        "date, which always equals them.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """total_assets is null and exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            -- the bottom line above zero for the quarter's last day, in a report public by the row's version
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.taxonomy = 'us-gaap'
+              and f.tag = 'LiabilitiesAndStockholdersEquity' and f.unit = 'USD' and f.period_start is null
+              and f.val > 0 and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
+    ),
+    179: Problem(
+        "A quarter with no earnings per share or average shares, though the company, a partnership, filed them per "
+        "unit for that quarter.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            -- a quarter's own figure per unit for a number the row lacks, in a report public by the row's version
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.taxonomy = 'us-gaap'
+              and abs(date_diff('day', f.period_start, f.period_end) - 91) <= 20
+              and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+              and ((fundamentals.eps_basic is null
+                    and f.tag = 'NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax')
+                   or (fundamentals.eps_diluted is null
+                       and f.tag = 'NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted')
+                   or (fundamentals.shares_basic_average is null
+                       and f.tag = 'WeightedAverageLimitedPartnershipUnitsOutstanding'))
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
     ),
     # the figures the checks on the numbers find wrong (src/engine/faulty.py), emptied from the version they went
     # public in
