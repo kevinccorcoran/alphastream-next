@@ -598,6 +598,46 @@ def test_the_older_name_s_zero_or_below_is_no_figure(tmp_path):
     assert ours[Q2_END] == [None]  # and the pair counts against the older name
 
 
+def _revenue_versions(tmp_path, **names):
+    """Revenue in each version of each quarter, for a company filing these names."""
+    found = {}
+    for quarter, _, revenue in _quarters(_warehouse(tmp_path, _us_gaap(**names)), "revenue"):
+        found.setdefault(quarter, []).append(revenue)
+    return found
+
+
+def test_a_utility_that_files_only_its_operating_revenue_gets_revenue(tmp_path):
+    # DTE Energy files its revenue only as a utility's operating revenue
+    operating = [("A1", "2024-01-01", "2024-03-31", 500), ("A2", "2024-04-01", "2024-06-30", 450)]
+    assert _revenue_versions(tmp_path, RegulatedAndUnregulatedOperatingRevenue=operating) == {
+        Q1_END: [500],
+        Q2_END: [450],
+    }
+
+
+def test_revenues_beside_an_industry_name_keeps_revenues(tmp_path):
+    found = _revenue_versions(
+        tmp_path,
+        Revenues=[("A1", "2024-01-01", "2024-03-31", 500)],
+        RegulatedAndUnregulatedOperatingRevenue=[
+            ("A1", "2024-01-01", "2024-03-31", 503),
+            ("A2", "2024-04-01", "2024-06-30", 450),
+        ],
+    )
+    assert found[Q1_END] == [500]  # within 1% beside Revenues, which wins
+    assert found[Q2_END] == [450]  # the industry name where it is all there is
+
+
+def test_an_industry_name_never_replaces_a_figure_revenues_gave_for_its_date(tmp_path):
+    # AES's annual reports repeat its quarters under its utility name, some of them restated
+    found = _revenue_versions(
+        tmp_path,
+        Revenues=[("A1", "2024-01-01", "2024-03-31", 500)],
+        ElectricUtilityRevenue=[("A4", "2024-01-01", "2024-03-31", 480)],
+    )
+    assert found[Q1_END] == [500]
+
+
 def test_the_older_name_is_never_read_for_a_day_after_its_report_went_public(tmp_path):
     # Penumbra's second quarter report gave its June figure a second time, dated September
     early = _investments(tmp_path, AvailableForSaleSecuritiesCurrent=[("A2", None, "2024-09-30", 156)])
@@ -785,6 +825,7 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert [stand_in for _, stand_in in clean.names("revenue")][-3:] == [True, True, True]
     assert clean.names("short_term_investments")[-1] == ("us-gaap:AvailableForSaleSecuritiesCurrent", True)
     assert all(clean.CONCEPTS[c][0] == "stock" and c in clean.STAND_INS for c in clean.FILLS_ONLY)
+    assert all(name in clean.STAND_INS[c] for c, names in clean.FILLS_ONLY_NAMES.items() for name in names)
 
 
 def test_balance_sheet_and_the_cover_page_share_count_land_on_their_quarter(con):

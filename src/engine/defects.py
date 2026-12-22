@@ -19,6 +19,7 @@ class Problem:
     table: str  # the table whose rows show it
     key: tuple[str, ...]  # the columns that name one of its rows, as the map has them
     where: str  # the rows that show it, in today's tables
+    reads: tuple[str, ...] = ()  # any other table the where reads, so the map shows it
 
 
 # One entry per ticket, added with its fix and never removed, so the table it saved stays on the map
@@ -28,6 +29,17 @@ PROBLEMS = {
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    169: Problem(
+        "A quarter's revenue left blank while its company files it under an industry's own name, such as a utility's "
+        "operating revenue.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        "revenue is null and exists (select 1 from raw.sec_facts f where f.cik = fundamentals.cik "
+        "and f.period_end = fundamentals.quarter_end and f.taxonomy = 'us-gaap' and f.unit = 'USD' "
+        "and f.tag in ('RegulatedAndUnregulatedOperatingRevenue', 'OilAndGasRevenue', 'RevenueMineralSales', "
+        "'ElectricUtilityRevenue'))",
+        reads=("raw.sec_facts",),
     ),
 }
 
