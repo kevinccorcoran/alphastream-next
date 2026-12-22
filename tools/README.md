@@ -4,7 +4,7 @@ The scripts that try and deploy fixes, and the diagrams with their icons.
 
 ## Scripts
 - `try_fix.sh <pull request> <columns>`: tries a fix. Staging becomes a copy of production, is rebuilt with the pull request's code, and the two copies are compared cell by cell. The front end's Try fix button runs it.
-- `merge_deploy.sh <pull request> <sha>`: puts a tried fix in production. It runs the unit tests on main with the fix merged in, then merges the pull request, deploys main and rebuilds production's numbers. The front end's Merge and deploy button runs it, after Kevin confirms. With `--dry-run` it only checks.
+- `merge_deploy.sh <pull request> <sha>`: puts a tried fix in production. It runs the unit tests on main with the fix merged in, then merges the pull request, deploys main and rebuilds production's numbers. Then it builds dev from the same main and refills it from production's copy. The front end's Merge and deploy button runs it, after Kevin confirms. With `--dry-run` it only checks.
 - `trial_runner.sh`: runs the trials and deploys the front end asks for, one at a time, whenever a request lands in `.trials/requests`.
 - `launchd/com.alphastream-next.trial.plist`: the launchd job on the Mac that starts `trial_runner.sh`. Its first lines say how to install it.
 - `rename.sh <new-name>`: renames the GitHub repo and the files that carry its name.

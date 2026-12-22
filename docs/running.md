@@ -85,6 +85,8 @@ Two more can run beside it, each with its own warehouse, data folder, run log an
     make job ENV=dev JOB=status
     make env-drop ENV=staging # remove it when done
 
+Each merge and deploy updates dev too: built from the same main and refilled from production's copy.
+
 ![Environments](../tools/environments.png)
 
 ## Status page
