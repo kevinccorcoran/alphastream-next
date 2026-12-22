@@ -1591,6 +1591,29 @@ def test_a_fourth_quarter_from_three_quarters_that_comes_out_below_zero_stays_bl
     assert date(2024, 12, 31) not in [q for q, *_ in _quarters(con, "revenue")]
 
 
+def test_a_cash_flow_fourth_quarter_from_three_quarters_stays_blank_with_no_nine_months_of_its_own(tmp_path):
+    # Aspen's quarterly reports tagged year to date figures as single quarters: added up, they put its fourth quarter
+    # to June 2024 at 91.1 million, where its reports imply 154.9 million
+    con = _warehouse(tmp_path, _us_gaap(NetCashProvidedByUsedInOperatingActivities=THREE_QUARTERS))
+    assert date(2024, 12, 31) not in [q for q, *_ in _quarters(con, "operating_cash_flow")]
+
+
+def test_a_cash_flow_fourth_quarter_from_three_quarters_stands_where_its_own_nine_months_agrees(tmp_path):
+    # Synaptics' annual report gave its year from 26 June 2016, its third quarter's report the nine months from 1 July:
+    # 46.3 million, what its three quarters add up to
+    rows = THREE_QUARTERS + [("A3", "2023-12-28", "2024-09-30", 330)]
+    con = _warehouse(tmp_path, _us_gaap(NetCashProvidedByUsedInOperatingActivities=rows))
+    assert [(q, v) for q, _, v in _quarters(con, "operating_cash_flow")][-1] == (date(2024, 12, 31), 130)
+
+
+def test_a_cash_flow_fourth_quarter_from_three_quarters_stays_blank_where_its_own_nine_months_disagrees(tmp_path):
+    # Exelon's quarters of 2009 mixed two kinds of depreciation: they added up to 1,743 million, its own nine months
+    # from two days earlier to 1,935 million
+    rows = THREE_QUARTERS + [("A3", "2023-12-28", "2024-09-30", 345)]
+    con = _warehouse(tmp_path, _us_gaap(NetCashProvidedByUsedInOperatingActivities=rows))
+    assert date(2024, 12, 31) not in [q for q, *_ in _quarters(con, "operating_cash_flow")]
+
+
 def _buybacks(tmp_path, buybacks, operating=CASH_FLOW, **other):
     """Each quarter's newest buybacks, for a company that files these buybacks and cash from operations."""
     facts = _us_gaap(
