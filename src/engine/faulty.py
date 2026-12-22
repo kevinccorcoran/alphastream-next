@@ -42,7 +42,7 @@ Each blank figure of a quarter's newest version is put down to one cause, the fi
   - missing between: net income or cash from operations blank between two quarters that have it
   - left out, no statement: a line a filed statement leaves out, or a quarter with no statement for the figure
 Whatever its cause, a blank is fixable only where an approved fix's own rule fills it (FIXES): a basic average share
-count and basic EPS worked out from the year so far, within AVERAGE_STEP of the months before's count; a second or
+count and basic EPS worked out from the year so far, within clean.AVERAGE_STEP of the months before's; a second or
 third quarter's buybacks or dividends paid worked out from the year so far; or cost of revenue as revenue less gross
 profit, at a company whose own cost agreed with it."""
 
@@ -143,10 +143,6 @@ FIXES = {
     "payments from the year so far": 181,
     "revenue less gross profit": 174,
 }
-BASIC = ("eps_basic", "shares_basic_average")  # the figures the average shares fix fills; diluted ones it never does
-AVERAGE_STEP = 1.25  # it leaves a count blank further than this from the months before's, either way: a split
-PAYMENTS = ("buybacks", "dividends_paid")  # the lines the payments fix fills, from their cash flow statement's
-PAYMENTS_ANCHOR = "operating_cash_flow"  # bottom line, which shows the quarter filed it
 # Names like each figure's, in its unit, which the clean layer may not read. Any company's own names count
 SIMILAR_NAMES = {
     "revenue": ["%Revenue%", "%SalesRevenue%", "%NetSales%"],
@@ -461,7 +457,7 @@ def _fourth_quarters(con: duckdb.DuckDBPyConnection) -> None:
                           and n.kind = 'flow' and n.nq = 3 and n.period_start = y.period_start)""")
 
 
-def _fixes(con: duckdb.DuckDBPyConnection, facts: str, forms: str) -> None:
+def _fixes(con: duckdb.DuckDBPyConnection) -> None:
     """The blanks each approved fix's own rule fills (FIXES): the temp tables worked_counts, the quarters whose basic
     average share count it works out; worked_payments, the buybacks and dividends paid it works out; and
     cost_agrees, the companies whose cost of revenue it works out as revenue less gross profit."""
@@ -471,27 +467,15 @@ def _fixes(con: duckdb.DuckDBPyConnection, facts: str, forms: str) -> None:
     con.execute(f"""
         create or replace temp table worked_counts as
         with spans as (
-            select f.cik, f.period_start as s, f.period_end as e, f.val,
-                   round(date_diff('day', f.period_start, f.period_end) / {days})::integer as nq,
-                   date_diff('day', f.period_start, f.period_end) + 1 as days
-            from {facts} f
-            -- rule: Reads each basic average share count only from its own year's reports, as last filed
-            -- (a later year's restate it for splits)
-            join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
-                                  and c.concept = 'shares_basic_average'
-            join report_dates r on r.cik = f.cik and r.accession_number = f.accn
-            where f.form in {forms} and f.period_start is not null
-              and floor((date_diff('day', f.period_end, r.report_date) + 45) / 365.25) = 0
-            qualify row_number() over (partition by f.cik, f.period_start, f.period_end
-                                       order by r.acceptance_datetime desc, c.priority) = 1
-        ),
-        whole as (
-            select * from spans
-            -- rule: Takes counts over one to four whole quarters
-            where nq between 1 and 4 and abs(days - 1 - nq * {days}) <= 20
+            select cik, period_start as s, period_end as e, nq, val,
+                   date_diff('day', period_start, period_end) + 1 as days
+            from clean.reported
+            -- rule: Reads each basic average share count from its own year's reports, as last known
+            where concept = 'shares_basic_average' and years_later = 0
+            qualify row_number() over (partition by cik, period_start, period_end order by public_at desc) = 1
         ),
         targets as (
-            select y.* from whole y
+            select y.* from spans y
             -- rule: Works out a quarter's count from its year so far only when no filing gives its own
             where y.nq between 2 and 4
               and not exists (select 1 from clean.reported q where q.cik = y.cik and q.concept = 'shares_basic_average'
@@ -500,14 +484,16 @@ def _fixes(con: duckdb.DuckDBPyConnection, facts: str, forms: str) -> None:
         ways as (   -- the months before each: their own figure (1), or each quarter before, one by one (2)
             select t.cik, t.s, t.e, 1 as way, p.s as ps, p.e as pe, p.days, p.val
             from targets t
-            join whole p on p.cik = t.cik and p.s = t.s and p.nq = t.nq - 1
+            join spans p on p.cik = t.cik and p.s = t.s and p.nq = t.nq - 1
             union all
             select t.cik, t.s, t.e, 2 as way, q.s, q.e, q.days, q.val
             from targets t
-            join whole q on q.cik = t.cik and q.nq = 1 and q.s >= t.s and q.e < t.e
+            join spans q on q.cik = t.cik and q.nq = 1 and q.s >= t.s and q.e < t.e
         ),
         tiled as (
-            select cik, s, e, way, max(pe) as prev_e, sum(days) as before_days, sum(val * days) as share_days
+            select cik, s, e, way, max(pe) as prev_e, sum(days) as before_days,
+                   -- rule: Waits until each piece of the months before is known
+                   case when count(val) = count(*) then sum(val * days) end as share_days
             from ways
             group by cik, s, e, way
             -- rule: Takes months before that run from the year's start to a quarter before, with no gap
@@ -525,21 +511,22 @@ def _fixes(con: duckdb.DuckDBPyConnection, facts: str, forms: str) -> None:
         )
         select distinct cik, quarter_end from worked
         -- rule: Leaves it blank further than AVERAGE_STEP from the months before's count: a split
-        where val between before_average / {AVERAGE_STEP} and before_average * {AVERAGE_STEP}""")
+        where val between before_average / {clean.AVERAGE_STEP} and before_average * {clean.AVERAGE_STEP}""")
+    anchors = ", ".join(f"('{line}', '{anchor}')" for anchor, lines in clean.ANCHORS.items() for line in lines)
     con.execute(f"""
         create or replace temp table worked_payments as
         select distinct d.cik, d.period_end as quarter_end, d.concept as figure
         from clean.reported d
-        -- rule: Finds the quarters before a six or nine months by its statement's bottom line
-        join clean.reported a on a.cik = d.cik and a.concept = '{PAYMENTS_ANCHOR}' and a.kind = 'flow' and a.nq = 1
+        join (values {anchors}) x (concept, anchor) on x.concept = d.concept
+        -- rule: Finds the quarters before a six or nine months by its statement's anchor
+        join clean.reported a on a.cik = d.cik and a.concept = x.anchor and a.kind = 'flow' and a.nq = 1
                              and a.period_start = d.period_start
-        left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = '{PAYMENTS_ANCHOR}'
-                                  and b.kind = 'flow' and b.nq = 2 and b.period_start = d.period_start
-                                  and b.period_end > a.period_end
+        left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = x.anchor and b.kind = 'flow'
+                                  and b.nq = 2 and b.period_start = d.period_start and b.period_end > a.period_end
         left join clean.reported p on p.cik = d.cik and p.concept = d.concept and p.kind = 'flow' and p.nq = 1
                                   and ((p.period_start = d.period_start and p.period_end = a.period_end)
                                        or (p.period_start = a.period_end + 1 and p.period_end = b.period_end))
-        where d.concept in {_listed(PAYMENTS)} and d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
+        where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
           and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {days}) <= 30
           -- rule: Only for a year so far no filing gives the months before for
           and not exists (select 1 from clean.reported n where n.cik = d.cik and n.concept = d.concept
@@ -556,31 +543,7 @@ def _fixes(con: duckdb.DuckDBPyConnection, facts: str, forms: str) -> None:
         having not (d.concept in {clean.NEVER_NEGATIVE}
                     and d.val < coalesce(max(p.val) filter (where p.period_start = d.period_start), 0)
                                 + coalesce(max(p.val) filter (where p.period_start <> d.period_start), 0))""")
-    con.execute(f"""
-        create or replace temp table cost_agrees as
-        with latest as (
-            -- rule: Reads each quarter's revenue, cost of revenue and gross profit as last known
-            select cik, q_end, concept, val
-            from clean.quarter_values
-            where concept in ('revenue', 'cost_of_revenue', 'gross_profit')
-            qualify row_number() over (partition by cik, concept, q_end order by public_at desc) = 1
-        ),
-        qs as (
-            select cik,
-                   min(val) filter (where concept = 'revenue') - min(val) filter (where concept = 'gross_profit') as val,
-                   min(val) filter (where concept = 'cost_of_revenue') as filed
-            from latest
-            group by cik, q_end
-        ),
-        trust as (   -- how often each company's revenue less gross profit agreed with the cost it filed beside them
-            select cik, count(filed) as beside,
-                   count(*) filter (where abs(val - filed) <= {clean.STAND_IN_TOLERANCE} * abs(filed)) as agreed
-            from qs
-            where val is not null
-            group by cik
-        )
-        -- rule: Keeps worked out cost where the company's own cost agreed, or it never gave all three
-        select distinct cik from trust where beside = 0 or agreed >= {clean.STAND_IN_AGREEMENT} * beside""")
+    con.execute(f"create or replace temp table cost_agrees as {clean.cost_agrees()}")
 
 
 def build(con: duckdb.DuckDBPyConnection) -> None:
@@ -704,7 +667,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         -- rule: Finds a figure the checks on the filings emptied, as it stands
         qualify row_number() over (partition by cik, concept, q_end order by public_at desc) = 1 and val is null""")
     _fourth_quarters(con)
-    _fixes(con, facts, forms)
+    _fixes(con)
     con.execute(f"""
         create or replace temp table only_yearly as
         select distinct p.cik, p.fiscal_year, p.figure
@@ -765,7 +728,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                        when c.figure = 'shares_basic_average' and w.cik is not null
                             or (c.figure = 'eps_basic' and w.cik is not null and n.net_income is not null)
                             then 'average shares from the year so far'
-                       when c.figure in {_listed(PAYMENTS)} and pf.cik is not null then 'payments from the year so far'
+                       when pf.cik is not null then 'payments from the year so far'
                        when c.figure = 'cost_of_revenue' and n.revenue > n.gross_profit and g.cik is not null
                             then 'revenue less gross profit'
                    end as fix

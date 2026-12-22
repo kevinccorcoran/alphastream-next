@@ -10,8 +10,8 @@ ENDS = [date(2024, 3, 31), date(2024, 6, 30), date(2024, 9, 30), date(2024, 12, 
 
 def _con(values=(), facts=(), reported=()):
     """clean's tables, empty but for clean.concepts, these clean.quarter_values rows (cik, concept, quarter end,
-    public_at, val), these facts (cik, taxonomy:tag, unit, start, end, val), each filed in a 10-Q of its own dated the
-    period's end, and these clean.reported flows (cik, concept, start, end, val)."""
+    public_at, val), these facts (cik, taxonomy:tag, unit, start, end, val), each filed in a 10-Q, and these
+    clean.reported numbers (cik, concept, start, end, val), each from its own year's report."""
     con = duckdb.connect()
     con.execute("set timezone = 'UTC'")
     con.execute("create schema clean")
@@ -34,28 +34,22 @@ def _con(values=(), facts=(), reported=()):
         con.executemany("insert into clean.quarter_values values (?, ?, ?, ?, ?)", values)
     con.execute(
         "create table clean.reported (cik integer, concept varchar, kind varchar, period_start date, period_end date, "
-        "nq integer, val double, public_at timestamptz)"
+        "nq integer, val double, public_at timestamptz, years_later integer)"
     )
     for cik, concept, start, end, val in reported:
         nq = round((end - start).days / clean.QUARTER_DAYS)
         con.execute(
-            "insert into clean.reported values (?, ?, 'flow', ?, ?, ?, ?, ?)",
-            [cik, concept, start, end, nq, val, _public(end)],
+            "insert into clean.reported values (?, ?, ?, ?, ?, ?, ?, ?, 0)",
+            [cik, concept, clean.CONCEPTS[concept][0], start, end, nq, val, _public(end)],
         )
     con.execute(
         "create temp table facts (cik integer, taxonomy varchar, tag varchar, unit varchar, period_start date, "
-        "period_end date, val double, form varchar, accn varchar)"
+        "period_end date, val double, form varchar)"
     )
-    con.execute(
-        "create temp table report_dates (cik integer, accession_number varchar, report_date date, "
-        "acceptance_datetime timestamptz)"
-    )
-    for n, (cik, name, unit, start, end, val) in enumerate(facts):
+    for cik, name, unit, start, end, val in facts:
         con.execute(
-            "insert into facts values (?, ?, ?, ?, ?, ?, ?, '10-Q', ?)",
-            [cik, *name.split(":"), unit, start, end, val, f"a{n}"],
+            "insert into facts values (?, ?, ?, ?, ?, ?, ?, '10-Q')", [cik, *name.split(":"), unit, start, end, val]
         )
-        con.execute("insert into report_dates values (?, ?, ?, ?)", [cik, f"a{n}", end, _public(end)])
     return con
 
 
@@ -195,6 +189,9 @@ def test_each_faulty_blank_is_kept_with_its_cause_ticket_and_action_and_an_expec
         (1, "capex", start, q4, 5e5),
         (3, "operating_cash_flow", start, q1, 1e6),
         (3, "buybacks", start, q2, 5e5),
+        *[(cik, "shares_basic_average", s, e, 1e6) for cik in (3, 4) for s, e in quarters],
+        (3, "shares_basic_average", start, q4, 1e6),
+        (4, "shares_basic_average", start, q4, 4e6),
     ]
     rows = _blanks({1: acme, 2: bare, 3: counts, 4: split}, facts, reported)
     assert rows[(1, "revenue", 2)] == ["left out", 189, "remove record", None, None, False]
