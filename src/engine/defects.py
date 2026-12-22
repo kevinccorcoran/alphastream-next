@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import duckdb
 
-from .clean import cost_agrees
+from .clean import NEVER_NEGATIVE, QUARTER_DAYS, cost_agrees
 
 SCHEMA = "defects"
 
@@ -21,7 +21,7 @@ class Problem:
     table: str  # the table whose rows show it
     key: tuple[str, ...]  # the columns that name one of its rows, as the map has them
     where: str  # the rows that show it, in today's tables
-    reads: tuple[str, ...] = ()  # the other tables its where reads, for the map
+    reads: tuple[str, ...] = ()  # any other table the where reads, so the map shows it
 
 
 # One entry per ticket, added with its fix and never removed, so the table it saved stays on the map
@@ -38,7 +38,116 @@ PROBLEMS = {
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         f"cost_of_revenue is null and revenue > gross_profit and cik in ({cost_agrees()})",
-        ("clean.quarter_values",),
+        reads=("clean.quarter_values",),
+    ),
+    169: Problem(
+        "A quarter's revenue left blank while its company files it under an industry's own name, such as a utility's "
+        "operating revenue.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        "revenue is null and exists (select 1 from raw.sec_facts f where f.cik = fundamentals.cik "
+        "and f.period_end = fundamentals.quarter_end and f.taxonomy = 'us-gaap' and f.unit = 'USD' "
+        "and f.tag in ('RegulatedAndUnregulatedOperatingRevenue', 'OilAndGasRevenue', 'RevenueMineralSales', "
+        "'ElectricUtilityRevenue'))",
+        reads=("raw.sec_facts",),
+    ),
+    170: Problem(
+        "A quarter with no revenue, though the company filed its sales under a name that came within 2% of its total.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """revenue is null and exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            -- the companies whose sales of goods or of services came within 2% of their own total on 90% of the
+            -- dates giving both, but within 1% on fewer
+            join (
+                select cik, tag
+                from (
+                    select g.cik, g.tag, g.accn, g.period_start, g.period_end, g.val, arg_min(t.val, c.priority) as total
+                    from raw.sec_facts g
+                    join raw.sec_facts t on t.cik = g.cik and t.accn = g.accn and t.period_start = g.period_start
+                                        and t.period_end = g.period_end and t.unit = 'USD'
+                    join clean.concepts c on c.concept = 'revenue' and not c.stand_in and c.taxonomy = t.taxonomy
+                                         and c.tag = t.tag
+                    where g.taxonomy = 'us-gaap' and g.tag in ('SalesRevenueGoodsNet', 'SalesRevenueServicesNet')
+                      and g.unit = 'USD'
+                    group by all
+                )
+                group by cik, tag
+                having count(*) filter (where abs(val - total) <= 0.01 * abs(total)) < 0.9 * count(*)
+                   and count(*) filter (where abs(val - total) <= 0.02 * abs(total)) >= 0.9 * count(*)
+            ) n on n.cik = f.cik and n.tag = f.tag
+            -- a quarter's own figure under that name, above zero, in a report public by the row's version
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.taxonomy = 'us-gaap'
+              and f.unit = 'USD' and f.val > 0 and abs(date_diff('day', f.period_start, f.period_end) - 91) <= 20
+              and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings", "clean.concepts"),
+    ),
+    111: Problem(
+        "A fourth quarter left blank though its year is filed, and its three quarters or its six months and third "
+        "quarter, with no nine months.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end) in (
+            select y.cik, y.period_end
+            from clean.reported y
+            join clean.reported a on a.cik = y.cik and a.concept = y.concept and a.nq in (1, 2)
+                                 and a.period_start = y.period_start
+            join clean.reported c on c.cik = y.cik and c.concept = y.concept and c.nq = 1
+                                 and abs(date_diff('day', c.period_end, y.period_end) - {QUARTER_DAYS}) <= 30
+            left join clean.reported b on a.nq = 1 and b.cik = y.cik and b.concept = y.concept and b.nq = 1
+                                      and b.period_start = a.period_end + 1 and c.period_start = b.period_end + 1
+            where y.kind = 'flow' and y.nq = 4
+              and (b.cik is not null or (a.nq = 2 and c.period_start = a.period_end + 1))
+              and not exists (select 1 from clean.reported n where n.cik = y.cik and n.concept = y.concept
+                              and n.kind = 'flow' and n.nq = 3 and n.period_start = y.period_start)
+              and not exists (select 1 from clean.quarter_values v where v.cik = y.cik and v.concept = y.concept
+                              and v.q_end = y.period_end)
+              and not (y.concept in {NEVER_NEGATIVE} and y.val < a.val + coalesce(b.val, 0) + c.val))""",
+        reads=("clean.reported", "clean.quarter_values"),
+    ),
+    180: Problem(
+        "A quarter with no total assets, though the company filed the total of its liabilities and equity for that "
+        "date, which always equals them.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """total_assets is null and exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            -- the bottom line above zero for the quarter's last day, in a report public by the row's version
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.taxonomy = 'us-gaap'
+              and f.tag = 'LiabilitiesAndStockholdersEquity' and f.unit = 'USD' and f.period_start is null
+              and f.val > 0 and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
+    ),
+    179: Problem(
+        "A quarter with no earnings per share or average shares, though the company, a partnership, filed them per "
+        "unit for that quarter.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            -- a quarter's own figure per unit for a number the row lacks, in a report public by the row's version
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.taxonomy = 'us-gaap'
+              and abs(date_diff('day', f.period_start, f.period_end) - 91) <= 20
+              and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+              and ((fundamentals.eps_basic is null
+                    and f.tag = 'NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax')
+                   or (fundamentals.eps_diluted is null
+                       and f.tag = 'NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted')
+                   or (fundamentals.shares_basic_average is null
+                       and f.tag = 'WeightedAverageLimitedPartnershipUnitsOutstanding'))
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
     ),
 }
 

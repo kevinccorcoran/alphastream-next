@@ -16,12 +16,17 @@ version that was public on its decision date. Rules built in:
     is the sum of its parts, for a filing that reports every part
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
-    date. A stand-in of a number in FILLS_ONLY only fills a date its own names have not given, and only above zero
+    date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
+    have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
+    of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
-    as cash flow is reported, become single quarters by subtracting the period before. A figure restated in a
-    later year's report, paired with one as first filed, never makes a cost negative (NEVER_NEGATIVE):
-    HP's fiscal 2014 year, restated two years on after the split, minus its nine months as first filed gave
-    -26.4 billion. Such a quarter keeps the value it had
+    as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
+    first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
+    out from them, as each was known then, so its fourth quarter is the year less its three quarters. Such a quarter
+    stays blank when it comes out below zero on a number that never is (NEVER_NEGATIVE): in the copy of 2026-12-22
+    351 quarters are filled this way and 28 stay blank. A figure restated in a later year's report, paired with one
+    as first filed, never makes a cost negative (NEVER_NEGATIVE): HP's fiscal 2014 year, restated two years on after
+    the split, minus its nine months as first filed gave -26.4 billion. Such a quarter keeps the value it had
   - a filing can give one quarter twice, with different starts and figures: net income from 1 July and from 2 July.
     The one that starts the day after the company's previous quarter ended, as known then, is read. Else the one
     nearest a quarter long. Two filings that went public at the same moment give the higher accession number's
@@ -244,14 +249,35 @@ EQUITY_LINES = [
     ["StockholdersEquity", "TemporaryEquityCarryingAmountAttributableToParent"],
     ["StockholdersEquity"],
 ]
+# A partnership's names for its per share figures, per unit
+PER_UNIT = {
+    "eps_basic": "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax",
+    "eps_diluted": "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted",
+    "shares_basic_average": "WeightedAverageLimitedPartnershipUnitsOutstanding",
+}
 # Stand-ins: names that hold the number for some companies and only part of it for others. Each was tested against
 # the totals companies filed beside it in the same filing for the same date (2026-11-21 and 2026-11-30). A company
 # keeps one only where it agreed (STAND_IN_AGREEMENT), or where it never gave the two in one filing for the same date.
 # That is decided from all its filings, later ones too, so a version can depend on filings after it. They rank after
 # the concept's own names, except that a sum ranks above any of its parts.
 STAND_INS = {
-    # the names before 2018 for sales of goods and of services. Handy & Harman filed only sales of goods, 2010 to 2017
-    "revenue": _gaap("SalesRevenueGoodsNet+SalesRevenueServicesNet", "SalesRevenueGoodsNet", "SalesRevenueServicesNet"),
+    # The names before 2018 for sales of goods and of services. Handy & Harman filed only sales of goods, 2010 to 2017.
+    # Then an industry's own names for its whole revenue: a utility's operating revenue, which is all DTE Energy files,
+    # an oil company's oil and gas revenue, a miner's mineral sales and an electric utility's revenue. Tested
+    # 2026-12-22 on the dates they would fill, against what the filing's costs and operating income add up to: each
+    # came out smaller, so a part, about as rarely as revenue's own names do (3 to 11%): 0%, 9%, 0.4% and 9%. Left out
+    # as too often a part: contracts 15%, real estate 16%, health care 17%, oil and gas sales 25%, regulated operating
+    # revenue 72%. Beside a total under revenue's own names they agree on 61%, 22%, 32% and 15% of dates: a filing
+    # that gives both often holds the industry line as a part, and the company test drops it there
+    "revenue": _gaap(
+        "SalesRevenueGoodsNet+SalesRevenueServicesNet",
+        "SalesRevenueGoodsNet",
+        "SalesRevenueServicesNet",
+        "RegulatedAndUnregulatedOperatingRevenue",
+        "OilAndGasRevenue",
+        "RevenueMineralSales",
+        "ElectricUtilityRevenue",
+    ),
     "cost_of_revenue": _gaap("CostOfGoodsSold+CostOfServices"),
     "research_and_development": _gaap("ResearchAndDevelopmentExpenseSoftwareExcludingAcquiredInProcessCost"),
     # many companies file selling and admin costs as two lines with no total
@@ -259,6 +285,12 @@ STAND_INS = {
         "SellingAndMarketingExpense+GeneralAndAdministrativeExpense", "SellingExpense+GeneralAndAdministrativeExpense"
     ),
     "income_tax": _gaap("IncomeTaxExpenseBenefitContinuingOperations"),
+    # A partnership's earnings and average units per unit, which it files in place of per share: Enterprise Products
+    # Partners files only them. Tested 2026-12-22 on the copy, on the quarters giving both: within 1% of basic
+    # earnings per share on 147 of 155, of diluted on 111 of 118, and of basic average shares on 114 of 124
+    "eps_basic": _gaap(PER_UNIT["eps_basic"]),
+    "eps_diluted": _gaap(PER_UNIT["eps_diluted"]),
+    "shares_basic_average": _gaap(PER_UNIT["shares_basic_average"]),
     # the name before 2018 for available-for-sale securities held as current assets, replaced by the debt-only name.
     # Apple filed it for most quarters from 2008 to its 2018 annual report. Tested 2026-11-30: it agreed with the
     # total beside it on half the filing dates giving both, so it only fills a date (FILLS_ONLY)
@@ -269,6 +301,9 @@ STAND_INS = {
         "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization"
     ),
     "intangibles": _gaap("OtherIntangibleAssetsNet"),
+    # The balance sheet's bottom line, which always equals total assets: CPS Technologies and Fonar file only it.
+    # Tested 2026-12-22 on the copy: it agreed within 1% with total assets on 235,876 of the 237,061 dates giving both
+    "total_assets": _gaap(LIABILITIES_AND_EQUITY),
 }
 # A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
 # filing dates where that company gave both in one filing
@@ -280,6 +315,29 @@ STAND_IN_AGREEMENT = 0.9
 # 246 million its own name gave, HCA's below zero and Penumbra's September a quarter early. Graded 2026-12-01 for
 # this number only
 FILLS_ONLY = ("short_term_investments",)
+# Stand-ins that only fill a date, as FILLS_ONLY's do, while the number's other stand-ins read as before. Revenue's
+# industry names, read like the others, changed 283 versions at 37 companies whose revenue was already there: AES's
+# annual reports repeat its quarters under its utility name, some of them restated. Filling only, they change none.
+# The balance sheet's bottom line fills total assets the same way, so a total a company gave always stands.
+# A partnership's per unit figures fill the same way: on the copy, 39 quarters a partnership's own names gave came
+# again per unit in a later report, over 1% apart, and read like the others they would have replaced them
+FILLS_ONLY_NAMES = {
+    "revenue": _gaap(
+        "RegulatedAndUnregulatedOperatingRevenue", "OilAndGasRevenue", "RevenueMineralSales", "ElectricUtilityRevenue"
+    ),
+    "total_assets": _gaap(LIABILITIES_AND_EQUITY),
+    **{concept: _gaap(name) for concept, name in PER_UNIT.items()},
+}
+# Per share figures, which a loss puts below zero: such a stand-in of one fills a date below zero too
+FILLS_BELOW_ZERO = ("eps_basic", "eps_diluted")
+# A revenue stand-in a company's total dropped still fills a date, as one in FILLS_ONLY does, when it came within this
+# share of that total on nearly all (STAND_IN_AGREEMENT) the dates giving both: the same figure, rounded or moved a
+# little. Tested 2026-12-22 on the copy: of the 1,746 sales of goods or of services names companies dropped, 33 came
+# this near, each at 98% to 100% of the total in the middle of its dates, and none above it. Quidel gave some quarters'
+# sales only under it from 2010 to 2016, Tredegar from 2012 to 2018. Any wider takes in other figures: Ingredion's
+# sales of goods sat 5% to 6% above its net sales on every date giving both, so it stays dropped
+NEAR_TOLERANCE = 0.02
+NEAR_FILLS = ("revenue",)
 # Worked out when a filing leaves them out: the formula, and its rule in plain words
 GROSS_PROFIT = "coalesce(gross_profit.val, revenue.val - cost_of_revenue.val)"
 DERIVED = {
@@ -407,8 +465,29 @@ def _never_negative() -> str:
 
 
 def _fills_only() -> str:
-    """FILLS_ONLY as SQL reads a list."""
-    return "(" + ", ".join(f"'{c}'" for c in FILLS_ONLY) + ")"
+    """The numbers with a stand-in that only fills a date, FILLS_ONLY's and FILLS_ONLY_NAMES', as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in (*FILLS_ONLY, *FILLS_ONLY_NAMES)) + ")"
+
+
+def _fills(row: str) -> str:
+    """SQL for whether the row is a stand-in that only fills a date: any of a FILLS_ONLY number's, or one named in
+    FILLS_ONLY_NAMES."""
+    numbers = ", ".join(f"'{c}'" for c in FILLS_ONLY)
+    named = ", ".join(f"'{c}:{name}'" for c, names in FILLS_ONLY_NAMES.items() for name in names)
+    return (
+        f"({row}.stand_in and ({row}.concept in ({numbers})"
+        f" or {row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named})))"
+    )
+
+
+def _fills_below_zero() -> str:
+    """FILLS_BELOW_ZERO as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in FILLS_BELOW_ZERO) + ")"
+
+
+def _near_fills() -> str:
+    """NEAR_FILLS as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in NEAR_FILLS) + ")"
 
 
 def names(concept: str) -> list[tuple[str, bool]]:
@@ -650,25 +729,32 @@ def _reported(con) -> None:
               and not exists (select 1 from part x where x.cik = m.cik and x.concept = m.concept and x.name = m.name)
             group by s.cik, s.concept, s.name, s.accn, s.period_start, s.period_end, s.val
         ),
-        trust as (   -- how often each company's stand-in agreed with the total it filed beside it
+        trust as (   -- how often each company's stand-in agreed with the total it filed beside it, and came near it
             select cik, concept, name, count(*) as beside,
-                   count(*) filter (where abs(val - total) <= {STAND_IN_TOLERANCE} * abs(total)) as agreed
+                   count(*) filter (where abs(val - total) <= {STAND_IN_TOLERANCE} * abs(total)) as agreed,
+                   count(*) filter (where abs(val - total) <= {NEAR_TOLERANCE} * abs(total)) as near
             from beside
             group by all
         ),
         kept as (
-            select c.*
+            select c.*,
+                   -- rule: Marks the stand-ins that only fill a date: FILLS_ONLY's, named ones and near ones dropped
+                   {_fills("c")} or (c.stand_in and coalesce(t.agreed < {STAND_IN_AGREEMENT} * t.beside, false))
+                       as fills_only
             from candidates c
             left join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
             -- rule: Drops a stand-in that disagrees with the company's own total
             where not c.stand_in or t.beside is null or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
+               -- rule: Keeps a revenue stand-in that came within 2% of the total nearly always, only to fill
+               or (c.concept in {_near_fills()} and t.near >= {STAND_IN_AGREEMENT} * t.beside)
         ),
         given as (
             -- rule: Notes when one of a number's own names first gave each date, in a report we read
             select n.cik, n.concept, n.period_end, min(s.acceptance_datetime::timestamptz) as public_at
             from candidates n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
-            where n.concept in {_fills_only()} and not n.stand_in and s.form in {forms(amended=True)}
+            where (n.concept in {_fills_only()} or n.concept in {_near_fills()}) and not n.stand_in
+              and s.form in {forms(amended=True)}
               -- rule: Takes no date from a report that went public before that day
               and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
             group by all
@@ -688,11 +774,13 @@ def _reported(con) -> None:
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             left join given g on g.cik = n.cik and g.concept = n.concept and g.period_end = n.period_end
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
-              -- rule: Reads a FILLS_ONLY stand-in for a date only until the number's own names give it
-              and (not n.stand_in or g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
-              -- rule: Reads a FILLS_ONLY stand-in only above zero, never for a day after it went public
-              and (not n.stand_in or n.concept not in {_fills_only()}
-                   or (n.val > 0 and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date))
+              -- rule: Reads a stand-in that only fills a date until the number's own names give it
+              and (not n.fills_only or g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
+              -- rule: Reads such a stand-in only above zero, never for a day after it went public
+              and (not n.fills_only
+                   -- rule: Reads one of a per share figure below zero too, as a loss gives it
+                   or ((n.val > 0 or n.concept in {_fills_below_zero()})
+                       and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date))
               -- rule: Reads only its own last quarter from an annual report that misdates two or more quarters
               and not (n.period_start is not null
                        and abs(date_diff('day', n.period_start, n.period_end) - {QUARTER_DAYS}) <= 20
@@ -771,18 +859,86 @@ def _leave_out(con) -> None:
 
 def _quarter_values(con) -> None:
     """Every version of every single quarter number: cik, concept, quarter end, value, public_at."""
+    con.execute(f"""
+        create or replace temp table flows as   -- every flow figure, and nine months worked out where none is filed
+        with own as (   -- each single quarter and six months as filed
+            select cik, concept, period_start, period_end, nq, val, public_at, accn, years_later
+            from clean.reported where kind = 'flow' and nq in (1, 2)
+        ),
+        spans as (select distinct cik, concept, period_start, period_end, nq from own),
+        years as (
+            select distinct y.cik, y.concept, y.period_start as s, y.period_end as e
+            from clean.reported y
+            where y.kind = 'flow' and y.nq = 4
+              -- rule: Works out nine months only for a year no filing gives nine months of
+              and not exists (select 1 from clean.reported n
+                               where n.cik = y.cik and n.concept = y.concept and n.kind = 'flow' and n.nq = 3
+                                 and n.period_start = y.period_start)
+        ),
+        chains as (   -- the parts nine months is made of: ending e1, e2 and e3, or e1 and e2 with no third
+            select y.cik, y.concept, y.s, a.period_end as e1, b.period_end as e2, c.period_end as e3
+            from years y
+            -- rule: From three quarters in a row: the first starts the year, the last ends a quarter before it
+            join spans a on a.cik = y.cik and a.concept = y.concept and a.nq = 1 and a.period_start = y.s
+            join spans b on b.cik = y.cik and b.concept = y.concept and b.nq = 1 and b.period_start = a.period_end + 1
+            join spans c on c.cik = y.cik and c.concept = y.concept and c.nq = 1 and c.period_start = b.period_end + 1
+                        and abs(date_diff('day', c.period_end, y.e) - {QUARTER_DAYS}) <= 30
+            union all
+            select y.cik, y.concept, y.s, h.period_end as e1, c.period_end as e2, null::date as e3
+            from years y
+            -- rule: Or from six months and the quarter after it, which ends a quarter before the year
+            join spans h on h.cik = y.cik and h.concept = y.concept and h.nq = 2 and h.period_start = y.s
+            join spans c on c.cik = y.cik and c.concept = y.concept and c.nq = 1 and c.period_start = h.period_end + 1
+                        and abs(date_diff('day', c.period_end, y.e) - {QUARTER_DAYS}) <= 30
+        ),
+        chosen as (
+            select * from chains
+            -- rule: Takes the three quarters over six months and a quarter when a year has both
+            qualify row_number() over (partition by cik, concept, s, coalesce(e3, e2) order by e3 is null, e1, e2) = 1
+        ),
+        moments as (   -- each moment one of the parts changed
+            select distinct c.*, o.public_at as t
+            from chosen c
+            join own o on o.cik = c.cik and o.concept = c.concept
+                      and ((o.period_start = c.s and o.period_end = c.e1)
+                           or (o.period_start = c.e1 + 1 and o.period_end = c.e2)
+                           or (o.period_start = c.e2 + 1 and o.period_end = c.e3))
+        ),
+        worked as (
+            -- rule: Adds the parts up as each was known at that moment, once all of them are known
+            select m.cik, m.concept, 'flow' as kind, m.s as period_start, coalesce(m.e3, m.e2) as period_end,
+                   a.val + b.val + case when m.e3 is null then 0 else c.val end as val, '' as accn,
+                   m.t as public_at, 3 as nq,
+                   greatest(a.years_later, b.years_later, coalesce(c.years_later, a.years_later)) as years_later,
+                   a.val + b.val + case when m.e3 is null then 0 else c.val end as largest,
+                   null::boolean as business_sold, true as worked
+            from moments m
+            asof join own a on a.cik = m.cik and a.concept = m.concept and a.period_start = m.s
+                           and a.period_end = m.e1 and a.public_at <= m.t
+            asof join own b on b.cik = m.cik and b.concept = m.concept and b.period_start = m.e1 + 1
+                           and b.period_end = m.e2 and b.public_at <= m.t
+            asof left join own c on c.cik = m.cik and c.concept = m.concept and c.period_start = m.e2 + 1
+                                and c.period_end = m.e3 and c.public_at <= m.t
+            where m.e3 is null or c.public_at is not null
+        )
+        select cik, concept, kind, period_start, period_end, val, accn, public_at, nq, years_later, largest,
+               business_sold, false as worked
+        from clean.reported where kind = 'flow'
+        union all by name
+        select * from worked""")
     con.execute("""
         create or replace temp table durations as   -- each period a number is filed for, and when it first went public
-        select cik, concept, period_start as s, period_end as e, nq, min(public_at) as known
-        from clean.reported where kind = 'flow'
-        group by all""")
+        select cik, concept, period_start as s, period_end as e, nq, min(public_at) as known, bool_or(worked) as worked
+        from flows
+        group by cik, concept, period_start, period_end, nq""")
     con.execute("""
         create or replace temp table quarters as
         with pairs as (   -- a year to date figure and the one a quarter shorter from the same start
             select d.cik, d.concept, d.e as q_end, d.s, p.e as prev_e
             from durations d
             join durations p on p.cik = d.cik and p.concept = d.concept and p.s = d.s and p.nq = d.nq - 1
-            where d.nq >= 2
+            -- rule: Uses worked out nine months only as the months before a year
+            where d.nq >= 2 and not d.worked
             qualify row_number() over (partition by d.cik, d.concept, d.e order by d.s desc, p.e desc) = 1
         )
         select cik, concept, q_end, max(s) as s, max(prev_e) as prev_e
@@ -794,16 +950,17 @@ def _quarter_values(con) -> None:
         create or replace temp table flow_events as   -- each moment a number behind a quarter changed
         select distinct q.*, r.public_at as t
         from quarters q
-        join clean.reported r on r.cik = q.cik and r.concept = q.concept and r.kind = 'flow'
+        join flows r on r.cik = q.cik and r.concept = q.concept
          and ((r.period_end = q.q_end and (r.nq = 1 or r.period_start = q.s))
               or (r.period_start = q.s and r.period_end = q.prev_e))""")
     con.execute(f"""
         create or replace temp table flow_pairs as   -- at each moment, a quarter's own figure or the two it comes from
         with ytd as (
             select cik, concept, period_start, period_end, val, public_at, nq, years_later, largest, business_sold,
+                   worked,
                    -- a figure that differs from its period's first one is restated
                    val is distinct from first_value(val) over w as restated
-            from clean.reported where kind = 'flow'
+            from flows
             window w as (partition by cik, concept, period_start, period_end order by public_at, accn)
             -- rule: Keeps the higher accession number's figure when two filings went public at once
             qualify public_at is distinct from lead(public_at) over w
@@ -829,6 +986,7 @@ def _quarter_values(con) -> None:
                y.val as y_val, y.years_later as y_later, y.restated as y_restated, y.largest as y_largest,
                y.business_sold as y_sold,
                p.val as p_val, p.years_later as p_later, p.restated as p_restated, p.largest as p_largest, p.nq as p_nq,
+               p.worked as p_worked,
                -- a figure the checks emptied is there, with no value: it cannot be known from that moment on
                (d.public_at is not null and d.val is null) or (y.public_at is not null and y.val is null)
                or (p.public_at is not null and p.val is null) as in_doubt
@@ -886,6 +1044,8 @@ def _quarter_values(con) -> None:
                                  else f.filed end,
 
                             case
+                                 -- rule: Three summed quarters never turn revenue or a cost negative
+                                 when f.p_worked and f.concept in {never_negative} and f.y_val < f.p_val then null
                                  -- rule: Revenue below zero stays only when confirmed, else comes from full figures
                                  when f.concept = 'revenue' and f.y_val < f.p_val
                                       then case when b.confirmed then f.y_val - f.p_val else b.full_quarter end
