@@ -59,9 +59,10 @@ version that was public on its decision date. Rules built in:
     quarter filed again with its sign turned is worked out from the year so far, as Interpublic's fourth quarter
     of 2016 comes to 317.6 million: its report for 2016 gave it as -336.9 million, the next year's as 336.9 million
   - an average share count does not add up across quarters, but the count times the days it spans does. A quarter no
-    filing gives its own count for, as a fourth quarter after an annual report, takes its year so far's count times
-    its days, less the months before's, over its own days: Apple's annual reports give no quarter to September. Its
-    EPS is its net income over that count. The months before are their own figure, or each quarter before's, and the
+    filing gives its own basic count for, as a fourth quarter after an annual report, takes its year so far's count
+    times its days, less the months before's, over its own days: Apple's annual reports give no quarter to September.
+    Its basic EPS is its net income over that count. A diluted count stays blank: a quarter with a loss counts no
+    options while its year may, so it came within 1% of the company's own only 69% of the time. The months before are their own figure, or each quarter before's, and the
     quarter stays blank while one is missing. A count is read only from its own year's reports, since a later year's
     restate it for a split. One worked out more than AVERAGE_STEP away from the months before's stays blank: a split
     or a new share basis between them, as Apple's 4 for 1 split of August 2020 put its year on the new basis and its
@@ -361,7 +362,7 @@ NEVER_NEGATIVE = (
     "buybacks",
 )
 # Each average share count with the EPS worked out from it, for a quarter no filing gives its own
-SHARES_EPS = {"shares_basic_average": "eps_basic", "shares_diluted_average": "eps_diluted"}
+SHARES_EPS = {"shares_basic_average": "eps_basic"}  # basic only: diluted counts add up too loosely
 # A quarter's average share count worked out from its year so far is read only within this factor of the months
 # before's count, either way. Further is a split or a new share basis between them. Tested 2026-12-22 on the 4,152
 # fourth quarters companies gave themselves beside their year and three quarters, as first filed: worked out with no

@@ -102,8 +102,8 @@ PROBLEMS = {
         reads=("clean.reported", "clean.quarter_values"),
     ),
     178: Problem(
-        "A fourth quarter, or a second or third given only in its year so far, with no average share count, though "
-        "its year so far's count is filed and so is each quarter's before it.",
+        "A fourth quarter, or a second or third given only in its year so far, with no basic average share count, "
+        "though its year so far's count is filed and so is each quarter's before it.",
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         f"""exists (
@@ -113,12 +113,10 @@ PROBLEMS = {
             where y.cik = fundamentals.cik and y.period_end = fundamentals.quarter_end
               and y.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
               and round(date_diff('day', y.period_start, y.period_end) / {QUARTER_DAYS}) between 2 and 4
-              and ((c.concept = 'shares_basic_average' and fundamentals.shares_basic_average is null)
-                   or (c.concept = 'shares_diluted_average' and fundamentals.shares_diluted_average is null))
+              and c.concept = 'shares_basic_average' and fundamentals.shares_basic_average is null
               and (select count(distinct p.quarter_end) from clean.fundamentals p
                    where p.cik = y.cik and p.quarter_end > y.period_start and p.quarter_end < y.period_end
-                     and case c.concept when 'shares_basic_average' then p.shares_basic_average
-                                        else p.shares_diluted_average end is not null)
+                     and p.shares_basic_average is not null)
                   = round(date_diff('day', y.period_start, y.period_end) / {QUARTER_DAYS}) - 1)""",
         reads=("raw.sec_facts", "clean.concepts"),
     ),

@@ -936,11 +936,15 @@ def test_earnings_per_share_never_comes_from_a_longer_period_s_per_share_figure(
 INCOME = [("A3", "2024-01-01", "2024-09-30", 330), ("A4", "2024-01-01", "2024-12-31", 460)]
 
 
-def _shares(tmp_path, counts, income=INCOME):
-    """Each quarter's newest average share count and EPS, basic, for a company that files these counts."""
+def _shares(tmp_path, counts, income=INCOME, kind="basic"):
+    """Each quarter's newest average share count and EPS, basic or diluted, for a company that files these counts."""
+    tag = {
+        "basic": "WeightedAverageNumberOfSharesOutstandingBasic",
+        "diluted": "WeightedAverageNumberOfDilutedSharesOutstanding",
+    }
     facts = _us_gaap(NetIncomeLoss=income)
-    facts["facts"]["us-gaap"]["WeightedAverageNumberOfSharesOutstandingBasic"] = {"units": {"shares": _entries(counts)}}
-    rows = _quarters(_warehouse(tmp_path, facts), "shares_basic_average, eps_basic")
+    facts["facts"]["us-gaap"][tag[kind]] = {"units": {"shares": _entries(counts)}}
+    rows = _quarters(_warehouse(tmp_path, facts), f"shares_{kind}_average, eps_{kind}")
     return {q: (count, eps) for q, _, count, eps in rows}  # the last version of each quarter
 
 
@@ -956,6 +960,9 @@ def test_a_fourth_quarter_s_share_count_is_worked_out_from_its_year_and_its_eps_
     count, eps = _shares(tmp_path, counts)[date(2024, 12, 31)]
     assert count == pytest.approx((103 * 366 - 100 * 91 - 102 * 91 - 104 * 92) / 92)
     assert eps == pytest.approx(130 / count)
+    # a diluted count stays blank: a quarter with a loss counts no options while its year may, so they add up loosely
+    (tmp_path / "diluted").mkdir()
+    assert _shares(tmp_path / "diluted", counts, kind="diluted")[date(2024, 12, 31)] == (None, None)
 
 
 def test_a_quarter_given_only_in_its_year_so_far_takes_its_count_from_it(tmp_path):
