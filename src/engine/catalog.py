@@ -52,12 +52,12 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "raw.price_index": "The US consumer price index each month, from FRED: what the same basket of everyday goods "
     "costs, with 1982 to 1984 at 100. A month is added again only when its value changes.",
     "raw.massive_daily": "Every US stock's open, high, low, close and volume for each session, from Massive: prices "
-    "as traded, never adjusted for a later split or dividend, and volume from every US venue. A bar is added again "
-    "only when one of its values changes.",
+    "as traded, never adjusted for a later split or dividend, and volume from every US venue. A session is fetched "
+    "until it has bars, for a week at most, so a later correction to a bar is not caught.",
     "raw.massive_splits": "Each stock split Massive lists, with the day it takes effect and its ratio. A split is "
-    "added again only when what it says changes.",
+    "added again only when what it says changes. One Massive withdraws stays.",
     "raw.massive_dividends": "Each dividend Massive lists, with its ex-dividend day and the cash paid per share as "
-    "paid. A dividend is added again only when what it says changes.",
+    "paid. A dividend is added again only when what it says changes. One Massive withdraws stays.",
     "clean.concepts": "The numbers the warehouse keeps, such as revenue, and the SEC names each one is read from, "
     "in priority order.",
     "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
@@ -134,7 +134,7 @@ KEYS = {
     "raw.sec_daily": ["day"],
     "raw.sec_page_lines": ["accession_number", "line"],
     "raw.price_index": ["month", "fetched_at"],  # a month again only when its value changed
-    "raw.massive_daily": ["ticker", "day", "fetched_at"],  # a bar again only when one of its values changed
+    "raw.massive_daily": ["ticker", "day", "fetched_at"],  # a session fetched again adds only bars new or changed
     "raw.massive_splits": ["id", "fetched_at"],  # Massive's own id for each event
     "raw.massive_dividends": ["id", "fetched_at"],
     "clean.pool": ["cik"],
@@ -210,6 +210,7 @@ TABLES = {  # the map's own tables, in the main schema
 TARGETS = "src/engine/targets.py"
 AT_LOAD = "A new value applies when the history is loaded again."
 AT_BUILD = "A new value applies at the next daily run."
+AT_SEED = "A new value applies when the environment is seeded again."
 LOADED = (
     "raw.sec_companies",
     "raw.sec_filings",
@@ -217,6 +218,7 @@ LOADED = (
     "raw.sec_tickers",
     "raw.sec_page_lines",
 )  # held for the chosen companies only
+BARS = ("raw.massive_daily", "raw.massive_splits", "raw.massive_dividends")  # every US stock, by ticker alone
 # a statement that makes or fills a table or view: its name, then what it is made from
 MAKES = re.compile(
     r"^\s*(?:create\s+(?:or\s+replace\s+)?(?P<temp>temp(?:orary)?\s+)?(?P<kind>table|view)\s+"
@@ -338,6 +340,22 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
                     set_in=TARGETS,
                     applies=AT_LOAD,
                     breaks=f"select count(*) from (select distinct cik from {name}) where cik not in ({only})",
+                )
+            )
+    if chosen != targets.POOL and chosen is not targets.ALL:  # dev's seed keeps the bars of its companies' tickers
+        tickers = (
+            f"select ticker from raw.sec_tickers where cik in ({only}) "
+            f"union select unnest(tickers) from raw.sec_companies where cik in ({only})"
+        )
+        for name in BARS:
+            found.append(
+                dict(
+                    zip(("condition", "variable", "value"), load, strict=True),
+                    name=name,
+                    set_in=TARGETS,
+                    applies=AT_SEED,
+                    breaks=f"select count(*) from {name} b where not exists "
+                    f"(select 1 from ({tickers}) k where k.ticker = b.ticker)",
                 )
             )
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]

@@ -4,7 +4,7 @@ dividend is added again only when it changes."""
 import gzip
 import io
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
@@ -44,6 +44,23 @@ def _fetched(folder: Path, name: str, doc: dict, at: str) -> Path:
     with open(folder / "notes.jsonl", "a") as f:
         f.write(json.dumps({"file": name, "url": "https://api.massive.com/x", "fetched_at": at}) + "\n")
     return folder / name
+
+
+def _hold(con: duckdb.DuckDBPyConnection, folder: Path, *days: date) -> None:
+    """Sessions with bars in the warehouse, each fetched the next day."""
+    for day in days:
+        massive.load(con, _fetched(folder, f"{day:%Y%m%d}.json.gz", SESSION, f"{day + timedelta(days=1)}T12:00:00Z"))
+
+
+def _at(monkeypatch, when: datetime) -> None:
+    """The clock the fetch reads, set to a moment."""
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return when
+
+    monkeypatch.setattr(massive, "datetime", Clock)
 
 
 def _con() -> duckdb.DuckDBPyConnection:
@@ -107,10 +124,11 @@ def test_bars_adjusted_for_splits_stop_the_load(tmp_path):
         massive.load(_con(), _fetched(tmp_path, "20261218.json.gz", adjusted, "2026-12-19T12:00:00+00:00"))
 
 
-def test_the_fetch_keeps_the_file_as_received_and_sends_the_key_only_in_a_header(tmp_path, massive_api):
+def test_the_fetch_keeps_the_file_as_received_and_sends_the_key_only_in_a_header(tmp_path, massive_api, monkeypatch):
     sent = massive_api(SESSION)
+    _at(monkeypatch, datetime(2026, 12, 19, 12, tzinfo=UTC))
     path = massive.fetch_day(date(2026, 12, 18))
-    assert path == tmp_path / "raw" / "massive" / "daily" / "20261218.json.gz"
+    assert path == tmp_path / "raw" / "massive" / "daily" / "20261218-20261219T120000Z.json.gz"
     with gzip.open(path, "rt") as f:
         assert json.load(f) == SESSION
     url = "https://api.massive.com/v2/aggs/grouped/locale/us/market/stocks/2026-12-18?adjusted=false"
@@ -123,12 +141,17 @@ def test_the_fetch_keeps_the_file_as_received_and_sends_the_key_only_in_a_header
     assert note["file"] == path.name and note["url"] == url and len(note["sha256"]) == 64
 
 
-def test_a_session_already_on_disk_is_loaded_not_fetched_again(tmp_path, massive_api):
-    sent = massive_api()
-    folder = tmp_path / "raw" / "massive" / "daily"
-    on_disk = _fetched(folder, "20261218.json.gz", SESSION, "2026-12-19T12:00:00+00:00")
-    assert massive.fetch_day(date(2026, 12, 18)) == on_disk
-    assert sent == []
+def test_a_session_fetched_again_is_a_new_file_and_the_first_one_stays(tmp_path, massive_api, monkeypatch):
+    sent = massive_api({"status": "ERROR", "error": "Try again later"}, SESSION)
+    _at(monkeypatch, datetime(2026, 12, 19, 12, tzinfo=UTC))
+    first = massive.fetch_day(date(2026, 12, 18))
+    with pytest.raises(RuntimeError, match="as traded"):
+        massive.bars(first)
+    # the next run asks Massive again: it never reads the file that failed
+    _at(monkeypatch, datetime(2026, 12, 20, 12, tzinfo=UTC))
+    second = massive.fetch_day(date(2026, 12, 18))
+    assert len(sent) == 2 and first.exists() and second != first
+    assert massive.load(_con(), second) == 2
 
 
 def test_without_a_key_the_fetch_says_where_to_get_one(monkeypatch, tmp_path):
@@ -140,7 +163,7 @@ def test_without_a_key_the_fetch_says_where_to_get_one(monkeypatch, tmp_path):
 
 def test_each_missed_weekday_is_fetched_up_to_yesterday_in_new_york(tmp_path):
     con = _con()
-    massive.load(con, _fetched(tmp_path, "20261217.json.gz", SESSION, "2026-12-18T12:00:00+00:00"))
+    _hold(con, tmp_path, date(2026, 12, 14), date(2026, 12, 15), date(2026, 12, 16), date(2026, 12, 17))
     # Monday 22:00 in New York is Tuesday 03:00 in UTC: Monday's session is not a day old yet
     assert massive.days_to_fetch(con, datetime(2026, 12, 22, 3, tzinfo=UTC)) == [date(2026, 12, 18)]
     # Tuesday morning in New York: Friday and Monday, never the weekend
@@ -148,6 +171,39 @@ def test_each_missed_weekday_is_fetched_up_to_yesterday_in_new_york(tmp_path):
         date(2026, 12, 18),
         date(2026, 12, 21),
     ]
+
+
+def test_a_weekday_with_no_bars_is_asked_for_again_for_a_week(tmp_path):
+    con = _con()
+    # Massive had not published Tuesday 2026-12-08, nor Wednesday 2026-12-16, when each was first fetched
+    _hold(con, tmp_path, *(date(2026, 12, d) for d in (7, 9, 10, 11, 14, 15, 17, 18)))
+    massive.load(con, _fetched(tmp_path, "20261216.json.gz", CLOSED, "2026-12-17T12:00:00Z"))
+    # Saturday morning in New York: this week's Wednesday is asked for again, the week before's Tuesday no longer
+    assert massive.days_to_fetch(con, datetime(2026, 12, 19, 12, tzinfo=UTC)) == [date(2026, 12, 16)]
+
+
+def test_a_gap_further_back_than_the_reach_starts_where_a_first_run_would(tmp_path):
+    con = _con()
+    _hold(con, tmp_path, date(2024, 6, 3))
+    now = datetime(2026, 12, 22, 12, tzinfo=UTC)
+    assert massive.days_to_fetch(con, now) == massive.days_to_fetch(_con(), now)
+
+
+def test_the_events_come_first_so_a_run_cut_off_among_its_sessions_keeps_theirs(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(massive.sec, "_check_disk", lambda *args: None)
+    asked = []
+    monkeypatch.setattr(massive, "fetch_events", lambda kind, since: asked.append((kind, since)) or [])
+
+    def cut_off(day):
+        raise TimeoutError("the connection was cut")
+
+    monkeypatch.setattr(massive, "fetch_day", cut_off)
+    now = datetime(2026, 12, 22, 12, tzinfo=UTC)
+    first = massive.days_to_fetch(_con(), now)[0]
+    with pytest.raises(TimeoutError):
+        massive.daily(_con(), now)
+    assert asked == [("splits", first), ("dividends", first)]
 
 
 def test_the_first_run_starts_inside_the_free_plan_s_two_years(tmp_path):

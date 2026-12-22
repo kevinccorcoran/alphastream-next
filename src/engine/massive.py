@@ -6,8 +6,11 @@ split or dividend (adjusted=false). The volume counts every US venue. The splits
 of its lists. All of it is on Massive's free plan, which allows 5 requests a minute and reaches 2 years back.
 
 A session is fetched once it is the next day in New York: by then its late trading has ended and Massive has published
-its bars (8:15 PM New York time). A day the market was closed gives an empty file and no rows. Each fetch stays on disk
-exactly as received. A bar, a split or a dividend is added again only when it changes, so a correction keeps both.
+its bars (8:15 PM New York time). A day the market was closed gives an empty file and no rows. A weekday with no bars
+is asked for again for a week, in case Massive published it late. A session with bars is not fetched again, so a
+correction Massive makes to it later is not caught. Each fetch stays on disk exactly as received, as a new file. A
+split or a dividend is added again only when what it says changes, so a correction keeps both. One that Massive
+withdraws stays: the pages on disk show which ones each fetch listed.
 The key goes in a header, never in the URL, because the URL is saved in the notes, which go off site."""
 
 import gzip
@@ -25,7 +28,8 @@ from engine import config, sec
 
 HOST = "https://api.massive.com"
 DAILY = HOST + "/v2/aggs/grouped/locale/us/market/stocks/{day}?adjusted=false"
-REACH = 720  # days back the first run starts: inside the free plan's 2 years
+REACH = 720  # days back the first run starts: inside the free plan's 2 years. No run asks for a session older
+LATE = 7  # days back a weekday with no bars is asked for again: a holiday, or a session Massive published late
 WINDOW = 60  # days back each run fetches the splits and dividends again, so a late or corrected one is caught
 SPACING = 12.5  # seconds between requests: 5 a minute, the free plan's limit
 PAGES = 1000  # more pages than any list has: a list that never ends stops the fetch
@@ -98,28 +102,35 @@ def _read(path: Path) -> dict:
 
 
 def days_to_fetch(con: duckdb.DuckDBPyConnection, now: datetime | None = None) -> list[date]:
-    """Each weekday after the newest session held, up to yesterday in New York. The first run starts REACH days back.
-    A closed day adds no rows, so it is asked for again until a later session is held: its file is read, not fetched."""
+    """Each weekday with no bars held, up to yesterday in New York: those after the newest session held, and those of
+    the last LATE days. The first run starts REACH days back, and no run starts further back."""
     yesterday = (now or datetime.now(UTC)).astimezone(NEW_YORK).date() - timedelta(days=1)
+    reach = yesterday - timedelta(days=REACH)
     held = con.execute(
         "select count(*) from duckdb_tables() where schema_name = 'raw' and table_name = 'massive_daily'"
     ).fetchone()[0]
     newest = con.execute("select max(day) from raw.massive_daily").fetchone()[0] if held else None
-    day = newest + timedelta(days=1) if newest else yesterday - timedelta(days=REACH)
+    day = max(reach, min(newest + timedelta(days=1), yesterday - timedelta(days=LATE))) if newest else reach
+    if newest and newest + timedelta(days=1) < reach:
+        print(f"massive: skipped the sessions after {newest} and before {reach}: further back than REACH", flush=True)
+    have = (
+        {row[0] for row in con.execute("select distinct day from raw.massive_daily where day >= ?", [day]).fetchall()}
+        if held
+        else set()
+    )
     days = []
     while day <= yesterday:
-        if day.weekday() < 5:
+        if day.weekday() < 5 and day not in have:
             days.append(day)
         day += timedelta(days=1)
     return days
 
 
 def fetch_day(day: date) -> Path:
-    """Save one session's bars as received. A file an earlier run saved but did not load is used, not fetched again."""
+    """Save one session's bars as received, as a new file each time: a later run never reads an earlier one's file."""
     folder = config.raw_dir("massive") / "daily"
-    dest = folder / f"{day:%Y%m%d}.json.gz"
-    if not dest.exists():
-        sec.download(DAILY.format(day=day.isoformat()), dest, folder / "notes.jsonl", opener=_open)
+    dest = folder / f"{day:%Y%m%d}-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json.gz"
+    sec.download(DAILY.format(day=day.isoformat()), dest, folder / "notes.jsonl", opener=_open)
     return dest
 
 
@@ -228,15 +239,16 @@ def load_events(con: duckdb.DuckDBPyConnection, kind: str, path: Path) -> int:
 
 
 def daily(con: duckdb.DuckDBPyConnection, now: datetime | None = None) -> None:
-    """Fetch and add each session since the newest one held, then the splits and dividends of the last WINDOW days,
-    or of every session fetched when that reaches further back."""
+    """Fetch and add the splits and dividends of the last WINDOW days, or from the first session to fetch when that
+    reaches further back, then each session to fetch. The events come first: a run cut off among its sessions has
+    already added the events of every session it added, and the next run starts after them."""
     sec._check_disk(config.raw_dir("massive"), sec.MIN_FREE_GB_DAILY)
     days = days_to_fetch(con, now)
-    print(f"massive: {len(days)} sessions to fetch", flush=True)
-    for day in days:
-        load(con, fetch_day(day))
     today = (now or datetime.now(UTC)).astimezone(NEW_YORK).date()
     since = min([*days[:1], today - timedelta(days=WINDOW)])
     for kind in EVENTS:
         for path in fetch_events(kind, since):
             load_events(con, kind, path)
+    print(f"massive: {len(days)} sessions to fetch", flush=True)
+    for day in days:
+        load(con, fetch_day(day))

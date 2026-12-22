@@ -22,7 +22,8 @@ Install git, Docker (OrbStack or Docker Desktop on a Mac) and uv (https://docs.a
     make check     # what CI checks: lint, format, tests and Dagster's definitions
 
 The tests need no data and no network. To run the pipeline yourself, put your own name and email in
-`SEC_USER_AGENT` in `.env` (the SEC requires one on every request) and keep about 20 GB free. Then:
+`SEC_USER_AGENT` in `.env` (the SEC requires one on every request), put a key from massive.com in `MASSIVE_API_KEY`
+(its free plan is enough) and keep about 20 GB free. Then:
 
     make build
     make job JOB=sec-fetch-history    # once: the SEC's history, a few GB

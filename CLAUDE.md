@@ -54,11 +54,11 @@ Ask Kevin before building on any of them. Do not guess.
 - The containers run as a plain user, uid 1000, which owns the data folder, the live warehouse and Dagster's run log.
 
 ## Environments
-- Production is the default: the schedule, the SEC pulls and the backup run only there. Add `ENV=dev` or `ENV=staging` to any `make` command to act on another.
+- Production is the default: the schedule, the SEC pulls, the Massive fetch and the backup run only there. Add `ENV=dev` or `ENV=staging` to any `make` command to act on another.
 - Each has its own warehouse volume, data folder, run log, ports and image, set in `envs/<env>.env`. Prod 3000 and 8060, staging 3001 and 8061, dev 3002 and 8062.
 - Which companies each environment holds lives in `src/engine/targets.py`, like the old system's `ingestion_targets.py`: `TICKERS_SUB` for dev, each with its full history, and `TICKERS_FULL`, the pool, for staging and production. An entry that matches nothing stops the seed. Staging is a full copy of production, made before a risky change and dropped after.
-- Both are filled from production's copy with `make seed ENV=<env>`, never from its live warehouse. In them the daily job rebuilds only clean and features, and an SEC pull needs `ALLOW_SEC=1` while production is not pulling.
-- The pool (`src/engine/pool.py`, table `clean.pool`) is what the model picks from: ordinary companies on Nasdaq or NYSE, which Kevin can trade, and dead ones that once were, for the years they traded. Production and staging hold only those companies. The raw files on disk stay whole, so a change of rule needs only `sec-reload-history`.
+- Both are filled from production's copy with `make seed ENV=<env>`, never from its live warehouse. In them the daily job rebuilds only clean and features. An SEC pull needs `ALLOW_SEC=1` and a Massive fetch `ALLOW_MASSIVE=1`, while production is not fetching.
+- The pool (`src/engine/pool.py`, table `clean.pool`) is what the model picks from: ordinary companies on Nasdaq or NYSE, which Kevin can trade, and dead ones that once were, for the years they traded. Production and staging hold only those companies' SEC data. Massive's bars hold every US stock: the pool applies when they are read. The raw files on disk stay whole, so a change of rule needs only `sec-reload-history`.
 - Production deploys only from main: `make deploy`. Try a risky change first with `make deploy ENV=staging`.
 - A fix is tried before production with `tools/try_fix.sh <pull request> <columns>`: staging becomes a copy of production, is rebuilt with the pull request's code, and the two copies are compared cell by cell (`src/engine/trial.py`).
   Each change lands in the ticket's columns, in what is built from them, or outside. A fix with anything outside does more than its tickets say.

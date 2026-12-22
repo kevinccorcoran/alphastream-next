@@ -11,7 +11,7 @@ A layer in a folder has one file per table or view, named after it.
 - `massive.py`: fetches every US stock's daily bars from Massive, as traded, with the splits and dividends.
 
 ## The pool
-- `pool.py`: decides which companies are in the pool, `clean.pool`, and so which companies production holds.
+- `pool.py`: decides which companies are in the pool, `clean.pool`, and so which companies' SEC data production holds.
 
 ## Clean
 - `checks.py`: finds the figures that cannot be right, `clean.bad_figures`, before the quarters are built.

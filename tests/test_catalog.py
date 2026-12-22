@@ -369,10 +369,12 @@ def test_dev_s_filter_names_its_own_companies(con, monkeypatch):
     monkeypatch.setattr(targets, "TICKERS_SUB", ["AAPL", 5])
     con.execute("insert into raw.sec_companies (cik, name, tickers) values (1, 'Apple', ['AAPL']), (5, 'Gone', [])")
     con.execute("insert into raw.sec_filings (cik, accession_number) values (1, 'a'), (9, 'b')")
+    con.execute("insert into raw.massive_daily (ticker, day) values ('AAPL', '2026-12-18'), ('XYZ', '2026-12-18')")
     catalog.save(con)
     said = _filters(con)
     assert said["raw.sec_companies"] == [("where ticker = AAPL or 5", "TICKERS_SUB", '("AAPL", 5)', catalog.TARGETS, 0)]
     assert said["raw.sec_filings"][0][-1] == 1  # one company here is not on dev's list
+    assert said["raw.massive_daily"] == [("where ticker = AAPL or 5", "TICKERS_SUB", '("AAPL", 5)', catalog.TARGETS, 1)]
     assert said["clean.pool"][0][0] == "where type = ordinary"  # the pool's own filters read the same everywhere
 
 

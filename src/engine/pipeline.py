@@ -79,8 +79,8 @@ def raw_price_index() -> None:
     group_name="raw",
     retry_policy=dg.RetryPolicy(max_retries=2, delay=600),
     description="Every US stock's open, high, low, close and volume for each session since the last run, as traded, "
-    "from Massive, with the splits and dividends of the last 60 days. It runs before the backup, so its files go off "
-    "site the same day.",
+    "from Massive, with the splits and dividends of the last 60 days. It runs first, so its files go off site with "
+    "the day's backup. A fetch that is retried goes off site with the next day's.",
 )
 def raw_massive() -> None:
     jobs.massive_fetch()
