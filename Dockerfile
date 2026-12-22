@@ -1,7 +1,7 @@
 # The engine's container. It runs the same on this Mac and on a server:
 #   docker compose run --rm engine <job>
 # Python and every package come from .python-version and uv.lock, the same as in .venv and in CI.
-FROM python:3.11.15-slim-trixie@sha256:90744cff8f32887f075c47d747a173ff333e9e98801667af93c357fa9f5e28ff
+FROM python:3.11.18-slim-trixie@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
 
 # uv installs the locked packages. Python downloads are off, so the build fails
 # when this image's Python is not the one .python-version names
