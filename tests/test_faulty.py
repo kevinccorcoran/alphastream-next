@@ -8,9 +8,10 @@ from engine import clean, faulty
 ENDS = [date(2024, 3, 31), date(2024, 6, 30), date(2024, 9, 30), date(2024, 12, 31)]
 
 
-def _con(values=(), facts=()):
+def _con(values=(), facts=(), reported=()):
     """clean's tables, empty but for clean.concepts, these clean.quarter_values rows (cik, concept, quarter end,
-    public_at, val), and these facts (cik, taxonomy:tag, unit, start, end, val), each filed in a 10-Q."""
+    public_at, val), these facts (cik, taxonomy:tag, unit, start, end, val), each filed in a 10-Q of its own dated the
+    period's end, and these clean.reported flows (cik, concept, start, end, val)."""
     con = duckdb.connect()
     con.execute("set timezone = 'UTC'")
     con.execute("create schema clean")
@@ -32,13 +33,29 @@ def _con(values=(), facts=()):
     if values:
         con.executemany("insert into clean.quarter_values values (?, ?, ?, ?, ?)", values)
     con.execute(
-        "create temp table facts (cik integer, taxonomy varchar, tag varchar, unit varchar, period_start date, "
-        "period_end date, val double, form varchar)"
+        "create table clean.reported (cik integer, concept varchar, kind varchar, period_start date, period_end date, "
+        "nq integer, val double, public_at timestamptz)"
     )
-    for cik, name, unit, start, end, val in facts:
+    for cik, concept, start, end, val in reported:
+        nq = round((end - start).days / clean.QUARTER_DAYS)
         con.execute(
-            "insert into facts values (?, ?, ?, ?, ?, ?, ?, '10-Q')", [cik, *name.split(":"), unit, start, end, val]
+            "insert into clean.reported values (?, ?, 'flow', ?, ?, ?, ?, ?)",
+            [cik, concept, start, end, nq, val, _public(end)],
         )
+    con.execute(
+        "create temp table facts (cik integer, taxonomy varchar, tag varchar, unit varchar, period_start date, "
+        "period_end date, val double, form varchar, accn varchar)"
+    )
+    con.execute(
+        "create temp table report_dates (cik integer, accession_number varchar, report_date date, "
+        "acceptance_datetime timestamptz)"
+    )
+    for n, (cik, name, unit, start, end, val) in enumerate(facts):
+        con.execute(
+            "insert into facts values (?, ?, ?, ?, ?, ?, ?, '10-Q', ?)",
+            [cik, *name.split(":"), unit, start, end, val, f"a{n}"],
+        )
+        con.execute("insert into report_dates values (?, ?, ?, ?)", [cik, f"a{n}", end, _public(end)])
     return con
 
 
@@ -101,10 +118,11 @@ def test_a_sign_turned_that_no_check_on_the_filings_judged_is_emptied():
     assert [v for cik, *_, v in kept if cik == 1] == [2e6, None]
 
 
-def _blanks(companies, facts=()):
+def _blanks(companies, facts=(), reported=()):
     """clean.faulty_records for these companies' four quarters of 2024: each core figure a million unless the
-    company's {(figure, quarter): value} gives it, the rest blank."""
-    con = _con(facts=facts)
+    company's {(figure, quarter): value} gives it, the rest blank. Their revenue, cost and gross profit are
+    clean.quarter_values as well."""
+    con = _con(facts=facts, reported=reported)
     figures = ", ".join(f"{f} double" for f in faulty.FIGURES)
     con.execute(
         "create table clean.fundamentals (cik integer, quarter_end date, version integer, public_at timestamptz, "
@@ -118,6 +136,10 @@ def _blanks(companies, facts=()):
                 f"{', '.join(row)}) values (?, ?, 1, ?, 2024, ?, {', '.join('?' * len(row))})",
                 [cik, end, _public(end), f"Q{n}", *row.values()],
             )
+    con.execute(
+        "insert into clean.quarter_values select cik, concept, quarter_end, public_at, val from clean.fundamentals "
+        "unpivot (val for concept in (revenue, cost_of_revenue, gross_profit))"
+    )
     faulty.leave_out_wrong(con)
     faulty.build(con)
     return {
@@ -145,24 +167,50 @@ def test_each_faulty_blank_is_kept_with_its_cause_ticket_and_action_and_an_expec
         ("investing_cash_flow", 2): -5e5,
         ("total_assets", 4): None,
         ("shares", 3): None,
+        # capex for the year and its three quarters before the fourth, with no nine months
+        **{("capex", n): 1e5 for n in (1, 2, 3)},
     }
+    # a fourth quarter's basic count and EPS from its year's count, less the three quarters before; and a six months'
+    # buybacks after a first quarter whose cash flow left them out
+    counts = {("shares_basic_average", 4): None, ("eps_basic", 4): None}
+    split = {("shares_basic_average", 4): None}  # its year's count is on a new basis: four times the quarters
     # a company with no figures for seven of its core figures
     bare = {
         (f, n): None for f in faulty.CORE[3:7] + ("pretax_income", "retained_earnings", "shares") for n in range(1, 5)
     }
+    start = q1.replace(month=1, day=1)
+    count = "us-gaap:WeightedAverageNumberOfSharesOutstandingBasic"
+    quarters = [(end - timedelta(days=days - 1), end) for end, days in zip(ENDS[:3], (91, 91, 92), strict=True)]
     facts = [
-        (1, "us-gaap:NetCashProvidedByUsedInOperatingActivities", "USD", q1.replace(month=1, day=1), q2, 9e5),
+        (1, "us-gaap:NetCashProvidedByUsedInOperatingActivities", "USD", start, q2, 9e5),
         (1, "us-gaap:LiabilitiesAndStockholdersEquity", "USD", None, q4, 3e6),
         (1, "acme:SharesOutstandingClassA", "shares", None, q3, 5e6),
+        (3, "us-gaap:PaymentsForRepurchaseOfCommonStock", "USD", start, q2, 5e5),
+        *[(cik, count, "shares", s, e, 1e6) for cik in (3, 4) for s, e in quarters],
+        (3, count, "shares", start, q4, 1e6),
+        (4, count, "shares", start, q4, 4e6),
     ]
-    rows = _blanks({1: acme, 2: bare}, facts)
+    reported = [
+        *[(1, "capex", s, e, 1e5) for s, e in quarters],
+        (1, "capex", start, q4, 5e5),
+        (3, "operating_cash_flow", start, q1, 1e6),
+        (3, "buybacks", start, q2, 5e5),
+    ]
+    rows = _blanks({1: acme, 2: bare, 3: counts, 4: split}, facts, reported)
     assert rows[(1, "revenue", 2)] == ["left out", 189, "remove record", None, None, False]
     assert rows[(1, "net_income", 3)] == ["missing between", 77, "remove record", None, None, False]
     assert rows[(1, "cost_of_revenue", 4)] == ["left out", 190, "fixable", 174, None, False]
     assert rows[(1, "operating_cash_flow", 1)] == ["before first filed", 204, "remove record", None, None, False]
-    assert rows[(1, "operating_cash_flow", 2)] == ["year to date", 204, "fixable", 181, None, False]
+    # no fix works out cash from operations from its year so far
+    assert rows[(1, "operating_cash_flow", 2)] == ["year to date", 204, "remove record", None, None, False]
     # the clean layer reads the bottom line as total assets' own name, so it is no like name to look at
-    assert rows[(1, "total_assets", 4)] == ["liabilities and equity", 220, "fixable", 180, None, False]
+    assert rows[(1, "total_assets", 4)] == ["liabilities and equity", 220, "remove record", None, None, False]
+    assert rows[(1, "capex", 4)] == ["fourth quarter", 111, "remove record", None, None, False]
+    assert rows[(3, "shares_basic_average", 4)] == ["per share", 202, "fixable", 178, None, False]
+    assert rows[(3, "eps_basic", 4)] == ["left out", 200, "fixable", 178, None, False]
+    assert rows[(3, "buybacks", 2)] == ["year to date", 211, "fixable", 181, None, False]
+    # a count worked out far above the quarters before it is a split: the fix leaves it blank
+    assert rows[(4, "shares_basic_average", 4)] == ["per share", 202, "remove record", None, None, False]
     assert rows[(1, "shares", 3)] == ["left out", 228, "look", None, "acme:SharesOutstandingClassA", False]
     # a figure beyond the core that the company never gives, and one its filed statement leaves out, are expected
     assert (1, "inventory", 1) not in rows and (1, "cost_of_revenue", 2) not in rows

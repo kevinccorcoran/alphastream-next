@@ -73,8 +73,8 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "the same size in every year.",
     "clean.faulty_records": "Each faulty figure the checks on the numbers found: a company's quarter whose figure is "
     "wrong, emptied in clean.fundamentals, or blank where its reports do not explain it. With the check that found it, "
-    "its ticket, what is done with it (fixable, look or remove record), the fix that can fill it, whether taking the "
-    "company out is proposed, and the figure as it stood.",
+    "its ticket, what is done with it (fixable, look or remove record), the approved fix whose rule fills it, whether "
+    "taking the company out is proposed, and the figure as it stood.",
     "features.ratios_as_known": "Margins, returns and growth per company, quarter and version, "
     "as they could be known at that moment. Size and growth also in August 2012 dollars. "
     "Try fix and later tests read it. For looking at the newest numbers, use report.ratios_latest.",
@@ -127,6 +127,7 @@ BUILT_FROM = {
     "clean.faulty_records": [
         "clean.fundamentals",
         "clean.quarter_values",
+        "clean.reported",
         "clean.concepts",
         "raw.sec_facts",
         "raw.sec_filings",
