@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 import duckdb
 
+from .pool import SPAC_NAME
+
 SCHEMA = "defects"
 
 
@@ -28,6 +30,12 @@ PROBLEMS = {
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    28: Problem(
+        "A company named as a SPAC whose type is not SPAC, because only its industry code was read.",
+        "clean.pool",
+        ("cik",),
+        f"type <> 'spac' and regexp_matches(name, '{SPAC_NAME}')",
     ),
 }
 
