@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 import duckdb
 
+from . import pool
+
 SCHEMA = "defects"
 
 
@@ -19,6 +21,7 @@ class Problem:
     table: str  # the table whose rows show it
     key: tuple[str, ...]  # the columns that name one of its rows, as the map has them
     where: str  # the rows that show it, in today's tables
+    reads: tuple[str, ...] = ()  # the other tables its where reads, for the map
 
 
 # One entry per ticket, added with its fix and never removed, so the table it saved stays on the map
@@ -28,6 +31,16 @@ PROBLEMS = {
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    113: Problem(
+        "A member ranked as a company of its own though it is another member's subsidiary or reports its figures.",
+        "features.ranks",
+        ("cik", "decision_date"),
+        f"""(cik, decision_date) in (
+            select r.cik, r.decision_date
+            from features.ranks r
+            join ({pool.found()}) s on s.cik = r.cik and s.since <= r.decision_date)""",
+        ("clean.pool", "raw.sec_filings", "raw.sec_facts"),
     ),
 }
 

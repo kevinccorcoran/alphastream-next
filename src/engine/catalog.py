@@ -191,7 +191,7 @@ ABOUT |= {
     f"and never changed. {problem.about}"
     for ticket, problem in defects.PROBLEMS.items()
 }
-BUILT_FROM |= {defects.table(ticket): [problem.table] for ticket, problem in defects.PROBLEMS.items()}
+BUILT_FROM |= {defects.table(ticket): [problem.table, *problem.reads] for ticket, problem in defects.PROBLEMS.items()}
 KEYS |= {defects.table(ticket): list(problem.key) for ticket, problem in defects.PROBLEMS.items()}
 
 TABLES = {  # the map's own tables, in the main schema

@@ -190,15 +190,25 @@ def follow_listings(con: duckdb.DuckDBPyConnection, tickers: str) -> None:
 def subsidiaries(con: duckdb.DuckDBPyConnection) -> None:
     """Write clean.subsidiaries: each member never ranked from a day on (since), the member it belongs to (parent_cik)
     and why. The clean build makes it, so a rebuild applies a new rule or value. Left out while there is no pool."""
-    from engine import clean  # here, not at the top: the clean layer reads the pool
-
     if not exists(con):
         print("clean.subsidiaries  left out: no pool yet", flush=True)
         return
-    duplicate = DUPLICATE.replace("'", "''")  # as SQL writes it
     con.execute(f"create or replace table clean.subsidiaries ({SUBSIDIARIES})")
     con.execute(f"""
         insert into clean.subsidiaries by name
+{found()}""")
+    print(
+        f"clean.subsidiaries  {con.execute('select count(*) from clean.subsidiaries').fetchone()[0]:,} rows", flush=True
+    )
+
+
+def found() -> str:
+    """The query behind clean.subsidiaries, from raw.sec_filings, raw.sec_facts and clean.pool. A ticket's problem
+    rows read it too, before the table is built."""
+    from engine import clean  # here, not at the top: the clean layer reads the pool
+
+    duplicate = DUPLICATE.replace("'", "''")  # as SQL writes it
+    return f"""
         with {clean.joint_holders()},
         reports as (   -- each member's reports, with the day each was filed
             select distinct s.cik, s.accession_number as accn, s.filing_date
@@ -247,10 +257,7 @@ def subsidiaries(con: duckdb.DuckDBPyConnection) -> None:
         )
         select * from (select * from subsidiary union all by name select * from duplicate)
         -- rule: Keeps one row a member, from the earliest day either gives
-        qualify row_number() over (partition by cik order by since, reason) = 1""")
-    print(
-        f"clean.subsidiaries  {con.execute('select count(*) from clean.subsidiaries').fetchone()[0]:,} rows", flush=True
-    )
+        qualify row_number() over (partition by cik order by since, reason) = 1"""
 
 
 def _duplicates() -> str:
