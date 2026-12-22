@@ -527,6 +527,61 @@ def test_a_stand_in_counts_only_for_a_company_whose_total_it_agrees_with(tmp_pat
     assert q2_revenue(goods_in_q1=60) is None  # it was only part of the total, so it is never used
 
 
+def test_a_revenue_stand_in_within_2_percent_of_the_total_fills_a_quarter_the_company_s_own_names_left_empty(
+    tmp_path,
+):
+    # Quidel and Tredegar gave sales of goods beside their total, within 2% but not always within 1%, and some
+    # quarters only sales of goods. Ingredion's sat 5% to 6% above its total on every date giving both
+    def q2_revenue(goods_in_q1):
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Revenues=[("A1", "2024-01-01", "2024-03-31", 1000)],
+                SalesRevenueGoodsNet=[
+                    ("A1", "2024-01-01", "2024-03-31", goods_in_q1),
+                    ("A2", "2024-04-01", "2024-06-30", 1100),
+                ],
+                CostOfRevenue=[("A2", "2024-04-01", "2024-06-30", 500)],
+            ),
+        )
+        return {q: revenue for q, _, revenue in _quarters(con, "revenue")}[date(2024, 6, 30)]
+
+    assert q2_revenue(goods_in_q1=1015) == 1100  # 1.5% above the total: the same figure, so it fills the quarter
+    assert q2_revenue(goods_in_q1=985) == 1100  # 1.5% below
+    assert q2_revenue(goods_in_q1=1050) is None  # 5% above, as Ingredion's: another figure, never used
+    assert q2_revenue(goods_in_q1=600) is None  # only a part of the total, never used
+
+
+def test_a_revenue_stand_in_within_2_percent_never_replaces_a_figure_the_company_s_own_names_gave(tmp_path):
+    # sales of goods 1.5% above the total: read for a quarter only until the company's own names give its last day
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[
+                ("A1", "2024-01-01", "2024-03-31", 1000),
+                ("A3", "2024-07-01", "2024-09-30", 1200),
+                ("A3", "2024-01-01", "2024-09-30", 3300),
+                ("A4", "2024-01-01", "2024-12-31", 4600),
+                ("A5", "2024-04-01", "2024-06-30", 1120),
+            ],
+            SalesRevenueGoodsNet=[
+                ("A1", "2024-01-01", "2024-03-31", 1015),
+                ("A2", "2024-04-01", "2024-06-30", 1100),
+                ("A3", "2024-01-01", "2024-03-31", 1015),  # Q1 again, after the company's own name gave it
+                # the fourth quarter alone, after the year and nine months it is worked out from: Tredegar's annual
+                # report of 2013 gave its fourth quarter of 2011 so, 1.3% under the one worked out
+                ("A5", "2024-10-01", "2024-12-31", 1280),
+            ],
+        ),
+    )
+    found = {}
+    for quarter, _, revenue in _quarters(con, "revenue"):
+        found.setdefault(quarter, []).append(revenue)
+    assert found[date(2024, 3, 31)] == [1000]
+    assert found[date(2024, 6, 30)] == [1100, 1120]  # sales of goods until the company's own name gave the quarter
+    assert found[date(2024, 12, 31)] == [1300]  # the year less nine months, as the company's own names gave them
+
+
 def _investments(tmp_path, **names):
     """Short-term investments in each version of each quarter, for a company filing these names beside its assets."""
     assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
@@ -785,6 +840,8 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert [stand_in for _, stand_in in clean.names("revenue")][-3:] == [True, True, True]
     assert clean.names("short_term_investments")[-1] == ("us-gaap:AvailableForSaleSecuritiesCurrent", True)
     assert all(clean.CONCEPTS[c][0] == "stock" and c in clean.STAND_INS for c in clean.FILLS_ONLY)
+    assert set(clean.NEAR_FILLS) <= set(clean.STAND_INS)
+    assert clean.STAND_IN_TOLERANCE < clean.NEAR_TOLERANCE
 
 
 def test_balance_sheet_and_the_cover_page_share_count_land_on_their_quarter(con):

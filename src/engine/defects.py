@@ -19,6 +19,7 @@ class Problem:
     table: str  # the table whose rows show it
     key: tuple[str, ...]  # the columns that name one of its rows, as the map has them
     where: str  # the rows that show it, in today's tables
+    reads: tuple[str, ...] = ()  # the other tables its where reads
 
 
 # One entry per ticket, added with its fix and never removed, so the table it saved stays on the map
@@ -28,6 +29,41 @@ PROBLEMS = {
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    170: Problem(
+        "A quarter with no revenue, though the company filed its sales under a name that came within 2% of its total.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """revenue is null and exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            -- the companies whose sales of goods or of services came within 2% of their own total on 90% of the
+            -- dates giving both, but within 1% on fewer
+            join (
+                select cik, tag
+                from (
+                    select g.cik, g.tag, g.accn, g.period_start, g.period_end, g.val, arg_min(t.val, c.priority) as total
+                    from raw.sec_facts g
+                    join raw.sec_facts t on t.cik = g.cik and t.accn = g.accn and t.period_start = g.period_start
+                                        and t.period_end = g.period_end and t.unit = 'USD'
+                    join clean.concepts c on c.concept = 'revenue' and not c.stand_in and c.taxonomy = t.taxonomy
+                                         and c.tag = t.tag
+                    where g.taxonomy = 'us-gaap' and g.tag in ('SalesRevenueGoodsNet', 'SalesRevenueServicesNet')
+                      and g.unit = 'USD'
+                    group by all
+                )
+                group by cik, tag
+                having count(*) filter (where abs(val - total) <= 0.01 * abs(total)) < 0.9 * count(*)
+                   and count(*) filter (where abs(val - total) <= 0.02 * abs(total)) >= 0.9 * count(*)
+            ) n on n.cik = f.cik and n.tag = f.tag
+            -- a quarter's own figure under that name, above zero, in a report public by the row's version
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.taxonomy = 'us-gaap'
+              and f.unit = 'USD' and f.val > 0 and abs(date_diff('day', f.period_start, f.period_end) - 91) <= 20
+              and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+        )""",
+        ("raw.sec_facts", "raw.sec_filings", "clean.concepts"),
     ),
 }
 
