@@ -548,6 +548,14 @@ PROBLEMS = {
         )""",
         reads=("raw.sec_facts", "raw.sec_filings"),
     ),
+    251: Problem(
+        "A share count at or below zero, an average one or the shares outstanding, or an EPS worked out over one: no "
+        "company that files its numbers has none.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """shares_basic_average <= 0 or shares_diluted_average <= 0 or shares <= 0
+            or not isfinite(eps_basic) or not isfinite(eps_diluted)""",
+    ),
 }
 
 
