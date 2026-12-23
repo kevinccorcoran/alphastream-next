@@ -115,7 +115,7 @@ BUILT_FROM = {
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
     "clean.bad_figures": ["raw.sec_facts", "raw.sec_filings", "raw.sec_page_lines", "clean.concepts"],
     "clean.reported": ["raw.sec_facts", "raw.sec_filings", "clean.concepts", "clean.bad_figures"],
-    "clean.quarter_values": ["clean.reported"],
+    "clean.quarter_values": ["clean.reported", "raw.sec_facts", "raw.sec_filings"],
     "clean.fundamentals": [
         "clean.quarter_values",
         "clean.pool",

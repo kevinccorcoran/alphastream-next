@@ -11,7 +11,16 @@ from dataclasses import dataclass
 import duckdb
 
 from . import faulty
-from .clean import ANCHORS, NEVER_NEGATIVE, QUARTER_DAYS, cost_agrees
+from .clean import (
+    ANCHORS,
+    NEVER_NEGATIVE,
+    OWN_REPORT_DAYS,
+    QUARTER_DAYS,
+    cost_agrees,
+    joint_reports,
+    owned_facts,
+    report_dates,
+)
 
 SCHEMA = "defects"
 
@@ -23,6 +32,39 @@ class Problem:
     key: tuple[str, ...]  # the columns that name one of its rows, as the map has them
     where: str  # the rows that show it, in today's tables
     reads: tuple[str, ...] = ()  # any other table the where reads, so the map shows it
+
+
+# each line worked out from its year so far with its statement's anchor (clean.ANCHORS), as SQL rows
+_LINES = ", ".join(f"('{line}', '{anchor}')" for anchor, lines in ANCHORS.items() for line in lines)
+# SQL: the version f holds a figure of the line w names
+_HELD = " or ".join(f"(w.concept = '{line}' and f.{line} is not null)" for lines in ANCHORS.values() for line in lines)
+
+
+def _own_statements(ciks: str) -> str:
+    """The statement's anchor as each report gave it, with the report's own date as the clean build dates it
+    (clean.report_dates), for the companies the query ciks gives, as SQL: cik, period_end, report_date, public_at.
+    A with before it gives the joint reports as joint_moved (clean.joint_reports)."""
+    # only those companies' figures, and those of the joint reports they own, before the joint reports move
+    raw = (
+        f"(select * from raw.sec_facts where cik in ({ciks})"
+        f" or cik in (select from_cik from joint_moved where to_cik in ({ciks})))"
+    )
+    facts = f"(select * from ({owned_facts('joint_moved', raw)}) where cik in ({ciks}))"
+    anchors = ", ".join(f"'{anchor}'" for anchor in ANCHORS)
+    return f"""
+        select r.cik, r.period_end, s.report_date, r.public_at
+        from clean.reported r
+        join ({report_dates(facts)}) s on s.cik = r.cik and s.accession_number = r.accn
+        where r.kind = 'flow' and r.concept in ({anchors}) and r.cik in ({ciks})"""
+
+
+def _own_report(row: str, day: str) -> str:
+    """SQL: the anchor row of _own_statements came from the report for the quarter ending that day, as the clean
+    build counts it (clean.OWN_REPORT_DAYS)."""
+    return (
+        f"abs(date_diff('day', {row}.report_date, {day})) <= {OWN_REPORT_DAYS} "
+        f"and abs(date_diff('day', {row}.period_end, {day})) <= {OWN_REPORT_DAYS}"
+    )
 
 
 # One entry per ticket, added with its fix and never removed, so the table it saved stays on the map
@@ -135,31 +177,110 @@ PROBLEMS = {
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         f"""(cik, quarter_end) in (
-            select d.cik, d.period_end
-            from clean.reported d
-            join (values {", ".join(f"('{line}', '{anchor}')" for anchor, lines in ANCHORS.items() for line in lines)})
-                 x (concept, anchor) on x.concept = d.concept
-            join clean.reported a on a.cik = d.cik and a.concept = x.anchor and a.kind = 'flow' and a.nq = 1
-                                 and a.period_start = d.period_start
-            left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = x.anchor and b.kind = 'flow'
-                                      and b.nq = 2 and b.period_start = d.period_start and b.period_end > a.period_end
-            left join clean.reported p on p.cik = d.cik and p.concept = d.concept and p.kind = 'flow' and p.nq = 1
-                                      and ((p.period_start = d.period_start and p.period_end = a.period_end)
-                                           or (p.period_start = a.period_end + 1 and p.period_end = b.period_end))
-            where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
-              and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {QUARTER_DAYS}) <= 30
-              and not exists (select 1 from clean.reported n where n.cik = d.cik and n.concept = d.concept
-                              and n.kind = 'flow' and n.nq = d.nq - 1 and n.period_start = d.period_start)
-              and not exists (select 1 from clean.reported z where z.cik = d.cik and z.concept = d.concept
-                              and z.kind = 'flow' and ((z.period_end = a.period_end and z.period_start <> d.period_start)
-                                   or (z.period_end = b.period_end and z.period_start <> a.period_end + 1)))
-              and not exists (select 1 from clean.quarter_values v where v.cik = d.cik and v.concept = d.concept
-                              and v.q_end = d.period_end)
-            group by d.cik, d.period_end, d.concept, d.val
-            having not (d.concept in {NEVER_NEGATIVE}
-                        and d.val < coalesce(max(p.val) filter (where p.period_start = d.period_start), 0)
-                                    + coalesce(max(p.val) filter (where p.period_start <> d.period_start), 0)))""",
-        reads=("clean.reported", "clean.quarter_values"),
+            with blank as (   -- six or nine months with no months before it filed, its quarter blank, and the quarters
+                              -- before it, ending e1 and e2
+                select d.cik, d.concept, d.period_start as s, d.period_end as q_end, d.val, a.period_end as e1,
+                       b.period_end as e2
+                from clean.reported d
+                join (values {_LINES}) x (concept, anchor) on x.concept = d.concept
+                join clean.reported a on a.cik = d.cik and a.concept = x.anchor and a.kind = 'flow' and a.nq = 1
+                                     and a.period_start = d.period_start
+                left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = x.anchor and b.kind = 'flow'
+                                          and b.nq = 2 and b.period_start = d.period_start and b.period_end > a.period_end
+                where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
+                  and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {QUARTER_DAYS}) <= 30
+                  and not exists (select 1 from clean.reported n where n.cik = d.cik and n.concept = d.concept
+                                  and n.kind = 'flow' and n.nq = d.nq - 1 and n.period_start = d.period_start)
+                  and not exists (select 1 from clean.reported z where z.cik = d.cik and z.concept = d.concept
+                                  and z.kind = 'flow' and ((z.period_end = a.period_end and z.period_start <> d.period_start)
+                                       or (z.period_end = b.period_end and z.period_start <> a.period_end + 1)))
+                  and not exists (select 1 from clean.quarter_values v where v.cik = d.cik and v.concept = d.concept
+                                  and v.q_end = d.period_end)
+            ),
+            joint_moved as materialized ({joint_reports()}),
+            own as ({_own_statements("select cik from blank")})
+            select m.cik, m.q_end
+            from blank m
+            left join clean.reported p on p.cik = m.cik and p.concept = m.concept and p.kind = 'flow' and p.nq = 1
+                                      and ((p.period_start = m.s and p.period_end = m.e1)
+                                           or (p.period_start = m.e1 + 1 and p.period_end = m.e2))
+            -- each quarter before gave the payment, or its own report filed its cash flow (#235)
+            where (exists (select 1 from clean.reported g where g.cik = m.cik and g.concept = m.concept
+                           and g.kind = 'flow' and g.period_start = m.s and g.period_end = m.e1)
+                   or exists (select 1 from own o where o.cik = m.cik and {_own_report("o", "m.e1")}))
+              and (m.e2 is null
+                   or exists (select 1 from clean.reported g where g.cik = m.cik and g.concept = m.concept
+                              and g.kind = 'flow' and g.period_start = m.e1 + 1 and g.period_end = m.e2)
+                   or exists (select 1 from own o where o.cik = m.cik and {_own_report("o", "m.e2")}))
+            group by m.cik, m.q_end, m.concept, m.val
+            having not (m.concept in {NEVER_NEGATIVE}
+                        and m.val < coalesce(max(p.val) filter (where p.period_start = m.s), 0)
+                                    + coalesce(max(p.val) filter (where p.period_start <> m.s), 0)))""",
+        reads=("clean.reported", "clean.quarter_values", "raw.sec_facts", "raw.sec_filings"),
+    ),
+    235: Problem(
+        "A second or third quarter's buybacks or dividends that count a quarter before them as nothing, though no "
+        "report of that quarter's own filed its cash flow.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with alone as (   -- six or nine months with no months before it filed, and the quarters before it, ending
+                              -- e1 and e2, as the clean build finds them
+                select d.cik, d.concept, d.period_start as s, d.period_end as q_end, min(d.public_at) as known,
+                       a.period_end as e1, b.period_end as e2
+                from clean.reported d
+                join (values {_LINES}) x (concept, anchor) on x.concept = d.concept
+                join clean.reported a on a.cik = d.cik and a.concept = x.anchor and a.kind = 'flow' and a.nq = 1
+                                     and a.period_start = d.period_start
+                left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = x.anchor and b.kind = 'flow'
+                                          and b.nq = 2 and b.period_start = d.period_start and b.period_end > a.period_end
+                where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
+                  and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {QUARTER_DAYS}) <= 30
+                  and not exists (select 1 from clean.reported n where n.cik = d.cik and n.concept = d.concept
+                                  and n.kind = 'flow' and n.nq = d.nq - 1 and n.period_start = d.period_start)
+                  and not exists (select 1 from clean.reported z where z.cik = d.cik and z.concept = d.concept
+                                  and z.kind = 'flow' and ((z.period_end = a.period_end and z.period_start <> d.period_start)
+                                       or (z.period_end = b.period_end and z.period_start <> a.period_end + 1)))
+                group by d.cik, d.concept, d.period_start, d.period_end, a.period_end, b.period_end
+                qualify row_number() over (partition by d.cik, d.concept, d.period_start, d.period_end,
+                                                        coalesce(b.period_end, a.period_end)
+                                           order by a.period_end) = 1
+            ),
+            parts as (   -- each quarter before, from its first day to its last
+                select cik, concept, q_end, known, s as first_day, e1 as last_day from alone
+                union
+                select cik, concept, q_end, known, e1 + 1, e2 from alone where e2 is not null
+            ),
+            open as (   -- each quarter before that had not given the line when the year so far went public, and when
+                        -- it first gave it
+                select w.cik, w.concept, w.q_end, w.first_day, w.last_day, min(g.public_at) as given
+                from parts w
+                left join clean.reported g on g.cik = w.cik and g.concept = w.concept and g.kind = 'flow'
+                                          and g.period_start = w.first_day and g.period_end = w.last_day
+                group by w.cik, w.concept, w.q_end, w.known, w.first_day, w.last_day
+                having coalesce(min(g.public_at) > w.known, true)
+            ),
+            joint_moved as materialized ({joint_reports()}),
+            own as ({_own_statements("select cik from open")}),
+            nothing as (   -- when its own report first filed its cash flow, and when the quarter first gave the line
+                           -- on its own
+                select w.cik, w.concept, w.q_end, w.given, min(o.public_at) as filed, min(q.public_at) as quarter_given
+                from open w
+                left join own o on o.cik = w.cik and {_own_report("o", "w.last_day")}
+                left join clean.reported q on q.cik = w.cik and q.concept = w.concept and q.kind = 'flow' and q.nq = 1
+                                          and q.period_end = w.q_end
+                group by w.cik, w.concept, w.q_end, w.first_day, w.last_day, w.given
+            )
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join nothing w on w.cik = f.cik and w.q_end = f.quarter_end
+            where ({_HELD})
+              -- by the version's moment the quarter before had given neither the line nor, in its own report, its
+              -- cash flow, and the quarter had not given the line on its own
+              and coalesce(w.given > f.public_at, true)
+              and coalesce(w.filed > f.public_at, true)
+              and coalesce(w.quarter_given > f.public_at, true))""",
+        reads=("clean.reported", "raw.sec_facts", "raw.sec_filings"),
     ),
     180: Problem(
         "A quarter with no total assets, though the company filed the total of its liabilities and equity for that "

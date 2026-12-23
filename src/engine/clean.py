@@ -31,10 +31,12 @@ version that was public on its decision date. Rules built in:
     as first filed, never makes a cost negative (NEVER_NEGATIVE): HP's fiscal 2014 year, restated two years on after
     the split, minus its nine months as first filed gave -26.4 billion. Such a quarter keeps the value it had
   - six or nine months of buybacks or dividends whose months before no filing gives take the quarters before them, as
-    each was known then. A quarter before whose report filed its cash flow, with cash from operations (ANCHORS), but
-    left the payment out counts as nothing: Boston Scientific's report for its first quarter of 2026 filed its cash
-    flow with no buybacks, so its second quarter is its six months' 2.0 billion. The quarter stays blank while a
-    report before it is missing, and the quarter before never takes a figure from it
+    each was known then. A quarter before whose own report filed its cash flow, with cash from operations (ANCHORS),
+    but left the payment out counts as nothing: Boston Scientific's report for its first quarter of 2026 filed its
+    cash flow with no buybacks, so its second quarter is its six months' 2.0 billion. A later report's columns for
+    that quarter never stand in for its own (OWN_REPORT_DAYS): CBIZ's own report for its first quarter of 2026 is
+    blank in the SEC's tables. The quarter stays blank while a report before it is missing or blank, and the quarter
+    before never takes a figure from it
   - a filing can give one quarter twice, with different starts and figures: net income from 1 July and from 2 July.
     The one that starts the day after the company's previous quarter ended, as known then, is read. Else the one
     nearest a quarter long. Two filings that went public at the same moment give the higher accession number's
@@ -435,6 +437,13 @@ AVERAGE_STEP = 1.25
 # other line matched less, down to 2% for pretax income: it was mostly there under a name the build does not read.
 # Those stay blank until their other names are read
 ANCHORS = {"operating_cash_flow": ("dividends_paid", "buybacks")}
+# A quarter before counts as nothing only when its own report filed the statement: a report the build dates within
+# this many days of the quarter's end gave the anchor up to a day as near it. A later report's columns for that quarter
+# never stand in for it: CBIZ's report for its first quarter of 2026 holds no figures in the SEC's tables, and its
+# second quarter's report gave the first quarter's cash flow, so its second quarter took all of its six months'
+# buybacks, 67.5 million, where the right figure is 38.5 million. Without this, 945 of the newest quarters filled from
+# the quarters before rested on such a quarter in the copy of 2026-12-23: 674 of buybacks and 271 of dividends
+OWN_REPORT_DAYS = 7
 # A revenue quarter worked out below zero is real only when the company's own figures confirm it: the months before
 # it add up from their own quarters within this share, and the quarter takes back at most this share of them.
 # More is a mismatch, as when the year's figure is only a part of the total
@@ -666,13 +675,13 @@ def joint_reports() -> str:
         qualify row_number() over (partition by p.accn, p.one order by u.other_held desc, p.other) = 1"""
 
 
-def owned_facts(moved: str = "moved") -> str:
+def owned_facts(moved: str = "moved", facts: str = "raw.sec_facts") -> str:
     """raw.sec_facts with each joint report's figures under their owner, as SQL. moved: the joint reports, a table or
-    a query in brackets."""
+    a query in brackets. facts: raw.sec_facts, or some of its rows as a query in brackets."""
     return f"""
         -- rule: Reads each joint report's figures under their owner, and none twice
         select f.* replace (coalesce(m.to_cik, f.cik) as cik)
-        from raw.sec_facts f
+        from {facts} f
         left join {moved} m on m.from_cik = f.cik and m.accn = f.accn
         where m.dropped is not true"""
 
@@ -928,7 +937,7 @@ def _leave_out(con) -> None:
 
 
 def _quarter_values(con) -> None:
-    """Every version of every single quarter number: cik, concept, quarter end, value, public_at."""
+    """Every version of every single quarter number: cik, concept, quarter end, value, public_at. Reads report_dates."""
     con.execute(f"""
         create or replace temp table flows as   -- every flow figure, and nine months worked out where none is filed
         with own as (   -- each single quarter and six months as filed
@@ -1003,10 +1012,16 @@ def _quarter_values(con) -> None:
                             and abs(n.val - w.val) <= {CONFIRMED_WITHIN} * greatest(abs(w.val), 1))
         ),
         anchors (concept, anchor) as (values {_anchors()}),
+        statements as (   -- the statement's anchor as each report gave it, with the report's own date
+            select r.cik, r.concept, r.period_end, p.report_date, r.public_at
+            from clean.reported r
+            join report_dates p on p.cik = r.cik and p.accession_number = r.accn
+            where r.kind = 'flow' and r.concept in (select anchor from anchors)
+        ),
         alone as (   -- a six or nine months with no months before it filed, the quarters before it ending e1 and e2,
-                     -- and when the statement's anchor first gave each
+                     -- and when each one's own report first gave the statement's anchor
             select d.cik, d.concept, d.period_start as s, a.period_end as e1, b.period_end as e2,
-                   min(a.public_at) as k1, min(b.public_at) as k2
+                   min(o1.public_at) as k1, min(o2.public_at) as k2
             from clean.reported d
             join anchors x on x.concept = d.concept
             -- rule: Finds the quarters before by the statement's anchor, from the same start
@@ -1014,6 +1029,13 @@ def _quarter_values(con) -> None:
                                  and a.period_start = d.period_start
             left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = x.anchor and b.kind = 'flow'
                                       and b.nq = 2 and b.period_start = d.period_start and b.period_end > a.period_end
+            -- rule: Counts a quarter before as nothing only once its own report gave the anchor to its end
+            left join statements o1 on o1.cik = d.cik and o1.concept = x.anchor
+                                   and abs(date_diff('day', o1.report_date, a.period_end)) <= {OWN_REPORT_DAYS}
+                                   and abs(date_diff('day', o1.period_end, a.period_end)) <= {OWN_REPORT_DAYS}
+            left join statements o2 on o2.cik = d.cik and o2.concept = x.anchor
+                                   and abs(date_diff('day', o2.report_date, b.period_end)) <= {OWN_REPORT_DAYS}
+                                   and abs(date_diff('day', o2.period_end, b.period_end)) <= {OWN_REPORT_DAYS}
             where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
               and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {QUARTER_DAYS}) <= 30
               -- rule: Works out the months before only for a year so far no filing gives them for
@@ -1029,16 +1051,16 @@ def _quarter_values(con) -> None:
             qualify row_number() over (partition by d.cik, d.concept, d.period_start, coalesce(b.period_end, a.period_end)
                                        order by a.period_end) = 1
         ),
-        alone_moments as (   -- each moment a quarter before changed, or its statement first went public
+        alone_moments as (   -- each moment a quarter before changed, or its own report first filed its statement
             select distinct m.*, o.public_at as t
             from alone m
             join own o on o.cik = m.cik and o.concept = m.concept and o.nq = 1
                       and ((o.period_start = m.s and o.period_end = m.e1)
                            or (o.period_start = m.e1 + 1 and o.period_end = m.e2))
             union
-            select m.*, m.k1 as t from alone m
+            select m.*, m.k1 as t from alone m where m.k1 is not null
             union
-            select m.*, m.k2 as t from alone m where m.e2 is not null
+            select m.*, m.k2 as t from alone m where m.k2 is not null
         ),
         before as (
             -- rule: Adds up the quarters before as each was known then
