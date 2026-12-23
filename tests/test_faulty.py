@@ -253,6 +253,21 @@ def test_cost_of_revenue_blank_beside_revenue_and_gross_profit_is_kept_with_its_
     }
 
 
+def test_a_quarter_whose_six_months_is_filed_with_no_months_before_is_a_year_to_date_whatever_its_year_shows():
+    # capex for the six months and the year, and for no quarter: the year looks like the annual report's alone, but the
+    # second quarter's report gave its six months, after a first quarter whose cash flow left capex out. The year so
+    # far fills no capex (clean.ANCHORS), so the second quarter stays blank, and is kept
+    q1, q2, _, q4 = ENDS
+    start = q1.replace(month=1, day=1)
+    capex = "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+    facts = [(5, capex, "USD", start, q2, 2e5), (5, capex, "USD", start, q4, 5e5)]
+    reported = [(5, "operating_cash_flow", start, q1, 1e6), (5, "capex", start, q2, 2e5), (5, "capex", start, q4, 5e5)]
+    rows = _blanks({5: {}}, facts, reported)
+    assert rows[(5, "capex", 2)] == ["year to date", 207, "remove record", None, None, False]
+    # the other quarters are the company as it is: no quarterly report gave them
+    assert [key for key in rows if key[1] == "capex"] == [(5, "capex", 2)]
+
+
 def test_a_wrong_figure_is_emptied_in_the_numbers_and_kept_with_its_value(tmp_path):
     rows = [
         ("A1", "2024-01-01", "2024-03-31", 1e6),
