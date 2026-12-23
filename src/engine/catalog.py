@@ -122,15 +122,24 @@ BUILT_FROM = {
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
     # the members' reports filed together with another company, and who the SEC's tables put their figures under
     "clean.subsidiaries": ["raw.sec_filings", "raw.sec_facts", "clean.pool"],
+    # each reads the SEC's numbers with a co-filer's under its member, and none of a company the pool leaves out
     "clean.bad_figures": [
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_filings",
         "raw.sec_page_lines",
         "clean.concepts",
+        "clean.pool",
     ],
-    "clean.reported": ["raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings", "clean.concepts", "clean.bad_figures"],
-    "clean.quarter_values": ["clean.reported", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"],
+    "clean.reported": [
+        "raw.sec_facts",
+        "raw.sec_file_facts",
+        "raw.sec_filings",
+        "clean.concepts",
+        "clean.bad_figures",
+        "clean.pool",
+    ],
+    "clean.quarter_values": ["clean.reported", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings", "clean.pool"],
     "clean.fundamentals": [
         "clean.quarter_values",
         "clean.pool",
@@ -148,6 +157,7 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_filings",
+        "clean.pool",
     ],
     "features.ratios_as_known": ["clean.fundamentals"],
     "features.ranks": ["features.ratios_as_known", "clean.pool", "clean.subsidiaries"],
@@ -383,8 +393,13 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     found = []
     chosen = targets.tickers()
     if chosen == targets.POOL:
-        only = "select cik from clean.pool where in_pool"
-        load = ("where company in pool", "TICKERS_FULL", "POOL")
+        # a member, or a co-filer: a company on a report a member filed, kept for that report (src/engine/sec.py)
+        only = (
+            "select cik from clean.pool where in_pool union select o.cik from raw.sec_filings o "
+            "join raw.sec_filings m on m.accession_number = o.accession_number and m.cik <> o.cik "
+            "where m.cik in (select cik from clean.pool where in_pool)"
+        )
+        load = ("where company in pool, or files a report with one", "TICKERS_FULL", "POOL")
     elif chosen is not targets.ALL:
         only = _sql(targets.resolve(con))[1:-1] or "null"
         load = (f"where ticker = {_said(chosen)}", "TICKERS_SUB", _written(chosen))
@@ -418,7 +433,10 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
     duplicates = list(targets.POOL_DUPLICATES)
     # the numbers as the clean build reads them, the data files' figures too once the warehouse holds them
-    read = clean.read_facts("joint_moved", f"({clean.file_facts()})" if clean.files_held(con) else None)
+    outside = clean.left_out(con)  # the companies the pool leaves out: none of their figures is read
+    read = clean.read_facts(
+        "joint_moved", f"({clean.file_facts()})" if clean.files_held(con) else None, outside=outside
+    )
     found += [
         {
             "name": "clean.pool",
@@ -466,7 +484,7 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "applies": AT_BUILD,
             # each report dated as the clean layer dates it: by the day its own figures end, read where the build
             # reads them, each joint report's under its owner. The joint reports are worked out once, as in the build
-            "breaks": f"with joint_moved as materialized ({clean.joint_reports()}) "
+            "breaks": f"with joint_moved as materialized ({clean.joint_reports(outside)}) "
             "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
             f"where not exists (select 1 from ({clean.report_dates('(' + read + ')')}) s "
             f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",

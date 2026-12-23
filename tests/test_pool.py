@@ -227,6 +227,46 @@ def test_a_history_load_keeps_only_the_pool_and_records_every_decision(prod, tmp
     ]
 
 
+def test_a_history_load_keeps_each_co_filer_s_reports_with_a_member_and_nothing_else_of_it(prod, tmp_path):
+    # Florida Power & Light, outside the pool, files NextEra's reports with it. Since July 2026 the SEC sometimes puts
+    # their figures under it alone. Its own report stays out, as does everything of a company outside the pool
+    joint, own = "0000000001-26-000005", "0000000030-26-000001"
+    member = _submission(1)
+    for field, value in zip(
+        ("accessionNumber", "form", "filingDate", "acceptanceDateTime"),
+        (joint, "10-Q", "2026-11-02", "2026-11-02T21:00:00.000Z"),
+        strict=True,
+    ):
+        member["filings"]["recent"][field].append(value)
+    recent = {
+        "accessionNumber": [joint, own],
+        "form": ["10-Q", "10-Q"],
+        "filingDate": ["2026-11-02"] * 2,
+        "acceptanceDateTime": ["2026-11-02T21:00:00.000Z"] * 2,
+    }
+    co_filer = {
+        "name": "Co-filer",
+        "sic": "4911",
+        "entityType": "operating",
+        "filings": {"recent": recent, "files": []},
+    }
+    entry = {"end": "2026-09-30", "val": 5, "form": "10-Q", "filed": "2026-11-02"}
+    facts = {"facts": {"us-gaap": {"Assets": {"units": {"USD": [{**entry, "accn": joint}, {**entry, "accn": own}]}}}}}
+    bulk = tmp_path / "bulk"
+    bulk.mkdir()
+    _zip(bulk / "companyfacts.zip", {"CIK0000000001.json": _facts(1), "CIK0000000030.json": facts})
+    _zip(bulk / "submissions.zip", {"CIK0000000001.json": member, "CIK0000000030.json": co_filer})
+    _ticker_list(config.raw_dir("sec") / "tickers")
+    sec.load_bulk(prod, bulk)
+    assert prod.execute("select cik, accn from raw.sec_facts order by 1").fetchall() == [
+        (1, "0000000001-00-000001"),
+        (30, joint),
+    ]
+    assert prod.execute("select accession_number from raw.sec_filings where cik = 30").fetchall() == [(joint,)]
+    assert prod.execute("select cik from raw.sec_companies order by 1").fetchall() == [(1,), (30,)]
+    assert prod.execute("select cik, in_pool from clean.pool order by 1").fetchall() == [(1, True), (30, False)]
+
+
 def test_a_new_listing_joins_with_its_history_and_others_stay_out(prod, tmp_path):
     listed = {cik: COMPANIES[cik] for cik in (1, 8)}
     listed[20] = (
