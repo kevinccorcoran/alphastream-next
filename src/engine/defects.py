@@ -17,8 +17,9 @@ from .clean import (
     OWN_REPORT_DAYS,
     QUARTER_DAYS,
     cost_agrees,
+    file_facts,
     joint_reports,
-    owned_facts,
+    read_facts,
     report_dates,
 )
 
@@ -43,13 +44,14 @@ _HELD = " or ".join(f"(w.concept = '{line}' and f.{line} is not null)" for lines
 def _own_statements(ciks: str) -> str:
     """The statement's anchor as each report gave it, with the report's own date as the clean build dates it
     (clean.report_dates), for the companies the query ciks gives, as SQL: cik, period_end, report_date, public_at.
-    A with before it gives the joint reports as joint_moved (clean.joint_reports)."""
+    The reports are read as the clean build reads them, the data files' figures too (clean.read_facts). A with before
+    it gives the joint reports as joint_moved (clean.joint_reports)."""
     # only those companies' figures, and those of the joint reports they own, before the joint reports move
     raw = (
         f"(select * from raw.sec_facts where cik in ({ciks})"
         f" or cik in (select from_cik from joint_moved where to_cik in ({ciks})))"
     )
-    facts = f"(select * from ({owned_facts('joint_moved', raw)}) where cik in ({ciks}))"
+    facts = f"(select * from ({read_facts('joint_moved', f'({file_facts()})', raw)}) where cik in ({ciks}))"
     anchors = ", ".join(f"'{anchor}'" for anchor in ANCHORS)
     return f"""
         select r.cik, r.period_end, s.report_date, r.public_at
@@ -216,7 +218,7 @@ PROBLEMS = {
             having not (m.concept in {NEVER_NEGATIVE}
                         and m.val < coalesce(max(p.val) filter (where p.period_start = m.s), 0)
                                     + coalesce(max(p.val) filter (where p.period_start <> m.s), 0)))""",
-        reads=("clean.reported", "clean.quarter_values", "raw.sec_facts", "raw.sec_filings"),
+        reads=("clean.reported", "clean.quarter_values", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
     ),
     235: Problem(
         "A second or third quarter's buybacks or dividends that count a quarter before them as nothing, though no "
@@ -280,7 +282,7 @@ PROBLEMS = {
               and coalesce(w.given > f.public_at, true)
               and coalesce(w.filed > f.public_at, true)
               and coalesce(w.quarter_given > f.public_at, true))""",
-        reads=("clean.reported", "raw.sec_facts", "raw.sec_filings"),
+        reads=("clean.reported", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
     ),
     180: Problem(
         "A quarter with no total assets, though the company filed the total of its liabilities and equity for that "

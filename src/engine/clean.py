@@ -732,14 +732,14 @@ def file_facts() -> str:
           and (f.period_end = o.day or f.taxonomy = 'dei')"""
 
 
-def read_facts(moved: str = "moved", files: str | None = "file_figures") -> str:
+def read_facts(moved: str = "moved", files: str | None = "file_figures", facts: str = "raw.sec_facts") -> str:
     """The SEC's numbers as the clean layer reads them, as SQL: raw.sec_facts with each joint report's figures under
     their owner, and the figures of each report's own data file whose figures the tables hold none of. moved: the joint
     reports, a table or a query in brackets. files: the data files' figures, a table or a query in brackets, or None
-    while the warehouse holds none."""
+    while the warehouse holds none. facts: raw.sec_facts, or some of its rows as a query in brackets."""
     if files is None:
-        return owned_facts(moved)
-    return f"""{owned_facts(moved)}
+        return owned_facts(moved, facts)
+    return f"""{owned_facts(moved, facts)}
         union all
         select * from {files}"""
 
