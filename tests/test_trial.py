@@ -398,3 +398,66 @@ def test_a_rank_whose_quarter_the_ticket_empties_is_the_ticket_s_and_the_rest_of
     assert ("features.ranks", "quarter_end", "changed", "outside", 1) in grouped(
         trial.compare(before, after, ["net_income"])
     )
+
+
+# A check on the numbers empties a wrong figure in clean.fundamentals alone, from the version it went public in: Slip
+# Co's cash from operations, a slip of a thousand. clean.quarter_values keeps it as filed, so only clean.fundamentals
+# shows the ticket's number move
+EMPTIED = """
+    create schema clean; create schema features;
+    create table clean.quarter_values as select * from (values
+        (1, 'operating_cash_flow', date '2020-06-30', 9e9, timestamptz '2020-08-01 12:00'),
+        (1, 'revenue', date '2020-06-30', 50e6, timestamptz '2020-08-01 12:00'),
+        (2, 'operating_cash_flow', date '2020-06-30', 3e6, timestamptz '2020-08-02 12:00'))
+        t(cik, concept, q_end, val, public_at);
+    create table clean.fundamentals as select cik, quarter_end::date as quarter_end, version,
+        public_at::timestamptz as public_at, revenue::double as revenue, gross_profit::double as gross_profit,
+        operating_cash_flow::double as operating_cash_flow, free_cash_flow::double as free_cash_flow
+        from (values
+        (1, '2020-06-30', 1, '2020-08-01 12:00', 50e6, 20e6, 9e9, 9e9 - 1e6),
+        (2, '2020-06-30', 1, '2020-08-02 12:00', 30e6, 10e6, 3e6, 2e6)
+    ) t(cik, quarter_end, version, public_at, revenue, gross_profit, operating_cash_flow, free_cash_flow);
+    create table features.ratios_as_known as select cik, quarter_end::date as quarter_end, version,
+        public_at::timestamptz as public_at, ttm_operating_cash_flow::double as ttm_operating_cash_flow
+        from (values
+        (1, '2020-09-30', 1, '2020-11-01 12:00', 9.1e9),
+        (1, '2023-09-30', 1, '2023-11-01 12:00', 12e6),
+        (2, '2020-09-30', 1, '2020-11-02 12:00', 12e6)
+    ) t(cik, quarter_end, version, public_at, ttm_operating_cash_flow)"""
+# the check empties it, with free cash flow worked out from it, and the ratio that read it a quarter on. And what no
+# emptied figure explains: a ratio of Slip Co's three years on, and another company's ratio
+CHECKED = """;
+    update clean.fundamentals set operating_cash_flow = null, free_cash_flow = null where cik = 1;
+    update features.ratios_as_known set ttm_operating_cash_flow = null where cik = 1 and quarter_end = '2020-09-30';
+    update features.ratios_as_known set ttm_operating_cash_flow = 13e6 where quarter_end = '2023-09-30' or cik = 2"""
+
+
+def test_a_number_the_checks_empty_in_the_fundamentals_alone_carries_what_is_built_from_it(tmp_path):
+    before = make(tmp_path / "before.duckdb", EMPTIED)
+    after = make(tmp_path / "after.duckdb", EMPTIED + CHECKED)
+    assert grouped(trial.compare(before, after, ["operating_cash_flow"])) == {
+        ("clean.fundamentals", "operating_cash_flow", "changed", "ticket", 1),  # the wrong figure, emptied
+        ("clean.fundamentals", "free_cash_flow", "changed", "built", 1),  # worked out from it
+        ("features.ratios_as_known", "ttm_operating_cash_flow", "changed", "built", 1),  # a quarter on
+        ("features.ratios_as_known", "ttm_operating_cash_flow", "changed", "outside", 2),  # out of reach, or another
+    }
+
+
+def test_a_number_emptied_in_the_fundamentals_that_no_ticket_names_touches_nothing(tmp_path):
+    # the same change tried for a ticket of revenue: the emptied figure is outside, and so is all that follows it
+    before = make(tmp_path / "before.duckdb", EMPTIED)
+    after = make(tmp_path / "after.duckdb", EMPTIED + CHECKED)
+    assert {group for *_, group, _ in grouped(trial.compare(before, after, ["revenue"]))} == {"outside"}
+    # a twin in 2012 dollars that moved alone, as when its prices change, touches nothing either
+    add = "; alter table clean.fundamentals add column operating_cash_flow_real double"
+    priced = "; update clean.fundamentals set operating_cash_flow_real = operating_cash_flow * 1.4"
+    moved = (
+        "; update clean.fundamentals set operating_cash_flow_real = 1 where cik = 2"
+        "; update features.ratios_as_known set ttm_operating_cash_flow = 13e6 where cik = 2"
+    )
+    before = make(tmp_path / "twin_before.duckdb", EMPTIED + add + priced)
+    after = make(tmp_path / "twin_after.duckdb", EMPTIED + add + priced + moved)
+    assert grouped(trial.compare(before, after, ["operating_cash_flow"])) == {
+        ("clean.fundamentals", "operating_cash_flow_real", "changed", "outside", 1),
+        ("features.ratios_as_known", "ttm_operating_cash_flow", "changed", "outside", 1),
+    }
