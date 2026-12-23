@@ -1270,8 +1270,8 @@ def test_a_later_copy_its_own_report_bears_out_is_the_correction(tmp_path, monke
 
 
 def test_a_figure_filed_again_with_its_sign_turned_that_no_report_settles_is_emptied(tmp_path, monkeypatch):
-    # Centrus Energy's annual report for 2012 gave a loss of 1,200.6 million. A quarterly report of 2013 gave the
-    # year as 1,200 million above zero. Net income has no lines that show its sign, so the year cannot be known
+    # Cinemark's report for the third quarter of 2023 gave its net income for the nine months as -206.2 million. The
+    # next year's report gave 206.2 million. Net income has no lines that show its sign, so it cannot be known
     con, income = _cash_flow(tmp_path, monkeypatch, [("G3", *YEAR_2024, -70)], "NetIncomeLoss")
     assert income[date(2024, 12, 31)] == [(25, "2025-02-15"), (None, "2025-11-01")]  # and so its fourth quarter
     assert income[date(2024, 9, 30)] == [(20, "2024-11-01")]  # the quarters before it stand
@@ -1352,6 +1352,27 @@ def test_a_figure_filed_again_as_it_was_first_filed_is_never_bad(tmp_path, monke
     con, cash = _cash_flow(tmp_path, monkeypatch, year)
     assert cash[date(2024, 12, 31)] == [(25, "2025-02-15"), (None, "2025-11-01"), (25, "2026-02-15")]
     assert _bad(con) == [("wrong sign", "emptied", "G3", -70, 70)]
+
+
+FIRST_QUARTER = ("2024-01-01", "2024-03-31")
+EXACT = [row for row in CASH_FLOW if row[0] != "A1"] + [("A1", *FIRST_QUARTER, 10.25)]
+
+
+def test_a_copy_that_rounds_a_figure_with_its_sign_turned_is_left_out(tmp_path, monkeypatch):
+    # Energy Focus's annual report gave a loss of 1,027,000 dollars for 2025. Its next quarterly report gave that
+    # year as 1,000,000 above zero: a figure from the notes, where a loss is written as a number
+    con, income = _cash_flow(tmp_path, monkeypatch, [("G1", *FIRST_QUARTER, -10)], "NetIncomeLoss", EXACT)
+    assert income[date(2024, 3, 31)] == [(10.25, "2024-05-01")]  # the exact figure stands
+    assert income[date(2024, 6, 30)] == [(14.75, "2024-08-01")]
+    assert _bad(con) == [("wrong sign", "left out", "G1", -10, 10.25)]
+
+
+def test_a_later_copy_is_not_held_against_one_that_only_rounds_a_figure(tmp_path, monkeypatch):
+    # Energy Focus's report after that gave the year as -1,000,000: rounded still, with the sign of the exact figure
+    later = [("G1", *FIRST_QUARTER, -10), ("G2", *FIRST_QUARTER, 10)]
+    con, income = _cash_flow(tmp_path, monkeypatch, later, "NetIncomeLoss", EXACT)
+    assert income[date(2024, 3, 31)] == [(10.25, "2024-05-01"), (10, "2025-08-01")]
+    assert _bad(con) == [("wrong sign", "left out", "G1", -10, 10.25)]
 
 
 def test_a_figure_filed_again_a_thousand_times_smaller_is_left_out(tmp_path, monkeypatch):
