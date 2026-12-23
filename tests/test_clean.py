@@ -240,6 +240,18 @@ def test_a_quarter_filed_only_as_the_whole_group_s_profit_reads_it(tmp_path):
     assert [row[2:] for row in rows if row[0] == date(2024, 3, 31)] == [(1896, "2024-05-01"), (1673, "2024-08-01")]
 
 
+def test_the_reported_numbers_are_the_same_read_in_one_pass_or_several(tmp_path, monkeypatch):
+    # a company's numbers are read on their own, so a pass that holds it gives its rows, and the others none
+    facts = _us_gaap(Revenues=REVENUE, NetIncomeLoss=[("A1", "2024-01-01", "2024-03-31", 1673)])
+    seen = []
+    for passes in (1, 2, 3, 4):
+        monkeypatch.setattr(clean, "PASSES", passes)
+        (tmp_path / str(passes)).mkdir()
+        con = _warehouse(tmp_path / str(passes), facts)
+        seen.append(con.sql("select * from clean.reported order by all").fetchall())
+    assert seen[0] and all(rows == seen[0] for rows in seen)
+
+
 def _backwards(facts):
     """The same facts with each name's figures listed the other way round."""
     return {

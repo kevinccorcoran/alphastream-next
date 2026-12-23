@@ -637,6 +637,9 @@ NONE_LEFT_OUT = "select null::integer as cik where false"  # without a pool, no 
 # The SEC's numbers as the clean layer reads them: raw.sec_facts with each joint report's figures under its owner, and
 # the figures of each report's own data file whose figures the SEC's tables hold none of
 FACTS = "facts"
+# The reported numbers are read in passes, each a share of the companies: all at once took more than staging's
+# 2 GB on 2026-12-23, once #250 read more names. A company's numbers are read on their own, so the rows are the same
+PASSES = 4
 FILE_FACTS = "raw.sec_file_facts"  # each data file's figures, held once the first one is fetched (src/engine/sec.py)
 
 
@@ -1009,12 +1012,15 @@ def _reported(con) -> None:
     quarters, or a flow the nine months of a year of 12 and 16 week quarters. Any other average is kept only when it
     spans one quarter. A figure for a day after its report went public is a slip in the filing and is
     never read: Energy Focus's report of August 2012 gave figures for the quarter ending December 2019. Reads
-    report_dates."""
-    con.execute(f"""
-        create or replace temp table reported_all as
+    report_dates. Read in PASSES, each a share of the companies: a company's numbers are read on their own."""
+    for share in range(PASSES):
+        facts = f"(select * from {FACTS} where hash(cik) % {PASSES} = {share})"
+        head = "create or replace temp table reported_all as" if share == 0 else "insert into reported_all"
+        con.execute(f"""
+        {head}
         with quarter_income as (   -- net income for one quarter, as each report gave it
             select cik, accn, form, filed, period_start, period_end, val
-            from {FACTS}
+            from {facts}
             where taxonomy = 'us-gaap' and tag = 'NetIncomeLoss' and unit = 'USD'
               and abs(date_diff('day', period_start, period_end) - {QUARTER_DAYS}) <= 20
               and form in {forms(amended=True)}
@@ -1047,7 +1053,7 @@ def _reported(con) -> None:
             select f.cik, c.concept, c.kind, c.priority, c.stand_in, c.tag as name, c.taxonomy,
                    f.period_start, f.period_end, f.val, f.accn
             -- rule: Takes each number filed under one of our names
-            from {FACTS} f
+            from {facts} f
             join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
         ),
         parts as (   -- each name joined by +, once per part
@@ -1061,7 +1067,7 @@ def _reported(con) -> None:
             select cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, sum(val) as val, accn
             from (select f.cik, p.concept, p.kind, p.priority, p.stand_in, p.taxonomy, p.name, f.tag,
                          f.period_start, f.period_end, f.accn, min(f.val) as val
-                  from {FACTS} f
+                  from {facts} f
                   join parts p on p.taxonomy = f.taxonomy and p.part = f.tag and p.unit = f.unit
                   group by all)
             group by cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, accn
@@ -1248,7 +1254,7 @@ def _reported(con) -> None:
         ),
         sold as (   -- the periods each filing shows a business sold, closed or up for sale in
             select distinct cik, accn, period_end
-            from {FACTS}
+            from {facts}
             where tag ilike '%DiscontinuedOperation%' and val <> 0
         ),
         picked as (
