@@ -141,6 +141,7 @@ BUILT_FROM = {
         "clean.reported",
         "clean.concepts",
         "raw.sec_facts",
+        "raw.sec_file_facts",
         "raw.sec_filings",
     ],
     "features.ratios_as_known": ["clean.fundamentals"],
