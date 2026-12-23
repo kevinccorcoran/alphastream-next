@@ -745,6 +745,73 @@ def test_the_older_name_is_never_read_for_a_day_after_its_report_went_public(tmp
     assert early[Q3_END] == [None]
 
 
+def _debt(tmp_path, **names):
+    """Current and long-term debt in each version of each quarter, for a company filing these names beside its
+    assets."""
+    assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
+    con = _warehouse(tmp_path, _us_gaap(Assets=assets, **names))
+    found = {}
+    for quarter, _, current, long_term in _quarters(con, "current_debt, long_term_debt"):
+        found.setdefault(quarter, []).append((current, long_term))
+    return found
+
+
+def test_debt_under_another_name_fills_a_quarter_once_the_company_has_shown_it_agrees(tmp_path):
+    # Oracle's annual reports give its debt due within a year beside its notes, its quarterly reports only the notes
+    def q2(notes_in_q1):
+        found = _debt(
+            tmp_path,
+            DebtCurrent=[("A1", None, "2024-03-31", 200)],
+            NotesPayableCurrent=[("A1", None, "2024-03-31", notes_in_q1), ("A2", None, "2024-06-30", 250)],
+            LongTermDebtNoncurrent=[("A1", None, "2024-03-31", 900)],
+            LongTermNotesPayable=[("A1", None, "2024-03-31", 900), ("A2", None, "2024-06-30", 950)],
+        )
+        assert found[Q1_END] == [(200, 900)]  # the company's own names win beside them
+        return found[Q2_END]
+
+    assert q2(notes_in_q1=200) == [(250, 950)]  # the notes agreed with its own figure, so they fill the quarter
+    assert q2(notes_in_q1=120) == [(None, 950)]  # only a part of this company's debt, so they are never read
+
+
+def test_debt_under_another_name_is_never_read_at_a_company_that_never_showed_it_agrees(tmp_path):
+    # notes alone may be only a part: no name came within 1% of the company's own figure on half the dates giving both
+    alone = _debt(tmp_path, NotesPayableCurrent=[("A2", None, "2024-06-30", 250)])
+    assert alone[Q2_END] == [(None, None)]
+    zeros = _debt(
+        tmp_path,
+        DebtCurrent=[("A1", None, "2024-03-31", 0)],
+        NotesPayableCurrent=[("A1", None, "2024-03-31", 0), ("A2", None, "2024-06-30", 250)],
+    )
+    assert zeros[Q2_END] == [(None, None)]  # a zero beside a zero shows nothing
+
+
+def test_two_debt_lines_with_different_figures_are_two_parts_and_neither_is_read(tmp_path):
+    def q2(credit_line):
+        return _debt(
+            tmp_path,
+            DebtCurrent=[("A1", None, "2024-03-31", 200)],
+            NotesPayableCurrent=[("A1", None, "2024-03-31", 200), ("A2", None, "2024-06-30", 250)],
+            LinesOfCreditCurrent=[("A2", None, "2024-06-30", credit_line)],
+        )[Q2_END]
+
+    assert q2(credit_line=100) == [(None, None)]  # notes beside a credit line: each only a part
+    assert q2(credit_line=250) == [(250, None)]  # the same figure under two names
+
+
+def test_debt_under_another_name_never_replaces_a_figure_the_company_s_own_names_gave(tmp_path):
+    found = _debt(
+        tmp_path,
+        DebtCurrent=[("A1", None, "2024-03-31", 200), ("A4", None, "2024-06-30", 260)],
+        NotesPayableCurrent=[
+            ("A1", None, "2024-03-31", 200),
+            ("A2", None, "2024-06-30", 250),
+            ("A4", None, "2024-03-31", 210),  # the first quarter again, after the company's own name gave it
+        ],
+    )
+    assert found[Q1_END] == [(200, None)]
+    assert found[Q2_END] == [(250, None), (260, None)]  # the notes until the company's own name gave the quarter
+
+
 def _assets(tmp_path, **names):
     """Total assets in each version of each quarter, for a company filing these names."""
     con = _warehouse(tmp_path, _us_gaap(**names))
@@ -995,6 +1062,8 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert all(name in clean.STAND_INS[c] for c, names in clean.FILLS_ONLY_NAMES.items() for name in names)
     assert set(clean.NEAR_FILLS) <= set(clean.STAND_INS)
     assert clean.STAND_IN_TOLERANCE < clean.NEAR_TOLERANCE
+    assert set(clean.SHOWN) <= set(clean.FILLS_ONLY)
+    assert not set(clean.CURRENT_DEBT) & set(clean.NONCURRENT_DEBT)
 
 
 def test_balance_sheet_and_the_cover_page_share_count_land_on_their_quarter(con):

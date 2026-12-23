@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import duckdb
 
 from . import faulty
-from .clean import ANCHORS, NEVER_NEGATIVE, QUARTER_DAYS, cost_agrees
+from .clean import ANCHORS, CURRENT_DEBT, NEVER_NEGATIVE, NONCURRENT_DEBT, QUARTER_DAYS, cost_agrees
 
 SCHEMA = "defects"
 
@@ -237,6 +237,24 @@ PROBLEMS = {
         ("cik", "quarter_end", "version"),
         faulty.wrong("too big", "revenue"),
         reads=("clean.quarter_values",),
+    ),
+    146: Problem(
+        "A quarter's debt left blank while its balance sheet gives debt for that date under another name, such as "
+        "notes payable, in a report public by then.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.period_start is null
+              and f.taxonomy = 'us-gaap' and f.unit = 'USD' and f.val > 0
+              and ((fundamentals.current_debt is null and f.tag in {CURRENT_DEBT})
+                   or (fundamentals.long_term_debt is null and f.tag in {NONCURRENT_DEBT}))
+              and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
     ),
 }
 

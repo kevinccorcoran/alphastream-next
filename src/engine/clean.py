@@ -18,7 +18,10 @@ version that was public on its decision date. Rules built in:
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
     date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
     have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
-    of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it
+    of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. A
+    stand-in of a number in SHOWN, debt's other names, is read only at a company that gave it beside its own figure and
+    agreed, and only where its filing gives no other such name with another figure for the date: two lines are two
+    parts, such as notes beside loans
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
@@ -272,6 +275,62 @@ PER_UNIT = {
     "eps_diluted": "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted",
     "shares_basic_average": "WeightedAverageLimitedPartnershipUnitsOutstanding",
 }
+# Debt filed under other names: the part due within a year, and the rest. One name holds a company's whole debt of its
+# kind, and only a part of another's, such as notes beside loans. Graded 2026-12-23 on the copy, beside each company's
+# own figure for the same date in the same filing: none came within 1% on half of those dates, from 0% to 47%. So a
+# company reads one only once it has shown it agrees (SHOWN), as 891 companies did for at least one name. Oracle's
+# quarterly reports give its debt only as notes, and its annual reports its own figure for the part due within a year
+# beside them, so its quarters get that part. A name for both parts at once, such as all notes payable, is not read:
+# it holds the part due within a year, which would then be counted twice
+CURRENT_DEBT = (
+    "LongTermDebtAndCapitalLeaseObligationsCurrent",
+    "NotesPayableCurrent",
+    "LinesOfCreditCurrent",
+    "ConvertibleNotesPayableCurrent",
+    "NotesPayableRelatedPartiesClassifiedCurrent",
+    "LoansPayableCurrent",
+    "ConvertibleDebtCurrent",
+    "SecuredDebtCurrent",
+    "ShortTermBankLoansAndNotesPayable",
+    "OtherLongTermDebtCurrent",
+    "OtherNotesPayableCurrent",
+    "LoansPayableToBankCurrent",
+    "NotesAndLoansPayableCurrent",
+    "OtherShortTermBorrowings",
+    "CommercialPaper",
+    "SeniorNotesCurrent",
+    "NotesPayableToBankCurrent",
+    "UnsecuredDebtCurrent",
+    "OtherLoansPayableCurrent",
+    "ShortTermNonBankLoansAndNotesPayable",
+    "CommercialPaperAtCarryingValue",
+    "ConvertibleSubordinatedDebtCurrent",
+    "NotesPayableRelatedPartiesCurrent",
+    "SubordinatedDebtCurrent",
+    "LongTermCommercialPaperCurrent",
+)
+NONCURRENT_DEBT = (
+    "LongTermNotesPayable",
+    "LongTermLineOfCredit",
+    "ConvertibleDebtNoncurrent",
+    "ConvertibleLongTermNotesPayable",
+    "LongTermLoansPayable",
+    "NotesPayableRelatedPartiesNoncurrent",
+    "OtherLongTermDebtNoncurrent",
+    "SecuredLongTermDebt",
+    "UnsecuredLongTermDebt",
+    "LongTermNotesAndLoans",
+    "LongTermLoansFromBank",
+    "OtherLongTermNotesPayable",
+    "NotesPayableToBankNoncurrent",
+    "ConvertibleSubordinatedDebtNoncurrent",
+    "OtherLoansPayableLongTerm",
+    "SubordinatedLongTermDebt",
+    "SeniorLongTermNotes",
+    "JuniorSubordinatedLongTermNotes",
+    "ConstructionLoanNoncurrent",
+    "CommercialPaperNoncurrent",
+)
 # Stand-ins: names that hold the number for some companies and only part of it for others. Each was tested against
 # the totals companies filed beside it in the same filing for the same date (2026-11-21 and 2026-11-30). A company
 # keeps one only where it agreed (STAND_IN_AGREEMENT), or where it never gave the two in one filing for the same date.
@@ -321,17 +380,25 @@ STAND_INS = {
     # The balance sheet's bottom line, which always equals total assets: CPS Technologies and Fonar file only it.
     # Tested 2026-12-22 on the copy: it agreed within 1% with total assets on 235,876 of the 237,061 dates giving both
     "total_assets": _gaap(LIABILITIES_AND_EQUITY),
+    # debt's other names, read only where a company has shown they agree (SHOWN)
+    "current_debt": _gaap(*CURRENT_DEBT),
+    "long_term_debt": _gaap(*NONCURRENT_DEBT),
 }
 # A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
 # filing dates where that company gave both in one filing
 STAND_IN_TOLERANCE = 0.01
 STAND_IN_AGREEMENT = 0.9
+# Numbers whose stand-ins a company reads only once it has shown they agree: it gave one beside its own figure for the
+# same date, that figure above zero, and they agreed (STAND_IN_AGREEMENT). A company that never gave the two together
+# reads none. And one is read only where its filing gives no other of the number's stand-ins with another figure for
+# that date: two lines are two parts
+SHOWN = ("current_debt", "long_term_debt")
 # Numbers whose stand-in only fills a date that has no figure: it is read until one of the number's own names gives
 # that date, only above zero, and never for a day after its filing went public. Short-term investments' older name
 # agreed on only half the dates giving both, and read without this it put Motorola's 2014 year end at 0 over the
 # 246 million its own name gave, HCA's below zero and Penumbra's September a quarter early. Graded 2026-12-01 for
-# this number only
-FILLS_ONLY = ("short_term_investments",)
+# this number only. Debt's other names fill the same way, so no debt figure a company gave changes
+FILLS_ONLY = ("short_term_investments", *SHOWN)
 # Stand-ins that only fill a date, as FILLS_ONLY's do, while the number's other stand-ins read as before. Revenue's
 # industry names, read like the others, changed 283 versions at 37 companies whose revenue was already there: AES's
 # annual reports repeat its quarters under its utility name, some of them restated. Filling only, they change none.
@@ -553,6 +620,11 @@ def _fills_below_zero() -> str:
 def _near_fills() -> str:
     """NEAR_FILLS as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in NEAR_FILLS) + ")"
+
+
+def _shown() -> str:
+    """SHOWN as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in SHOWN) + ")"
 
 
 def names(concept: str) -> list[tuple[str, bool]]:
@@ -802,7 +874,16 @@ def _reported(con) -> None:
                    count(*) filter (where abs(val - total) <= {STAND_IN_TOLERANCE} * abs(total)) as agreed,
                    count(*) filter (where abs(val - total) <= {NEAR_TOLERANCE} * abs(total)) as near
             from beside
+            -- rule: Counts only a total above zero for a number in SHOWN: a zero beside a zero shows nothing
+            where concept not in {_shown()} or total > 0
             group by all
+        ),
+        lines as (   -- each filing's date where two of a SHOWN number's stand-ins give different figures: two parts
+            select cik, concept, accn, period_end
+            from candidates
+            where stand_in and concept in {_shown()}
+            group by all
+            having max(val) - min(val) > {STAND_IN_TOLERANCE} * max(abs(val))
         ),
         kept as (
             select c.*,
@@ -812,7 +893,9 @@ def _reported(con) -> None:
             from candidates c
             left join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
             -- rule: Drops a stand-in that disagrees with the company's own total
-            where not c.stand_in or t.beside is null or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
+            where not c.stand_in or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
+               -- rule: Keeps one never given beside the total, unless its number is in SHOWN
+               or (t.beside is null and c.concept not in {_shown()})
                -- rule: Keeps a revenue stand-in that came within 2% of the total nearly always, only to fill
                or (c.concept in {_near_fills()} and t.near >= {STAND_IN_AGREEMENT} * t.beside)
         ),
@@ -844,6 +927,9 @@ def _reported(con) -> None:
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
               -- rule: Reads a stand-in that only fills a date until the number's own names give it
               and (not n.fills_only or g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
+              -- rule: Reads a SHOWN number's stand-in only where its filing gives no other with another figure
+              and not (n.stand_in and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
+                                                and l.accn = n.accn and l.period_end = n.period_end))
               -- rule: Reads such a stand-in only above zero, never for a day after it went public
               and (not n.fills_only
                    -- rule: Reads one of a per share figure below zero too, as a loss gives it
