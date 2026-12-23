@@ -1723,6 +1723,50 @@ def test_a_quarter_stays_blank_when_a_report_before_it_filed_no_statement(tmp_pa
     assert quarters[date(2024, 6, 30)] is None
 
 
+def test_a_later_report_s_cash_flow_for_a_quarter_before_never_stands_in_for_its_own_report(tmp_path):
+    # CBIZ's report for its first quarter of 2026 holds no figures in the SEC's tables. Its second quarter's report gave
+    # the first quarter's cash flow too, but whether the first quarter's own statement left buybacks out cannot be told
+    operating = [("A2", "2024-01-01", "2024-03-31", 10), *(r for r in CASH_FLOW if r[0] != "A1")]
+    quarters = _buybacks(tmp_path, [("A2", "2024-01-01", "2024-06-30", 200)], operating)
+    assert quarters[date(2024, 6, 30)] is None
+
+
+def test_a_quarter_before_counts_as_nothing_when_its_own_report_s_data_file_filed_its_statement(tmp_path):
+    # the first quarter's own report holds no figures in the SEC's tables, but its own data file gave its cash flow,
+    # with no buybacks: the second quarter's buybacks are all of its six months
+    operating = [("A2", "2024-01-01", "2024-03-31", 10), *(r for r in CASH_FLOW if r[0] != "A1")]
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=operating,
+        PaymentsForRepurchaseOfCommonStock=[("A2", "2024-01-01", "2024-06-30", 200)],
+    )
+    con = _warehouse(tmp_path, facts)
+    _file_figures(
+        con,
+        "A1",
+        [
+            ("NetCashProvidedByUsedInOperatingActivities", "2024-01-01", "2024-03-31", 10),
+            ("Assets", None, "2024-03-31", 900),
+        ],
+    )
+    clean.build(con)
+    assert {q: v for q, _, v in _quarters(con, "buybacks")}[date(2024, 6, 30)] == 200
+
+
+def test_a_quarter_before_counts_as_nothing_from_when_its_own_report_filed_its_statement(tmp_path, monkeypatch):
+    # the first quarter's own report gave its cash flow only in an amendment of March 2025, restated from what the
+    # second quarter's report gave for it: the second quarter's buybacks wait for the amendment
+    amended = ("A6", "10-Q/A", "2024-03-31", "2025-03-05T20:00:00.000Z", "Q1")
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + [amended])
+    operating = [("A2", "2024-01-01", "2024-03-31", 10), ("A6", "2024-01-01", "2024-03-31", 12),
+                 *(r for r in CASH_FLOW if r[0] != "A1")]  # fmt: skip
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=operating,
+        PaymentsForRepurchaseOfCommonStock=[("A2", "2024-01-01", "2024-06-30", 200)],
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "buybacks, strftime(public_at, '%Y-%m-%d')")
+    assert [row[2:] for row in rows if row[0] == date(2024, 6, 30)] == [(None, "2024-08-01"), (200, "2025-03-05")]
+
+
 def test_a_figure_for_a_day_after_its_report_went_public_is_never_read(tmp_path, monkeypatch):
     # Energy Focus's report of August 2012 gave figures for the quarter ending December 2019. Once a real report
     # covered that quarter, the slip stood as its first version, seven years early

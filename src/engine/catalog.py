@@ -125,7 +125,7 @@ BUILT_FROM = {
         "clean.concepts",
     ],
     "clean.reported": ["raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings", "clean.concepts", "clean.bad_figures"],
-    "clean.quarter_values": ["clean.reported"],
+    "clean.quarter_values": ["clean.reported", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"],
     "clean.fundamentals": [
         "clean.quarter_values",
         "clean.pool",
@@ -313,6 +313,7 @@ def made(
     reads: dict[str, set[str]] = {}
     steps: dict[str, list[tuple[str, str]]] = {}
     fresh: set[str] = set()
+    ran: dict[tuple[str, str], int] = {}  # each step, and when it ran
     for sql in dict.fromkeys(statements):  # each once, in the order it first ran
         found = MAKES.match(sql)
         if not found or found["kept"]:
@@ -335,7 +336,9 @@ def made(
             elif source in temps:
                 read |= temps[source][0]
                 behind += [s for s in temps[source][1] if s not in behind]
+        behind.sort(key=ran.__getitem__)  # in the order they ran, not the order the query names them in
         name, step = found["name"], (found["name"], sql)
+        ran[step] = len(ran)
         if found["temp"] or "." not in name:
             temps[name] = (read, [*behind, step])
         elif sql.lstrip()[:6].lower() == "create":
