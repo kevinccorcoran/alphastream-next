@@ -315,6 +315,10 @@ STAND_INS = {
     "eps_basic": _gaap(PER_UNIT["eps_basic"]),
     "eps_diluted": _gaap(PER_UNIT["eps_diluted"]),
     "shares_basic_average": _gaap(PER_UNIT["shares_basic_average"]),
+    # The dividends paid to ordinary shareholders: Johnson & Johnson files the dividends it pays only under it, from
+    # 2007 on. Graded 2026-12-23 on the copy beside the two names read before it: within 1% on 652 of the 940 dates
+    # giving both (69%), and on 90% of its dates at 30 of the 56 companies giving both. So it only fills a date
+    "dividends_paid": _gaap("PaymentsOfOrdinaryDividends"),
     # the name before 2018 for available-for-sale securities held as current assets, replaced by the debt-only name.
     # Apple filed it for most quarters from 2008 to its 2018 annual report. Tested 2026-11-30: it agreed with the
     # total beside it on half the filing dates giving both, so it only fills a date (FILLS_ONLY)
@@ -351,6 +355,7 @@ FILLS_ONLY_NAMES = {
     ),
     "total_assets": _gaap(LIABILITIES_AND_EQUITY),
     **{concept: _gaap(name) for concept, name in PER_UNIT.items()},
+    "dividends_paid": _gaap("PaymentsOfOrdinaryDividends"),
 }
 # Per share figures, which a loss puts below zero: such a stand-in of one fills a date below zero too
 FILLS_BELOW_ZERO = ("eps_basic", "eps_diluted")
