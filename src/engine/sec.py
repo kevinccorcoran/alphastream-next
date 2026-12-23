@@ -498,12 +498,12 @@ def each_filing_once(con: duckdb.DuckDBPyConnection) -> int:
 
 def _admit(con: duckdb.DuckDBPyConnection, folder: Path, members: set[int]) -> set[int]:
     """Decide each company in a day's pull that is not among members: the pool, and the co-filers fetched only for a
-    member's figures. Returns the ones that are in now. Their decision uses the filings the SEC's API lists as recent,
-    which reach back a year at least."""
+    member's figures. Returns the ones that are in now. Like the history load, only companies that report numbers
+    are decided. Their decision uses the filings the SEC's API lists as recent, which reach back a year at least."""
     companies, filings = [], []
     for path in sorted((folder / "submissions").glob("*.json.gz")):
         cik = int(path.name[3:13])
-        if cik in members:
+        if cik in members or not (folder / "companyfacts" / path.name).exists():
             continue
         doc = json.loads(gzip.decompress(path.read_bytes()))
         companies.append(_company_row(cik, doc))

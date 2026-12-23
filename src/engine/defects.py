@@ -29,6 +29,7 @@ from .clean import (
     report_dates,
 )
 from .pages import TURNED
+from .pool import SPAC_NAME
 
 SCHEMA = "defects"
 KEPT = f"{SCHEMA}.problems"  # each kept problem once: what it was, and how many rows had it
@@ -89,6 +90,12 @@ PROBLEMS = {
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    28: Problem(
+        "A company named as a SPAC whose type is not SPAC, because only its industry code was read.",
+        "clean.pool",
+        ("cik",),
+        f"type <> 'spac' and regexp_matches(name, '{SPAC_NAME}')",
     ),
     113: Problem(
         "A member ranked as a company of its own though it is another member's subsidiary or reports its figures.",
