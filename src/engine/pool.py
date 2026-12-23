@@ -20,7 +20,16 @@ A dead company counts as once listed when it filed a form that only exchange lis
 registration, whichever came first: big companies also register bonds on an exchange, decades after their shares. One that left none of them is left out. Exchanges have
 filed removals online since 2005 and the numbers start in 2009, so few are missed. The price source closes the gap.
 
-The pool is decided while loading, because the companies it leaves out never reach the raw tables."""
+The pool is decided while loading, because the companies it leaves out never reach the raw tables.
+
+A few members are another member's subsidiary, such as Alabama Power, Southern Company's. They came in through bonds or
+preferred shares on an exchange, and file their reports together with their parent. And one member reports another's
+figures: Carnival plc reports Carnival Corporation's (POOL_DUPLICATES in targets.py). Both stay in the pool and keep
+being fetched, because the SEC files some parents' figures under their subsidiaries. But they are never ranked: they
+would be duplicates. clean.subsidiaries, built with the clean layer, lists each with the day its ranks stop:
+  subsidiary   its first report filed with its parent, when it filed at least SUBSIDIARY_SHARE of its reports with that
+               parent in that year and in every year after, and the parent usually holds the figures of their reports
+  duplicate    its first day in the pool"""
 
 import duckdb
 
@@ -37,6 +46,10 @@ TABLE = """cik integer, name varchar, type varchar, ticker varchar, exchange var
            reported_from date, reported_until date"""
 # Added after the first pools were saved. An older pool table gets them, empty, the next time it is written
 LATER_COLUMNS = {"reported_from": "date", "reported_until": "date"}
+# clean.subsidiaries: each member never ranked from a day on (since), the member it belongs to, and why
+SUBSIDIARIES = "cik integer, parent_cik integer, since date, reason varchar"
+SUBSIDIARY = "files its reports with its parent"
+DUPLICATE = "reports another member's figures"
 
 
 def _sql(values: tuple) -> str:
@@ -172,6 +185,87 @@ def follow_listings(con: duckdb.DuckDBPyConnection, tickers: str) -> None:
             where exchange in {_sql(EXCHANGES)} group by cik
         ) s using (cik)
         where p.cik = t.cik""")
+
+
+def subsidiaries(con: duckdb.DuckDBPyConnection) -> None:
+    """Write clean.subsidiaries: each member never ranked from a day on (since), the member it belongs to (parent_cik)
+    and why. The clean build makes it, so a rebuild applies a new rule or value. Left out while there is no pool."""
+    if not exists(con):
+        print("clean.subsidiaries  left out: no pool yet", flush=True)
+        return
+    con.execute(f"create or replace table clean.subsidiaries ({SUBSIDIARIES})")
+    con.execute(f"""
+        insert into clean.subsidiaries by name
+{found()}""")
+    print(
+        f"clean.subsidiaries  {con.execute('select count(*) from clean.subsidiaries').fetchone()[0]:,} rows", flush=True
+    )
+
+
+def found() -> str:
+    """The query behind clean.subsidiaries, from raw.sec_filings, raw.sec_facts and clean.pool. A ticket's problem
+    rows read it too, before the table is built."""
+    from engine import clean  # here, not at the top: the clean layer reads the pool
+
+    duplicate = DUPLICATE.replace("'", "''")  # as SQL writes it
+    return f"""
+        with {clean.joint_holders()},
+        reports as (   -- each member's reports, with the day each was filed
+            select distinct s.cik, s.accession_number as accn, s.filing_date
+            from raw.sec_filings s
+            join clean.pool p on p.cik = s.cik and p.in_pool
+            where s.form in {clean.forms(amended=True)}
+        ),
+        years as (   -- how many reports each member filed each year
+            select cik, year(filing_date) as year, count(*) as reports
+            from reports
+            group by all
+        ),
+        together as (   -- how many of them it filed with each company that usually holds the figures of the two
+            select r.cik, year(r.filing_date) as year, u.other as parent_cik, u.other_held, count(*) as filed,
+                   min(r.filing_date) as first_filed
+            from reports r
+            join pairs p on p.one = r.cik and p.accn = r.accn
+            join usual u on u.one = p.one and u.other = p.other
+            group by all
+        ),
+        counted as (   -- each member's years, each with the one it filed enough of that year's reports with, if any
+            select y.cik, y.year, t.parent_cik, t.first_filed
+            from years y
+            -- rule: Counts a year when it filed at least SUBSIDIARY_SHARE of its reports with one parent
+            left join together t on t.cik = y.cik and t.year = y.year and t.filed >= {targets.SUBSIDIARY_SHARE} * y.reports
+            -- rule: Takes the one holding the most, when two could be its parent
+            qualify row_number() over (partition by y.cik, y.year order by t.other_held desc nulls last, t.parent_cik) = 1
+        ),
+        broken as (   -- each member's last year that did not count
+            select cik, max(year) filter (where parent_cik is null) as year from counted group by cik
+        ),
+        subsidiary as (
+            select c.cik, arg_max(c.parent_cik, c.year) as parent_cik, arg_min(c.first_filed, c.year) as since,
+                   '{SUBSIDIARY}' as reason
+            from counted c
+            join broken b on b.cik = c.cik
+            -- rule: Makes it a subsidiary from its first report with its parent, if each year since counts
+            where c.year > coalesce(b.year, 0)
+            group by c.cik
+        ),
+        duplicate as (
+            select p.cik, d.parent_cik, p.listed_from as since, '{duplicate}' as reason
+            from {_duplicates()}
+            -- rule: Lists each member POOL_DUPLICATES names, from its first day in the pool
+            join clean.pool p on p.cik = d.cik and p.in_pool
+        )
+        select * from (select * from subsidiary union all by name select * from duplicate)
+        -- rule: Keeps one row a member, from the earliest day either gives
+        qualify row_number() over (partition by cik order by since, reason) = 1"""
+
+
+def _duplicates() -> str:
+    """The members POOL_DUPLICATES names, each with the member whose figures it reports, as a table SQL reads: d."""
+    rows = ", ".join(f"({int(cik)}, {int(parent)})" for cik, parent in targets.POOL_DUPLICATES.items())
+    if not rows:
+        return "(select null::integer as cik, null::integer as parent_cik where false) d"
+    return f"(values {rows}) d(cik, parent_cik)"
 
 
 def counts(con: duckdb.DuckDBPyConnection) -> list[tuple]:
