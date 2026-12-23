@@ -1,11 +1,15 @@
 """Each data problem a fix closes, kept as the rows that showed it.
 
 A fix names its ticket's problem here: the table whose rows show it, and a where that finds them in today's tables.
-Its merge and deploy saves those rows as defects.t<ticket>_before once the new code is in, before production's numbers
-are rebuilt with it. A saved table is never replaced, so it stays the problem as it was. After the rebuild the ticket
-gets two queries, the rows before and the same rows now, so the problem and its fix can be read side by side in the
-copy."""
+Its merge and deploy keeps those rows in defects.before, marked with the ticket, once the new code is in and before
+production's numbers are rebuilt with it, and lists the problem in defects.problems. A listed problem is never kept
+again, so its rows stay the problem as it was. After the rebuild the ticket gets two queries, the rows before and the
+same rows now, so the problem and its fix can be read side by side in the copy.
 
+The rows of every problem share the one table, so each fix adds rows and never a table. Its columns are those of each
+table a problem is found in. A row fills the columns of its own table."""
+
+import re
 from dataclasses import dataclass
 
 import duckdb
@@ -14,6 +18,9 @@ from . import faulty
 from .clean import ANCHORS, NEVER_NEGATIVE, QUARTER_DAYS, cost_agrees
 
 SCHEMA = "defects"
+KEPT = f"{SCHEMA}.problems"  # each kept problem once: what it was, and how many rows had it
+BEFORE = f"{SCHEMA}.before"  # the rows that had each problem before its fix, marked with its ticket
+OLD = re.compile(r"t(\d+)_before")  # the table of its own each fix kept its rows in, before they shared one
 
 
 @dataclass(frozen=True)
@@ -22,10 +29,10 @@ class Problem:
     table: str  # the table whose rows show it
     key: tuple[str, ...]  # the columns that name one of its rows, as the map has them
     where: str  # the rows that show it, in today's tables
-    reads: tuple[str, ...] = ()  # any other table the where reads, so the map shows it
+    reads: tuple[str, ...] = ()  # any other table the where reads, listed with the problem when it is kept
 
 
-# One entry per ticket, added with its fix and never removed, so the table it saved stays on the map
+# One entry per ticket, added with its fix and never removed, so its kept rows keep their problem
 PROBLEMS = {
     134: Problem(
         "A rank read from a quarter that ended over 210 days before its date.",
@@ -260,63 +267,133 @@ PROBLEMS = {
 }
 
 
-def table(ticket: int) -> str:
-    """Where a ticket's problem rows are kept."""
-    return f"{SCHEMA}.t{ticket}_before"
-
-
 def save(con: duckdb.DuckDBPyConnection) -> list[int]:
-    """Keep the rows of each problem not kept yet, as they are now. Returns the tickets it kept."""
+    """Keep the rows of each problem not listed yet, as they are now, and list it. Returns the tickets it kept.
+    A table a fix kept its rows in before the rows shared one moves in first, unchanged, and goes."""
     con.execute(f"create schema if not exists {SCHEMA}")
-    kept = {
-        f"{SCHEMA}.{name}"
-        for (name,) in con.execute(
-            "select table_name from duckdb_tables() where database_name = current_database() and schema_name = ?",
-            [SCHEMA],
+    con.execute(f"""
+        create table if not exists {KEPT} (
+            ticket integer primary key, about varchar, table_name varchar, key_columns varchar[], where_sql varchar,
+            reads varchar[], rows_kept bigint)""")
+    con.execute(f"create table if not exists {BEFORE} (ticket integer)")
+    held = [
+        f"{schema}.{name}"
+        for schema, name in con.execute(
+            "select schema_name, table_name from duckdb_tables() where database_name = current_database()"
         ).fetchall()
-    }
-    saved = []
+    ]
+    found = [problem.table for problem in PROBLEMS.values()]
+    for name in sorted(dict.fromkeys(found), key=lambda name: -found.count(name)):  # the most used table's first
+        if name in held:
+            _fit(con, name)  # every problem's columns, so each copy's table has the same ones, keys included
+    olds = [
+        (int(m[1]), name)
+        for name in held
+        if name.startswith(f"{SCHEMA}.") and (m := OLD.fullmatch(name[len(SCHEMA) + 1 :]))
+    ]
+    for ticket, old in sorted(olds):
+        if ticket not in PROBLEMS or ticket in _kept(con):
+            print(f"{old}: left as it is, as #{ticket} has no problem here or is listed already", flush=True)
+            continue
+        n = _keep(
+            con,
+            ticket,
+            f"-- rule: Moves in the rows a fix kept in a table of its own, unchanged\nselect * from {old}",
+            old,
+        )
+        print(f"{old}: its {n:,} rows moved into {BEFORE} as #{ticket}'s, unchanged", flush=True)
+    kept, saved = _kept(con), []
     for ticket, problem in PROBLEMS.items():
-        if table(ticket) in kept:
+        if ticket in kept:
             continue  # the problem as it was: a later run must never replace it
-        con.execute(f"""
-            create table {table(ticket)} as
-            select * from {problem.table}
+        n = _keep(
+            con,
+            ticket,
+            f"""select * from {problem.table}
             -- rule: Keeps the rows that show ticket #{ticket}'s problem, as they were before its fix
-            where {problem.where}""")
-        n = con.execute(f"select count(*) from {table(ticket)}").fetchone()[0]
-        print(f"{table(ticket)}  {n:,} rows: #{ticket}'s problem as it is before its fix", flush=True)
+            where {problem.where}""",
+        )
+        print(f"{BEFORE}  {n:,} rows: #{ticket}'s problem as it is before its fix", flush=True)
         saved.append(ticket)
     return saved
 
 
+def _kept(con: duckdb.DuckDBPyConnection) -> set[int]:
+    return {ticket for (ticket,) in con.execute(f"select ticket from {KEPT}").fetchall()}
+
+
+def _columns(con: duckdb.DuckDBPyConnection, name: str) -> dict[str, str]:
+    schema, table = name.split(".")
+    return dict(
+        con.execute(
+            "select column_name, data_type from duckdb_columns() where database_name = current_database() "
+            "and schema_name = ? and table_name = ? order by column_index",
+            [schema, table],
+        ).fetchall()
+    )
+
+
+def _fit(con: duckdb.DuckDBPyConnection, name: str) -> None:
+    """Give the kept rows' table each column of that table it lacks, of the same type."""
+    have = _columns(con, BEFORE)
+    for column, kind in _columns(con, name).items():
+        if column not in have:
+            con.execute(f'alter table {BEFORE} add column "{column}" {kind}')
+
+
+def _keep(con: duckdb.DuckDBPyConnection, ticket: int, rows: str, old: str | None = None) -> int:
+    """All at once or not at all: the rows into the kept rows' table marked with the ticket, the problem into the list,
+    and the old table gone when they moved from one, once it is sure every row arrived."""
+    problem = PROBLEMS[ticket]
+    con.execute("begin")
+    try:
+        _fit(con, old or problem.table)
+        con.execute(f"insert into {BEFORE} by name\nselect {ticket} as ticket, *\nfrom (\n{rows}\n)")
+        n = con.execute(f"select count(*) from {BEFORE} where ticket = ?", [ticket]).fetchone()[0]
+        if old and n != con.execute(f"select count(*) from {old}").fetchone()[0]:
+            raise RuntimeError(f"{old}: not every row arrived in {BEFORE}")
+        con.execute(
+            f"insert into {KEPT}\n-- rule: Lists each problem once, with how many rows had it before its fix\nvalues (?, ?, ?, ?, ?, ?, ?)",
+            [ticket, problem.about, problem.table, list(problem.key), problem.where, list(problem.reads), n],
+        )
+        if old:
+            con.execute(f"drop table {old}")
+        con.execute("commit")
+    except BaseException:
+        con.execute("rollback")
+        raise
+    return n
+
+
 def report(con: duckdb.DuckDBPyConnection, ticket: int) -> str | None:
     """The ticket's before and after, in Markdown for a comment on it: how many rows had the problem before its fix and
-    how many have it now, and the queries that show both. None while its rows are not kept."""
-    problem, name = PROBLEMS[ticket], table(ticket)
+    how many have it now, and the queries that show both. None while its problem is not listed."""
+    problem = PROBLEMS[ticket]
     try:
-        before = con.execute(f"select count(*) from {name}").fetchone()[0]
+        if not con.execute(f"select count(*) from {KEPT} where ticket = ?", [ticket]).fetchone()[0]:
+            return None
     except duckdb.CatalogException:
         return None
+    before = con.execute(f"select count(*) from {BEFORE} where ticket = ?", [ticket]).fetchone()[0]
     now = con.execute(f"select count(*) from {problem.table} where {problem.where}").fetchone()[0]
     same = " and ".join(f"b.{column} = n.{column}" for column in problem.key)
     return f"""## Before and after
 
 **The problem:** {problem.about}
 
-Before the fix went live, {before:,} rows of `{problem.table}` had it. They are kept in the warehouse as `{name}`, \
-never changed. Now {now:,} rows have it. Each query below runs on the copy, in DBeaver too.
+Before the fix went live, {before:,} rows of `{problem.table}` had it. They are kept in the warehouse in `{BEFORE}`, \
+marked with ticket {ticket}, never changed. Now {now:,} rows have it. Each query below runs on the copy, in DBeaver too.
 
 The problem before the fix:
 ```sql
-select * from {name};
+select * from {BEFORE} where ticket = {ticket};
 ```
 
 The same rows after the fix:
 ```sql
 select n.*
 from {problem.table} n
-where exists (select 1 from {name} b where {same});
+where exists (select 1 from {BEFORE} b where b.ticket = {ticket} and {same});
 ```
 
 The problem now. Once the fix holds it reads no rows:
