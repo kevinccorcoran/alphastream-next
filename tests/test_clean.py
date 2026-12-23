@@ -527,6 +527,27 @@ def test_a_stand_in_counts_only_for_a_company_whose_total_it_agrees_with(tmp_pat
     assert q2_revenue(goods_in_q1=60) is None  # it was only part of the total, so it is never used
 
 
+def test_an_industry_s_revenue_name_fills_a_quarter_only_at_a_company_that_has_shown_it_agrees(tmp_path):
+    # a contractor's contracts revenue is all its revenue at one company, and a part at most others
+    def q2_revenue(contracts_in_q1):
+        facts = {"ContractsRevenue": [("A2", "2024-04-01", "2024-06-30", 110)]}
+        if contracts_in_q1 is not None:
+            facts["ContractsRevenue"].append(("A1", "2024-01-01", "2024-03-31", contracts_in_q1))
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Revenues=[("A1", "2024-01-01", "2024-03-31", 100)],
+                CostOfRevenue=[("A2", "2024-04-01", "2024-06-30", 50)],
+                **facts,
+            ),
+        )
+        return _revenue(con)[date(2024, 6, 30)]
+
+    assert q2_revenue(contracts_in_q1=100) == 110  # it agreed with the company's own total, so it fills the quarter
+    assert q2_revenue(contracts_in_q1=98) is None  # within 2% is not enough for such a name
+    assert q2_revenue(contracts_in_q1=None) is None  # never given beside the total, so never read
+
+
 def test_a_revenue_stand_in_within_2_percent_of_the_total_fills_a_quarter_the_company_s_own_names_left_empty(
     tmp_path,
 ):
@@ -632,6 +653,24 @@ def test_a_dropped_revenue_stand_in_s_quarter_stays_blank_when_its_year_s_quarte
     assert q2_revenue(goods_in_q2=1500) is None  # the four come to 5,000: 9% over the year
     # with the fourth quarter only worked out from the year, the year cannot test it: the dates near it decide
     assert q2_revenue(goods_in_q2=1500, fourth_quarter_filed=False) == 1500
+
+
+def test_a_revenue_name_in_shown_never_fills_a_quarter_by_the_dates_within_a_year(tmp_path):
+    # contracts revenue agreed in the quarter before and was a part two years before. A name in SHOWN is read only
+    # where the company agreed on nearly all the dates giving both, never by the dates near one quarter
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[("A1", "2024-01-01", "2024-03-31", 1000), ("A1", "2022-01-01", "2022-03-31", 1000)],
+            ContractsRevenue=[
+                ("A1", "2024-01-01", "2024-03-31", 1000),
+                ("A1", "2022-01-01", "2022-03-31", 600),
+                ("A2", "2024-04-01", "2024-06-30", 1100),
+            ],
+            CostOfRevenue=[("A2", "2024-04-01", "2024-06-30", 500)],
+        ),
+    )
+    assert {q: revenue for q, _, revenue in _quarters(con, "revenue")}[Q2_END] is None
 
 
 def _per_unit(tmp_path, **names):
@@ -837,6 +876,151 @@ def test_ordinary_dividends_never_replace_a_figure_the_company_s_own_names_gave(
         PaymentsOfOrdinaryDividends=[("A1", "2024-01-01", "2024-03-31", 30), ("A4", "2024-01-01", "2024-03-31", 33)],
     )
     assert found[Q1_END] == [30]
+
+
+def _debt(tmp_path, **names):
+    """Current and long-term debt in each version of each quarter, for a company filing these names beside its
+    assets."""
+    assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
+    con = _warehouse(tmp_path, _us_gaap(Assets=assets, **names))
+    found = {}
+    for quarter, _, current, long_term in _quarters(con, "current_debt, long_term_debt"):
+        found.setdefault(quarter, []).append((current, long_term))
+    return found
+
+
+def test_debt_under_another_name_fills_a_quarter_once_the_company_has_shown_it_agrees(tmp_path):
+    # Oracle's annual reports give its debt due within a year beside its notes, its quarterly reports only the notes
+    def q2(notes_in_q1):
+        found = _debt(
+            tmp_path,
+            DebtCurrent=[("A1", None, "2024-03-31", 200)],
+            NotesPayableCurrent=[("A1", None, "2024-03-31", notes_in_q1), ("A2", None, "2024-06-30", 250)],
+            LongTermDebtNoncurrent=[("A1", None, "2024-03-31", 900)],
+            LongTermNotesPayable=[("A1", None, "2024-03-31", 900), ("A2", None, "2024-06-30", 950)],
+        )
+        assert found[Q1_END] == [(200, 900)]  # the company's own names win beside them
+        return found[Q2_END]
+
+    assert q2(notes_in_q1=200) == [(250, 950)]  # the notes agreed with its own figure, so they fill the quarter
+    assert q2(notes_in_q1=120) == [(None, 950)]  # only a part of this company's debt, so they are never read
+
+
+def test_debt_under_another_name_is_never_read_at_a_company_that_never_showed_it_agrees(tmp_path):
+    # notes alone may be only a part: no name came within 1% of the company's own figure on half the dates giving both
+    alone = _debt(tmp_path, NotesPayableCurrent=[("A2", None, "2024-06-30", 250)])
+    assert alone[Q2_END] == [(None, None)]
+    zeros = _debt(
+        tmp_path,
+        DebtCurrent=[("A1", None, "2024-03-31", 0)],
+        NotesPayableCurrent=[("A1", None, "2024-03-31", 0), ("A2", None, "2024-06-30", 250)],
+    )
+    assert zeros[Q2_END] == [(None, None)]  # a zero beside a zero shows nothing
+
+
+def test_two_debt_lines_with_different_figures_are_two_parts_and_neither_is_read(tmp_path):
+    def q2(credit_line):
+        return _debt(
+            tmp_path,
+            DebtCurrent=[("A1", None, "2024-03-31", 200)],
+            NotesPayableCurrent=[("A1", None, "2024-03-31", 200), ("A2", None, "2024-06-30", 250)],
+            LinesOfCreditCurrent=[("A2", None, "2024-06-30", credit_line)],
+        )[Q2_END]
+
+    assert q2(credit_line=100) == [(None, None)]  # notes beside a credit line: each only a part
+    assert q2(credit_line=250) == [(250, None)]  # the same figure under two names
+
+
+def test_debt_under_another_name_never_replaces_a_figure_the_company_s_own_names_gave(tmp_path):
+    found = _debt(
+        tmp_path,
+        DebtCurrent=[("A1", None, "2024-03-31", 200), ("A4", None, "2024-06-30", 260)],
+        NotesPayableCurrent=[
+            ("A1", None, "2024-03-31", 200),
+            ("A2", None, "2024-06-30", 250),
+            ("A4", None, "2024-03-31", 210),  # the first quarter again, after the company's own name gave it
+        ],
+    )
+    assert found[Q1_END] == [(200, None)]
+    assert found[Q2_END] == [(250, None), (260, None)]  # the notes until the company's own name gave the quarter
+
+
+def _counts(tmp_path, **names):
+    """Basic and diluted average shares in each version of each quarter, for a company filing these names beside its
+    assets."""
+    assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
+    facts = _us_gaap(Assets=assets)
+    facts["facts"]["us-gaap"].update({tag: {"units": {"shares": _entries(rows)}} for tag, rows in names.items()})
+    con = _warehouse(tmp_path, facts)
+    found = {}
+    for quarter, _, basic, diluted in _quarters(con, "shares_basic_average, shares_diluted_average"):
+        found.setdefault(quarter, []).append((basic, diluted))
+    return found
+
+
+BASIC = "WeightedAverageNumberOfSharesOutstandingBasic"
+DILUTED = "WeightedAverageNumberOfDilutedSharesOutstanding"
+BOTH = "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"
+
+
+def test_the_count_for_basic_and_diluted_at_once_fills_both_counts_at_every_company(tmp_path):
+    # read as the EPS for both at once is: whatever the company gave beside it in other periods
+    def q2(both_in_q1):
+        found = _counts(
+            tmp_path,
+            **{BASIC: [("A1", "2024-01-01", "2024-03-31", 1000)], DILUTED: [("A1", "2024-01-01", "2024-03-31", 1000)]},
+            **{BOTH: [("A1", "2024-01-01", "2024-03-31", both_in_q1), ("A2", "2024-04-01", "2024-06-30", 1100)]},
+        )
+        assert found[Q1_END] == [(1000, 1000)]  # the company's own names win beside it
+        return found[Q2_END]
+
+    assert q2(both_in_q1=1000) == [(1100, 1100)]
+    assert q2(both_in_q1=1200) == [(1100, 1100)]  # it disagreed beside them in the first quarter
+    alone = _counts(tmp_path, **{BOTH: [("A2", "2024-04-01", "2024-06-30", 1100)]})
+    assert alone[Q2_END] == [(1100, 1100)]  # never given beside them
+
+
+def test_the_count_for_basic_and_diluted_at_once_only_fills_a_count_the_company_left_blank(tmp_path):
+    found = _counts(
+        tmp_path,
+        **{BASIC: [("A2", "2024-04-01", "2024-06-30", 1100)]},
+        **{BOTH: [("A2", "2024-04-01", "2024-06-30", 1100), ("A3", "2024-04-01", "2024-06-30", 1105)]},
+    )
+    # a later report's figure fills only the diluted count: the basic stays the company's own
+    assert found[Q2_END] == [(1100, 1100), (1100, 1105)]
+
+
+def test_the_count_for_basic_and_diluted_at_once_is_never_read_apart_from_the_company_s_own(tmp_path):
+    def q2(**names):
+        return _counts(
+            tmp_path,
+            **{
+                tag: [("A2" if tag == BOTH else accn, "2024-04-01", "2024-06-30", val)]
+                for tag, (accn, val) in names.items()
+            },
+        )[Q2_END]
+
+    # beside the company's own basic count, another figure is not both counts at once
+    assert q2(**{BASIC: ("A2", 1000), BOTH: (None, 1200)}) == [(1000, None)]
+    assert q2(**{DILUTED: ("A2", 1000), BOTH: (None, 995)}) == [(995, 1000)]  # within 1%
+    # nor where the company's own count for the period, given later, is another figure
+    assert q2(**{BASIC: ("A3", 2000), BOTH: (None, 1000)}) == [(None, None), (2000, None)]
+    # nor anywhere in a filing that gives one such figure: Ernexa's annual report of 2012 gave its counts in thousands
+    thousands = [("A3", "2024-04-01", "2024-06-30", 1), ("A3", "2024-07-01", "2024-09-30", 1.1)]
+    found = _counts(tmp_path, **{BASIC: [("A2", "2024-04-01", "2024-06-30", 1000)], BOTH: thousands})
+    assert found[Q3_END] == [(None, None)]
+    # nor from one on another share basis than the company's own count over more quarters to the same day
+    found = _counts(
+        tmp_path, **{BASIC: [("A3", "2024-01-01", "2024-09-30", 1000)], BOTH: [("A3", "2024-07-01", "2024-09-30", 1)]}
+    )
+    assert found[Q3_END] == [(None, None)]
+    # nor beside a partnership's units, which stand in for its basic count
+    units = "WeightedAverageLimitedPartnershipUnitsOutstanding"
+    found = _counts(
+        tmp_path,
+        **{units: [("A2", "2024-04-01", "2024-06-30", 1000)], BOTH: [("A3", "2024-04-01", "2024-06-30", 42000)]},
+    )
+    assert found[Q2_END] == [(1000, None)]
 
 
 def _assets(tmp_path, **names):
@@ -1185,6 +1369,9 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert all(name in clean.STAND_INS[c] for c, names in clean.FILLS_ONLY_NAMES.items() for name in names)
     assert set(clean.NEAR_FILLS) <= set(clean.STAND_INS)
     assert clean.STAND_IN_TOLERANCE < clean.NEAR_TOLERANCE
+    assert all(name in clean.STAND_INS[c] for c, names in clean.SHOWN.items() for name in names)
+    assert all(name in clean.STAND_INS[c] for c, names in clean.EVERYWHERE.items() for name in names)
+    assert not set(clean.CURRENT_DEBT) & set(clean.NONCURRENT_DEBT)
 
 
 def test_balance_sheet_and_the_cover_page_share_count_land_on_their_quarter(con):
