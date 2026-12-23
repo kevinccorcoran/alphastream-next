@@ -21,7 +21,9 @@ version that was public on its decision date. Rules built in:
   - a flow is kept when it spans one to four whole quarters, within 20 days. A nine months of 36 weeks counts as
     three: PepsiCo's and Costco's years are three 12 week quarters and one of 16, 23 days short of whole quarters
   - each number uses the highest priority name its filing reported (CONCEPTS). A name joined by +
-    is the sum of its parts, for a filing that reports every part
+    is the sum of its parts, for a filing that reports every part. Once a report gives a period's net income under its
+    best name, the owners' share, a later report's other name never replaces it (BEST_NAME_STAYS): Walmart's later
+    reports gave its quarter to April 2023 only as the whole group's profit
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
     date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
@@ -29,7 +31,9 @@ version that was public on its decision date. Rules built in:
     of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. Such a
     stand-in also fills a quarter where it agreed with the total within 1% on every date giving both within a year of
     it (NEARBY_DAYS), and there is one, unless the year's four quarters, each filed on its own, miss the company's own
-    year by more than 1%: Bassett Furniture gave its quarters of 2013 only as sales of goods. A stand-in in SHOWN,
+    year by more than 1%: Bassett Furniture gave its quarters of 2013 only as sales of goods. For a
+    per share figure only a period as long counts as given (FILLS_BY_LENGTH): Mammoth Energy's annual reports give the
+    year per share and the fourth quarter per unit, and the year leaves the quarter to fill. A stand-in in SHOWN,
     such as debt's other names or revenue's other industry names, is read only at a company that gave it beside its
     own figure and agreed within 1%, and only where its filing gives no other such name with another figure for the
     period: two lines are two parts, such as notes beside loans. One in EVERYWHERE, the average count for basic and
@@ -478,6 +482,10 @@ EVERYWHERE = {
 }
 # Per share figures, which a loss puts below zero: such a stand-in of one fills a date below zero too
 FILLS_BELOW_ZERO = ("eps_basic", "eps_diluted")
+# Per share figures, whose stand-in that only fills a date gives way only to the number's own names for a period as
+# long. A year's earnings per share gives no quarter's, since a rate cannot be subtracted: Mammoth Energy's annual
+# reports give each fourth quarter per unit beside the year per share, and its fourth quarters read none
+FILLS_BY_LENGTH = ("eps_basic", "eps_diluted")
 # A revenue stand-in a company's total dropped still fills a date, as one in FILLS_ONLY does, when it came within this
 # share of that total on nearly all (STAND_IN_AGREEMENT) the dates giving both: the same figure, rounded or moved a
 # little. Tested 2026-12-22 on the copy: of the 1,746 sales of goods or of services names companies dropped, 33 came
@@ -548,6 +556,12 @@ MOVED_BACK_AT_MOST = 92
 # Numbers that are never below zero: revenue, costs and payments. A quarter of one worked out below zero from a
 # restated figure and one as first filed is a mismatch, not a number. And a filing that gives one of them as zero
 # under one name and as a figure under another means the figure: Dow's annual reports file Revenues as 0
+# Numbers whose best name, once a report gives it for a period, no later report's other name replaces: net income's
+# owners' share over the whole group's profit, which also holds what outside owners of its subsidiaries earn.
+# Walmart's report for its quarter to April 2023 gave 1,673 million for its owners and 1,896 million for the group.
+# Its next two reports gave that quarter again only as the group's, in their statements of equity, so the quarter
+# read 1,673, 1,896, 1,673 and 1,896 million over four versions
+BEST_NAME_STAYS = ("net_income",)
 NEVER_NEGATIVE = (
     "revenue",
     "cost_of_revenue",
@@ -623,6 +637,9 @@ NONE_LEFT_OUT = "select null::integer as cik where false"  # without a pool, no 
 # The SEC's numbers as the clean layer reads them: raw.sec_facts with each joint report's figures under its owner, and
 # the figures of each report's own data file whose figures the SEC's tables hold none of
 FACTS = "facts"
+# The reported numbers are read in passes, each a share of the companies: all at once took more than staging's
+# 2 GB on 2026-12-23, once #250 read more names. A company's numbers are read on their own, so the rows are the same
+PASSES = 4
 FILE_FACTS = "raw.sec_file_facts"  # each data file's figures, held once the first one is fetched (src/engine/sec.py)
 
 
@@ -665,6 +682,11 @@ def report_dates(facts: str = "raw.sec_facts") -> str:
                                            and x.report_date = i.last_day and x.accession_number <> i.accession_number)
                     then i.last_day else i.report_date end as report_date
         from indexed i"""
+
+
+def _best_name_stays() -> str:
+    """BEST_NAME_STAYS as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in BEST_NAME_STAYS) + ")"
 
 
 def _never_negative() -> str:
@@ -713,6 +735,16 @@ def _fills(row: str) -> str:
 def _fills_below_zero() -> str:
     """FILLS_BELOW_ZERO as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in FILLS_BELOW_ZERO) + ")"
+
+
+def _length(row: str) -> str:
+    """SQL for the quarters a FILLS_BY_LENGTH number's period spans, which a figure for it must match to be given.
+    Null for any other number: a figure for any period ending that day gives it."""
+    numbers = ", ".join(f"'{c}'" for c in FILLS_BY_LENGTH)
+    return (
+        f"case when {row}.concept in ({numbers}) "
+        f"then round(date_diff('day', {row}.period_start, {row}.period_end) / {QUARTER_DAYS}) end"
+    )
 
 
 def _near_fills() -> str:
@@ -980,12 +1012,15 @@ def _reported(con) -> None:
     quarters, or a flow the nine months of a year of 12 and 16 week quarters. Any other average is kept only when it
     spans one quarter. A figure for a day after its report went public is a slip in the filing and is
     never read: Energy Focus's report of August 2012 gave figures for the quarter ending December 2019. Reads
-    report_dates."""
-    con.execute(f"""
-        create or replace temp table reported_all as
+    report_dates. Read in PASSES, each a share of the companies: a company's numbers are read on their own."""
+    for share in range(PASSES):
+        facts = f"(select * from {FACTS} where hash(cik) % {PASSES} = {share})"
+        head = "create or replace temp table reported_all as" if share == 0 else "insert into reported_all"
+        con.execute(f"""
+        {head}
         with quarter_income as (   -- net income for one quarter, as each report gave it
             select cik, accn, form, filed, period_start, period_end, val
-            from {FACTS}
+            from {facts}
             where taxonomy = 'us-gaap' and tag = 'NetIncomeLoss' and unit = 'USD'
               and abs(date_diff('day', period_start, period_end) - {QUARTER_DAYS}) <= 20
               and form in {forms(amended=True)}
@@ -1018,7 +1053,7 @@ def _reported(con) -> None:
             select f.cik, c.concept, c.kind, c.priority, c.stand_in, c.tag as name, c.taxonomy,
                    f.period_start, f.period_end, f.val, f.accn
             -- rule: Takes each number filed under one of our names
-            from {FACTS} f
+            from {facts} f
             join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
         ),
         parts as (   -- each name joined by +, once per part
@@ -1032,7 +1067,7 @@ def _reported(con) -> None:
             select cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, sum(val) as val, accn
             from (select f.cik, p.concept, p.kind, p.priority, p.stand_in, p.taxonomy, p.name, f.tag,
                          f.period_start, f.period_end, f.accn, min(f.val) as val
-                  from {FACTS} f
+                  from {facts} f
                   join parts p on p.taxonomy = f.taxonomy and p.part = f.tag and p.unit = f.unit
                   group by all)
             group by cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, accn
@@ -1206,7 +1241,9 @@ def _reported(con) -> None:
         ),
         given as (
             -- rule: Notes when one of a number's own names first gave each date, in a report we read
-            select n.cik, n.concept, n.period_end, min(s.acceptance_datetime::timestamptz) as public_at
+            select n.cik, n.concept, n.period_end, min(s.acceptance_datetime::timestamptz) as public_at,
+                   -- rule: Keeps each length apart for a per share figure: a year gives no quarter's
+                   {_length("n")} as quarters
             from candidates n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             where (n.concept in {_fills_only()} or n.concept in {_near_fills()}) and not n.stand_in
@@ -1217,7 +1254,7 @@ def _reported(con) -> None:
         ),
         sold as (   -- the periods each filing shows a business sold, closed or up for sale in
             select distinct cik, accn, period_end
-            from {FACTS}
+            from {facts}
             where tag ilike '%DiscontinuedOperation%' and val <> 0
         ),
         picked as (
@@ -1229,6 +1266,7 @@ def _reported(con) -> None:
             from kept n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             left join given g on g.cik = n.cik and g.concept = n.concept and g.period_end = n.period_end
+                             and g.quarters is not distinct from {_length("n")}
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
               -- rule: Reads a stand-in that only fills a date until the number's own names give it
               and (not n.fills_only or g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
@@ -1261,6 +1299,13 @@ def _reported(con) -> None:
             from picked p
             left join part x on x.cik = p.cik and x.concept = p.concept and x.name = p.name
         ),
+        first_best as (   -- when a report first gave each period of a number in BEST_NAME_STAYS under its best name,
+                          -- as a figure: a zero there beside another name's figure is none
+            select cik, concept, period_start, period_end, min(public_at) as public_at
+            from ranked
+            where concept in {_best_name_stays()} and priority = 0 and val <> 0
+            group by all
+        ),
         best as (
             select r.cik, r.concept, r.kind, r.period_start, r.period_end,
                    -- rule: Takes a positive revenue figure over one below zero that is a sign slip or a part
@@ -1279,6 +1324,11 @@ def _reported(con) -> None:
             from ranked r
             left join sold x on x.cik = r.cik and x.accn = r.accn and x.period_end = r.period_end
             where r.period_end is not null
+              -- rule: Reads no other name for a period once a report gave its best name, for BEST_NAME_STAYS
+              and not (r.concept in {_best_name_stays()} and r.priority > 0
+                       and exists (select 1 from first_best b where b.cik = r.cik and b.concept = r.concept
+                                     and b.period_start = r.period_start and b.period_end = r.period_end
+                                     and b.public_at <= r.public_at))
             -- rule: Keeps one number per filing and period, from the best name, not a zero beside a figure
             qualify row_number() over (partition by r.cik, r.concept, r.period_start, r.period_end, r.accn
                                        order by r.concept in {_never_negative()} and r.val = 0, r.priority, r.val) = 1

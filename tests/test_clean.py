@@ -219,6 +219,39 @@ def test_a_name_that_gives_zero_loses_to_one_that_gives_the_number(tmp_path):
     assert [(q, revenue) for q, _, revenue in _quarters(con, "revenue")] == [(date(2024, 12, 31), 130)]
 
 
+def test_a_quarter_s_net_income_stays_its_owners_share_once_a_report_gave_it(tmp_path):
+    # Walmart's report for its quarter to April 2023 gave 1,673 million for its owners and 1,896 million for the whole
+    # group. Its next two reports gave the quarter again only as the group's, in their statements of equity
+    group = [("A1", "2024-01-01", "2024-03-31", 1896), ("A2", "2024-01-01", "2024-03-31", 1896),
+             ("A3", "2024-01-01", "2024-03-31", 1896)]  # fmt: skip
+    facts = _us_gaap(NetIncomeLoss=[("A1", "2024-01-01", "2024-03-31", 1673)], ProfitLoss=group, Revenues=REVENUE)
+    rows = _quarters(_warehouse(tmp_path, facts), "net_income")
+    assert [income for q, _, income in rows if q == date(2024, 3, 31)] == [1673]
+
+
+def test_a_quarter_filed_only_as_the_whole_group_s_profit_reads_it(tmp_path):
+    # until a report gives the owners' share: then that one
+    facts = _us_gaap(
+        ProfitLoss=[("A1", "2024-01-01", "2024-03-31", 1896)],
+        NetIncomeLoss=[("A2", "2024-01-01", "2024-03-31", 1673)],
+        Revenues=REVENUE,
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "net_income, strftime(public_at, '%Y-%m-%d')")
+    assert [row[2:] for row in rows if row[0] == date(2024, 3, 31)] == [(1896, "2024-05-01"), (1673, "2024-08-01")]
+
+
+def test_the_reported_numbers_are_the_same_read_in_one_pass_or_several(tmp_path, monkeypatch):
+    # a company's numbers are read on their own, so a pass that holds it gives its rows, and the others none
+    facts = _us_gaap(Revenues=REVENUE, NetIncomeLoss=[("A1", "2024-01-01", "2024-03-31", 1673)])
+    seen = []
+    for passes in (1, 2, 3, 4):
+        monkeypatch.setattr(clean, "PASSES", passes)
+        (tmp_path / str(passes)).mkdir()
+        con = _warehouse(tmp_path / str(passes), facts)
+        seen.append(con.sql("select * from clean.reported order by all").fetchall())
+    assert seen[0] and all(rows == seen[0] for rows in seen)
+
+
 def _backwards(facts):
     """The same facts with each name's figures listed the other way round."""
     return {
@@ -717,6 +750,30 @@ def test_per_share_figures_beside_a_per_unit_one_stand_and_are_never_replaced_by
     )
     assert found[Q1_END] == [(0.65, None, None)]
     assert found[Q2_END] == [(0.70, None, None)]  # per unit where it is all there is
+
+
+def test_a_year_per_share_leaves_its_fourth_quarter_per_unit_to_fill(tmp_path):
+    # Mammoth Energy's annual reports give the year per share and the fourth quarter per unit. A rate cannot be
+    # subtracted, so the year gives no quarter's: the fourth quarter reads the per unit figure
+    found = _per_unit(
+        tmp_path,
+        Revenues=("USD", REVENUE),
+        EarningsPerShareBasic=(
+            "USD/shares",
+            [("A1", "2024-01-01", "2024-03-31", 0.65), ("A4", "2024-01-01", "2024-12-31", -2.81)],
+        ),
+        EarningsPerShareDiluted=("USD/shares", [("A4", "2024-01-01", "2024-12-31", -2.81)]),
+        NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax=(
+            "USD/shares",
+            [("A4", "2024-10-01", "2024-12-31", -1.57)],
+        ),
+        NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted=(
+            "USD/shares",
+            [("A4", "2024-10-01", "2024-12-31", -1.57)],
+        ),
+    )
+    assert found[Q1_END] == [(0.65, None, None)]
+    assert found[date(2024, 12, 31)] == [(-1.57, -1.57, None)]
 
 
 def _investments(tmp_path, **names):
