@@ -359,6 +359,25 @@ PROBLEMS = {
         faulty.wrong("too big", "revenue"),
         reads=("clean.quarter_values",),
     ),
+    108: Problem(
+        "A report filed since 2012 the clean layer reads no figure from, since the SEC's tables hold none of its "
+        "figures, though it came with a data file of its own.",
+        "raw.sec_filings",
+        ("cik", "accession_number"),
+        """form in ('10-K', '10-Q', '10-K/A', '10-Q/A') and (is_xbrl or is_inline_xbrl)
+            -- filed since 2012, as the ticket counts them and data files are read (sec.FILES_SINCE)
+            and filing_date >= '2012-01-01'
+            -- the SEC's tables hold none of its figures, under any company
+            and accession_number not in (select accn from raw.sec_facts)
+            -- and no other report they hold figures of gives its date
+            and not exists (select 1 from raw.sec_filings o
+                            where o.cik = sec_filings.cik and o.report_date = sec_filings.report_date
+                              and o.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+                              and o.accession_number in (select accn from raw.sec_facts))
+            -- and the clean layer reads none of its figures
+            and accession_number not in (select accn from clean.reported)""",
+        reads=("raw.sec_facts", "clean.reported"),
+    ),
 }
 
 

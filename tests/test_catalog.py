@@ -203,6 +203,7 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
     steps = _steps(con)
     assert steps["clean.quarter_values"] == [
         "moved",  # each report's own date, which says whether a quarter's own report filed its cash flow
+        "file_figures",
         "facts",
         "report_dates",
         "flows",
