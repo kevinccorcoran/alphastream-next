@@ -7,6 +7,7 @@ A layer in a folder has one file per table or view, named after it.
 ## Sources
 - `sec.py`: fetches the SEC's filings, the history once and then each day's new ones, and loads them into the raw tables.
 - `pages.py`: reads a report's printed page, which settles the sign of a net income figure filed with both signs.
+- `data_files.py`: reads a report's own data file, for a report whose figures the SEC's tables hold none of.
 - `price_index.py`: fetches the US consumer price index, which puts old dollars and new dollars on one scale.
 - `massive.py`: fetches every US stock's daily bars from Massive, as traded, with the splits and dividends.
 
@@ -16,6 +17,7 @@ A layer in a folder has one file per table or view, named after it.
 ## Clean
 - `checks.py`: finds the figures that cannot be right, `clean.bad_figures`, before the quarters are built.
 - `clean.py`: builds the clean layer: each company's figures for each quarter, every version as it became public.
+- `faulty.py`: the checks on the numbers once built: empties each wrong figure and keeps every faulty figure, with its ticket and what is done with it, in `clean.faulty_records`.
 
 ## Features
 - `features.py`: builds the ratios as they could be known at each moment, and each company's rank among the others.
