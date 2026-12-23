@@ -825,32 +825,69 @@ def _counts(tmp_path, **names):
     return found
 
 
-def test_the_count_for_basic_and_diluted_at_once_fills_a_quarter_once_the_company_has_shown_it_agrees(tmp_path):
+BASIC = "WeightedAverageNumberOfSharesOutstandingBasic"
+DILUTED = "WeightedAverageNumberOfDilutedSharesOutstanding"
+BOTH = "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"
+
+
+def test_the_count_for_basic_and_diluted_at_once_fills_both_counts_at_every_company(tmp_path):
+    # read as the EPS for both at once is: whatever the company gave beside it in other periods
     def q2(both_in_q1):
         found = _counts(
             tmp_path,
-            WeightedAverageNumberOfSharesOutstandingBasic=[("A1", "2024-01-01", "2024-03-31", 1000)],
-            WeightedAverageNumberOfDilutedSharesOutstanding=[("A1", "2024-01-01", "2024-03-31", 1000)],
-            WeightedAverageNumberOfShareOutstandingBasicAndDiluted=[
-                ("A1", "2024-01-01", "2024-03-31", both_in_q1),
-                ("A2", "2024-04-01", "2024-06-30", 1100),
-                ("A2", "2024-01-01", "2024-06-30", 1050),  # the six months: another period, so not a second line
-            ],
+            **{BASIC: [("A1", "2024-01-01", "2024-03-31", 1000)], DILUTED: [("A1", "2024-01-01", "2024-03-31", 1000)]},
+            **{BOTH: [("A1", "2024-01-01", "2024-03-31", both_in_q1), ("A2", "2024-04-01", "2024-06-30", 1100)]},
         )
         assert found[Q1_END] == [(1000, 1000)]  # the company's own names win beside it
         return found[Q2_END]
 
-    assert q2(both_in_q1=1000) == [(1100, 1100)]  # it agreed with the company's own counts, so it fills the quarter
-    assert q2(both_in_q1=1200) == [(None, None)]  # it did not, so it is never read
+    assert q2(both_in_q1=1000) == [(1100, 1100)]
+    assert q2(both_in_q1=1200) == [(1100, 1100)]  # it disagreed beside them in the first quarter
+    alone = _counts(tmp_path, **{BOTH: [("A2", "2024-04-01", "2024-06-30", 1100)]})
+    assert alone[Q2_END] == [(1100, 1100)]  # never given beside them
 
 
-def test_the_count_for_basic_and_diluted_at_once_is_never_read_at_a_company_that_never_showed_it_agrees(tmp_path):
+def test_the_count_for_basic_and_diluted_at_once_only_fills_a_count_the_company_left_blank(tmp_path):
     found = _counts(
         tmp_path,
-        WeightedAverageNumberOfSharesOutstandingBasic=[("A1", "2024-01-01", "2024-03-31", 1000)],
-        WeightedAverageNumberOfShareOutstandingBasicAndDiluted=[("A2", "2024-04-01", "2024-06-30", 1100)],
+        **{BASIC: [("A2", "2024-04-01", "2024-06-30", 1100)]},
+        **{BOTH: [("A2", "2024-04-01", "2024-06-30", 1100), ("A3", "2024-04-01", "2024-06-30", 1105)]},
     )
-    assert found[Q2_END] == [(None, None)]
+    # a later report's figure fills only the diluted count: the basic stays the company's own
+    assert found[Q2_END] == [(1100, 1100), (1100, 1105)]
+
+
+def test_the_count_for_basic_and_diluted_at_once_is_never_read_apart_from_the_company_s_own(tmp_path):
+    def q2(**names):
+        return _counts(
+            tmp_path,
+            **{
+                tag: [("A2" if tag == BOTH else accn, "2024-04-01", "2024-06-30", val)]
+                for tag, (accn, val) in names.items()
+            },
+        )[Q2_END]
+
+    # beside the company's own basic count, another figure is not both counts at once
+    assert q2(**{BASIC: ("A2", 1000), BOTH: (None, 1200)}) == [(1000, None)]
+    assert q2(**{DILUTED: ("A2", 1000), BOTH: (None, 995)}) == [(995, 1000)]  # within 1%
+    # nor where the company's own count for the period, given later, is another figure
+    assert q2(**{BASIC: ("A3", 2000), BOTH: (None, 1000)}) == [(None, None), (2000, None)]
+    # nor anywhere in a filing that gives one such figure: Ernexa's annual report of 2012 gave its counts in thousands
+    thousands = [("A3", "2024-04-01", "2024-06-30", 1), ("A3", "2024-07-01", "2024-09-30", 1.1)]
+    found = _counts(tmp_path, **{BASIC: [("A2", "2024-04-01", "2024-06-30", 1000)], BOTH: thousands})
+    assert found[Q3_END] == [(None, None)]
+    # nor from one on another share basis than the company's own count over more quarters to the same day
+    found = _counts(
+        tmp_path, **{BASIC: [("A3", "2024-01-01", "2024-09-30", 1000)], BOTH: [("A3", "2024-07-01", "2024-09-30", 1)]}
+    )
+    assert found[Q3_END] == [(None, None)]
+    # nor beside a partnership's units, which stand in for its basic count
+    units = "WeightedAverageLimitedPartnershipUnitsOutstanding"
+    found = _counts(
+        tmp_path,
+        **{units: [("A2", "2024-04-01", "2024-06-30", 1000)], BOTH: [("A3", "2024-04-01", "2024-06-30", 42000)]},
+    )
+    assert found[Q2_END] == [(1000, None)]
 
 
 def _assets(tmp_path, **names):
@@ -1104,6 +1141,7 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert set(clean.NEAR_FILLS) <= set(clean.STAND_INS)
     assert clean.STAND_IN_TOLERANCE < clean.NEAR_TOLERANCE
     assert all(name in clean.STAND_INS[c] for c, names in clean.SHOWN.items() for name in names)
+    assert all(name in clean.STAND_INS[c] for c, names in clean.EVERYWHERE.items() for name in names)
     assert not set(clean.CURRENT_DEBT) & set(clean.NONCURRENT_DEBT)
 
 

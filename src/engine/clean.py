@@ -23,9 +23,11 @@ version that was public on its decision date. Rules built in:
     date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
     have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
     of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. A
-    stand-in in SHOWN, such as debt's other names or the average count for basic and diluted at once, is read only at
-    a company that gave it beside its own figure and agreed, and only where its filing gives no other such name with
-    another figure for the period: two lines are two parts, such as notes beside loans
+    stand-in in SHOWN, debt's other names, is read only at a company that gave it beside its own figure and agreed,
+    and only where its filing gives no other such name with another figure for the period: two lines are two parts,
+    such as notes beside loans. One in EVERYWHERE, the average count for basic and diluted at once, is read at every
+    company, as the EPS for both at once is. It too only fills a date, and is never read from a filing that shows it
+    is no such figure: another figure than the company's own counts for the same quarters, or on another share basis
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
@@ -284,8 +286,8 @@ PER_UNIT = {
 # The average share count filed for basic and diluted at once, by a company whose two counts are the same, as a loss
 # makes them. Graded 2026-12-23 on the copy beside each company's own count for the same period in the same filing:
 # within 1% of the basic count on 13,713 of the 15,514 periods giving both (88%), and of the diluted on 12,046 of
-# 14,281 (84%). 757 of the 964 companies giving both agreed on 90% of them for basic, 680 of 944 for diluted. So a
-# company reads it only once it has shown it agrees (SHOWN)
+# 14,281 (84%). 757 of the 964 companies giving both agreed on 90% of them for basic, 680 of 944 for diluted. It is
+# read at every company all the same, as the EPS for basic and diluted at once is (EVERYWHERE), chosen 2026-12-23
 BASIC_AND_DILUTED = "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"
 # Debt filed under other names: the part due within a year, and the rest. One name holds a company's whole debt of its
 # kind, and only a part of another's, such as notes beside loans. Graded 2026-12-23 on the copy, beside each company's
@@ -378,7 +380,7 @@ STAND_INS = {
     # earnings per share on 147 of 155, of diluted on 111 of 118, and of basic average shares on 114 of 124
     "eps_basic": _gaap(PER_UNIT["eps_basic"]),
     "eps_diluted": _gaap(PER_UNIT["eps_diluted"]),
-    # and the average count for basic and diluted at once, read only where a company has shown it agrees (SHOWN)
+    # and the average count for basic and diluted at once, read at every company (EVERYWHERE)
     "shares_basic_average": _gaap(BASIC_AND_DILUTED, PER_UNIT["shares_basic_average"]),
     "shares_diluted_average": _gaap(BASIC_AND_DILUTED),
     # the name before 2018 for available-for-sale securities held as current assets, replaced by the debt-only name.
@@ -428,6 +430,15 @@ FILLS_ONLY_NAMES = {
 SHOWN = {
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
+}
+# Stand-ins every company reads, whatever it gave beside them, as eps_basic and eps_diluted read the EPS for basic and
+# diluted at once among their own names. Each only fills a date, as FILLS_ONLY's do, so no figure a company gave
+# changes. And none is read from a filing that shows it is no such figure: one of its figures more than 1% from the
+# newest the company gave under the numbers' other names for as many quarters to the same day, from all its filings,
+# or more than AVERAGE_STEP from one over more or fewer quarters. A count for basic and diluted at once that is not the
+# company's basic count is not both, and Ernexa's annual report of 2012 gave its counts in thousands. On the copy of
+# 2026-12-23, 1,325 filings' periods gave it beside one of the company's counts but not the other, more than 1% from it
+EVERYWHERE = {
     "shares_basic_average": _gaap(BASIC_AND_DILUTED),
     "shares_diluted_average": _gaap(BASIC_AND_DILUTED),
 }
@@ -626,17 +637,21 @@ def _anchors() -> str:
 
 
 def _fills_only() -> str:
-    """The numbers with a stand-in that only fills a date, FILLS_ONLY's, FILLS_ONLY_NAMES' and SHOWN's, as SQL reads a
-    list."""
-    return "(" + ", ".join(f"'{c}'" for c in dict.fromkeys((*FILLS_ONLY, *FILLS_ONLY_NAMES, *SHOWN))) + ")"
+    """The numbers with a stand-in that only fills a date, FILLS_ONLY's, FILLS_ONLY_NAMES', SHOWN's and EVERYWHERE's,
+    as SQL reads a list."""
+    numbers = dict.fromkeys((*FILLS_ONLY, *FILLS_ONLY_NAMES, *SHOWN, *EVERYWHERE))
+    return "(" + ", ".join(f"'{c}'" for c in numbers) + ")"
 
 
 def _fills(row: str) -> str:
     """SQL for whether the row is a stand-in that only fills a date: any of a FILLS_ONLY number's, or one named in
-    FILLS_ONLY_NAMES or SHOWN."""
+    FILLS_ONLY_NAMES, SHOWN or EVERYWHERE."""
     numbers = ", ".join(f"'{c}'" for c in FILLS_ONLY)
     named = ", ".join(
-        f"'{c}:{name}'" for listed in (FILLS_ONLY_NAMES, SHOWN) for c, names in listed.items() for name in names
+        f"'{c}:{name}'"
+        for listed in (FILLS_ONLY_NAMES, SHOWN, EVERYWHERE)
+        for c, names in listed.items()
+        for name in names
     )
     return (
         f"({row}.stand_in and ({row}.concept in ({numbers})"
@@ -663,6 +678,17 @@ def _shown(row: str) -> str:
 def _shown_numbers() -> str:
     """The numbers with a name in SHOWN, as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in SHOWN) + ")"
+
+
+def _everywhere(row: str, concept: str = "") -> str:
+    """SQL for whether the row's name is one in EVERYWHERE for its number, or for the number the SQL concept gives."""
+    named = ", ".join(f"'{c}:{name}'" for c, names in EVERYWHERE.items() for name in names)
+    return f"({concept or f'{row}.concept'} || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def _everywhere_numbers() -> str:
+    """The numbers with a name in EVERYWHERE, as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in EVERYWHERE) + ")"
 
 
 def names(concept: str) -> list[tuple[str, bool]]:
@@ -981,6 +1007,26 @@ def _reported(con) -> None:
             group by all
             having max(val) - min(val) > {STAND_IN_TOLERANCE} * max(abs(val))
         ),
+        own_newest as (   -- the newest figure a company gave for each period of EVERYWHERE's numbers, other names
+            select n.cik, n.concept, n.period_end,
+                   round(date_diff('day', n.period_start, n.period_end) / {QUARTER_DAYS}) as nq,
+                   arg_max(n.val, (s.acceptance_datetime::timestamptz, n.accn)) as val
+            from candidates n
+            join report_dates s on s.cik = n.cik and s.accession_number = n.accn
+            where n.concept in {_everywhere_numbers()} and not {_everywhere("n")} and s.form in {forms(amended=True)}
+            group by all
+        ),
+        apart as (   -- each filing giving a name in EVERYWHERE that one of those, to the same day, shows is wrong
+            select distinct e.cik, e.taxonomy, e.name, e.accn
+            from candidates e
+            join own_newest o on o.cik = e.cik and o.period_end = e.period_end and {_everywhere("e", "o.concept")}
+            where {_everywhere("e")}
+              and case when o.nq = round(date_diff('day', e.period_start, e.period_end) / {QUARTER_DAYS})
+                       -- rule: Finds one more than 1% from the company's own figure for as many quarters to that day
+                       then abs(e.val - o.val) > {STAND_IN_TOLERANCE} * abs(o.val)
+                       -- rule: or more than AVERAGE_STEP from one over more or fewer quarters: another share basis
+                       else e.val not between o.val / {AVERAGE_STEP} and o.val * {AVERAGE_STEP} end
+        ),
         kept as (
             select c.*,
                    -- rule: Marks the stand-ins that only fill a date: FILLS_ONLY's, named ones and near ones dropped
@@ -992,6 +1038,8 @@ def _reported(con) -> None:
             where not c.stand_in or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
                -- rule: Keeps one never given beside the total, unless it is in SHOWN
                or (t.beside is null and not {_shown("c")})
+               -- rule: Keeps one in EVERYWHERE at every company, whatever it gave beside it
+               or {_everywhere("c")}
                -- rule: Keeps a revenue stand-in that came within 2% of the total nearly always, only to fill
                or (c.concept in {_near_fills()} and t.near >= {STAND_IN_AGREEMENT} * t.beside)
         ),
@@ -1027,6 +1075,9 @@ def _reported(con) -> None:
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
                                                    and l.accn = n.accn and l.period_end = n.period_end
                                                    and l.period_start is not distinct from n.period_start))
+              -- rule: Reads one in EVERYWHERE only from a filing whose figures under it are the company's own, within 1%
+              and not ({_everywhere("n")} and exists (select 1 from apart a where a.cik = n.cik and a.accn = n.accn
+                                                        and a.taxonomy = n.taxonomy and a.name = n.name))
               -- rule: Reads such a stand-in only above zero, never for a day after it went public
               and (not n.fills_only
                    -- rule: Reads one of a per share figure below zero too, as a loss gives it
