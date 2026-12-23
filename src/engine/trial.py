@@ -52,7 +52,7 @@ BUILT = {"features.ratios_as_known"}  # built from clean.fundamentals: follows t
 RANKS = "features.ranks"
 SUBSIDIARIES = "clean.subsidiaries"  # each one never ranked from its day on (since)
 NUMBERED = {"version"}  # each version's number in turn: one taken away renumbers the rest, so it is not compared
-FOUND = {"clean.bad_figures"}  # what a fix's own checks found: listed, never outside
+FOUND = {"clean.bad_figures", "clean.faulty_records"}  # what the checks found: listed, never outside
 # the SEC's names the build reads for each number: a name for one of the ticket's numbers is the ticket's own change
 NAMES = "clean.concepts"
 # the numbers clean.fundamentals works out from others (clean.py): a change in one follows its inputs

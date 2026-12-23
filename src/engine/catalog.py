@@ -74,6 +74,10 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "clean.fundamentals": "One row per company, quarter and version, with every number as known "
     "when that version became public, and each figure in dollars again in August 2012 dollars beside it, "
     "the same size in every year.",
+    "clean.faulty_records": "Each faulty figure the checks on the numbers found: a company's quarter whose figure is "
+    "wrong, emptied in clean.fundamentals, or blank where its reports do not explain it. With the check that found it, "
+    "its ticket, what is done with it (fixable, look or remove record), the approved fix whose rule fills it, whether "
+    "taking the company out is proposed, and the figure as it stood.",
     "features.ratios_as_known": "Margins, returns and growth per company, quarter and version, "
     "as they could be known at that moment. Size and growth also in August 2012 dollars. "
     "Try fix and later tests read it. For looking at the newest numbers, use report.ratios_latest.",
@@ -131,6 +135,14 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
     ],
+    "clean.faulty_records": [
+        "clean.fundamentals",
+        "clean.quarter_values",
+        "clean.reported",
+        "clean.concepts",
+        "raw.sec_facts",
+        "raw.sec_filings",
+    ],
     "features.ratios_as_known": ["clean.fundamentals"],
     "features.ranks": ["features.ratios_as_known", "clean.pool"],
 }
@@ -156,6 +168,7 @@ KEYS = {
     "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "version"],
+    "clean.faulty_records": ["cik", "quarter_end", "figure", "version", "found_by"],
     "features.ratios_as_known": ["cik", "quarter_end", "version"],
     "features.ranks": ["cik", "decision_date"],
 }
@@ -176,6 +189,13 @@ LINKS = [
     ("clean.bad_figures", ["concept"], "clean.concepts", ["concept"]),
     ("clean.quarter_values", ["concept"], "clean.concepts", ["concept"]),
     ("clean.fundamentals", ["cik"], "clean.pool", ["cik"]),
+    (
+        "clean.faulty_records",
+        ["cik", "quarter_end", "version"],
+        "clean.fundamentals",
+        ["cik", "quarter_end", "version"],
+    ),
+    ("clean.faulty_records", ["figure"], "clean.concepts", ["concept"]),
     (
         "features.ratios_as_known",
         ["cik", "quarter_end", "version"],
