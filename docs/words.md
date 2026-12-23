@@ -25,6 +25,7 @@ One word for each thing, used in the code, the docs and the tickets. A word in b
 | remove record | Leave a company's quarter out of anything that needs the faulty figure. A wrong figure is emptied. |
 | remove ticker | Take a company out altogether. Only proposed, for a company faulty in at least half its quarters for at least half the core figures. Kevin confirms each one. |
 | printed page | A report's page as people read it. It settles the sign of a figure filed with both signs. |
+| data file | A report's own file of its figures, each tagged with its name, period and unit, filed with it. The SEC's tables are made from these files. One is read only for a report filed since 2012 whose figures the tables hold none of, and only for the period that report covers. |
 | data problem | Rows that are wrong, which a fix closes. |
 | defect | The ticket for one data problem. The rows it had before the fix are kept in the `defects` schema. (problem, issue, bug) |
 | trial | Staging rebuilt with a fix's code and compared with production cell by cell. The front end's Try fix button asks for one. |
