@@ -2101,7 +2101,9 @@ def _quarter_values(con) -> None:
         ),
         eps as (
             -- rule: Works out EPS: the quarter's net income over its worked out count, as known then
-            select m.cik, m.concept, m.q_end, m.t as public_at, n.val / w.val as eps
+            select m.cik, m.concept, m.q_end, m.t as public_at,
+                   -- rule: Never over a count at or below zero, which the checks on the numbers empty
+                   case when w.val > 0 then n.val / w.val end as eps
             from eps_moments m
             asof join worked_averages w on w.cik = m.cik and w.concept = m.shares and w.q_end = m.q_end
                                        and w.public_at <= m.t
