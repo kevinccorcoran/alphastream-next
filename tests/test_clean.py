@@ -1800,3 +1800,65 @@ def test_nine_months_that_equal_a_year_filed_after_them_are_not_bad(tmp_path, mo
     con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=year)
     assert income[date(2024, 12, 31)] == [(0, "2025-02-15")]
     assert _bad(con) == []
+
+
+def _file_figures(con, accn, rows):
+    """Acme's report accn as its own data file gives it, read: one row saying so, then each (tag, start, end, value)."""
+    con.execute(f"create table if not exists raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")
+    form, filed, fp = next((form, at[:10], fp) for a, form, _, at, fp in FILINGS if a == accn)
+    for tag, start, end, val in [(None, None, None, None), *rows]:
+        con.execute(
+            "insert into raw.sec_file_facts values (1, ?, 'acme_htm.xml', ?, ?, 'USD', ?, ?, ?, '-3', 2024, ?, ?, ?, ?)",
+            [accn, tag and "us-gaap", tag, start, end, val, fp, form, filed, FETCHED],
+        )
+
+
+def test_a_report_the_sec_s_tables_hold_none_of_is_read_from_its_own_data_file(tmp_path):
+    # Clorox's annual report of August 2026: the SEC's tables hold none of its figures, its own data file holds them
+    facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": _entries(
+        [r for r in REVENUE if r[0] != "A3"])}}}}}  # fmt: skip
+    con = _warehouse(tmp_path, facts)
+    assert date(2024, 9, 30) not in {q for q, *_ in _quarters(con, "revenue")}
+    _file_figures(
+        con,
+        "A3",
+        [
+            ("Revenues", "2024-07-01", "2024-09-30", 120),
+            ("Revenues", "2024-01-01", "2024-09-30", 330),
+            ("Assets", None, "2024-09-30", 1100),
+        ],
+    )
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "fiscal_quarter, revenue, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 9, 30), 1)] == ["Q3", 120, "2024-11-01"]  # public when its report was
+    assert rows[(date(2024, 12, 31), 1)] == ["Q4", 130, "2025-02-15"]  # and the year less its nine months follows
+
+
+def test_a_report_the_sec_s_tables_hold_any_figure_of_is_read_from_them_alone(con):
+    _file_figures(con, "A3", [("Revenues", "2024-07-01", "2024-09-30", 999), ("Assets", None, "2024-09-30", 5)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, total_assets")}
+    assert rows[(date(2024, 9, 30), 1)] == [120, None]
+
+
+def test_a_data_file_gives_only_the_period_its_report_covers(tmp_path):
+    # Stardust Power's data file of May 2024 gave its first quarter of 2023 with the sign turned: an earlier period
+    # stays as the reports that gave it before
+    facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": _entries(
+        [r for r in REVENUE if r[0] != "A3"])}}}}}  # fmt: skip
+    con = _warehouse(tmp_path, facts)
+    _file_figures(
+        con,
+        "A3",
+        [
+            ("Revenues", "2024-07-01", "2024-09-30", 120),
+            ("Revenues", "2024-01-01", "2024-09-30", 330),
+            ("Revenues", "2024-01-01", "2024-03-31", -100),
+            ("Assets", None, "2024-09-30", 1100),
+        ],
+    )
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 3, 31), 1)] == [100, "2024-05-01"]  # as its own report gave it
+    assert date(2024, 3, 31) not in {q for (q, v) in rows if v > 1}  # and no version from the data file
+    assert rows[(date(2024, 9, 30), 1)] == [120, "2024-11-01"]

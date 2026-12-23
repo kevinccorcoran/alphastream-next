@@ -3,6 +3,10 @@
 Each version is what was known about that quarter at the moment it went public (public_at, the SEC's
 acceptance time). A later filing that changes any number adds a version, so the model can use the
 version that was public on its decision date. Rules built in:
+  - a report whose figures the SEC's tables hold none of is read from its own data file, when it came with one
+    (raw.sec_file_facts): Clorox's annual report of August 2026 is one. Only the period the report covers is read,
+    ending on its own date: its earlier years stay as the reports that gave them before. A report the tables hold any
+    figure of is read from the tables alone
   - a report filed by a parent together with its subsidiaries is read under the company that holds the figures of
     most of the reports they file together (JOINT_USUAL): from July 2026 the SEC put several parents' figures under
     a subsidiary, so Duke Energy's quarters to June and September 2026 sat under Duke Energy Progress
@@ -469,8 +473,10 @@ ZONE = "America/New_York"  # a filing counts on a date when it was public by the
 # them to another on it that holds at least twice as many of the reports the two file together, and at least four
 JOINT_USUAL = 2
 JOINT_AT_LEAST = 4
-# The SEC's numbers as the clean layer reads them: raw.sec_facts with each joint report's figures under its owner
+# The SEC's numbers as the clean layer reads them: raw.sec_facts with each joint report's figures under its owner, and
+# the figures of each report's own data file whose figures the SEC's tables hold none of
 FACTS = "facts"
+FILE_FACTS = "raw.sec_file_facts"  # each data file's figures, held once the first one is fetched (src/engine/sec.py)
 
 
 def forms(amended: bool = False) -> str:
@@ -682,11 +688,69 @@ def owned_facts(moved: str = "moved") -> str:
         where m.dropped is not true"""
 
 
+def files_held(con: duckdb.DuckDBPyConnection) -> bool:
+    """Whether the warehouse holds the data files' figures: from the first fetch of one on (sec-fetch-files)."""
+    return bool(
+        con.execute(
+            "select count(*) from duckdb_tables() where database_name = current_database() "
+            f"and schema_name = 'raw' and table_name = '{FILE_FACTS.split('.')[1]}'"
+        ).fetchone()[0]
+    )
+
+
+def file_facts() -> str:
+    """The figures of each report's own data file whose figures the SEC's tables hold none of, under any company, as
+    SQL, in raw.sec_facts' columns. Only those of the period the report covers, ending on its own date: the last day,
+    up to the day it was filed, that both a flow and a balance of the file end. Its figures for earlier periods are
+    left as the reports that gave them before: a file's copy of an earlier year can be restated, or turned, as Stardust
+    Power's of May 2024 gave its financing for the first quarter of 2023 above zero, where its own report gave it
+    below. The cover's share count (dei) is the report's own too."""
+    return f"""
+        with ends as (   -- each day a data file's figures end, up to the day it was filed, and whether a flow and a
+                         -- balance both end that day
+            select cik, accession_number, period_end as day,
+                   bool_or(period_start is not null) and bool_or(period_start is null) as both
+            from {FILE_FACTS}
+            where taxonomy = 'us-gaap' and period_end <= filed
+            group by all
+        ),
+        own as (   -- each data file's own date: the last such day both end
+            select e.cik, e.accession_number, max(e.day) as day from ends e where e.both group by all
+        )
+        select f.cik, f.taxonomy, f.tag, f.unit, f.period_start, f.period_end, f.val, f.accession_number as accn, f.fy,
+               f.fp, f.form, f.filed, null::varchar as frame, f.fetched_at
+        from {FILE_FACTS} f
+        join own o on o.cik = f.cik and o.accession_number = f.accession_number
+        where f.tag is not null
+          -- rule: Reads a report's own data file only when the SEC's tables hold none of its figures
+          and f.accession_number not in (select distinct accn from raw.sec_facts)
+          -- rule: Reads only the period the report covers, ending on its own date, and its cover
+          and (f.period_end = o.day or f.taxonomy = 'dei')"""
+
+
+def read_facts(moved: str = "moved", files: str | None = "file_figures") -> str:
+    """The SEC's numbers as the clean layer reads them, as SQL: raw.sec_facts with each joint report's figures under
+    their owner, and the figures of each report's own data file whose figures the tables hold none of. moved: the joint
+    reports, a table or a query in brackets. files: the data files' figures, a table or a query in brackets, or None
+    while the warehouse holds none."""
+    if files is None:
+        return owned_facts(moved)
+    return f"""{owned_facts(moved)}
+        union all
+        select * from {files}"""
+
+
 def _joint_reports(con) -> None:
-    """The temp table moved: each joint report whose figures the SEC put under a company other than their owner, and
-    the temp view facts, raw.sec_facts with those figures under their owner. Raw itself stays as received."""
+    """The temp table moved: each joint report whose figures the SEC put under a company other than their owner. The
+    temp table file_figures: the figures of each report's own data file whose figures the SEC's tables hold none of.
+    And the temp view facts, raw.sec_facts with each joint report's figures under their owner, and those figures
+    beside them. Raw itself stays as received."""
     con.execute(f"create or replace temp table moved as {joint_reports()}")
-    con.execute(f"create or replace temp view {FACTS} as {owned_facts()}")
+    if files_held(con):
+        con.execute(f"create or replace temp table file_figures as {file_facts()}")
+    con.execute(
+        f"create or replace temp view {FACTS} as {read_facts(files='file_figures' if files_held(con) else None)}"
+    )
 
 
 def _reported(con) -> None:

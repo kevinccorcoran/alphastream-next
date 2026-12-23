@@ -10,7 +10,12 @@ name itself with a contact email (SEC_USER_AGENT in .env) and to stay under 10 r
 A net income figure one report gives with the other sign of another's, at about the same size, has both reports'
 pages fetched too (sec-fetch-pages the first time, then each daily run), since only the printed page shows which sign
 is right (src/engine/pages.py). Each page stays whole on disk, and its lines about net income go to
-raw.sec_page_lines."""
+raw.sec_page_lines.
+
+A report whose figures the SEC's tables hold none of, though it came with a data file of its own, has that file fetched
+(sec-fetch-files the first time, then each daily run), and its figures go to raw.sec_file_facts (src/engine/data_files.py).
+Only for a report filed since 2012, and when no other report the tables hold figures of gives its date. Each file stays
+whole on disk."""
 
 import gzip
 import hashlib
@@ -26,7 +31,7 @@ from pathlib import Path
 import duckdb
 import pyarrow as pa
 
-from engine import config, pages, pool, targets
+from engine import config, data_files, pages, pool, targets
 
 BULK = {
     "companyfacts": "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip",
@@ -37,6 +42,7 @@ COMPANY_FACTS = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 SUBMISSIONS = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 TICKERS = "https://www.sec.gov/files/company_tickers_exchange.json"
 PAGE = "https://www.sec.gov/Archives/edgar/data/{cik}/{folder}/{document}"  # a report's page, as people read it
+FOLDER = "https://www.sec.gov/Archives/edgar/data/{cik}/{folder}/"  # a filing's folder: index.json lists its files
 TURNED = (
     pages.TURNED
 )  # a period given with both signs this close in size: the page of every report that gave it is read
@@ -59,6 +65,7 @@ MIN_FREE_GB = 20
 MIN_FREE_GB_DAILY = 5
 BATCH = 500_000
 SPACING = 0.12  # seconds between requests, to stay under the SEC's 10 a second
+BUSY = (429, 500, 502, 503, 504)  # a server too busy or failing for now: asked again after a wait
 _last_request = 0.0
 
 FACTS = pa.schema(
@@ -136,6 +143,24 @@ PAGE_ROWS = pa.schema(
 TICKER_ROWS = pa.schema(
     [("cik", pa.int32()), ("name", pa.string()), ("ticker", pa.string()), ("exchange", pa.string())]
 )
+FILE_ROWS = pa.schema(
+    [
+        ("cik", pa.int32()),
+        ("accession_number", pa.string()),
+        ("document", pa.string()),
+        ("taxonomy", pa.string()),
+        ("tag", pa.string()),
+        ("unit", pa.string()),
+        ("period_start", pa.string()),
+        ("period_end", pa.string()),
+        ("val", pa.float64()),
+        ("decimals", pa.string()),
+        ("fy", pa.int32()),
+        ("fp", pa.string()),
+        ("form", pa.string()),
+        ("filed", pa.string()),
+    ]
+)
 
 TABLES = {
     "sec_facts": """cik integer, taxonomy varchar, tag varchar, unit varchar, period_start date, period_end date,
@@ -156,6 +181,10 @@ TABLES = {
                          text varchar, tag varchar, period_start date, period_end date, segment boolean,
                          sign varchar, scale integer, before varchar, after varchar, row varchar,
                          fetched_at timestamptz""",
+    # a row with no tag says the report was read: document names its data file, or is empty when there was none
+    "sec_file_facts": """cik integer, accession_number varchar, document varchar, taxonomy varchar, tag varchar,
+                         unit varchar, period_start date, period_end date, val double, decimals varchar, fy integer,
+                         fp varchar, form varchar, filed date, fetched_at timestamptz""",
 }
 SELECT = {  # from a batch of rows to each table's columns
     "sec_facts": """select cik, taxonomy, tag, unit, period_start::date, period_end::date, val, accn, fy, fp, form,
@@ -199,7 +228,7 @@ def download(url: str, dest: Path, notes: Path = None, opener=None) -> dict:
                 last_modified = response.headers.get("Last-Modified")
             break
         except urllib.error.HTTPError as e:
-            if e.code not in (429, 500, 502, 503, 504) or attempt == 3:
+            if e.code not in BUSY or attempt == 3:
                 raise
             time.sleep(10 * (attempt + 1))
     part.rename(dest)
@@ -400,6 +429,10 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
         pull_pages(con)
     except Exception as e:  # tomorrow's run fetches what is missing: a page never stops the day's numbers
         print(f"report pages: stopped, the rest wait for the next run. {type(e).__name__}: {e}", flush=True)
+    try:  # the data files of reports whose figures the SEC's tables hold none of, new ones only
+        pull_files(con)
+    except Exception as e:  # tomorrow's run fetches what is missing: a data file never stops the day's numbers
+        print(f"data files: stopped, the rest wait for the next run. {type(e).__name__}: {e}", flush=True)
 
 
 def each_filing_once(con: duckdb.DuckDBPyConnection) -> int:
@@ -724,6 +757,104 @@ def load_page(con: duckdb.DuckDBPyConnection, cik: int, accn: str, document: str
         at,
     )
     return len(found)
+
+
+# ---- Data files ----
+
+# Data files are read only for reports filed since this day. Smaller companies filed their first ones in 2011, and
+# Matches's of August 2011 gave each of its six months' cash flows a second time, as its second quarter
+FILES_SINCE = date(2012, 1, 1)
+
+
+def files_to_read(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, str, date]]:
+    """Each report whose data file is to be read and has not been: a 10-K or 10-Q, or an amendment, filed with a data
+    file since FILES_SINCE, whose figures the SEC's tables hold none of, under any company, and whose date no other
+    report they hold figures of gives. Its company, accession number, form and the day it was filed."""
+    con.execute(f"create table if not exists raw.sec_file_facts ({TABLES['sec_file_facts']})")
+    forms = ", ".join(f"'{form}'" for form in (*targets.REPORT_FORMS, *(f"{f}/A" for f in targets.REPORT_FORMS)))
+    return con.execute(f"""
+        with held as (select distinct accn from raw.sec_facts),
+        dated as (   -- each company's report dates that a report the SEC's tables hold figures of gives
+            select distinct cik, report_date from raw.sec_filings
+            where form in ({forms}) and accession_number in (select accn from held)
+        )
+        select s.cik, s.accession_number, s.form, s.filing_date
+        from raw.sec_filings s
+        where s.form in ({forms}) and (s.is_xbrl or s.is_inline_xbrl) and s.filing_date >= '{FILES_SINCE}'
+          and s.accession_number not in (select accn from held)
+          and not exists (select 1 from dated d where d.cik = s.cik and d.report_date = s.report_date)
+          and not exists (select 1 from raw.sec_file_facts r
+                          where r.cik = s.cik and r.accession_number = s.accession_number)
+        order by all""").fetchall()
+
+
+def pull_files(con: duckdb.DuckDBPyConnection) -> int:
+    """Fetch each report's data file to read, exactly as received, with its folder's list of files, and keep its
+    figures in raw.sec_file_facts. A report never changes, so each is fetched once. One whose folder holds no data file,
+    or that the SEC does not have, is noted as read, with no figures. One the SEC is too busy to send is left for the
+    next run. Returns how many data files were read."""
+    todo = files_to_read(con)
+    if todo:
+        _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
+    read = none = later = 0
+    for cik, accn, form, filed in todo:
+        folder, url = config.raw_dir("sec") / "files" / accn, FOLDER.format(cik=cik, folder=accn.replace("-", ""))
+        listing = folder / "index.json.gz"
+        try:
+            if not listing.exists():
+                download(url + "index.json", listing)
+            items = json.loads(gzip.decompress(listing.read_bytes()))["directory"]["item"]
+            document = data_files.data_file([item["name"] for item in items])
+            path = folder / f"{document}.gz" if document else None
+            if path is not None and not path.exists():
+                download(url + document, path)
+        except urllib.error.HTTPError as e:
+            if e.code in BUSY:  # still busy after the download's own retries: the next run asks again
+                later += 1
+                continue
+            if e.code != 404:
+                raise
+            document = path = None
+        load_file(con, cik, accn, form, filed, document, path)
+        read, none = read + (path is not None), none + (path is None)
+    print(f"data files: {read:,} read, {none:,} reports with none at the SEC, {later:,} for the next run", flush=True)
+    return read
+
+
+def load_file(
+    con: duckdb.DuckDBPyConnection,
+    cik: int,
+    accn: str,
+    form: str,
+    filed: date,
+    document: str | None,
+    path: Path | None,
+) -> int:
+    """Add a data file's figures for the company, after a row that says the report was read. With no file, only that
+    row. Returns how many figures it has."""
+    con.execute(f"create table if not exists raw.sec_file_facts ({TABLES['sec_file_facts']})")
+    found, at = data_files.Read(), datetime.now(UTC)
+    if path is not None:
+        at = datetime.fromisoformat(json.loads(path.with_name(path.name + ".json").read_text())["fetched_at"])
+        try:
+            found = data_files.read(gzip.decompress(path.read_bytes()), cik)
+        except ValueError as e:  # a file that cannot be read is noted as read, with no figures
+            print(f"data file {accn}/{document}: not read. {e}", flush=True)
+    when = f"{filed:%Y-%m-%d}" if isinstance(filed, date) else filed
+    rows = [(cik, accn, document, *([None] * 7), found.fy, found.fp, form, when)]
+    rows += [(cik, accn, document, *figure, found.fy, found.fp, form, when) for figure in found.figures]
+    _insert(
+        con,
+        """insert into raw.sec_file_facts
+           -- rule: Keeps a data file's figures with no dimension, each with when the file arrived
+           select cik, accession_number, document, taxonomy, tag, unit, period_start::date, period_end::date, val,
+                  decimals, fy, fp, form, filed::date, $fetched_at
+           from batch""",
+        FILE_ROWS,
+        rows,
+        at,
+    )
+    return len(found.figures)
 
 
 # ---- Shared ----
