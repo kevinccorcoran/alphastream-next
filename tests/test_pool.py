@@ -317,3 +317,70 @@ def test_a_member_that_leaves_the_exchange_stays_until_the_last_day_it_was_seen(
         True,
         "delisted, once on an exchange",
     )
+
+
+# ---- Subsidiaries and duplicates: in the pool and fetched, never ranked ----
+
+SUBSIDIARY = "files its reports with its parent"
+DUPLICATE = "reports another member's figures"
+
+
+def _reports(ciks, years, months=(2, 5, 8, 11)):
+    """A report each quarter of these years, filed under these companies on the 15th: the annual one in February."""
+    name = "+".join(map(str, ciks))
+    return [(f"{name}/{year}-{month:02d}", list(ciks), f"{year}-{month:02d}-15") for year in years for month in months]
+
+
+def _subsidiaries(reports, members=(1, 2, 3, 4), listed_from="1995-01-01"):
+    """clean.subsidiaries built from these reports, each (accession, the companies it was filed under, the day), with
+    the SEC's tables putting each report's figures under the first company named. Each member's row, by its CIK."""
+    con = duckdb.connect()
+    con.execute("create schema raw")
+    for table in ("sec_filings", "sec_facts"):
+        con.execute(f"create table raw.{table} ({sec.TABLES[table]})")
+    con.execute("create schema clean")
+    con.execute(f"create table clean.pool ({pool.TABLE})")
+    con.executemany(
+        "insert into clean.pool (cik, in_pool, listed_from) values (?, true, ?)", [(c, listed_from) for c in members]
+    )
+    for accn, ciks, day in reports:
+        form = "10-K" if day[5:7] == "02" else "10-Q"
+        con.executemany(
+            "insert into raw.sec_filings (cik, accession_number, filing_date, form) values (?, ?, ?, ?)",
+            [(cik, accn, day, form) for cik in ciks],
+        )
+        con.execute("insert into raw.sec_facts (cik, accn, tag, val) values (?, ?, 'Assets', 1)", [ciks[0], accn])
+    pool.subsidiaries(con)
+    return {cik: tuple(rest) for cik, *rest in con.execute("select * from clean.subsidiaries").fetchall()}
+
+
+def test_a_subsidiary_that_files_its_reports_with_its_parent_is_one_from_its_first_report():
+    # Alabama Power files each report together with Southern Company, which holds their figures in the SEC's tables
+    assert _subsidiaries(_reports((1, 2), [2023, 2024])) == {2: (1, date(2023, 2, 15), SUBSIDIARY)}
+
+
+def test_a_company_that_reported_alone_for_years_is_a_subsidiary_from_its_first_joint_report():
+    # Progress Energy reported alone until Duke Energy bought it in 2012. From its report of August 2012 it filed each
+    # one together with Duke, which holds their figures: half of its reports of 2012, and all of them after
+    alone = _reports((3,), range(2000, 2012)) + _reports((3,), [2012], months=(2, 5))
+    joint = _reports((1, 3), [2012], months=(8, 11)) + _reports((1, 3), [2013, 2014])
+    assert _subsidiaries(alone + joint) == {3: (1, date(2012, 8, 15), SUBSIDIARY)}
+
+
+def test_one_joint_report_among_reports_filed_alone_makes_no_subsidiary(monkeypatch):
+    # each year one of company 4's four reports is filed with company 1, which holds the figures of all five
+    reports = []
+    for year in range(2020, 2025):
+        reports += _reports((4,), [year], months=(2, 8, 11)) + _reports((1, 4), [year], months=(5,))
+    assert _subsidiaries(reports) == {}  # a quarter of its reports is under the share of half
+    monkeypatch.setattr(targets, "SUBSIDIARY_SHARE", 0.25)  # the share is set in targets.py
+    assert _subsidiaries(reports) == {4: (1, date(2020, 5, 15), SUBSIDIARY)}
+
+
+def test_a_member_that_reports_another_member_s_figures_is_listed_from_its_first_day_in_the_pool(monkeypatch):
+    assert targets.POOL_DUPLICATES == {1125259: 815097}  # Carnival plc reports Carnival Corporation's figures
+    carnival = _subsidiaries([], members=(815097, 1125259), listed_from="2003-04-17")
+    assert carnival == {1125259: (815097, date(2003, 4, 17), DUPLICATE)}
+    # one also filing its reports with its parent has one row, from the earlier day. One not in the pool has none
+    monkeypatch.setattr(targets, "POOL_DUPLICATES", {2: 1, 9: 1})
+    assert _subsidiaries(_reports((1, 2), [2023, 2024])) == {2: (1, date(1995, 1, 1), DUPLICATE)}
