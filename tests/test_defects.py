@@ -22,16 +22,73 @@ def toy(monkeypatch):
     return con
 
 
+def kept(con, ticket):
+    return con.execute(f"select cik, val from defects.before where ticket = {ticket} order by cik").fetchall()
+
+
 def test_a_problem_s_rows_are_kept_as_they_were_before_its_fix(toy):
     assert defects.save(toy) == [7]
-    assert toy.execute("select cik, val from defects.t7_before order by cik").fetchall() == [(2, -3), (3, -8)]
+    assert kept(toy, 7) == [(2, -3), (3, -8)]
+    assert toy.execute("select ticket, about, table_name, key_columns, rows_kept from defects.problems").fetchall() == [
+        (7, "A figure below zero.", "clean.figures", ["cik"], 2)
+    ]
 
 
 def test_rows_once_kept_are_never_replaced(toy):
     defects.save(toy)
     toy.execute("update clean.figures set val = abs(val)")  # the fix
     assert defects.save(toy) == []  # kept already, so the before stays as it was
+    assert kept(toy, 7) == [(2, -3), (3, -8)]
+
+
+def test_a_problem_no_row_had_is_listed_so_later_rows_are_never_taken_for_its_before(toy):
+    toy.execute("update clean.figures set val = abs(val)")  # gone before its fix went live
+    assert defects.save(toy) == [7]
+    toy.execute("insert into clean.figures values (4, -1)")  # a row that shows it after the fix
+    assert defects.save(toy) == []
+    assert kept(toy, 7) == []
+
+
+def test_every_problem_s_rows_share_one_table_so_a_fix_adds_rows_and_never_a_table(toy, monkeypatch):
+    toy.execute("create table clean.others as select * from (values (5, 'x', -2)) t(cik, label, amount)")
+    monkeypatch.setitem(
+        defects.PROBLEMS, 9, defects.Problem("An amount below zero.", "clean.others", ("cik",), "amount < 0")
+    )
+    assert defects.save(toy) == [7, 9]
+    tables = toy.execute("select table_name from duckdb_tables() where schema_name = 'defects' order by 1").fetchall()
+    assert tables == [("before",), ("problems",)]
+    rows = "select ticket, cik, val, label, amount from defects.before order by ticket, cik"
+    assert toy.execute(rows).fetchall() == [(7, 2, -3, None, None), (7, 3, -8, None, None), (9, 5, None, "x", -2)]
+
+
+def test_a_table_a_fix_kept_its_rows_in_moves_in_unchanged_and_goes(toy):
+    toy.execute("create schema defects")
+    toy.execute("create table defects.t7_before as select * from clean.figures where val < 0")  # the way it was kept
+    toy.execute("update clean.figures set val = abs(val)")  # its fix, live since
+    assert defects.save(toy) == []  # moved, not kept anew
+    assert kept(toy, 7) == [(2, -3), (3, -8)]
+    assert toy.execute("select rows_kept from defects.problems where ticket = 7").fetchall() == [(2,)]
+    assert not toy.execute("select * from duckdb_tables() where table_name = 't7_before'").fetchall()
+
+
+def test_a_move_that_fails_leaves_the_old_table_as_it_was(toy, monkeypatch):
+    toy.execute("create schema defects")
+    toy.execute("create table defects.t7_before as select * from clean.figures where val < 0")
+    monkeypatch.setitem(
+        defects.PROBLEMS, 7, defects.Problem("A figure below zero.", "clean.figures", ("cik",), "val < 0")
+    )
+    real = toy.execute
+
+    class Broken:  # the list refuses the problem, after its rows went in
+        def execute(self, sql, *args):
+            if sql.startswith("insert into defects.problems"):
+                raise duckdb.Error("refused")
+            return real(sql, *args)
+
+    with pytest.raises(duckdb.Error):
+        defects.save(Broken())
     assert toy.execute("select cik, val from defects.t7_before order by cik").fetchall() == [(2, -3), (3, -8)]
+    assert toy.execute("select count(*) from defects.before").fetchone() == (0,)
 
 
 def test_the_ticket_gets_both_counts_and_the_queries_for_before_and_after(toy):
@@ -42,7 +99,7 @@ def test_the_ticket_gets_both_counts_and_the_queries_for_before_and_after(toy):
     assert "**The problem:** A figure below zero." in text
     assert "2 rows of `clean.figures` had it" in text and "Now 0 rows have it" in text
     before, after, now = SQL.findall(text)
-    assert sorted(toy.execute(before).fetchall()) == [(2, -3), (3, -8)]  # the problem as it was
+    assert sorted(toy.execute(before).fetchall()) == [(7, 2, -3), (7, 3, -8)]  # the problem as it was, marked
     assert sorted(toy.execute(after).fetchall()) == [(2, 3), (3, 8)]  # the same rows, fixed
     assert toy.execute(now).fetchall() == []
 

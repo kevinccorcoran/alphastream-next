@@ -65,7 +65,8 @@ Ask Kevin before building on any of them. Do not guess.
   Each change lands in the ticket's columns, in what is built from them, or outside. A fix with anything outside does more than its tickets say.
   The front end's Try fix button asks for one by a file in `.trials/requests`, which launchd watches (`tools/launchd`).
   Its Merge and deploy button then puts a tried fix in production, after Kevin confirms: `tools/merge_deploy.sh` merges it,
-  deploys main and rebuilds production's numbers. It refuses code its trial did not try, a trial with anything outside,
+  deploys main and rebuilds production's numbers, then builds dev from the same main and refills it from production's
+  copy, so the two never drift apart. It refuses code its trial did not try, a trial with anything outside,
   code whose unit tests fail once merged into main, a busy production and the quiet hours.
 - The raw pulls and the map's versions go off site in the daily run, right after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.

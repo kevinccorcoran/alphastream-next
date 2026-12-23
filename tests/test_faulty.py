@@ -214,6 +214,45 @@ def test_each_faulty_blank_is_kept_with_its_cause_ticket_and_action_and_an_expec
     assert rows[(2, "eps_basic", 1)] == ["never filed", 200, "remove record", None, None, True]
 
 
+def test_cost_of_revenue_blank_beside_revenue_and_gross_profit_is_kept_with_its_reason_or_expected():
+    # revenue less gross profit disagreed with the cost the company filed beside them, so no fix fills its blanks
+    disagreed = {
+        ("gross_profit", 1): 4e5,
+        ("cost_of_revenue", 1): 5e5,
+        ("gross_profit", 2): 4e5,
+        ("gross_profit", 3): 1e6,  # equal to revenue: no cost
+        ("gross_profit", 4): 1.2e6,  # above revenue
+    }
+    second = (ENDS[1] - timedelta(days=90), ENDS[1])
+    # the third company's annual report alone gives its cost: what revenue and gross profit show comes first
+    year = (ENDS[0].replace(month=1, day=1), ENDS[3])
+    facts = [
+        (2, "acme:CostOfGoodsSoldProducts", "USD", *second, 6e5),
+        (3, "us-gaap:CostOfRevenue", "USD", *year, 5e5),
+    ]
+    rows = _blanks({1: disagreed, 2: disagreed, 3: {("gross_profit", 4): 1.2e6}}, facts)
+    assert rows[(1, "cost_of_revenue", 2)] == ["cost disagreed", 174, "remove record", None, None, False]
+    assert (1, "cost_of_revenue", 3) not in rows
+    assert rows[(1, "cost_of_revenue", 4)] == ["gross profit tops revenue", 174, "remove record", None, None, False]
+    # a name like the cost's, filed for the quarter, may give it: faulty until looked at
+    assert rows[(2, "cost_of_revenue", 2)] == [
+        "cost disagreed",
+        174,
+        "look",
+        None,
+        "acme:CostOfGoodsSoldProducts",
+        False,
+    ]
+    assert rows[(3, "cost_of_revenue", 4)] == ["gross profit tops revenue", 174, "remove record", None, None, False]
+    assert {(cik, q) for cik, figure, q in rows if figure == "cost_of_revenue"} == {
+        (1, 2),
+        (1, 4),
+        (2, 2),
+        (2, 4),
+        (3, 4),
+    }
+
+
 def test_a_wrong_figure_is_emptied_in_the_numbers_and_kept_with_its_value(tmp_path):
     rows = [
         ("A1", "2024-01-01", "2024-03-31", 1e6),
