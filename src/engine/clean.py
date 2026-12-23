@@ -17,7 +17,9 @@ version that was public on its decision date. Rules built in:
   - a flow is kept when it spans one to four whole quarters, within 20 days. A nine months of 36 weeks counts as
     three: PepsiCo's and Costco's years are three 12 week quarters and one of 16, 23 days short of whole quarters
   - each number uses the highest priority name its filing reported (CONCEPTS). A name joined by +
-    is the sum of its parts, for a filing that reports every part
+    is the sum of its parts, for a filing that reports every part. Once a report gives a period's net income under its
+    best name, the owners' share, a later report's other name never replaces it (BEST_NAME_STAYS): Walmart's later
+    reports gave its quarter to April 2023 only as the whole group's profit
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
     date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
@@ -419,6 +421,12 @@ MOVED_BACK_AT_MOST = 92
 # Numbers that are never below zero: revenue, costs and payments. A quarter of one worked out below zero from a
 # restated figure and one as first filed is a mismatch, not a number. And a filing that gives one of them as zero
 # under one name and as a figure under another means the figure: Dow's annual reports file Revenues as 0
+# Numbers whose best name, once a report gives it for a period, no later report's other name replaces: net income's
+# owners' share over the whole group's profit, which also holds what outside owners of its subsidiaries earn.
+# Walmart's report for its quarter to April 2023 gave 1,673 million for its owners and 1,896 million for the group.
+# Its next two reports gave that quarter again only as the group's, in their statements of equity, so the quarter
+# read 1,673, 1,896, 1,673 and 1,896 million over four versions
+BEST_NAME_STAYS = ("net_income",)
 NEVER_NEGATIVE = (
     "revenue",
     "cost_of_revenue",
@@ -529,6 +537,11 @@ def report_dates(facts: str = "raw.sec_facts") -> str:
                                            and x.report_date = i.last_day and x.accession_number <> i.accession_number)
                     then i.last_day else i.report_date end as report_date
         from indexed i"""
+
+
+def _best_name_stays() -> str:
+    """BEST_NAME_STAYS as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in BEST_NAME_STAYS) + ")"
 
 
 def _never_negative() -> str:
@@ -959,6 +972,13 @@ def _reported(con) -> None:
             from picked p
             left join part x on x.cik = p.cik and x.concept = p.concept and x.name = p.name
         ),
+        first_best as (   -- when a report first gave each period of a number in BEST_NAME_STAYS under its best name,
+                          -- as a figure: a zero there beside another name's figure is none
+            select cik, concept, period_start, period_end, min(public_at) as public_at
+            from ranked
+            where concept in {_best_name_stays()} and priority = 0 and val <> 0
+            group by all
+        ),
         best as (
             select r.cik, r.concept, r.kind, r.period_start, r.period_end,
                    -- rule: Takes a positive revenue figure over one below zero that is a sign slip or a part
@@ -977,6 +997,11 @@ def _reported(con) -> None:
             from ranked r
             left join sold x on x.cik = r.cik and x.accn = r.accn and x.period_end = r.period_end
             where r.period_end is not null
+              -- rule: Reads no other name for a period once a report gave its best name, for BEST_NAME_STAYS
+              and not (r.concept in {_best_name_stays()} and r.priority > 0
+                       and exists (select 1 from first_best b where b.cik = r.cik and b.concept = r.concept
+                                     and b.period_start = r.period_start and b.period_end = r.period_end
+                                     and b.public_at <= r.public_at))
             -- rule: Keeps one number per filing and period, from the best name, not a zero beside a figure
             qualify row_number() over (partition by r.cik, r.concept, r.period_start, r.period_end, r.accn
                                        order by r.concept in {_never_negative()} and r.val = 0, r.priority, r.val) = 1

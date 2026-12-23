@@ -379,6 +379,44 @@ PROBLEMS = {
         )""",
         reads=("raw.sec_facts", "raw.sec_filings"),
     ),
+    149: Problem(
+        "A quarter's net income read from a later report that gave only the whole group's profit, after a report had "
+        "given its owners' share.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """(cik, quarter_end, version) in (
+            with income as (   -- each quarter's own net income as the clean layer read it, and until when it stood
+                select r.cik, r.accn, r.period_start, r.period_end, r.val, r.public_at,
+                       lead(r.public_at) over (partition by r.cik, r.period_start, r.period_end
+                                               order by r.public_at, r.accn) as until
+                from clean.reported r
+                where r.concept = 'net_income' and r.kind = 'flow' and r.nq = 1
+            ),
+            owners as (   -- each report's owners' share of a period's profit
+                select f.cik, f.accn, f.period_start, f.period_end, f.val,
+                       s.acceptance_datetime::timestamptz as public_at
+                from raw.sec_facts f
+                join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+                where f.taxonomy = 'us-gaap' and f.tag = 'NetIncomeLoss' and f.unit = 'USD'
+                  and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+            ),
+            group_only as (   -- a figure from a report that gave no owners' share, after a report that gave one: a
+                              -- zero is none, unless it is the figure read
+                select i.*
+                from income i
+                where not exists (select 1 from owners o where o.cik = i.cik and o.accn = i.accn
+                                  and o.period_start = i.period_start and o.period_end = i.period_end
+                                  and (o.val <> 0 or o.val = i.val))
+                  and exists (select 1 from owners o where o.cik = i.cik and o.period_start = i.period_start
+                              and o.period_end = i.period_end and o.val <> 0 and o.public_at <= i.public_at)
+            )
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join group_only g on g.cik = f.cik and g.period_end = f.quarter_end and f.public_at >= g.public_at
+                             and (g.until is null or f.public_at < g.until)
+        )""",
+        reads=("clean.reported", "raw.sec_facts", "raw.sec_filings"),
+    ),
     # the figures the checks on the numbers find wrong (src/engine/faulty.py), emptied from the version they went
     # public in
     71: Problem(

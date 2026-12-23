@@ -219,6 +219,27 @@ def test_a_name_that_gives_zero_loses_to_one_that_gives_the_number(tmp_path):
     assert [(q, revenue) for q, _, revenue in _quarters(con, "revenue")] == [(date(2024, 12, 31), 130)]
 
 
+def test_a_quarter_s_net_income_stays_its_owners_share_once_a_report_gave_it(tmp_path):
+    # Walmart's report for its quarter to April 2023 gave 1,673 million for its owners and 1,896 million for the whole
+    # group. Its next two reports gave the quarter again only as the group's, in their statements of equity
+    group = [("A1", "2024-01-01", "2024-03-31", 1896), ("A2", "2024-01-01", "2024-03-31", 1896),
+             ("A3", "2024-01-01", "2024-03-31", 1896)]  # fmt: skip
+    facts = _us_gaap(NetIncomeLoss=[("A1", "2024-01-01", "2024-03-31", 1673)], ProfitLoss=group, Revenues=REVENUE)
+    rows = _quarters(_warehouse(tmp_path, facts), "net_income")
+    assert [income for q, _, income in rows if q == date(2024, 3, 31)] == [1673]
+
+
+def test_a_quarter_filed_only_as_the_whole_group_s_profit_reads_it(tmp_path):
+    # until a report gives the owners' share: then that one
+    facts = _us_gaap(
+        ProfitLoss=[("A1", "2024-01-01", "2024-03-31", 1896)],
+        NetIncomeLoss=[("A2", "2024-01-01", "2024-03-31", 1673)],
+        Revenues=REVENUE,
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "net_income, strftime(public_at, '%Y-%m-%d')")
+    assert [row[2:] for row in rows if row[0] == date(2024, 3, 31)] == [(1896, "2024-05-01"), (1673, "2024-08-01")]
+
+
 def _backwards(facts):
     """The same facts with each name's figures listed the other way round."""
     return {
