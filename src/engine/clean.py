@@ -22,7 +22,10 @@ version that was public on its decision date. Rules built in:
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
     date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
     have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
-    of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it
+    of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. Such a
+    stand-in also fills a quarter where it agreed with the total within 1% on every date giving both within a year of
+    it (NEARBY_DAYS), and there is one, unless the year's four quarters, each filed on its own, miss the company's own
+    year by more than 1%: Bassett Furniture gave its quarters of 2013 only as sales of goods
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
@@ -361,6 +364,16 @@ FILLS_BELOW_ZERO = ("eps_basic", "eps_diluted")
 # sales of goods sat 5% to 6% above its net sales on every date giving both, so it stays dropped
 NEAR_TOLERANCE = 0.02
 NEAR_FILLS = ("revenue",)
+# A revenue stand-in a company's total dropped still fills a quarter, as a near one does, where it agreed within 1%
+# (STAND_IN_TOLERANCE) with the total on every date giving both within this many days of the quarter's end, either side,
+# and there is at least one. A company can file one name as its whole revenue for some years and as a part in others.
+# Where the company's own names give the quarter's year, and each of its other quarters is filed on its own, not worked
+# out from the year, the four quarters must add up to the year within 1%, or the quarter stays blank. Tested 2026-12-23
+# on the copy: 849 blank newest quarters at 94 companies had a dropped name's quarter. 97 of them, at 29 companies,
+# agreed on every date within a year, and the year could test 26 of those: all 26 added up. 14 of them checked against
+# the printed report each print the figure as the company's whole revenue: Bassett's net sales of 79.8 million for its
+# quarter to March 2013. Like every stand-in rule, it is decided from all of the company's filings, later ones too
+NEARBY_DAYS = 366
 # Worked out when a filing leaves them out: the formula, and its rule in plain words
 GROSS_PROFIT = "coalesce(gross_profit.val, revenue.val - cost_of_revenue.val)"
 DERIVED = {
@@ -861,7 +874,7 @@ def _reported(con) -> None:
                    >= {STAND_IN_AGREEMENT} * count(distinct concat_ws('|', a.accn, a.period_start, a.period_end))
         ),
         beside as (   -- each stand-in next to the total its filing gives under the concept's own names ranked above it
-            select s.cik, s.concept, s.name, s.val, first(m.val order by m.priority, m.val) as total
+            select s.cik, s.concept, s.name, s.period_end, s.val, first(m.val order by m.priority, m.val) as total
             from candidates s
             join candidates m on m.cik = s.cik and m.concept = s.concept and m.accn = s.accn
                              and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
@@ -878,6 +891,61 @@ def _reported(con) -> None:
             from beside
             group by all
         ),
+        nearby as (   -- each quarter a dropped revenue stand-in gives where it agreed with the total on every date
+                      -- giving both within a year of it, and there is one
+            select q.cik, q.concept, q.name, q.period_start, q.period_end
+            from (select distinct c.cik, c.concept, c.name, c.period_start, c.period_end
+                  from candidates c
+                  join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
+                  where c.stand_in and c.concept in {_near_fills()} and c.period_start is not null
+                    and abs(date_diff('day', c.period_start, c.period_end) - {QUARTER_DAYS}) <= 20
+                    and t.agreed < {STAND_IN_AGREEMENT} * t.beside and t.near < {STAND_IN_AGREEMENT} * t.beside) q
+            -- rule: Grades a dropped revenue stand-in's quarter by the dates giving both within a year
+            join beside b on b.cik = q.cik and b.concept = q.concept and b.name = q.name
+                         and abs(date_diff('day', b.period_end, q.period_end)) <= {NEARBY_DAYS}
+            group by all
+            -- rule: Passes the quarter only when every one of those dates agreed within 1%
+            having bool_and(abs(b.val - b.total) <= {STAND_IN_TOLERANCE} * abs(b.total))
+        ),
+        filed_at as (   -- each revenue figure of a company with such a quarter, under one name, with when its report
+                        -- went public
+            select c.cik, c.concept, c.name, c.stand_in, c.priority, c.period_start, c.period_end, c.val,
+                   s.acceptance_datetime::timestamptz as public_at
+            from candidates c
+            join report_dates s on s.cik = c.cik and s.accession_number = c.accn
+            where c.concept in {_near_fills()} and c.period_start is not null and s.form in {forms(amended=True)}
+              and c.cik in (select cik from nearby)
+              -- a part is no total to test a stand-in against
+              and not exists (select 1 from part x where x.cik = c.cik and x.concept = c.concept and x.name = c.name)
+        ),
+        years as (   -- each year the company's own names give, as first filed
+            select cik, concept, period_start, period_end, first(val order by public_at, priority) as val
+            from filed_at
+            where not stand_in and abs(date_diff('day', period_start, period_end) - 4 * {QUARTER_DAYS}) <= 20
+            group by all
+        ),
+        year_quarters as (   -- each quarter of the year holding such a quarter, as first filed: under the company's
+                             -- own names first, else under the stand-in
+            select q.cik, q.concept, q.name, q.period_start, q.period_end, y.period_start as year_start,
+                   y.period_end as year_end, y.val as year_val, f.period_end as quarter_end,
+                   first(f.val order by f.stand_in, f.public_at, f.priority) as val
+            from nearby q
+            join years y on y.cik = q.cik and y.concept = q.concept and q.period_start >= y.period_start - {NEAR_DAYS}
+                        and q.period_end <= y.period_end + {NEAR_DAYS}
+            -- rule: Tests a quarter by its year only with quarters filed on their own, none worked out
+            join filed_at f on f.cik = q.cik and f.concept = q.concept and (not f.stand_in or f.name = q.name)
+                           and abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}) <= 20
+                           and f.period_start >= y.period_start - {NEAR_DAYS}
+                           and f.period_end <= y.period_end + {NEAR_DAYS}
+            group by all
+        ),
+        year_off as (   -- such a quarter whose year's four quarters miss the company's own year by more than 1%
+            select cik, concept, name, period_start, period_end
+            from year_quarters
+            group by cik, concept, name, period_start, period_end, year_start, year_end, year_val
+            -- rule: Fails a quarter whose year's four quarters miss the year by more than 1%
+            having count(*) = 4 and abs(sum(val) - year_val) > {STAND_IN_TOLERANCE} * abs(year_val)
+        ),
         kept as (
             select c.*,
                    -- rule: Marks the stand-ins that only fill a date: FILLS_ONLY's, named ones and near ones dropped
@@ -889,6 +957,13 @@ def _reported(con) -> None:
             where not c.stand_in or t.beside is null or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
                -- rule: Keeps a revenue stand-in that came within 2% of the total nearly always, only to fill
                or (c.concept in {_near_fills()} and t.near >= {STAND_IN_AGREEMENT} * t.beside)
+               -- rule: Keeps a dropped one's quarter that agreed on every date within a year, only to fill
+               or (exists (select 1 from nearby q where q.cik = c.cik and q.concept = c.concept and q.name = c.name
+                                                  and q.period_start = c.period_start and q.period_end = c.period_end)
+                   -- rule: Unless its year's four quarters, each filed on its own, miss the year
+                   and not exists (select 1 from year_off o where o.cik = c.cik and o.concept = c.concept
+                                     and o.name = c.name and o.period_start = c.period_start
+                                     and o.period_end = c.period_end))
         ),
         given as (
             -- rule: Notes when one of a number's own names first gave each date, in a report we read

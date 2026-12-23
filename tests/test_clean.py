@@ -582,6 +582,58 @@ def test_a_revenue_stand_in_within_2_percent_never_replaces_a_figure_the_company
     assert found[date(2024, 12, 31)] == [1300]  # the year less nine months, as the company's own names gave them
 
 
+def test_a_dropped_revenue_stand_in_fills_a_quarter_where_it_agreed_on_every_date_within_a_year(tmp_path):
+    # sales of goods was a part of the total two years before, so the company drops it, but it agreed in the quarter
+    # before: a company can file one name as its whole revenue for some years and as a part in others
+    def q2_revenue(goods_in_q1, goods_two_years_before):
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Revenues=[("A1", "2024-01-01", "2024-03-31", 1000), ("A1", "2022-01-01", "2022-03-31", 1000)],
+                SalesRevenueGoodsNet=[
+                    ("A1", "2024-01-01", "2024-03-31", goods_in_q1),
+                    ("A1", "2022-01-01", "2022-03-31", goods_two_years_before),
+                    ("A2", "2024-04-01", "2024-06-30", 1100),
+                ],
+                CostOfRevenue=[("A2", "2024-04-01", "2024-06-30", 500)],
+            ),
+        )
+        return {q: revenue for q, _, revenue in _quarters(con, "revenue")}[Q2_END]
+
+    assert q2_revenue(goods_in_q1=1000, goods_two_years_before=600) == 1100  # agreed on every date within a year
+    assert q2_revenue(goods_in_q1=600, goods_two_years_before=1000) is None  # a part within a year: never used
+
+
+def test_a_dropped_revenue_stand_in_s_quarter_stays_blank_when_its_year_s_quarters_miss_the_year(tmp_path):
+    # the company's own names give the year, and its other quarters each on their own: the fourth from the annual
+    # report's quarters. Sales of goods for the second quarter must make the four add up to the year
+    def q2_revenue(goods_in_q2, fourth_quarter_filed=True):
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Revenues=[
+                    ("A1", "2024-01-01", "2024-03-31", 1000),
+                    ("A1", "2022-01-01", "2022-03-31", 1000),
+                    ("A3", "2024-07-01", "2024-09-30", 1200),
+                    ("A4", "2024-01-01", "2024-12-31", 4600),
+                    *([("A4", "2024-10-01", "2024-12-31", 1300)] if fourth_quarter_filed else []),
+                ],
+                SalesRevenueGoodsNet=[
+                    ("A1", "2024-01-01", "2024-03-31", 1000),
+                    ("A1", "2022-01-01", "2022-03-31", 600),
+                    ("A2", "2024-04-01", "2024-06-30", goods_in_q2),
+                ],
+                CostOfRevenue=[("A2", "2024-04-01", "2024-06-30", 500)],
+            ),
+        )
+        return {q: revenue for q, _, revenue in _quarters(con, "revenue")}[Q2_END]
+
+    assert q2_revenue(goods_in_q2=1100) == 1100  # 1,000 + 1,100 + 1,200 + 1,300 is the year's 4,600
+    assert q2_revenue(goods_in_q2=1500) is None  # the four come to 5,000: 9% over the year
+    # with the fourth quarter only worked out from the year, the year cannot test it: the dates near it decide
+    assert q2_revenue(goods_in_q2=1500, fourth_quarter_filed=False) == 1500
+
+
 def _per_unit(tmp_path, **names):
     """Basic and diluted earnings per share and basic average shares in each version of each quarter, for a company
     filing these names, each given as its unit and its rows."""
