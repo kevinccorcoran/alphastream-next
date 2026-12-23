@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Put a tried fix in production: merge its pull request, deploy main and rebuild production's numbers with it.
+# Put a tried fix in production: merge its pull request, deploy main and rebuild production's numbers with it. Then
+# dev is built from the same main and refilled from production's copy, so the two never drift apart.
 # Before the rebuild it keeps each ticket's problem rows as they are, and after it each ticket the pull request names
 # gets its before and after as a comment (src/engine/defects.py).
 #   tools/merge_deploy.sh <pull request> <sha> [rows]     sha: the code its trial tried. rows: the Issues tab's rows
@@ -8,7 +9,7 @@
 # exactly this code on the staging copy still there and changed nothing outside the tickets' columns, the pull request
 # goes into main with its checks passed, the unit tests pass on main with it merged in, and production is free:
 # outside the quiet hours, no run and no job going.
-# About 12 minutes, and the Mac is slower meanwhile. Its steps sit in data/deploy/status.json for the Issues tab.
+# About 15 minutes, and the Mac is slower meanwhile. Its steps sit in data/deploy/status.json for the Issues tab.
 set -euo pipefail
 export PATH="/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1  # launchd runs it: nobody to answer a question
@@ -151,5 +152,16 @@ if [ -n "$tickets" ]; then
       || echo "#$t: its before and after were not posted: $(head -n 1 "$err")" >&2
   done
 fi
+# Dev: built from the same main and refilled from production's copy, its numbers rebuilt with the new code
+# (src/engine/seed.py). Production is done by now, so a dev that cannot be updated only says so in the last line. Its
+# containers restart on the new code only if they were running
+step="updating dev"; say "$step"
+dev() { make -s -C "$tree" ENV=dev DATA_DIR="$main/data-dev" PROD_DATA_DIR="$main/data" "$@"; }
+last="done"
+if ! dev seed >"$err" 2>&1; then
+  last="done, but dev was not updated: $(grep -v '^make' "$err" | tail -n 1)"
+elif [ -n "$(docker ps -q --filter label=com.docker.compose.project=engine-dev)" ] && ! dev up >"$err" 2>&1; then
+  last="done, but dev's containers did not restart on it: $(grep -v '^make' "$err" | tail -n 1)"
+fi
 git -C "$main" worktree remove --force "$tree"
-say "done" true
+say "$last" true

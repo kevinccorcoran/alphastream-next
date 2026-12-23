@@ -1,19 +1,37 @@
 """Each data problem a fix closes, kept as the rows that showed it.
 
 A fix names its ticket's problem here: the table whose rows show it, and a where that finds them in today's tables.
-Its merge and deploy saves those rows as defects.t<ticket>_before once the new code is in, before production's numbers
-are rebuilt with it. A saved table is never replaced, so it stays the problem as it was. After the rebuild the ticket
-gets two queries, the rows before and the same rows now, so the problem and its fix can be read side by side in the
-copy."""
+Its merge and deploy keeps those rows in defects.before, marked with the ticket, once the new code is in and before
+production's numbers are rebuilt with it, and lists the problem in defects.problems. A listed problem is never kept
+again, so its rows stay the problem as it was. After the rebuild the ticket gets two queries, the rows before and the
+same rows now, so the problem and its fix can be read side by side in the copy.
 
+The rows of every problem share the one table, so each fix adds rows and never a table. Its columns are those of each
+table a problem is found in. A row fills the columns of its own table."""
+
+import re
 from dataclasses import dataclass
 
 import duckdb
 
 from . import faulty
-from .clean import ANCHORS, NEVER_NEGATIVE, QUARTER_DAYS, cost_agrees
+from .clean import (
+    ANCHORS,
+    NEVER_NEGATIVE,
+    OWN_REPORT_DAYS,
+    QUARTER_DAYS,
+    cost_agrees,
+    file_facts,
+    joint_reports,
+    read_facts,
+    report_dates,
+)
+from .pages import TURNED
 
 SCHEMA = "defects"
+KEPT = f"{SCHEMA}.problems"  # each kept problem once: what it was, and how many rows had it
+BEFORE = f"{SCHEMA}.before"  # the rows that had each problem before its fix, marked with its ticket
+OLD = re.compile(r"t(\d+)_before")  # the table of its own each fix kept its rows in, before they shared one
 
 
 @dataclass(frozen=True)
@@ -22,16 +40,97 @@ class Problem:
     table: str  # the table whose rows show it
     key: tuple[str, ...]  # the columns that name one of its rows, as the map has them
     where: str  # the rows that show it, in today's tables
-    reads: tuple[str, ...] = ()  # any other table the where reads, so the map shows it
+    reads: tuple[str, ...] = ()  # any other table the where reads, listed with the problem when it is kept
 
 
-# One entry per ticket, added with its fix and never removed, so the table it saved stays on the map
+# each line worked out from its year so far with its statement's anchor (clean.ANCHORS), as SQL rows
+_LINES = ", ".join(f"('{line}', '{anchor}')" for anchor, lines in ANCHORS.items() for line in lines)
+# SQL: the version f holds a figure of the line w names
+_HELD = " or ".join(f"(w.concept = '{line}' and f.{line} is not null)" for lines in ANCHORS.values() for line in lines)
+
+
+def _own_statements(ciks: str) -> str:
+    """The statement's anchor as each report gave it, with the report's own date as the clean build dates it
+    (clean.report_dates), for the companies the query ciks gives, as SQL: cik, period_end, report_date, public_at.
+    The reports are read as the clean build reads them, the data files' figures too (clean.read_facts). A with before
+    it gives the joint reports as joint_moved (clean.joint_reports)."""
+    # only those companies' figures, and those of the joint reports they own, before the joint reports move
+    raw = (
+        f"(select * from raw.sec_facts where cik in ({ciks})"
+        f" or cik in (select from_cik from joint_moved where to_cik in ({ciks})))"
+    )
+    facts = f"(select * from ({read_facts('joint_moved', f'({file_facts()})', raw)}) where cik in ({ciks}))"
+    anchors = ", ".join(f"'{anchor}'" for anchor in ANCHORS)
+    return f"""
+        select r.cik, r.period_end, s.report_date, r.public_at
+        from clean.reported r
+        join ({report_dates(facts)}) s on s.cik = r.cik and s.accession_number = r.accn
+        where r.kind = 'flow' and r.concept in ({anchors}) and r.cik in ({ciks})"""
+
+
+def _own_report(row: str, day: str) -> str:
+    """SQL: the anchor row of _own_statements came from the report for the quarter ending that day, as the clean
+    build counts it (clean.OWN_REPORT_DAYS)."""
+    return (
+        f"abs(date_diff('day', {row}.report_date, {day})) <= {OWN_REPORT_DAYS} "
+        f"and abs(date_diff('day', {row}.period_end, {day})) <= {OWN_REPORT_DAYS}"
+    )
+
+
+# One entry per ticket, added with its fix and never removed, so its kept rows keep their problem
 PROBLEMS = {
     134: Problem(
         "A rank read from a quarter that ended over 210 days before its date.",
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    128: Problem(
+        "A net income figure no report turned, in a report whose page is kept, that the company's other figures public "
+        "by then work out at its size with the other sign.",
+        "clean.reported",
+        ("cik", "concept", "accn", "period_start", "period_end"),
+        f"""(cik, concept, accn, period_start, period_end) in (
+            with nets as (
+                select cik, accn, period_start, period_end, nq, val, public_at
+                from clean.reported
+                where concept = 'net_income' and period_start is not null
+            ),
+            doubted as (   -- a figure no other report gave with the other sign
+                select n.* from nets n
+                where n.val <> 0 and n.accn in (select accession_number from raw.sec_page_lines)
+                  and not exists (select 1 from nets x
+                                  where x.cik = n.cik and x.accn <> n.accn and x.period_start = n.period_start
+                                    and x.period_end = n.period_end and sign(x.val) = -sign(n.val)
+                                    and abs(x.val + n.val) <= {TURNED} * greatest(abs(x.val), abs(n.val)))
+            ),
+            known as (   -- each nearby period's figure as known when the doubted one went public
+                select d.cik, d.accn, d.period_start as d_start, d.period_end as d_end, d.nq as d_nq, d.val as d_val,
+                       n.period_start, n.period_end, n.nq, arg_max(n.val, n.public_at) as val
+                from doubted d
+                join nets n on n.cik = d.cik and n.public_at <= d.public_at
+                           and n.period_end between d.period_start - 400 and d.period_end
+                           and not (n.period_start = d.period_start and n.period_end = d.period_end)
+                group by all
+            ),
+            worked as (   -- a quarter as the year so far less the months before it, or months as shorter plus quarter
+                select y.cik, y.accn, y.d_start, y.d_end, y.d_val, y.val - p.val as worked
+                from known y
+                join known p on p.cik = y.cik and p.accn = y.accn and p.d_start = y.d_start and p.d_end = y.d_end
+                            and p.period_start = y.period_start and p.period_end = y.d_start - 1 and p.nq = y.nq - 1
+                where y.d_nq = 1 and y.period_end = y.d_end and y.nq >= 2
+                union all
+                select p.cik, p.accn, p.d_start, p.d_end, p.d_val, p.val + q.val
+                from known p
+                join known q on q.cik = p.cik and q.accn = p.accn and q.d_start = p.d_start and q.d_end = p.d_end
+                            and q.nq = 1 and q.period_end = q.d_end and q.period_start = p.period_end + 1
+                where p.d_nq >= 2 and p.period_start = p.d_start and p.nq = p.d_nq - 1
+            )
+            select cik, 'net_income', accn, d_start, d_end
+            from worked
+            group by all
+            having bool_and(abs(worked + d_val) <= {TURNED} * abs(d_val)))""",
+        ("raw.sec_page_lines",),
     ),
     174: Problem(
         "Cost of revenue left blank where a quarter gives revenue and gross profit, at a company whose own cost agreed "
@@ -135,31 +234,110 @@ PROBLEMS = {
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         f"""(cik, quarter_end) in (
-            select d.cik, d.period_end
-            from clean.reported d
-            join (values {", ".join(f"('{line}', '{anchor}')" for anchor, lines in ANCHORS.items() for line in lines)})
-                 x (concept, anchor) on x.concept = d.concept
-            join clean.reported a on a.cik = d.cik and a.concept = x.anchor and a.kind = 'flow' and a.nq = 1
-                                 and a.period_start = d.period_start
-            left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = x.anchor and b.kind = 'flow'
-                                      and b.nq = 2 and b.period_start = d.period_start and b.period_end > a.period_end
-            left join clean.reported p on p.cik = d.cik and p.concept = d.concept and p.kind = 'flow' and p.nq = 1
-                                      and ((p.period_start = d.period_start and p.period_end = a.period_end)
-                                           or (p.period_start = a.period_end + 1 and p.period_end = b.period_end))
-            where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
-              and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {QUARTER_DAYS}) <= 30
-              and not exists (select 1 from clean.reported n where n.cik = d.cik and n.concept = d.concept
-                              and n.kind = 'flow' and n.nq = d.nq - 1 and n.period_start = d.period_start)
-              and not exists (select 1 from clean.reported z where z.cik = d.cik and z.concept = d.concept
-                              and z.kind = 'flow' and ((z.period_end = a.period_end and z.period_start <> d.period_start)
-                                   or (z.period_end = b.period_end and z.period_start <> a.period_end + 1)))
-              and not exists (select 1 from clean.quarter_values v where v.cik = d.cik and v.concept = d.concept
-                              and v.q_end = d.period_end)
-            group by d.cik, d.period_end, d.concept, d.val
-            having not (d.concept in {NEVER_NEGATIVE}
-                        and d.val < coalesce(max(p.val) filter (where p.period_start = d.period_start), 0)
-                                    + coalesce(max(p.val) filter (where p.period_start <> d.period_start), 0)))""",
-        reads=("clean.reported", "clean.quarter_values"),
+            with blank as (   -- six or nine months with no months before it filed, its quarter blank, and the quarters
+                              -- before it, ending e1 and e2
+                select d.cik, d.concept, d.period_start as s, d.period_end as q_end, d.val, a.period_end as e1,
+                       b.period_end as e2
+                from clean.reported d
+                join (values {_LINES}) x (concept, anchor) on x.concept = d.concept
+                join clean.reported a on a.cik = d.cik and a.concept = x.anchor and a.kind = 'flow' and a.nq = 1
+                                     and a.period_start = d.period_start
+                left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = x.anchor and b.kind = 'flow'
+                                          and b.nq = 2 and b.period_start = d.period_start and b.period_end > a.period_end
+                where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
+                  and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {QUARTER_DAYS}) <= 30
+                  and not exists (select 1 from clean.reported n where n.cik = d.cik and n.concept = d.concept
+                                  and n.kind = 'flow' and n.nq = d.nq - 1 and n.period_start = d.period_start)
+                  and not exists (select 1 from clean.reported z where z.cik = d.cik and z.concept = d.concept
+                                  and z.kind = 'flow' and ((z.period_end = a.period_end and z.period_start <> d.period_start)
+                                       or (z.period_end = b.period_end and z.period_start <> a.period_end + 1)))
+                  and not exists (select 1 from clean.quarter_values v where v.cik = d.cik and v.concept = d.concept
+                                  and v.q_end = d.period_end)
+            ),
+            joint_moved as materialized ({joint_reports()}),
+            own as ({_own_statements("select cik from blank")})
+            select m.cik, m.q_end
+            from blank m
+            left join clean.reported p on p.cik = m.cik and p.concept = m.concept and p.kind = 'flow' and p.nq = 1
+                                      and ((p.period_start = m.s and p.period_end = m.e1)
+                                           or (p.period_start = m.e1 + 1 and p.period_end = m.e2))
+            -- each quarter before gave the payment, or its own report filed its cash flow (#235)
+            where (exists (select 1 from clean.reported g where g.cik = m.cik and g.concept = m.concept
+                           and g.kind = 'flow' and g.period_start = m.s and g.period_end = m.e1)
+                   or exists (select 1 from own o where o.cik = m.cik and {_own_report("o", "m.e1")}))
+              and (m.e2 is null
+                   or exists (select 1 from clean.reported g where g.cik = m.cik and g.concept = m.concept
+                              and g.kind = 'flow' and g.period_start = m.e1 + 1 and g.period_end = m.e2)
+                   or exists (select 1 from own o where o.cik = m.cik and {_own_report("o", "m.e2")}))
+            group by m.cik, m.q_end, m.concept, m.val
+            having not (m.concept in {NEVER_NEGATIVE}
+                        and m.val < coalesce(max(p.val) filter (where p.period_start = m.s), 0)
+                                    + coalesce(max(p.val) filter (where p.period_start <> m.s), 0)))""",
+        reads=("clean.reported", "clean.quarter_values", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
+    ),
+    235: Problem(
+        "A second or third quarter's buybacks or dividends that count a quarter before them as nothing, though no "
+        "report of that quarter's own filed its cash flow.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with alone as (   -- six or nine months with no months before it filed, and the quarters before it, ending
+                              -- e1 and e2, as the clean build finds them
+                select d.cik, d.concept, d.period_start as s, d.period_end as q_end, min(d.public_at) as known,
+                       a.period_end as e1, b.period_end as e2
+                from clean.reported d
+                join (values {_LINES}) x (concept, anchor) on x.concept = d.concept
+                join clean.reported a on a.cik = d.cik and a.concept = x.anchor and a.kind = 'flow' and a.nq = 1
+                                     and a.period_start = d.period_start
+                left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = x.anchor and b.kind = 'flow'
+                                          and b.nq = 2 and b.period_start = d.period_start and b.period_end > a.period_end
+                where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
+                  and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {QUARTER_DAYS}) <= 30
+                  and not exists (select 1 from clean.reported n where n.cik = d.cik and n.concept = d.concept
+                                  and n.kind = 'flow' and n.nq = d.nq - 1 and n.period_start = d.period_start)
+                  and not exists (select 1 from clean.reported z where z.cik = d.cik and z.concept = d.concept
+                                  and z.kind = 'flow' and ((z.period_end = a.period_end and z.period_start <> d.period_start)
+                                       or (z.period_end = b.period_end and z.period_start <> a.period_end + 1)))
+                group by d.cik, d.concept, d.period_start, d.period_end, a.period_end, b.period_end
+                qualify row_number() over (partition by d.cik, d.concept, d.period_start, d.period_end,
+                                                        coalesce(b.period_end, a.period_end)
+                                           order by a.period_end) = 1
+            ),
+            parts as (   -- each quarter before, from its first day to its last
+                select cik, concept, q_end, known, s as first_day, e1 as last_day from alone
+                union
+                select cik, concept, q_end, known, e1 + 1, e2 from alone where e2 is not null
+            ),
+            open as (   -- each quarter before that had not given the line when the year so far went public, and when
+                        -- it first gave it
+                select w.cik, w.concept, w.q_end, w.first_day, w.last_day, min(g.public_at) as given
+                from parts w
+                left join clean.reported g on g.cik = w.cik and g.concept = w.concept and g.kind = 'flow'
+                                          and g.period_start = w.first_day and g.period_end = w.last_day
+                group by w.cik, w.concept, w.q_end, w.known, w.first_day, w.last_day
+                having coalesce(min(g.public_at) > w.known, true)
+            ),
+            joint_moved as materialized ({joint_reports()}),
+            own as ({_own_statements("select cik from open")}),
+            nothing as (   -- when its own report first filed its cash flow, and when the quarter first gave the line
+                           -- on its own
+                select w.cik, w.concept, w.q_end, w.given, min(o.public_at) as filed, min(q.public_at) as quarter_given
+                from open w
+                left join own o on o.cik = w.cik and {_own_report("o", "w.last_day")}
+                left join clean.reported q on q.cik = w.cik and q.concept = w.concept and q.kind = 'flow' and q.nq = 1
+                                          and q.period_end = w.q_end
+                group by w.cik, w.concept, w.q_end, w.first_day, w.last_day, w.given
+            )
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join nothing w on w.cik = f.cik and w.q_end = f.quarter_end
+            where ({_HELD})
+              -- by the version's moment the quarter before had given neither the line nor, in its own report, its
+              -- cash flow, and the quarter had not given the line on its own
+              and coalesce(w.given > f.public_at, true)
+              and coalesce(w.filed > f.public_at, true)
+              and coalesce(w.quarter_given > f.public_at, true))""",
+        reads=("clean.reported", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
     ),
     180: Problem(
         "A quarter with no total assets, though the company filed the total of its liabilities and equity for that "
@@ -260,63 +438,133 @@ PROBLEMS = {
 }
 
 
-def table(ticket: int) -> str:
-    """Where a ticket's problem rows are kept."""
-    return f"{SCHEMA}.t{ticket}_before"
-
-
 def save(con: duckdb.DuckDBPyConnection) -> list[int]:
-    """Keep the rows of each problem not kept yet, as they are now. Returns the tickets it kept."""
+    """Keep the rows of each problem not listed yet, as they are now, and list it. Returns the tickets it kept.
+    A table a fix kept its rows in before the rows shared one moves in first, unchanged, and goes."""
     con.execute(f"create schema if not exists {SCHEMA}")
-    kept = {
-        f"{SCHEMA}.{name}"
-        for (name,) in con.execute(
-            "select table_name from duckdb_tables() where database_name = current_database() and schema_name = ?",
-            [SCHEMA],
+    con.execute(f"""
+        create table if not exists {KEPT} (
+            ticket integer primary key, about varchar, table_name varchar, key_columns varchar[], where_sql varchar,
+            reads varchar[], rows_kept bigint)""")
+    con.execute(f"create table if not exists {BEFORE} (ticket integer)")
+    held = [
+        f"{schema}.{name}"
+        for schema, name in con.execute(
+            "select schema_name, table_name from duckdb_tables() where database_name = current_database()"
         ).fetchall()
-    }
-    saved = []
+    ]
+    found = [problem.table for problem in PROBLEMS.values()]
+    for name in sorted(dict.fromkeys(found), key=lambda name: -found.count(name)):  # the most used table's first
+        if name in held:
+            _fit(con, name)  # every problem's columns, so each copy's table has the same ones, keys included
+    olds = [
+        (int(m[1]), name)
+        for name in held
+        if name.startswith(f"{SCHEMA}.") and (m := OLD.fullmatch(name[len(SCHEMA) + 1 :]))
+    ]
+    for ticket, old in sorted(olds):
+        if ticket not in PROBLEMS or ticket in _kept(con):
+            print(f"{old}: left as it is, as #{ticket} has no problem here or is listed already", flush=True)
+            continue
+        n = _keep(
+            con,
+            ticket,
+            f"-- rule: Moves in the rows a fix kept in a table of its own, unchanged\nselect * from {old}",
+            old,
+        )
+        print(f"{old}: its {n:,} rows moved into {BEFORE} as #{ticket}'s, unchanged", flush=True)
+    kept, saved = _kept(con), []
     for ticket, problem in PROBLEMS.items():
-        if table(ticket) in kept:
+        if ticket in kept:
             continue  # the problem as it was: a later run must never replace it
-        con.execute(f"""
-            create table {table(ticket)} as
-            select * from {problem.table}
+        n = _keep(
+            con,
+            ticket,
+            f"""select * from {problem.table}
             -- rule: Keeps the rows that show ticket #{ticket}'s problem, as they were before its fix
-            where {problem.where}""")
-        n = con.execute(f"select count(*) from {table(ticket)}").fetchone()[0]
-        print(f"{table(ticket)}  {n:,} rows: #{ticket}'s problem as it is before its fix", flush=True)
+            where {problem.where}""",
+        )
+        print(f"{BEFORE}  {n:,} rows: #{ticket}'s problem as it is before its fix", flush=True)
         saved.append(ticket)
     return saved
 
 
+def _kept(con: duckdb.DuckDBPyConnection) -> set[int]:
+    return {ticket for (ticket,) in con.execute(f"select ticket from {KEPT}").fetchall()}
+
+
+def _columns(con: duckdb.DuckDBPyConnection, name: str) -> dict[str, str]:
+    schema, table = name.split(".")
+    return dict(
+        con.execute(
+            "select column_name, data_type from duckdb_columns() where database_name = current_database() "
+            "and schema_name = ? and table_name = ? order by column_index",
+            [schema, table],
+        ).fetchall()
+    )
+
+
+def _fit(con: duckdb.DuckDBPyConnection, name: str) -> None:
+    """Give the kept rows' table each column of that table it lacks, of the same type."""
+    have = _columns(con, BEFORE)
+    for column, kind in _columns(con, name).items():
+        if column not in have:
+            con.execute(f'alter table {BEFORE} add column "{column}" {kind}')
+
+
+def _keep(con: duckdb.DuckDBPyConnection, ticket: int, rows: str, old: str | None = None) -> int:
+    """All at once or not at all: the rows into the kept rows' table marked with the ticket, the problem into the list,
+    and the old table gone when they moved from one, once it is sure every row arrived."""
+    problem = PROBLEMS[ticket]
+    con.execute("begin")
+    try:
+        _fit(con, old or problem.table)
+        con.execute(f"insert into {BEFORE} by name\nselect {ticket} as ticket, *\nfrom (\n{rows}\n)")
+        n = con.execute(f"select count(*) from {BEFORE} where ticket = ?", [ticket]).fetchone()[0]
+        if old and n != con.execute(f"select count(*) from {old}").fetchone()[0]:
+            raise RuntimeError(f"{old}: not every row arrived in {BEFORE}")
+        con.execute(
+            f"insert into {KEPT}\n-- rule: Lists each problem once, with how many rows had it before its fix\nvalues (?, ?, ?, ?, ?, ?, ?)",
+            [ticket, problem.about, problem.table, list(problem.key), problem.where, list(problem.reads), n],
+        )
+        if old:
+            con.execute(f"drop table {old}")
+        con.execute("commit")
+    except BaseException:
+        con.execute("rollback")
+        raise
+    return n
+
+
 def report(con: duckdb.DuckDBPyConnection, ticket: int) -> str | None:
     """The ticket's before and after, in Markdown for a comment on it: how many rows had the problem before its fix and
-    how many have it now, and the queries that show both. None while its rows are not kept."""
-    problem, name = PROBLEMS[ticket], table(ticket)
+    how many have it now, and the queries that show both. None while its problem is not listed."""
+    problem = PROBLEMS[ticket]
     try:
-        before = con.execute(f"select count(*) from {name}").fetchone()[0]
+        if not con.execute(f"select count(*) from {KEPT} where ticket = ?", [ticket]).fetchone()[0]:
+            return None
     except duckdb.CatalogException:
         return None
+    before = con.execute(f"select count(*) from {BEFORE} where ticket = ?", [ticket]).fetchone()[0]
     now = con.execute(f"select count(*) from {problem.table} where {problem.where}").fetchone()[0]
     same = " and ".join(f"b.{column} = n.{column}" for column in problem.key)
     return f"""## Before and after
 
 **The problem:** {problem.about}
 
-Before the fix went live, {before:,} rows of `{problem.table}` had it. They are kept in the warehouse as `{name}`, \
-never changed. Now {now:,} rows have it. Each query below runs on the copy, in DBeaver too.
+Before the fix went live, {before:,} rows of `{problem.table}` had it. They are kept in the warehouse in `{BEFORE}`, \
+marked with ticket {ticket}, never changed. Now {now:,} rows have it. Each query below runs on the copy, in DBeaver too.
 
 The problem before the fix:
 ```sql
-select * from {name};
+select * from {BEFORE} where ticket = {ticket};
 ```
 
 The same rows after the fix:
 ```sql
 select n.*
 from {problem.table} n
-where exists (select 1 from {name} b where {same});
+where exists (select 1 from {BEFORE} b where b.ticket = {ticket} and {same});
 ```
 
 The problem now. Once the fix holds it reads no rows:
