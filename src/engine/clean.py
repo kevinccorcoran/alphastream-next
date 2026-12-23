@@ -1605,15 +1605,13 @@ def _reported(con) -> None:
         con.execute(f"drop table {table}")  # their rows now live in reported_all and turned
 
 
-def _leave_out(con) -> None:
-    """clean.reported: every reported number we use, one row per change, after what the checks found: a sign its own
-    report shows turned is turned back, a copy that is plainly the wrong one is left out, and a figure no report can
-    settle stays as an empty version, so every quarter worked out from it is empty from then on. A period whose
-    reading changed after a filing (turned) is read at each moment from the newest filing that then gives a figure the
-    build can read, and is empty from a moment none does."""
-    con.execute(f"""
-        create or replace table clean.reported as
-        with checked as (
+def _checked(source: str, only: str = "true") -> str:
+    """SQL CTEs, after a with: checked, the rows of reported_all for which only holds, after what the checks found,
+    but for a period whose reading changed after a filing; and timeline, such a period's rows as read at each moment:
+    from the newest filing of those that then gives a figure the build can read, empty from a moment none does.
+    source names what the rows are kept from in the rule that keeps them."""
+    return f"""
+        checked as (
             select r.* replace (
                        case b.fix
                             -- rule: Turns back a sign its own report's cash totals show turned
@@ -1626,7 +1624,7 @@ def _leave_out(con) -> None:
                                          and b.period_start is not distinct from r.period_start
                                          and b.period_end = r.period_end
             -- rule: Leaves out each other figure a check found bad
-            where b.fix is distinct from '{checks.LEFT_OUT}'
+            where b.fix is distinct from '{checks.LEFT_OUT}' and {only.replace("{row}", "r")}
               -- rule: Reads a period whose reading changed after a filing from each filing's readings instead
               and not exists (select 1 from turned t where t.cik = r.cik and t.concept = r.concept
                                  and t.period_start is not distinct from r.period_start and t.period_end = r.period_end)
@@ -1641,34 +1639,59 @@ def _leave_out(con) -> None:
             left join clean.bad_figures b on b.cik = t.cik and b.concept = t.concept and b.accn = t.accn
                                          and b.period_start is not distinct from t.period_start
                                          and b.period_end = t.period_end
+            where {only.replace("{row}", "t")}
         ),
-        held as (   -- at each such moment, what each filing public by then gave for the period
+        held as (   -- at each such moment, what each of those filings public by then gave for the period
             select e.moment as since, s.* exclude (moment)
             from (select distinct cik, concept, period_start, period_end, moment from readings) e
             join (select distinct cik, concept, period_start, period_end, accn, public_at from readings) f
               on f.cik = e.cik and f.concept = e.concept and f.period_start is not distinct from e.period_start
              and f.period_end = e.period_end and f.public_at <= e.moment
-            asof join readings s on s.cik = f.cik and s.concept = f.concept and s.period_start is not distinct from f.period_start
-                                and s.period_end = f.period_end and s.accn = f.accn and s.moment <= e.moment
+            asof join readings s on s.cik = f.cik and s.concept = f.concept
+                                and s.period_start is not distinct from f.period_start and s.period_end = f.period_end
+                                and s.accn = f.accn and s.moment <= e.moment
         ),
         newest as (
             select * from held
-            -- rule: Reads at each moment the newest filing that then gives a figure the build can read
+            -- rule: Reads at each moment the newest filing {source} that gives a figure it can read
             qualify row_number() over (partition by cik, concept, period_start, period_end, since
                                        order by read desc, public_at desc, accn desc) = 1
         ),
         timeline as (
             select cik, concept, kind, period_start, period_end,
-                   -- rule: Empties the period from a moment no filing gives a figure the build can read
+                   -- rule: Empties the period from a moment no such filing gives a figure the build can read
                    case when read then val end as val,
                    accn, form, since as public_at, nq, years_later, case when read then largest end as largest,
                    business_sold
             from newest
-            -- rule: Starts a period at the first moment a filing gives a figure the build can read
+            -- rule: Starts a period at the first moment such a filing gives a figure the build can read
             qualify bool_or(read) over (partition by cik, concept, period_start, period_end order by since)
-        )
-        select * from (select * from checked union all by name select * from timeline)
+        )"""
+
+
+def _leave_out(con) -> None:
+    """clean.reported: every reported number we use, one row per change, after what the checks found: a sign its own
+    report shows turned is turned back, a copy that is plainly the wrong one is left out, and a figure no report can
+    settle stays as an empty version, so every quarter worked out from it is empty from then on. A period whose
+    reading changed after a filing (turned) is read at each moment from the newest filing that then gives a figure the
+    build can read, and is empty from a moment none does. And the temp table own_year_counts: each average share count
+    a quarter's is worked out from (SHARES_EPS) as its own year's reports give it, read the same way among those
+    reports alone, so a count one of them gave stops counting from the moment it can no longer be read."""
+    con.execute(f"""
+        create or replace table clean.reported as
+        with {_checked("of all")}
+        select * exclude (turned)
+        from (select *, false as turned from checked union all by name select *, true as turned from timeline)
         -- rule: Keeps a number only when it changed
+        qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)
+            -- rule: Or, where a judgement changed the largest figure its filing gives beside it, when that did
+            or (turned and largest is distinct from lag(largest) over (partition by cik, concept, period_start, period_end
+                                                                      order by public_at, accn))""")
+    con.execute(f"""
+        create or replace temp table own_year_counts as   -- each average share count from its own year's reports
+        with {_checked("of its own year", f"{{row}}.concept in {_shares()} and {{row}}.years_later = 0")}
+        select * from (select * from checked union all by name select * from timeline)
+        -- rule: Keeps a count only when it changed
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
     con.execute("drop table reported_all")  # its rows now live in clean.reported: free the memory before the quarters
     con.execute("drop table turned")
@@ -1934,7 +1957,6 @@ def _quarter_values(con) -> None:
         from below b
         left join own_quarters o on o.cik = b.cik and o.q_end = b.q_end and o.public_at = b.public_at""")
     never_negative = _never_negative()
-    shares = _shares()
     con.execute(f"""
         create or replace table clean.quarter_values as
         with flows as (
@@ -1976,9 +1998,8 @@ def _quarter_values(con) -> None:
         spans as (   -- each average share count from its own year's reports, and the days it spans
             select cik, concept, period_start, period_end, nq, val, public_at,
                    date_diff('day', period_start, period_end) + 1 as days
-            from clean.reported
             -- rule: Reads a count only from its own year's reports: a later year's restate it for splits
-            where concept in {shares} and years_later = 0
+            from own_year_counts
         ),
         periods as (select distinct cik, concept, period_start, period_end, nq, days from spans),
         targets as (
@@ -2037,7 +2058,7 @@ def _quarter_values(con) -> None:
             select b.cik, b.concept, b.q_end, b.t as public_at,
                    (y.val * (date_diff('day', b.s, b.q_end) + 1) - b.share_days) / date_diff('day', b.prev_e, b.q_end)
                        as val,
-                   b.share_days / b.before_days as before_average
+                   b.share_days / b.before_days as before_average, y.val is not null as year_known
             from before b
             asof join spans y on y.cik = b.cik and y.concept = b.concept and y.period_start = b.s
                              and y.period_end = b.q_end and y.public_at <= b.t
@@ -2064,11 +2085,15 @@ def _quarter_values(con) -> None:
                   union all
                   select cik, q_end, public_at from basic_counts) x on x.cik = d.cik and x.q_end = d.q_end
         ),
+        known as (   -- whether each quarter's diluted year so far could be read at each moment: a figure a later
+                     -- report shows the build cannot read stops counting from then (#120)
+            select cik, q_end, public_at, year_known from worked where concept = 'shares_diluted_average'
+        ),
         diluted as (
             select m.cik, 'shares_diluted_average' as concept, m.q_end, m.t as public_at,
                    case
                        -- rule: A quarter with a loss counts no options: its diluted count is its basic count
-                       when n.val < 0 then b.val
+                       when n.val < 0 and k.year_known then b.val
                        -- rule: Else its diluted count is worked out as a basic one is
                        when n.val >= 0 then d.val
                    end as val
@@ -2078,6 +2103,8 @@ def _quarter_values(con) -> None:
             asof left join changes n on n.cik = m.cik and n.concept = 'net_income' and n.q_end = m.q_end
                                     and n.public_at <= m.t
             asof left join basic_counts b on b.cik = m.cik and b.q_end = m.q_end and b.public_at <= m.t
+            -- rule: Only while its diluted year so far can be read
+            asof join known k on k.cik = m.cik and k.q_end = m.q_end and k.public_at <= m.t
         ),
         worked_averages as (   -- each quarter's average share count no filing gives, as it changed
             select * from (
