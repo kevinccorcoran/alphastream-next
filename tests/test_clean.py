@@ -1584,6 +1584,39 @@ def test_revenue_filed_again_smaller_after_a_report_a_thousand_times_too_big_sta
     assert _bad(con) == []
 
 
+Q4_2024 = ("2024-10-01", "2024-12-31")
+
+
+def test_a_quarter_no_report_turned_is_turned_back_when_its_page_and_the_year_so_far_agree(tmp_path, monkeypatch):
+    # Eco-Stim's fourth quarters: a loss filed as a profit that no report ever turned. Here the annual report gives
+    # its fourth quarter as -25 and prints a profit of 25, and the year less the nine months is 25
+    pages = {"A4": _printed("Net income", "25")}
+    rows = CASH_FLOW + [("A4", *Q4_2024, -25)]
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=rows, pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == [("wrong sign", "turned back", "A4", -25, 25)]
+
+
+def test_a_year_no_report_turned_is_turned_back_when_its_page_and_its_quarters_agree(tmp_path, monkeypatch):
+    # here the annual report gives the year as -70 and prints a profit of 70, while the nine months and the fourth
+    # quarter it gives add up to 70
+    pages = {"A4": _printed("Net income", "70")}
+    rows = [row for row in CASH_FLOW if row[0] != "A4"] + [("A4", *YEAR_2024, -70), ("A4", *Q4_2024, 25)]
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=rows, pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == [("wrong sign", "turned back", "A4", -70, 70)]
+
+
+def test_a_page_the_company_s_other_figures_do_not_bear_out_turns_nothing(tmp_path, monkeypatch):
+    # Avaya's annual report for 2020 prints 2,977 under "Net loss" for a period that earned it. Here the fourth quarter
+    # is 25, as the year less the nine months, and the page prints it under "Net loss"
+    pages = {"A4": _printed("Net loss", "25")}
+    rows = CASH_FLOW + [("A4", *Q4_2024, 25)]
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=rows, pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == []
+
+
 THREE_QUARTERS = [
     ("A1", "2024-01-01", "2024-03-31", 100),
     ("A2", "2024-04-01", "2024-06-30", 110),
@@ -1709,6 +1742,50 @@ def test_a_quarter_stays_blank_when_a_report_before_it_filed_no_statement(tmp_pa
     revenue = [("A2", "2024-04-01", "2024-06-30", 110)]  # so the second quarter has a row
     quarters = _buybacks(tmp_path, [("A2", "2024-01-01", "2024-06-30", 200)], operating, Revenues=revenue)
     assert quarters[date(2024, 6, 30)] is None
+
+
+def test_a_later_report_s_cash_flow_for_a_quarter_before_never_stands_in_for_its_own_report(tmp_path):
+    # CBIZ's report for its first quarter of 2026 holds no figures in the SEC's tables. Its second quarter's report gave
+    # the first quarter's cash flow too, but whether the first quarter's own statement left buybacks out cannot be told
+    operating = [("A2", "2024-01-01", "2024-03-31", 10), *(r for r in CASH_FLOW if r[0] != "A1")]
+    quarters = _buybacks(tmp_path, [("A2", "2024-01-01", "2024-06-30", 200)], operating)
+    assert quarters[date(2024, 6, 30)] is None
+
+
+def test_a_quarter_before_counts_as_nothing_when_its_own_report_s_data_file_filed_its_statement(tmp_path):
+    # the first quarter's own report holds no figures in the SEC's tables, but its own data file gave its cash flow,
+    # with no buybacks: the second quarter's buybacks are all of its six months
+    operating = [("A2", "2024-01-01", "2024-03-31", 10), *(r for r in CASH_FLOW if r[0] != "A1")]
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=operating,
+        PaymentsForRepurchaseOfCommonStock=[("A2", "2024-01-01", "2024-06-30", 200)],
+    )
+    con = _warehouse(tmp_path, facts)
+    _file_figures(
+        con,
+        "A1",
+        [
+            ("NetCashProvidedByUsedInOperatingActivities", "2024-01-01", "2024-03-31", 10),
+            ("Assets", None, "2024-03-31", 900),
+        ],
+    )
+    clean.build(con)
+    assert {q: v for q, _, v in _quarters(con, "buybacks")}[date(2024, 6, 30)] == 200
+
+
+def test_a_quarter_before_counts_as_nothing_from_when_its_own_report_filed_its_statement(tmp_path, monkeypatch):
+    # the first quarter's own report gave its cash flow only in an amendment of March 2025, restated from what the
+    # second quarter's report gave for it: the second quarter's buybacks wait for the amendment
+    amended = ("A6", "10-Q/A", "2024-03-31", "2025-03-05T20:00:00.000Z", "Q1")
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + [amended])
+    operating = [("A2", "2024-01-01", "2024-03-31", 10), ("A6", "2024-01-01", "2024-03-31", 12),
+                 *(r for r in CASH_FLOW if r[0] != "A1")]  # fmt: skip
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=operating,
+        PaymentsForRepurchaseOfCommonStock=[("A2", "2024-01-01", "2024-06-30", 200)],
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "buybacks, strftime(public_at, '%Y-%m-%d')")
+    assert [row[2:] for row in rows if row[0] == date(2024, 6, 30)] == [(None, "2024-08-01"), (200, "2025-03-05")]
 
 
 def test_a_figure_for_a_day_after_its_report_went_public_is_never_read(tmp_path, monkeypatch):

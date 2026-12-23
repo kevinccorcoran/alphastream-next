@@ -17,10 +17,14 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
     Genomics' annual report for 2018 tagged its first quarter's net income as 3,847,362 above zero, and printed it
     under "Net Loss". Such a figure is turned back. On 20 flips read by hand, the page settled all 20. Where two
     pages print the same figure to the dollar, each with its own sign, one of them is wrong and nothing shows which:
-    the figure is emptied, as before. Only a figure another report gave with the other sign is read this way. A page
-    read for a figure no report ever turned was wrong about one time in ten on 2026-12-01: Avaya's annual report for
-    2020 prints 2,977 under "Net loss" for a period that earned it, and Kopin's for 2014 prints a profit of 21,634
-    without brackets on a line named "Net loss". And every place a page prints the figure must give the same sign
+    the figure is emptied, as before. Only a figure another report gave with the other sign is read this way alone. A
+    page read for a figure no report ever turned was wrong about one time in ten on 2026-12-01: Avaya's annual report
+    for 2020 prints 2,977 under "Net loss" for a period that earned it, and Kopin's for 2014 prints a profit of 21,634
+    without brackets on a line named "Net loss". So such a figure is turned back only when the company's other
+    figures, public by then, work it out at its size with the page's sign: a quarter as the year so far less the
+    months before it, a longer period as the months a quarter shorter plus its last quarter. Every way must agree.
+    Eco-Stim's fourth quarters and Coupa's quarterly table filed losses as profits that no report ever turned. And
+    every place a page prints the figure must give the same sign
   - wrong sign, filed again: a figure filed again with its sign turned, when the later copy's own report does not show
     its sign. Where the earlier copy's report bears the earlier copy out, the later one is left out: Spirit
     AeroSystems' annual report for 2022 gave -394.6 million, which its lines add up to, and a quarterly report of 2024
@@ -152,6 +156,19 @@ CASH = (
     "CashAndCashEquivalentsAtCarryingValue",
     "Cash",
 )
+# A net income figure no report turned whose page prints it with the other sign, and when it went public
+DOUBTED = pa.schema(
+    [
+        ("cik", pa.int32()),
+        ("accn", pa.string()),
+        ("period_start", pa.date32()),
+        ("period_end", pa.date32()),
+        ("val", pa.float64()),
+        ("nq", pa.int32()),
+        ("public_at", pa.timestamp("us", tz="UTC")),
+        ("sign", pa.int32()),
+    ]
+)
 # What the clean layer does with a bad figure
 TURNED_BACK = "turned back"  # its sign is turned back
 LEFT_OUT = "left out"  # it is not read: an earlier version stands, or the quarter is worked out from the year so far
@@ -253,7 +270,9 @@ def _own_report(con: duckdb.DuckDBPyConnection, source: str, facts: str = "raw.s
 
 def _printed(con: duckdb.DuckDBPyConnection, source: str) -> None:
     """The temp table printed: for each net income figure whose report page was read, the sign the page prints it with
-    (1 or -1). A page that does not show it gives no row."""
+    (1 or -1). A page that does not show it gives no row. For a figure no report turned, the page is wrong about one
+    time in ten, so it gives a row only when the company's other figures, public by then, work the figure out at its
+    size with the page's sign."""
     con.execute(
         "create or replace temp table printed (cik integer, accn varchar, period_start date, period_end date, sign integer)"
     )
@@ -283,20 +302,25 @@ def _printed(con: duckdb.DuckDBPyConnection, source: str) -> None:
                 row=row,
             )
         )
-    found = []
-    for cik, accn, start, end, val in con.execute(f"""
-            select distinct r.cik, r.accn, r.period_start, r.period_end, r.val from {source} r
+    found, doubted = [], []
+    for cik, accn, start, end, val, nq, public_at, flipped in con.execute(f"""
+            select distinct r.cik, r.accn, r.period_start, r.period_end, r.val, r.nq, r.public_at,
+                   -- another report gave the figure with the other sign, at about its size
+                   exists (select 1 from {source} x
+                           where x.concept = 'net_income' and x.cik = r.cik and x.accn <> r.accn
+                             and x.period_start = r.period_start and x.period_end = r.period_end
+                             and sign(x.val) = -sign(r.val)
+                             and abs(x.val + r.val) <= {pages.TURNED} * greatest(abs(x.val), abs(r.val))) as flipped
+            from {source} r
+            -- rule: Reads the page for each net income figure of a report whose page we keep
             where r.concept = 'net_income' and r.period_start is not null and r.val <> 0
-              -- rule: Reads the page only for a figure another report gave with the other sign, at about its size
-              and exists (select 1 from {source} x
-                          where x.concept = 'net_income' and x.cik = r.cik and x.accn <> r.accn
-                            and x.period_start = r.period_start and x.period_end = r.period_end
-                            and sign(x.val) = -sign(r.val)
-                            and abs(x.val + r.val) <= {pages.TURNED} * greatest(abs(x.val), abs(r.val)))""").fetchall():
+              and r.accn in (select accession_number from raw.sec_page_lines)""").fetchall():
         if accn in lines:
             sign = pages.printed_sign(lines[accn], val, str(start), str(end))
-            if sign:
+            if sign and flipped:
                 found.append((cik, accn, start, end, sign))
+            elif sign and sign != (1 if val > 0 else -1):
+                doubted.append((cik, accn, start, end, val, nq, public_at, sign))
     schema = pa.schema(
         [
             ("cik", pa.int32()),
@@ -309,12 +333,59 @@ def _printed(con: duckdb.DuckDBPyConnection, source: str) -> None:
     con.register(
         "signs", pa.Table.from_pylist([dict(zip(schema.names, row, strict=True)) for row in found], schema=schema)
     )
-    con.execute("""
+    con.register(
+        "doubted",
+        pa.Table.from_pylist([dict(zip(DOUBTED.names, row, strict=True)) for row in doubted], schema=DOUBTED),
+    )
+    con.execute(f"""
         insert into printed
+        with nets as (
+            select cik, period_start, period_end, nq, val, public_at
+            from {source}
+            where concept = 'net_income' and period_start is not null
+        ),
+        known as (   -- each nearby period's figure as known when the doubted one went public, the doubted one left out
+            select d.cik, d.accn, d.period_start as d_start, d.period_end as d_end, d.nq as d_nq, d.val as d_val,
+                   n.period_start, n.period_end, n.nq, arg_max(n.val, n.public_at) as val
+            from doubted d
+            -- rule: Works a doubted figure out only from figures public when it went public
+            join nets n on n.cik = d.cik and n.public_at <= d.public_at
+                       and n.period_end between d.period_start - 400 and d.period_end
+                       and not (n.period_start = d.period_start and n.period_end = d.period_end)
+            group by all
+        ),
+        worked as (
+            -- rule: Works out a quarter as the year so far less the months before it
+            select y.cik, y.accn, y.d_start, y.d_end, y.d_val, y.val - p.val as worked
+            from known y
+            join known p on p.cik = y.cik and p.accn = y.accn and p.d_start = y.d_start and p.d_end = y.d_end
+                        and p.period_start = y.period_start and p.period_end = y.d_start - 1 and p.nq = y.nq - 1
+            where y.d_nq = 1 and y.period_end = y.d_end and y.nq >= 2
+            union all
+            -- rule: Works out a longer period as the months a quarter shorter plus its last quarter
+            select p.cik, p.accn, p.d_start, p.d_end, p.d_val, p.val + q.val
+            from known p
+            join known q on q.cik = p.cik and q.accn = p.accn and q.d_start = p.d_start and q.d_end = p.d_end
+                        and q.nq = 1 and q.period_end = q.d_end and q.period_start = p.period_end + 1
+            where p.d_nq >= 2 and p.period_start = p.d_start and p.nq = p.d_nq - 1
+        ),
+        agreed as (
+            select cik, accn, d_start, d_end
+            from worked
+            group by all
+            -- rule: Turns a figure no report turned when every way of working it out gives it turned
+            having bool_and(abs(worked + d_val) <= {pages.TURNED} * abs(d_val))
+        )
         select s.cik, s.accn, s.period_start, s.period_end, s.sign from signs s
         -- rule: Reads a net income figure's sign from its report's page, as kept word for word
-        where s.accn in (select accession_number from raw.sec_page_lines)""")
+        where s.accn in (select accession_number from raw.sec_page_lines)
+        union all
+        -- rule: Reads it for a figure no report turned only when it is worked out so
+        select d.cik, d.accn, d.period_start, d.period_end, d.sign
+        from doubted d
+        join agreed a on a.cik = d.cik and a.accn = d.accn and a.d_start = d.period_start and a.d_end = d.period_end""")
     con.unregister("signs")
+    con.unregister("doubted")
 
 
 def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: str = "raw.sec_facts") -> None:

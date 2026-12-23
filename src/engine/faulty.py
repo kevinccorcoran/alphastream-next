@@ -14,9 +14,10 @@ Taking a company out altogether is only proposed (remove_ticker): one faulty wit
 for at least half the core figures (CORE). No company leaves the numbers until Kevin confirms it, one by one.
 
 A blank that is the company as it is, is expected, never faulty, and gets no row: a sum the year's annual report gives
-and none of its quarterly reports do, revenue a company with no sales yet never gives, and outside the core figures a
-line the company never gives, such as a bank's inventory, one its filed statement leaves out because it held nothing,
-or one blank before the company first gives it, beside its filed statement.
+and none of its quarterly reports do, revenue a company with no sales yet never gives, cost of revenue where gross
+profit equals revenue, which leaves no cost, and outside the core figures a line the company never gives, such as a
+bank's inventory, one its filed statement leaves out because it held nothing, or one blank before the company first
+gives it, beside its filed statement.
 
 A wrong figure is judged only by what was public when it went public, and is emptied from that version on. Two checks
 find the wrong figures the checks on the filings (checks.py) let through:
@@ -35,6 +36,10 @@ Each blank figure of a quarter's newest version is put down to one cause, the fi
   - per share: EPS or average shares whose year or year so far is filed and not the quarter: a rate or an average
     cannot be subtracted
   - liabilities and equity: total assets blank beside a balance sheet
+  - gross profit equals revenue, gross profit tops revenue, cost disagreed: cost of revenue blank beside revenue and
+    gross profit, put down to what the two show. Gross profit equal to revenue leaves no cost. Above revenue, or at a
+    company whose own cost disagreed with revenue less gross profit, they cannot give it, so revenue less gross profit
+    (#174) leaves it blank
   - only yearly: a sum the year's annual report gives and none of its quarterly reports do
   - fourth quarter: a sum's fourth quarter blank though its year and three quarters are filed, with no nine months
   - year to date: a sum whose year so far is filed and not its quarter
@@ -249,6 +254,17 @@ CHECKS = {
     "per unit": Check("A partnership's EPS or average units, filed per unit.", PER_UNIT),
     "per share": Check("EPS or average shares whose year or year so far is filed, not the quarter.", AVERAGES),
     "liabilities and equity": Check("Total assets blank beside a balance sheet.", ("total_assets",)),
+    "gross profit equals revenue": Check(
+        "Cost of revenue blank where gross profit equals revenue: there is no cost.", ("cost_of_revenue",)
+    ),
+    "gross profit tops revenue": Check(
+        "Cost of revenue blank where gross profit is above revenue.", ("cost_of_revenue",)
+    ),
+    "cost disagreed": Check(
+        "Cost of revenue blank beside revenue and gross profit, at a company whose own cost disagreed with revenue "
+        "less gross profit.",
+        ("cost_of_revenue",),
+    ),
     "only yearly": Check("A sum the annual report gives and none of the year's quarterly reports do.", SUMS),
     "fourth quarter": Check("A sum's fourth quarter blank though its year and three quarters are filed.", SUMS),
     "year to date": Check("A sum whose year so far is filed, not its quarter.", SUMS),
@@ -261,9 +277,12 @@ CHECKS = {
     "left out": Check("A line a filed statement leaves out.", FIGURES),
     "no statement": Check("A quarter with no statement for the figure.", FIGURES),
 }
-EXPECTED = ("only yearly",)  # blanks that are the company as it is, for every figure
+# Cost of revenue blank beside revenue and gross profit, by what the two show (#174)
+COST_BLANKS = ("gross profit equals revenue", "gross profit tops revenue", "cost disagreed")
+EXPECTED = ("only yearly", "gross profit equals revenue")  # blanks that are the company as it is, whatever the figure
 EXPECTED_BEYOND_CORE = ("never filed", "left out")  # and outside the core figures, with one before first filed
-LOOKED_AT = ("never filed", "before first filed", "left out")  # blanks a like name filed for the quarter may explain
+# Blanks a like name filed for the quarter may explain
+LOOKED_AT = ("never filed", "before first filed", "left out", *COST_BLANKS)
 # The ticket each faulty figure counts under: by check and figure, else by check, else by figure. Each figure has a
 # ticket of its own for its blanks
 TICKETS: dict[str | tuple[str, str], int] = {
@@ -277,6 +296,9 @@ TICKETS: dict[str | tuple[str, str], int] = {
     ("missing between", "net_income"): 77,
     ("missing between", "operating_cash_flow"): 72,
     "fourth quarter": 111,
+    "gross profit equals revenue": 174,
+    "gross profit tops revenue": 174,
+    "cost disagreed": 174,
     "revenue": 189,
     "cost_of_revenue": 190,
     "gross_profit": 191,
@@ -678,6 +700,22 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                    where fiscal_quarter in ('Q1', 'Q2', 'Q3') and val is not null) g
                on g.cik = p.cik and g.fiscal_year = p.fiscal_year and g.figure = p.figure
         where p.figure in {_listed(SUMS)} and p.fiscal_quarter = 'Q4' and p.val is null and l.year and not l.quarter""")
+    con.execute("""
+        create or replace temp table cost_blanks as
+        select n.cik, n.quarter_end,
+               case
+                   -- rule: Gross profit equal to revenue leaves no cost
+                   when n.gross_profit = n.revenue then 'gross profit equals revenue'
+                   -- rule: Gross profit above revenue cannot give a cost
+                   when n.gross_profit > n.revenue then 'gross profit tops revenue'
+                   -- rule: Else the company's own cost disagreed with revenue less gross profit
+                   else 'cost disagreed'
+               end as found_by
+        from newest n
+        -- rule: Finds cost of revenue blank beside revenue and gross profit
+        where n.cost_of_revenue is null and n.revenue is not null and n.gross_profit is not null
+          -- rule: Leaves a quarter that revenue less gross profit fills to that fix
+          and not (n.revenue > n.gross_profit and n.cik in (select cik from cost_agrees))""")
     con.execute(f"""
         create or replace temp table blank_figures as
         with causes as (
@@ -692,6 +730,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                             and not l.quarter then 'per share'
                        -- rule: Total assets blank beside a balance sheet
                        when p.figure = 'total_assets' and p.given then 'liabilities and equity'
+                       -- rule: Cost of revenue blank beside revenue and gross profit, by what the two show
+                       when b.cik is not null then b.found_by
                        -- rule: A sum only the year's annual report gives
                        when y.cik is not null then 'only yearly'
                        -- rule: A sum's fourth quarter blank though its year and three quarters are filed
@@ -717,6 +757,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             left join other_names o on o.cik = p.cik and o.period_end = p.quarter_end and o.figure = p.figure
             left join only_yearly y on y.cik = p.cik and y.fiscal_year = p.fiscal_year and y.figure = p.figure
             left join fourth_quarters q on q.cik = p.cik and q.quarter_end = p.quarter_end and q.figure = p.figure
+            left join cost_blanks b on p.figure = 'cost_of_revenue' and b.cik = p.cik and b.quarter_end = p.quarter_end
             -- rule: Checks each blank, but a figure found wrong only by its own check
             anti join wrong_figures w on w.cik = p.cik and w.q_end = p.quarter_end and w.concept = p.figure
             where p.val is null
@@ -746,7 +787,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                    -- rule: A name like the figure's is filed for the quarter: faulty until looked at
                    when s.name is not null and (m.found_by in {_listed(LOOKED_AT)}
                                                 or (m.found_by = 'missing between' and m.given)) then 'look'
-                   -- rule: A sum only the year's annual report gives is the company as it is: expected
+                   -- rule: A sum only the annual report gives, or no cost beside equal gross profit: expected
                    when m.found_by in {_listed(EXPECTED)} then 'expected'
                    -- rule: So is revenue a company with no sales yet never gives
                    when m.figure = 'revenue' and m.found_by = 'never filed' and m.no_sales then 'expected'
