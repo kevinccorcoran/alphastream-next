@@ -1105,6 +1105,8 @@ def _reported(con) -> None:
                   join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
                   where c.stand_in and c.concept in {_near_fills()} and c.period_start is not null
                     and abs(date_diff('day', c.period_start, c.period_end) - {QUARTER_DAYS}) <= 20
+                    -- rule: Leaves out a name in SHOWN: it is read only where the company agreed as a whole
+                    and not {_shown("c")}
                     and t.agreed < {STAND_IN_AGREEMENT} * t.beside and t.near < {STAND_IN_AGREEMENT} * t.beside) q
             -- rule: Grades a dropped revenue stand-in's quarter by the dates giving both within a year
             join beside b on b.cik = q.cik and b.concept = q.concept and b.name = q.name

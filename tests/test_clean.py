@@ -655,6 +655,24 @@ def test_a_dropped_revenue_stand_in_s_quarter_stays_blank_when_its_year_s_quarte
     assert q2_revenue(goods_in_q2=1500, fourth_quarter_filed=False) == 1500
 
 
+def test_a_revenue_name_in_shown_never_fills_a_quarter_by_the_dates_within_a_year(tmp_path):
+    # contracts revenue agreed in the quarter before and was a part two years before. A name in SHOWN is read only
+    # where the company agreed on nearly all the dates giving both, never by the dates near one quarter
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[("A1", "2024-01-01", "2024-03-31", 1000), ("A1", "2022-01-01", "2022-03-31", 1000)],
+            ContractsRevenue=[
+                ("A1", "2024-01-01", "2024-03-31", 1000),
+                ("A1", "2022-01-01", "2022-03-31", 600),
+                ("A2", "2024-04-01", "2024-06-30", 1100),
+            ],
+            CostOfRevenue=[("A2", "2024-04-01", "2024-06-30", 500)],
+        ),
+    )
+    assert {q: revenue for q, _, revenue in _quarters(con, "revenue")}[Q2_END] is None
+
+
 def _per_unit(tmp_path, **names):
     """Basic and diluted earnings per share and basic average shares in each version of each quarter, for a company
     filing these names, each given as its unit and its rows."""
