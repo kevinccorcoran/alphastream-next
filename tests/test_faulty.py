@@ -1,0 +1,232 @@
+from datetime import UTC, date, datetime, timedelta
+
+import duckdb
+from test_clean import _entries, _warehouse
+
+from engine import clean, faulty
+
+ENDS = [date(2024, 3, 31), date(2024, 6, 30), date(2024, 9, 30), date(2024, 12, 31)]
+
+
+def _con(values=(), facts=(), reported=()):
+    """clean's tables, empty but for clean.concepts, these clean.quarter_values rows (cik, concept, quarter end,
+    public_at, val), these facts (cik, taxonomy:tag, unit, start, end, val), each filed in a 10-Q, and these
+    clean.reported numbers (cik, concept, start, end, val), each from its own year's report."""
+    con = duckdb.connect()
+    con.execute("set timezone = 'UTC'")
+    con.execute("create schema clean")
+    con.execute(
+        "create table clean.concepts (concept varchar, kind varchar, unit varchar, taxonomy varchar, tag varchar, "
+        "priority integer, stand_in boolean)"
+    )
+    con.executemany(
+        "insert into clean.concepts values (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (concept, kind, unit, *name.split(":"), priority, stand_in)
+            for concept, (kind, unit, _) in clean.CONCEPTS.items()
+            for priority, (name, stand_in) in enumerate(clean.names(concept))
+        ],
+    )
+    con.execute(
+        "create table clean.quarter_values (cik integer, concept varchar, q_end date, public_at timestamptz, val double)"
+    )
+    if values:
+        con.executemany("insert into clean.quarter_values values (?, ?, ?, ?, ?)", values)
+    con.execute(
+        "create table clean.reported (cik integer, concept varchar, kind varchar, period_start date, period_end date, "
+        "nq integer, val double, public_at timestamptz, years_later integer)"
+    )
+    for cik, concept, start, end, val in reported:
+        nq = round((end - start).days / clean.QUARTER_DAYS)
+        con.execute(
+            "insert into clean.reported values (?, ?, ?, ?, ?, ?, ?, ?, 0)",
+            [cik, concept, clean.CONCEPTS[concept][0], start, end, nq, val, _public(end)],
+        )
+    con.execute(
+        "create temp table facts (cik integer, taxonomy varchar, tag varchar, unit varchar, period_start date, "
+        "period_end date, val double, form varchar)"
+    )
+    for cik, name, unit, start, end, val in facts:
+        con.execute(
+            "insert into facts values (?, ?, ?, ?, ?, ?, ?, '10-Q')", [cik, *name.split(":"), unit, start, end, val]
+        )
+    return con
+
+
+def _public(end):
+    return datetime(end.year, end.month, end.day, tzinfo=UTC) + timedelta(days=30)
+
+
+def _wrong(values):
+    """The wrong figures these net income and total assets versions hold, and net income as clean.fundamentals reads it."""
+    con = _con(values)
+    faulty.leave_out_wrong(con)
+    wrong = con.execute("select cik, q_end, found_by from wrong_figures order by all").fetchall()
+    kept = con.execute(
+        "select cik, q_end, public_at::date, val from kept_values where concept = 'net_income' order by all"
+    ).fetchall()
+    return wrong, kept
+
+
+def _versions(cik, end, *vals):
+    """A quarter's net income, each version filed a month after the one before."""
+    return [(cik, "net_income", end, _public(end) + timedelta(days=31 * i), v) for i, v in enumerate(vals)]
+
+
+def test_the_statements_hold_every_figure_in_clean_s_order_each_with_its_own_ticket():
+    assert faulty.FIGURES == tuple(clean.CONCEPTS)
+    assert set(faulty.CORE) <= set(faulty.FIGURES) and set(faulty.SIMILAR_NAMES) == set(faulty.FIGURES)
+    assert {f for f in faulty.FIGURES if isinstance(faulty.TICKETS.get(f), int)} == set(faulty.FIGURES)
+    assert len({faulty.TICKETS[f] for f in faulty.FIGURES}) == len(faulty.FIGURES)
+
+
+def test_a_ticket_is_the_check_s_for_its_figure_else_the_figure_s():
+    assert faulty.ticket("too big", "net_income") == 78
+    assert faulty.ticket("missing between", "net_income") == 77
+    assert faulty.ticket("left out", "net_income") == 199
+    assert faulty.ticket("per share", "eps_basic") == 200
+
+
+def test_a_figure_a_thousand_times_too_big_is_emptied_from_its_version_until_filed_again():
+    q1, q2, q3 = ENDS[:3]
+    for cik, assets in ((1, 5e7), (2, 5e9)):  # the second company's assets are larger than the figure
+        values = _versions(cik, q1, 1e6) + _versions(cik, q2, 1.2e6) + _versions(cik, q3, 9e8, 1.1e6)
+        values += [(cik, "total_assets", end, _public(end), assets) for end in (q1, q2, q3)]
+        wrong, kept = _wrong(values)
+        if cik == 1:
+            assert wrong == [(1, q3, "too big")]
+            assert kept[-2:] == [
+                (1, q3, _public(q3).date(), None),
+                (1, q3, (_public(q3) + timedelta(days=31)).date(), 1.1e6),
+            ]
+        else:
+            assert wrong == []
+
+
+def test_a_sign_turned_that_no_check_on_the_filings_judged_is_emptied():
+    q1 = ENDS[0]
+    values = _versions(1, q1, 2e6, -1.98e6) + _versions(2, q1, 2e6, -2e6) + _versions(3, q1, 2e6, -1.9e6)
+    wrong, kept = _wrong(values)
+    # the second company's turn is one the checks on the filings judged, the third's is a different size
+    assert wrong == [(1, q1, "sign turned")]
+    assert [v for cik, *_, v in kept if cik == 1] == [2e6, None]
+
+
+def _blanks(companies, facts=(), reported=()):
+    """clean.faulty_records for these companies' four quarters of 2024: each core figure a million unless the
+    company's {(figure, quarter): value} gives it, the rest blank. Their revenue, cost and gross profit are
+    clean.quarter_values as well."""
+    con = _con(facts=facts, reported=reported)
+    figures = ", ".join(f"{f} double" for f in faulty.FIGURES)
+    con.execute(
+        "create table clean.fundamentals (cik integer, quarter_end date, version integer, public_at timestamptz, "
+        f"fiscal_year integer, fiscal_quarter varchar, {figures})"
+    )
+    for cik, given in companies.items():
+        for n, end in enumerate(ENDS, 1):
+            row = {f: 1e6 for f in faulty.CORE} | {f: v for (f, q), v in given.items() if q == n}
+            con.execute(
+                f"insert into clean.fundamentals (cik, quarter_end, version, public_at, fiscal_year, fiscal_quarter, "
+                f"{', '.join(row)}) values (?, ?, 1, ?, 2024, ?, {', '.join('?' * len(row))})",
+                [cik, end, _public(end), f"Q{n}", *row.values()],
+            )
+    con.execute(
+        "insert into clean.quarter_values select cik, concept, quarter_end, public_at, val from clean.fundamentals "
+        "unpivot (val for concept in (revenue, cost_of_revenue, gross_profit))"
+    )
+    faulty.leave_out_wrong(con)
+    faulty.build(con)
+    return {
+        (cik, figure, q): rest
+        for cik, figure, q, *rest in con.execute(
+            "select cik, figure, quarter(quarter_end), found_by, ticket, action, fix_ticket, similar_name, "
+            "remove_ticker from clean.faulty_records"
+        ).fetchall()
+    }
+
+
+def test_each_faulty_blank_is_kept_with_its_cause_ticket_and_action_and_an_expected_one_is_not():
+    q1, q2, q3, q4 = ENDS
+    acme = {
+        ("revenue", 2): None,
+        ("net_income", 3): None,
+        # cost of revenue is the revenue less the gross profit
+        ("gross_profit", 1): 4e5,
+        ("cost_of_revenue", 1): 6e5,
+        ("gross_profit", 4): 4e5,
+        # cash from operations filed for the half year only, beside a first quarter's statement without it
+        ("operating_cash_flow", 1): None,
+        ("operating_cash_flow", 2): None,
+        ("investing_cash_flow", 1): -5e5,
+        ("investing_cash_flow", 2): -5e5,
+        ("total_assets", 4): None,
+        ("shares", 3): None,
+        # capex for the year and its three quarters before the fourth, with no nine months
+        **{("capex", n): 1e5 for n in (1, 2, 3)},
+    }
+    # a fourth quarter's basic count and EPS from its year's count, less the three quarters before; and a six months'
+    # buybacks after a first quarter whose cash flow left them out
+    counts = {("shares_basic_average", 4): None, ("eps_basic", 4): None}
+    split = {("shares_basic_average", 4): None}  # its year's count is on a new basis: four times the quarters
+    # a company with no figures for seven of its core figures
+    bare = {
+        (f, n): None for f in faulty.CORE[3:7] + ("pretax_income", "retained_earnings", "shares") for n in range(1, 5)
+    }
+    start = q1.replace(month=1, day=1)
+    count = "us-gaap:WeightedAverageNumberOfSharesOutstandingBasic"
+    quarters = [(end - timedelta(days=days - 1), end) for end, days in zip(ENDS[:3], (91, 91, 92), strict=True)]
+    facts = [
+        (1, "us-gaap:NetCashProvidedByUsedInOperatingActivities", "USD", start, q2, 9e5),
+        (1, "us-gaap:LiabilitiesAndStockholdersEquity", "USD", None, q4, 3e6),
+        (1, "acme:SharesOutstandingClassA", "shares", None, q3, 5e6),
+        (3, "us-gaap:PaymentsForRepurchaseOfCommonStock", "USD", start, q2, 5e5),
+        *[(cik, count, "shares", s, e, 1e6) for cik in (3, 4) for s, e in quarters],
+        (3, count, "shares", start, q4, 1e6),
+        (4, count, "shares", start, q4, 4e6),
+    ]
+    reported = [
+        *[(1, "capex", s, e, 1e5) for s, e in quarters],
+        (1, "capex", start, q4, 5e5),
+        (3, "operating_cash_flow", start, q1, 1e6),
+        (3, "buybacks", start, q2, 5e5),
+        *[(cik, "shares_basic_average", s, e, 1e6) for cik in (3, 4) for s, e in quarters],
+        (3, "shares_basic_average", start, q4, 1e6),
+        (4, "shares_basic_average", start, q4, 4e6),
+    ]
+    rows = _blanks({1: acme, 2: bare, 3: counts, 4: split}, facts, reported)
+    assert rows[(1, "revenue", 2)] == ["left out", 189, "remove record", None, None, False]
+    assert rows[(1, "net_income", 3)] == ["missing between", 77, "remove record", None, None, False]
+    assert rows[(1, "cost_of_revenue", 4)] == ["left out", 190, "fixable", 174, None, False]
+    assert rows[(1, "operating_cash_flow", 1)] == ["before first filed", 204, "remove record", None, None, False]
+    # no fix works out cash from operations from its year so far
+    assert rows[(1, "operating_cash_flow", 2)] == ["year to date", 204, "remove record", None, None, False]
+    # the clean layer reads the bottom line as total assets' own name, so it is no like name to look at
+    assert rows[(1, "total_assets", 4)] == ["liabilities and equity", 220, "remove record", None, None, False]
+    assert rows[(1, "capex", 4)] == ["fourth quarter", 111, "remove record", None, None, False]
+    assert rows[(3, "shares_basic_average", 4)] == ["per share", 202, "fixable", 178, None, False]
+    assert rows[(3, "eps_basic", 4)] == ["left out", 200, "fixable", 178, None, False]
+    assert rows[(3, "buybacks", 2)] == ["year to date", 211, "fixable", 181, None, False]
+    # a count worked out far above the quarters before it is a split: the fix leaves it blank
+    assert rows[(4, "shares_basic_average", 4)] == ["per share", 202, "remove record", None, None, False]
+    assert rows[(1, "shares", 3)] == ["left out", 228, "look", None, "acme:SharesOutstandingClassA", False]
+    # a figure beyond the core that the company never gives, and one its filed statement leaves out, are expected
+    assert (1, "inventory", 1) not in rows and (1, "cost_of_revenue", 2) not in rows
+    assert rows[(2, "eps_basic", 1)] == ["never filed", 200, "remove record", None, None, True]
+
+
+def test_a_wrong_figure_is_emptied_in_the_numbers_and_kept_with_its_value(tmp_path):
+    rows = [
+        ("A1", "2024-01-01", "2024-03-31", 1e6),
+        ("A2", "2024-04-01", "2024-06-30", 2e6),
+        ("A5", "2024-04-01", "2024-06-30", -1.98e6),
+    ]
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": {"NetIncomeLoss": {"units": {"USD": _entries(rows)}}}}})
+    second = date(2024, 6, 30)
+    assert con.execute(
+        "select version, net_income from clean.fundamentals where quarter_end = ? order by version", [second]
+    ).fetchall() == [(1, 2e6), (2, None)]
+    assert con.execute(
+        "select version, found_by, ticket, action, val from clean.faulty_records "
+        "where quarter_end = ? and figure = 'net_income'",
+        [second],
+    ).fetchall() == [(2, "sign turned", 75, "remove record", -1.98e6)]
