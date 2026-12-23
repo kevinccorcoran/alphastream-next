@@ -490,7 +490,9 @@ def _fixes(con: duckdb.DuckDBPyConnection) -> None:
     """The blanks each approved fix's own rule fills (FIXES): the temp tables worked_counts, the quarters whose basic
     average share count it works out; worked_payments, the buybacks and dividends paid it works out, out of
     year_so_far, each sum's quarter that its year so far would give were the quarters before that left it out counted
-    as nothing; and cost_agrees, the companies whose cost of revenue it works out as revenue less gross profit."""
+    as nothing, with whether each such quarter's own report filed its statement (clean.OWN_REPORT_DAYS), as the clean
+    build requires; and cost_agrees, the companies whose cost of revenue it works out as revenue less gross profit.
+    Reads report_dates, the clean build's dates of each report."""
     from . import clean
 
     days = clean.QUARTER_DAYS
@@ -544,15 +546,29 @@ def _fixes(con: duckdb.DuckDBPyConnection) -> None:
         where val between before_average / {clean.AVERAGE_STEP} and before_average * {clean.AVERAGE_STEP}""")
     # each sum with its statement's anchor, the line that shows its quarter's statement was filed
     anchors = ", ".join(f"('{f}', '{_given(f)}')" for f in SUMS if f not in ("net_income", "operating_cash_flow"))
+    own = clean.OWN_REPORT_DAYS
+    con.execute("""
+        create or replace temp table own_statements as   -- each statement's anchor as each report gave it, with the
+                                                         -- report's own date
+        select r.cik, r.concept, r.period_end, s.report_date
+        from clean.reported r
+        join report_dates s on s.cik = r.cik and s.accession_number = r.accn
+        where r.kind = 'flow' and r.concept in ('net_income', 'operating_cash_flow')""")
     con.execute(f"""
         create or replace temp table year_so_far as   -- each sum's second or third quarter with no figure of its own,
                                                       -- whose six or nine months is filed and no filing gives the
-                                                      -- months before, and whether it comes out below zero
+                                                      -- months before, whether it comes out below zero, and whether
+                                                      -- each quarter before gave the line or its own report filed
+                                                      -- the statement
         select d.cik, d.period_end as quarter_end, d.concept as figure,
                -- rule: Finds where the quarter comes out below zero, a quarter left out counting as nothing
                d.concept in {clean.NEVER_NEGATIVE}
                and d.val < coalesce(max(p.val) filter (where p.period_start = d.period_start), 0)
-                           + coalesce(max(p.val) filter (where p.period_start <> d.period_start), 0) as below_zero
+                           + coalesce(max(p.val) filter (where p.period_start <> d.period_start), 0) as below_zero,
+               -- rule: Finds whether each quarter before gave the line or its own report filed the statement
+               coalesce(bool_or(p.period_start = d.period_start) or bool_or(o1.cik is not null), false)
+               and coalesce(bool_and(b.cik is null) or bool_or(p.period_start <> d.period_start)
+                            or bool_or(o2.cik is not null), false) as own_filed
         from clean.reported d
         join (values {anchors}) x (concept, anchor) on x.concept = d.concept
         -- rule: Finds the quarters before a six or nine months by its statement's anchor
@@ -563,6 +579,12 @@ def _fixes(con: duckdb.DuckDBPyConnection) -> None:
         left join clean.reported p on p.cik = d.cik and p.concept = d.concept and p.kind = 'flow' and p.nq = 1
                                   and ((p.period_start = d.period_start and p.period_end = a.period_end)
                                        or (p.period_start = a.period_end + 1 and p.period_end = b.period_end))
+        left join own_statements o1 on o1.cik = d.cik and o1.concept = x.anchor
+                                   and abs(date_diff('day', o1.report_date, a.period_end)) <= {own}
+                                   and abs(date_diff('day', o1.period_end, a.period_end)) <= {own}
+        left join own_statements o2 on o2.cik = d.cik and o2.concept = x.anchor
+                                   and abs(date_diff('day', o2.report_date, b.period_end)) <= {own}
+                                   and abs(date_diff('day', o2.period_end, b.period_end)) <= {own}
         where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
           and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {days}) <= 30
           -- rule: Only for a year so far no filing gives the months before for
@@ -581,7 +603,9 @@ def _fixes(con: duckdb.DuckDBPyConnection) -> None:
         select distinct cik, quarter_end, figure
         from year_so_far
         -- rule: Only buybacks and dividends paid, and never where the quarter comes out below zero
-        where figure in {_listed(PAYMENTS)} and not below_zero""")
+        where figure in {_listed(PAYMENTS)} and not below_zero
+          -- rule: Only where each quarter before gave the payment, or its own report filed its cash flow
+          and own_filed""")
     con.execute(f"create or replace temp table cost_agrees as {clean.cost_agrees()}")
 
 

@@ -11,7 +11,8 @@ ENDS = [date(2024, 3, 31), date(2024, 6, 30), date(2024, 9, 30), date(2024, 12, 
 def _con(values=(), facts=(), reported=()):
     """clean's tables, empty but for clean.concepts, these clean.quarter_values rows (cik, concept, quarter end,
     public_at, val), these facts (cik, taxonomy:tag, unit, start, end, val), each filed in a 10-Q, and these
-    clean.reported numbers (cik, concept, start, end, val), each from its own year's report."""
+    clean.reported numbers (cik, concept, start, end, val), each from its own year's report: the one for the period it
+    ends, dated that day (report_dates), unless a sixth value gives the end of the later report it came from."""
     con = duckdb.connect()
     con.execute("set timezone = 'UTC'")
     con.execute("create schema clean")
@@ -34,14 +35,20 @@ def _con(values=(), facts=(), reported=()):
         con.executemany("insert into clean.quarter_values values (?, ?, ?, ?, ?)", values)
     con.execute(
         "create table clean.reported (cik integer, concept varchar, kind varchar, period_start date, period_end date, "
-        "nq integer, val double, public_at timestamptz, years_later integer)"
+        "nq integer, val double, public_at timestamptz, years_later integer, accn varchar)"
     )
-    for cik, concept, start, end, val in reported:
+    reports = set()
+    for cik, concept, start, end, val, *later in reported:
+        report = later[0] if later else end
+        reports.add((cik, f"{cik}-{report}", report))
         nq = round((end - start).days / clean.QUARTER_DAYS)
         con.execute(
-            "insert into clean.reported values (?, ?, ?, ?, ?, ?, ?, ?, 0)",
-            [cik, concept, clean.CONCEPTS[concept][0], start, end, nq, val, _public(end)],
+            "insert into clean.reported values (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+            [cik, concept, clean.CONCEPTS[concept][0], start, end, nq, val, _public(report), f"{cik}-{report}"],
         )
+    con.execute("create temp table report_dates (cik integer, accession_number varchar, report_date date)")
+    if reports:
+        con.executemany("insert into report_dates values (?, ?, ?)", sorted(reports))
     con.execute(
         "create temp table facts (cik integer, taxonomy varchar, tag varchar, unit varchar, period_start date, "
         "period_end date, val double, form varchar)"
@@ -266,6 +273,18 @@ def test_a_quarter_whose_six_months_is_filed_with_no_months_before_is_a_year_to_
     assert rows[(5, "capex", 2)] == ["year to date", 207, "remove record", None, None, False]
     # the other quarters are the company as it is: no quarterly report gave them
     assert [key for key in rows if key[1] == "capex"] == [(5, "capex", 2)]
+
+
+def test_a_payment_after_a_quarter_whose_own_report_filed_no_cash_flow_is_a_record_removed():
+    # the first quarter's cash flow came only in the second quarter's report: whether the first quarter's own report
+    # left the buybacks out cannot be told, so the clean build leaves the second quarter blank (OWN_REPORT_DAYS), and no
+    # fix fills it
+    q1, q2, _, _ = ENDS
+    start = q1.replace(month=1, day=1)
+    facts = [(6, "us-gaap:PaymentsForRepurchaseOfCommonStock", "USD", start, q2, 5e5)]
+    reported = [(6, "operating_cash_flow", start, q1, 1e6, q2), (6, "buybacks", start, q2, 5e5)]
+    rows = _blanks({6: {}}, facts, reported)
+    assert rows[(6, "buybacks", 2)] == ["year to date", 211, "remove record", None, None, False]
 
 
 def test_a_wrong_figure_is_emptied_in_the_numbers_and_kept_with_its_value(tmp_path):
