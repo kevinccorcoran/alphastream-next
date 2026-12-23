@@ -9,7 +9,11 @@ version that was public on its decision date. Rules built in:
     figure of is read from the tables alone
   - a report filed by a parent together with its subsidiaries is read under the company that holds the figures of
     most of the reports they file together (JOINT_USUAL): from July 2026 the SEC put several parents' figures under
-    a subsidiary, so Duke Energy's quarters to June and September 2026 sat under Duke Energy Progress
+    a subsidiary, so Duke Energy's quarters to June and September 2026 sat under Duke Energy Progress. A co-filer
+    outside the pool gives its figures to the member that holds most of the joint reports it files, over all of
+    them: FirstEnergy's quarter to September 2026 sat under FirstEnergy Pennsylvania Electric, which first filed with
+    it that quarter. A joint report's figures never go to a company outside the pool, and those that stay under one
+    are not read, nor its own data file's figures under one
   - each report is dated by the day its own figures end. The SEC's index gives most reports that day, but some the
     day they were signed or a slip: Kadant's third quarter report of 2011 is indexed 2011-10-26, while its figures
     end 2011-10-01. A report dated on a day no figure of the company ends takes the last day of the period it covers,
@@ -488,9 +492,12 @@ LAST_MONTH_BACK = 7
 ZONE = "America/New_York"  # a filing counts on a date when it was public by the end of that day here
 # A report filed under two or more companies at once, a parent and its subsidiaries, carries the parent's figures. The
 # SEC's tables put them under one of them, nearly always the parent. A company holding a joint report's figures gives
-# them to another on it that holds at least twice as many of the reports the two file together, and at least four
+# them to another on it that holds at least twice as many of the reports the two file together, and at least four.
+# A co-filer outside the pool gives them to a member that holds at least twice as many joint reports as it does over
+# all, and at least four
 JOINT_USUAL = 2
 JOINT_AT_LEAST = 4
+NONE_LEFT_OUT = "select null::integer as cik where false"  # without a pool, no company is left out
 # The SEC's numbers as the clean layer reads them: raw.sec_facts with each joint report's figures under its owner, and
 # the figures of each report's own data file whose figures the SEC's tables hold none of
 FACTS = "facts"
@@ -660,9 +667,16 @@ def _prices(con) -> None:
         from filled""")
 
 
-def joint_reports() -> str:
+def left_out(con: duckdb.DuckDBPyConnection) -> str:
+    """The companies the pool leaves out, as SQL. Raw holds one only as a co-filer of a member's report, for the
+    member's figures (src/engine/sec.py). None without a pool."""
+    return "select cik from clean.pool where not in_pool" if pool.exists(con) else NONE_LEFT_OUT
+
+
+def joint_reports(outside: str = NONE_LEFT_OUT) -> str:
     """Each joint report whose figures the SEC put under a company other than their owner, as SQL: the report
-    (accn), the company it came under (from_cik), its owner (to_cik), and whether the owner holds them too (dropped)."""
+    (accn), the company it came under (from_cik), its owner (to_cik), and whether the owner holds them too (dropped).
+    outside: the companies the pool leaves out (left_out), as SQL."""
     return f"""
         with joint as (   -- each report filed under two or more companies at once, with each of them
             select distinct accession_number as accn, cik
@@ -685,25 +699,39 @@ def joint_reports() -> str:
             select one, other, count(*) filter (where one_holds) as one_held, count(*) filter (where other_holds) as other_held
             from pairs
             group by all
+        ),
+        holds as (   -- of all the joint reports each company files, how many it holds
+            select cik, count(*) as held from held group by cik
         )
         select p.accn, p.one as from_cik, p.other as to_cik, p.other_holds as dropped
         from pairs p
         join usual u on u.one = p.one and u.other = p.other
-        -- rule: Gives a joint report's figures to the one usually holding the two companies' reports
-        where p.one_holds and u.other_held >= {JOINT_USUAL} * u.one_held and u.other_held >= {JOINT_AT_LEAST}
+        left join holds a on a.cik = p.one
+        left join holds b on b.cik = p.other
+        where p.one_holds
+          -- rule: Never gives a joint report's figures to a company the pool leaves out
+          and p.other not in ({outside})
+          and (
+            -- rule: Gives a joint report's figures to the one usually holding the two companies' reports
+            (u.other_held >= {JOINT_USUAL} * u.one_held and u.other_held >= {JOINT_AT_LEAST})
+            -- rule: Gives a co-filer's outside the pool to a member usually holding the joint reports it files
+            or (p.one in ({outside}) and b.held >= {JOINT_USUAL} * a.held and b.held >= {JOINT_AT_LEAST}))
         -- rule: Takes the one holding the most, when two could own them
-        qualify row_number() over (partition by p.accn, p.one order by u.other_held desc, p.other) = 1"""
+        qualify row_number() over (partition by p.accn, p.one order by u.other_held desc, b.held desc, p.other) = 1"""
 
 
-def owned_facts(moved: str = "moved", facts: str = "raw.sec_facts") -> str:
+def owned_facts(moved: str = "moved", facts: str = "raw.sec_facts", outside: str = NONE_LEFT_OUT) -> str:
     """raw.sec_facts with each joint report's figures under their owner, as SQL. moved: the joint reports, a table or
-    a query in brackets. facts: raw.sec_facts, or some of its rows as a query in brackets."""
+    a query in brackets. facts: raw.sec_facts, or some of its rows as a query in brackets. outside: the companies the
+    pool leaves out (left_out), as SQL."""
     return f"""
         -- rule: Reads each joint report's figures under their owner, and none twice
         select f.* replace (coalesce(m.to_cik, f.cik) as cik)
         from {facts} f
         left join {moved} m on m.from_cik = f.cik and m.accn = f.accn
-        where m.dropped is not true"""
+        where m.dropped is not true
+          -- rule: Reads no figures that stay under a company the pool leaves out
+          and coalesce(m.to_cik, f.cik) not in ({outside})"""
 
 
 def files_held(con: duckdb.DuckDBPyConnection) -> bool:
@@ -746,29 +774,35 @@ def file_facts() -> str:
           and (f.period_end = o.day or f.taxonomy = 'dei')"""
 
 
-def read_facts(moved: str = "moved", files: str | None = "file_figures", facts: str = "raw.sec_facts") -> str:
+def read_facts(
+    moved: str = "moved", files: str | None = "file_figures", facts: str = "raw.sec_facts", outside: str = NONE_LEFT_OUT
+) -> str:
     """The SEC's numbers as the clean layer reads them, as SQL: raw.sec_facts with each joint report's figures under
     their owner, and the figures of each report's own data file whose figures the tables hold none of. moved: the joint
     reports, a table or a query in brackets. files: the data files' figures, a table or a query in brackets, or None
-    while the warehouse holds none. facts: raw.sec_facts, or some of its rows as a query in brackets."""
+    while the warehouse holds none. facts: raw.sec_facts, or some of its rows as a query in brackets. outside: the
+    companies the pool leaves out (left_out), as SQL: none of the figures under one is read, a data file's either."""
     if files is None:
-        return owned_facts(moved, facts)
-    return f"""{owned_facts(moved, facts)}
+        return owned_facts(moved, facts, outside)
+    return f"""{owned_facts(moved, facts, outside)}
         union all
-        select * from {files}"""
+        select * from {files}
+        -- rule: Reads no data file's figures under a company the pool leaves out
+        where cik not in ({outside})"""
 
 
 def _joint_reports(con) -> None:
     """The temp table moved: each joint report whose figures the SEC put under a company other than their owner. The
     temp table file_figures: the figures of each report's own data file whose figures the SEC's tables hold none of.
-    And the temp view facts, raw.sec_facts with each joint report's figures under their owner, and those figures
-    beside them. Raw itself stays as received."""
-    con.execute(f"create or replace temp table moved as {joint_reports()}")
+    And the temp view facts, raw.sec_facts with each joint report's figures under their owner and none left under a
+    company the pool leaves out, and those figures beside them, also none under such a company. Raw itself stays as
+    received."""
+    outside = left_out(con)
+    con.execute(f"create or replace temp table moved as {joint_reports(outside)}")
     if files_held(con):
         con.execute(f"create or replace temp table file_figures as {file_facts()}")
-    con.execute(
-        f"create or replace temp view {FACTS} as {read_facts(files='file_figures' if files_held(con) else None)}"
-    )
+    files = "file_figures" if files_held(con) else None
+    con.execute(f"create or replace temp view {FACTS} as {read_facts(files=files, outside=outside)}")
 
 
 def _reported(con) -> None:
