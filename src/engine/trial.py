@@ -8,7 +8,9 @@ the fix, or from a tie. Each difference lands in one of four groups:
            the build reads for such a number. Or, when a ticket names quarter_end, a rank whose quarter the fix moved
            or emptied, with all it read from that quarter
   built    a ratio of a company the fix changed, from the quarter it changed to two years on: a ratio reads up to
-           seven quarters back. Or a number the clean step works out from the ticket's, such as free cash flow. Or
+           seven quarters back. Or a number the clean step works out from the ticket's, such as free cash flow. A
+           quarter the fix changed is one whose ticket numbers changed in clean.quarter_values, or in
+           clean.fundamentals alone, as when a check empties a wrong figure there. Or
            what a ratio row copies from its own version, such as its fiscal year, when that changed in the ticket.
            Or a rank from the first day one of the fix's subsidiaries leaves the ranks: the pool is smaller from then.
            Or a rank on a day the fix moved or emptied another company's quarter: that day's pool ranks differently
@@ -221,6 +223,15 @@ def compare(
 
     if WIDE in paired:
         d, rest = paired[WIDE]
+        # a number of the ticket's that changed in clean.fundamentals alone, such as a wrong figure a check emptied
+        # there (faulty.py), touches its quarter too: what is worked out from it and the ratios that read it follow
+        named = [c for c in rest if c in columns]
+        if named:
+            con.execute(
+                f"insert into touched select distinct cik, quarter_end from {d} "
+                f"where had and has and ({' or '.join(_differs(c, common[WIDE][c]) for c in named)}) "
+                "except select cik, q_end from touched"
+            )
         same_quarter = f"exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)"
         for column in rest:
             figure = _figure(column, rest)

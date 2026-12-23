@@ -212,14 +212,24 @@ LINKS = [
     ),
 ]
 
-# Each problem a fix closed keeps the rows that had it, one table per ticket (src/engine/defects.py)
+# Each problem a fix closed, listed once, and the rows that had it, marked with its ticket (src/engine/defects.py).
+# Every problem's rows share one table, so a fix adds rows and never a box. It reads each table a problem is found
+# in or its where reads.
 ABOUT |= {
-    defects.table(ticket): f"The rows that had ticket #{ticket}'s problem before its fix went live, kept as they were "
-    f"and never changed. {problem.about}"
-    for ticket, problem in defects.PROBLEMS.items()
+    defects.KEPT: "Each problem a fix closed, once: the problem in one sentence, the table and the where that found "
+    "its rows, and how many rows had it when its fix went live.",
+    defects.BEFORE: "The rows that had each problem before its fix went live, marked with its ticket, kept as they "
+    "were and never changed. A row fills the columns of the table its problem was found in.",
 }
-BUILT_FROM |= {defects.table(ticket): [problem.table, *problem.reads] for ticket, problem in defects.PROBLEMS.items()}
-KEYS |= {defects.table(ticket): list(problem.key) for ticket, problem in defects.PROBLEMS.items()}
+BUILT_FROM |= {
+    defects.KEPT: [],
+    defects.BEFORE: sorted({name for p in defects.PROBLEMS.values() for name in (p.table, *p.reads)}),
+}
+KEYS |= {
+    defects.KEPT: ["ticket"],
+    defects.BEFORE: ["ticket", *dict.fromkeys(column for p in defects.PROBLEMS.values() for column in p.key)],
+}
+LINKS.append((defects.BEFORE, ["ticket"], defects.KEPT, ["ticket"]))
 
 TABLES = {  # the map's own tables, in the main schema
     "layers": "name varchar, about varchar",
