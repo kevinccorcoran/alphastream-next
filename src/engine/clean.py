@@ -1024,7 +1024,7 @@ def _reported(con) -> None:
               and case when o.nq = round(date_diff('day', e.period_start, e.period_end) / {QUARTER_DAYS})
                        -- rule: Finds one more than 1% from the company's own figure for as many quarters to that day
                        then abs(e.val - o.val) > {STAND_IN_TOLERANCE} * abs(o.val)
-                       -- rule: or more than AVERAGE_STEP from one over more or fewer quarters: another share basis
+                       -- rule: Finds one over AVERAGE_STEP from one over more or fewer quarters: another share basis
                        else e.val not between o.val / {AVERAGE_STEP} and o.val * {AVERAGE_STEP} end
         ),
         kept as (
@@ -1075,7 +1075,7 @@ def _reported(con) -> None:
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
                                                    and l.accn = n.accn and l.period_end = n.period_end
                                                    and l.period_start is not distinct from n.period_start))
-              -- rule: Reads one in EVERYWHERE only from a filing whose figures under it are the company's own, within 1%
+              -- rule: Reads one in EVERYWHERE only from a filing whose figures under it are the company's own
               and not ({_everywhere("n")} and exists (select 1 from apart a where a.cik = n.cik and a.accn = n.accn
                                                         and a.taxonomy = n.taxonomy and a.name = n.name))
               -- rule: Reads such a stand-in only above zero, never for a day after it went public
