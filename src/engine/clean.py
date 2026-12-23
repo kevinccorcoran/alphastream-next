@@ -23,9 +23,10 @@ version that was public on its decision date. Rules built in:
     date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
     have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
     of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. A
-    stand-in in SHOWN, such as debt's other names or the average count for basic and diluted at once, is read only at
-    a company that gave it beside its own figure and agreed, and only where its filing gives no other such name with
-    another figure for the period: two lines are two parts, such as notes beside loans
+    stand-in in SHOWN, such as debt's other names, revenue's other industry names or the average count for basic and
+    diluted at once, is read only at a company that gave it beside its own figure and agreed within 1%, and only where
+    its filing gives no other such name with another figure for the period: two lines are two parts, such as notes
+    beside loans
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
@@ -285,6 +286,23 @@ PER_UNIT = {
 # 14,281 (84%). 757 of the 964 companies giving both agreed on 90% of them for basic, 680 of 944 for diluted. So a
 # company reads it only once it has shown it agrees (SHOWN)
 BASIC_AND_DILUTED = "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"
+# Revenue's other names: eight an industry files, and two a segment note gives. Graded 2026-12-23 on the copy beside
+# each company's own total for the same period in the same filing, that total above zero: the industry names came
+# within 1% on 0.1% to 23% of those periods, so they are mostly a part, such as gas sales beside the whole. The segment
+# note's consolidated revenue came within 1% on 40 of 43, its revenue from outside customers on 33 of 52. So a company
+# reads one only once it has shown it agrees (SHOWN), as 58 companies did for at least one name
+REVENUE_SHOWN = (
+    "ContractsRevenue",
+    "OilAndGasSalesRevenue",
+    "RegulatedOperatingRevenueGas",
+    "UnregulatedOperatingRevenue",
+    "HealthCareOrganizationRevenue",
+    "RealEstateRevenueNet",
+    "NaturalGasProductionRevenue",
+    "RegulatedOperatingRevenue",
+    "SegmentReportingEntityConsolidatedRevenue",
+    "EntityWideInformationRevenueFromExternalCustomerAmount",
+)
 # Debt filed under other names: the part due within a year, and the rest. One name holds a company's whole debt of its
 # kind, and only a part of another's, such as notes beside loans. Graded 2026-12-23 on the copy, beside each company's
 # own figure for the same date in the same filing: none came within 1% on half of those dates, from 0% to 47%. So a
@@ -351,10 +369,11 @@ STAND_INS = {
     # Then an industry's own names for its whole revenue: a utility's operating revenue, which is all DTE Energy files,
     # an oil company's oil and gas revenue, a miner's mineral sales and an electric utility's revenue. Tested
     # 2026-12-22 on the dates they would fill, against what the filing's costs and operating income add up to: each
-    # came out smaller, so a part, about as rarely as revenue's own names do (3 to 11%): 0%, 9%, 0.4% and 9%. Left out
-    # as too often a part: contracts 15%, real estate 16%, health care 17%, oil and gas sales 25%, regulated operating
-    # revenue 72%. Beside a total under revenue's own names they agree on 61%, 22%, 32% and 15% of dates: a filing
-    # that gives both often holds the industry line as a part, and the company test drops it there
+    # came out smaller, so a part, about as rarely as revenue's own names do (3 to 11%): 0%, 9%, 0.4% and 9%. Too often
+    # a part to read like them: contracts 15%, real estate 16%, health care 17%, oil and gas sales 25%, regulated
+    # operating revenue 72%. Those are read only where a company has shown they agree (REVENUE_SHOWN). Beside a total
+    # under revenue's own names the four agree on 61%, 22%, 32% and 15% of dates: a filing that gives both often holds
+    # the industry line as a part, and the company test drops it there
     "revenue": _gaap(
         "SalesRevenueGoodsNet+SalesRevenueServicesNet",
         "SalesRevenueGoodsNet",
@@ -363,6 +382,7 @@ STAND_INS = {
         "OilAndGasRevenue",
         "RevenueMineralSales",
         "ElectricUtilityRevenue",
+        *REVENUE_SHOWN,
     ),
     "cost_of_revenue": _gaap("CostOfGoodsSold+CostOfServices"),
     "research_and_development": _gaap("ResearchAndDevelopmentExpenseSoftwareExcludingAcquiredInProcessCost"),
@@ -424,6 +444,7 @@ FILLS_ONLY_NAMES = {
 # Each only fills a date, as FILLS_ONLY's do, so no figure a company gave changes. And each is read only where its
 # filing gives no other of the number's stand-ins with another figure for that period: two lines are two parts
 SHOWN = {
+    "revenue": _gaap(*REVENUE_SHOWN),
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
     "shares_basic_average": _gaap(BASIC_AND_DILUTED),
@@ -982,8 +1003,8 @@ def _reported(con) -> None:
             where not c.stand_in or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
                -- rule: Keeps one never given beside the total, unless it is in SHOWN
                or (t.beside is null and not {_shown("c")})
-               -- rule: Keeps a revenue stand-in that came within 2% of the total nearly always, only to fill
-               or (c.concept in {_near_fills()} and t.near >= {STAND_IN_AGREEMENT} * t.beside)
+               -- rule: Keeps a revenue stand-in not in SHOWN that came within 2% nearly always, only to fill
+               or (c.concept in {_near_fills()} and t.near >= {STAND_IN_AGREEMENT} * t.beside and not {_shown("c")})
         ),
         given as (
             -- rule: Notes when one of a number's own names first gave each date, in a report we read

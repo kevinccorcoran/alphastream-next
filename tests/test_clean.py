@@ -527,6 +527,27 @@ def test_a_stand_in_counts_only_for_a_company_whose_total_it_agrees_with(tmp_pat
     assert q2_revenue(goods_in_q1=60) is None  # it was only part of the total, so it is never used
 
 
+def test_an_industry_s_revenue_name_fills_a_quarter_only_at_a_company_that_has_shown_it_agrees(tmp_path):
+    # a contractor's contracts revenue is all its revenue at one company, and a part at most others
+    def q2_revenue(contracts_in_q1):
+        facts = {"ContractsRevenue": [("A2", "2024-04-01", "2024-06-30", 110)]}
+        if contracts_in_q1 is not None:
+            facts["ContractsRevenue"].append(("A1", "2024-01-01", "2024-03-31", contracts_in_q1))
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Revenues=[("A1", "2024-01-01", "2024-03-31", 100)],
+                CostOfRevenue=[("A2", "2024-04-01", "2024-06-30", 50)],
+                **facts,
+            ),
+        )
+        return _revenue(con)[date(2024, 6, 30)]
+
+    assert q2_revenue(contracts_in_q1=100) == 110  # it agreed with the company's own total, so it fills the quarter
+    assert q2_revenue(contracts_in_q1=98) is None  # within 2% is not enough for such a name
+    assert q2_revenue(contracts_in_q1=None) is None  # never given beside the total, so never read
+
+
 def test_a_revenue_stand_in_within_2_percent_of_the_total_fills_a_quarter_the_company_s_own_names_left_empty(
     tmp_path,
 ):
