@@ -49,6 +49,9 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "raw.sec_page_lines": "The lines of report pages that speak of net income or net loss, word for word: table "
     "rows, sentences, and figures tagged in the page. Only for reports that gave a net income figure another report "
     "gave with the other sign. Line 0 says the page was read. The pages stay whole on disk.",
+    "raw.sec_file_facts": "The figures of a report's own data file, one row per figure: only for reports whose "
+    "figures the SEC's tables hold none of, and only figures with no dimension, in dollars, shares or dollars per share. "
+    "A row with no tag says the report was read, and names its data file. The files stay whole on disk.",
     "raw.price_index": "The US consumer price index each month, from FRED: what the same basket of everyday goods "
     "costs, with 1982 to 1984 at 100. A month is added again only when its value changes.",
     "raw.massive_daily": "Every US stock's open, high, low, close and volume for each session, from Massive: prices "
@@ -74,6 +77,10 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "clean.fundamentals": "One row per company, quarter and version, with every number as known "
     "when that version became public, and each figure in dollars again in August 2012 dollars beside it, "
     "the same size in every year.",
+    "clean.faulty_records": "Each faulty figure the checks on the numbers found: a company's quarter whose figure is "
+    "wrong, emptied in clean.fundamentals, or blank where its reports do not explain it. With the check that found it, "
+    "its ticket, what is done with it (fixable, look or remove record), the approved fix whose rule fills it, whether "
+    "taking the company out is proposed, and the figure as it stood.",
     "features.ratios_as_known": "Margins, returns and growth per company, quarter and version, "
     "as they could be known at that moment. Size and growth also in August 2012 dollars. "
     "Try fix and later tests read it. For looking at the newest numbers, use report.ratios_latest.",
@@ -105,6 +112,7 @@ BUILT_FROM = {
     "raw.sec_tickers": [],
     "raw.sec_daily": [],
     "raw.sec_page_lines": [],
+    "raw.sec_file_facts": [],
     "raw.price_index": [],
     "raw.massive_daily": [],
     "raw.massive_splits": [],
@@ -114,8 +122,14 @@ BUILT_FROM = {
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
     # the members' reports filed together with another company, and who the SEC's tables put their figures under
     "clean.subsidiaries": ["raw.sec_filings", "raw.sec_facts", "clean.pool"],
-    "clean.bad_figures": ["raw.sec_facts", "raw.sec_filings", "raw.sec_page_lines", "clean.concepts"],
-    "clean.reported": ["raw.sec_facts", "raw.sec_filings", "clean.concepts", "clean.bad_figures"],
+    "clean.bad_figures": [
+        "raw.sec_facts",
+        "raw.sec_file_facts",
+        "raw.sec_filings",
+        "raw.sec_page_lines",
+        "clean.concepts",
+    ],
+    "clean.reported": ["raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings", "clean.concepts", "clean.bad_figures"],
     "clean.quarter_values": ["clean.reported"],
     "clean.fundamentals": [
         "clean.quarter_values",
@@ -124,6 +138,16 @@ BUILT_FROM = {
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_facts",
+        "raw.sec_file_facts",
+    ],
+    "clean.faulty_records": [
+        "clean.fundamentals",
+        "clean.quarter_values",
+        "clean.reported",
+        "clean.concepts",
+        "raw.sec_facts",
+        "raw.sec_file_facts",
+        "raw.sec_filings",
     ],
     "features.ratios_as_known": ["clean.fundamentals"],
     "features.ranks": ["features.ratios_as_known", "clean.pool", "clean.subsidiaries"],
@@ -138,6 +162,8 @@ KEYS = {
     "raw.sec_tickers": ["fetched_at", "ticker"],  # one copy of the ticker list a day
     "raw.sec_daily": ["day"],
     "raw.sec_page_lines": ["accession_number", "line"],
+    # a figure once per report, and one row with no tag per company that read the report
+    "raw.sec_file_facts": ["cik", "accession_number", "taxonomy", "tag", "unit", "period_start", "period_end"],
     "raw.price_index": ["month", "fetched_at"],  # a month again only when its value changed
     "raw.massive_daily": ["ticker", "day", "fetched_at"],  # a session fetched again adds only bars new or changed
     "raw.massive_splits": ["id", "fetched_at"],  # Massive's own id for each event
@@ -149,6 +175,7 @@ KEYS = {
     "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "version"],
+    "clean.faulty_records": ["cik", "quarter_end", "figure", "version", "found_by"],
     "features.ratios_as_known": ["cik", "quarter_end", "version"],
     "features.ranks": ["cik", "decision_date"],
 }
@@ -160,6 +187,7 @@ LINKS = [
     ("raw.sec_facts", ["taxonomy", "tag"], "raw.sec_tags", ["taxonomy", "tag"]),
     ("raw.sec_tickers", ["cik"], "raw.sec_companies", ["cik"]),
     ("raw.sec_page_lines", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
+    ("raw.sec_file_facts", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.pool", ["cik"], "raw.sec_companies", ["cik"]),
     ("clean.subsidiaries", ["cik"], "clean.pool", ["cik"]),
     ("clean.subsidiaries", ["parent_cik"], "clean.pool", ["cik"]),
@@ -170,6 +198,13 @@ LINKS = [
     ("clean.bad_figures", ["concept"], "clean.concepts", ["concept"]),
     ("clean.quarter_values", ["concept"], "clean.concepts", ["concept"]),
     ("clean.fundamentals", ["cik"], "clean.pool", ["cik"]),
+    (
+        "clean.faulty_records",
+        ["cik", "quarter_end", "version"],
+        "clean.fundamentals",
+        ["cik", "quarter_end", "version"],
+    ),
+    ("clean.faulty_records", ["figure"], "clean.concepts", ["concept"]),
     (
         "features.ratios_as_known",
         ["cik", "quarter_end", "version"],
@@ -225,6 +260,7 @@ LOADED = (
     "raw.sec_facts",
     "raw.sec_tickers",
     "raw.sec_page_lines",
+    "raw.sec_file_facts",
 )  # held for the chosen companies only
 BARS = ("raw.massive_daily", "raw.massive_splits", "raw.massive_dividends")  # every US stock, by ticker alone
 # a statement that makes or fills a table or view: its name, then what it is made from
@@ -368,6 +404,8 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             )
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
     duplicates = list(targets.POOL_DUPLICATES)
+    # the numbers as the clean build reads them, the data files' figures too once the warehouse holds them
+    read = clean.read_facts("joint_moved", f"({clean.file_facts()})" if clean.files_held(con) else None)
     found += [
         {
             "name": "clean.pool",
@@ -417,7 +455,7 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             # reads them, each joint report's under its owner. The joint reports are worked out once, as in the build
             "breaks": f"with joint_moved as materialized ({clean.joint_reports()}) "
             "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
-            f"where not exists (select 1 from ({clean.report_dates('(' + clean.owned_facts('joint_moved') + ')')}) s "
+            f"where not exists (select 1 from ({clean.report_dates('(' + read + ')')}) s "
             f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",
         },
         {

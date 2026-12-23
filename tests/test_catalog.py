@@ -202,6 +202,7 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
     catalog.save(con, ran)
     steps = _steps(con)
     assert steps["clean.quarter_values"] == [
+        "flows",
         "durations",
         "quarters",
         "flow_events",
