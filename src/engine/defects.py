@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import duckdb
 
-from .clean import NEVER_NEGATIVE, QUARTER_DAYS
+from .clean import ANCHORS, NEVER_NEGATIVE, QUARTER_DAYS, cost_agrees
 
 SCHEMA = "defects"
 
@@ -31,6 +31,14 @@ PROBLEMS = {
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    174: Problem(
+        "Cost of revenue left blank where a quarter gives revenue and gross profit, at a company whose own cost agreed "
+        "with revenue less gross profit or that never gave all three.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"cost_of_revenue is null and revenue > gross_profit and cik in ({cost_agrees()})",
+        reads=("clean.quarter_values",),
     ),
     169: Problem(
         "A quarter's revenue left blank while its company files it under an industry's own name, such as a utility's "
@@ -99,6 +107,57 @@ PROBLEMS = {
               and not exists (select 1 from clean.quarter_values v where v.cik = y.cik and v.concept = y.concept
                               and v.q_end = y.period_end)
               and not (y.concept in {NEVER_NEGATIVE} and y.val < a.val + coalesce(b.val, 0) + c.val))""",
+        reads=("clean.reported", "clean.quarter_values"),
+    ),
+    178: Problem(
+        "A fourth quarter, or a second or third given only in its year so far, with no basic average share count, "
+        "though its year so far's count is filed and so is each quarter's before it.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""exists (
+            select 1
+            from raw.sec_facts y
+            join clean.concepts c on c.taxonomy = y.taxonomy and c.tag = y.tag and c.unit = y.unit
+            where y.cik = fundamentals.cik and y.period_end = fundamentals.quarter_end
+              and y.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and round(date_diff('day', y.period_start, y.period_end) / {QUARTER_DAYS}) between 2 and 4
+              and c.concept = 'shares_basic_average' and fundamentals.shares_basic_average is null
+              and (select count(distinct p.quarter_end) from clean.fundamentals p
+                   where p.cik = y.cik and p.quarter_end > y.period_start and p.quarter_end < y.period_end
+                     and p.shares_basic_average is not null)
+                  = round(date_diff('day', y.period_start, y.period_end) / {QUARTER_DAYS}) - 1)""",
+        reads=("raw.sec_facts", "clean.concepts"),
+    ),
+    181: Problem(
+        "A second or third quarter's buybacks or dividends left blank though its six or nine months are filed, "
+        "because a quarter before it filed its cash flow but left the payment out.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end) in (
+            select d.cik, d.period_end
+            from clean.reported d
+            join (values {", ".join(f"('{line}', '{anchor}')" for anchor, lines in ANCHORS.items() for line in lines)})
+                 x (concept, anchor) on x.concept = d.concept
+            join clean.reported a on a.cik = d.cik and a.concept = x.anchor and a.kind = 'flow' and a.nq = 1
+                                 and a.period_start = d.period_start
+            left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = x.anchor and b.kind = 'flow'
+                                      and b.nq = 2 and b.period_start = d.period_start and b.period_end > a.period_end
+            left join clean.reported p on p.cik = d.cik and p.concept = d.concept and p.kind = 'flow' and p.nq = 1
+                                      and ((p.period_start = d.period_start and p.period_end = a.period_end)
+                                           or (p.period_start = a.period_end + 1 and p.period_end = b.period_end))
+            where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
+              and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {QUARTER_DAYS}) <= 30
+              and not exists (select 1 from clean.reported n where n.cik = d.cik and n.concept = d.concept
+                              and n.kind = 'flow' and n.nq = d.nq - 1 and n.period_start = d.period_start)
+              and not exists (select 1 from clean.reported z where z.cik = d.cik and z.concept = d.concept
+                              and z.kind = 'flow' and ((z.period_end = a.period_end and z.period_start <> d.period_start)
+                                   or (z.period_end = b.period_end and z.period_start <> a.period_end + 1)))
+              and not exists (select 1 from clean.quarter_values v where v.cik = d.cik and v.concept = d.concept
+                              and v.q_end = d.period_end)
+            group by d.cik, d.period_end, d.concept, d.val
+            having not (d.concept in {NEVER_NEGATIVE}
+                        and d.val < coalesce(max(p.val) filter (where p.period_start = d.period_start), 0)
+                                    + coalesce(max(p.val) filter (where p.period_start <> d.period_start), 0)))""",
         reads=("clean.reported", "clean.quarter_values"),
     ),
     180: Problem(
