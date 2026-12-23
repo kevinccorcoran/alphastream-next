@@ -26,7 +26,9 @@ version that was public on its decision date. Rules built in:
     reports gave its quarter to April 2023 only as the whole group's profit
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
-    date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
+    date. Each such judgement counts only the filings public by then (#120): a later filing that changes it changes
+    the number from the moment it went public, so a figure the judgement drops is emptied then, and one it takes in
+    is read from then. A version before it stays as it was. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
     have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
     of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. Such a
     stand-in also fills a quarter where it agreed with the total within 1% on every date giving both within a year of
@@ -378,8 +380,9 @@ NONCURRENT_DEBT = (
 # Stand-ins: names that hold the number for some companies and only part of it for others. Each was tested against
 # the totals companies filed beside it in the same filing for the same date (2026-11-21 and 2026-11-30). A company
 # keeps one only where it agreed (STAND_IN_AGREEMENT), or where it never gave the two in one filing for the same date.
-# That is decided from all its filings, later ones too, so a version can depend on filings after it. They rank after
-# the concept's own names, except that a sum ranks above any of its parts.
+# That is decided from its filings public by then: a later filing that changes it changes the number from the moment
+# it went public, and a version before it stays as it was (#120). They rank after the concept's own names, except that
+# a sum ranks above any of its parts.
 STAND_INS = {
     # The names before 2018 for sales of goods and of services. Handy & Harman filed only sales of goods, 2010 to 2017.
     # Then an industry's own names for its whole revenue: a utility's operating revenue, which is all DTE Energy files,
@@ -472,8 +475,8 @@ SHOWN = {
 # Stand-ins every company reads, whatever it gave beside them, as eps_basic and eps_diluted read the EPS for basic and
 # diluted at once among their own names. Each only fills a date, as FILLS_ONLY's do, so no figure a company gave
 # changes. And none is read from a filing that shows it is no such figure: one of its figures more than 1% from the
-# newest the company gave under the numbers' other names for as many quarters to the same day, from all its filings,
-# or more than AVERAGE_STEP from one over more or fewer quarters. A count for basic and diluted at once that is not the
+# newest the company gave under the numbers' other names for as many quarters to the same day, in its filings public
+# by then, or more than AVERAGE_STEP from one over more or fewer quarters. A count for basic and diluted at once that is not the
 # company's basic count is not both, and Ernexa's annual report of 2012 gave its counts in thousands. On the copy of
 # 2026-12-23, 1,325 filings' periods gave it beside one of the company's counts but not the other, more than 1% from it
 EVERYWHERE = {
@@ -502,7 +505,7 @@ NEAR_FILLS = ("revenue",)
 # on the copy: 849 blank newest quarters at 94 companies had a dropped name's quarter. 97 of them, at 29 companies,
 # agreed on every date within a year, and the year could test 26 of those: all 26 added up. 14 of them checked against
 # the printed report each print the figure as the company's whole revenue: Bassett's net sales of 79.8 million for its
-# quarter to March 2013. Like every stand-in rule, it is decided from all of the company's filings, later ones too
+# quarter to March 2013. Like every stand-in rule, it is decided from the company's filings public by then
 NEARBY_DAYS = 366
 # Worked out when a filing leaves them out: the formula, and its rule in plain words
 GROSS_PROFIT = "coalesce(gross_profit.val, revenue.val - cost_of_revenue.val)"
@@ -610,7 +613,8 @@ MOST_TAKEN_BACK = 0.5
 # Two revenue figures of one quarter this close in size but opposite in sign are one figure with a slipped sign
 SIGN_SLIP = 0.005
 # A company's revenue name whose figure is under this share of another revenue name's figure, in nearly all
-# (STAND_IN_AGREEMENT) of its reports giving both, is only a part for that company: Mohawk's Revenues beside its sales
+# (STAND_IN_AGREEMENT) of its reports giving both public by then, is only a part for that company: Mohawk's Revenues
+# beside its sales
 PART_SHARE = 0.2
 # An annual report gives quarters under the wrong year when at least MISDATED of its single quarters' net incomes are
 # further than OWN_QUARTER from every earlier quarterly report's figure for that quarter, and within OTHER_YEAR of one
@@ -806,6 +810,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(f"""
         create or replace temp table report_dates as   -- each report with its own date
         {report_dates(FACTS)}""")
+    _accepted(con)
     _reported(con)
     checks.find(con, facts=FACTS)
     _leave_out(con)
@@ -1006,50 +1011,58 @@ def _joint_reports(con) -> None:
     con.execute(f"create or replace temp view {FACTS} as {read_facts(files=files, outside=outside)}")
 
 
+def _accepted(con) -> None:
+    """The temp table accepted: when each filing the numbers are read from went public, its SEC acceptance time, the
+    moment it counts from in any judgement of a figure by the company's other figures (#120). Any form counts: a
+    current report's figures are evidence too."""
+    files = " union select accn from file_figures" if files_held(con) else ""
+    con.execute(f"""
+        create or replace temp table accepted as   -- when each filing went public
+        -- rule: Notes when each filing went public, for every filing the numbers are read from
+        select accession_number as accn, min(acceptance_datetime::timestamptz) as since
+        from raw.sec_filings
+        where acceptance_datetime is not null and accession_number in (select accn from raw.sec_facts{files})
+        group by all""")
+
+
+def _trusted(t: str, row: str = "") -> str:
+    """SQL: whether a stand-in is kept by how its company's figures agreed by then, t a row of read_trust (beside,
+    agreed, near), row the stand-in's (its concept, taxonomy and name, t's by default): it agreed with the total nearly
+    always, or it never met one and is not in SHOWN, or it is a revenue name not in SHOWN that came within 2% nearly
+    always."""
+    row = row or t
+    return (
+        f"(case when coalesce({t}.beside, 0) = 0 then not {_shown(row)} "
+        f"else {t}.agreed >= {STAND_IN_AGREEMENT} * {t}.beside "
+        f"or ({row}.concept in {_near_fills()} and {t}.near >= {STAND_IN_AGREEMENT} * {t}.beside "
+        f"and not {_shown(row)}) end)"
+    )
+
+
+def _filling(t: str) -> str:
+    """SQL: whether a stand-in only fills a date by how its company's figures agreed by then, t a row of read_trust:
+    it met the total, and agreed less than nearly always."""
+    return f"(coalesce({t}.beside, 0) > 0 and {t}.agreed < {STAND_IN_AGREEMENT} * {t}.beside)"
+
+
 def _reported(con) -> None:
-    """Every reported number we use, one row per change, before the checks: the temp table reported_all.
+    """Every reported number we use, before the checks: the temp table reported_all, each filing's figure for each
+    period as it was read when the filing went public, one row per change. And the temp table turned: for each period
+    whose reading changed after a filing, each filing's figure at each moment its reading changed. A rule that judges
+    a figure by the company's other figures counts only those public by then (#120), so a later report that changes
+    the judgement changes the period from that moment on, and the versions before it stay as they were.
     A flow, or an average share count a quarter's is worked out from (SHARES_EPS), is kept only when it spans whole
     quarters, or a flow the nine months of a year of 12 and 16 week quarters. Any other average is kept only when it
     spans one quarter. A figure for a day after its report went public is a slip in the filing and is
     never read: Energy Focus's report of August 2012 gave figures for the quarter ending December 2019. Reads
-    report_dates. Read in PASSES, each a share of the companies: a company's numbers are read on their own."""
+    report_dates and accepted. Read in PASSES, each a share of the companies: a company's numbers are read on their
+    own."""
     for share in range(PASSES):
         facts = f"(select * from {FACTS} where hash(cik) % {PASSES} = {share})"
-        head = "create or replace temp table reported_all as" if share == 0 else "insert into reported_all"
         con.execute(f"""
-        {head}
-        with quarter_income as (   -- net income for one quarter, as each report gave it
-            select cik, accn, form, filed, period_start, period_end, val
-            from {facts}
-            where taxonomy = 'us-gaap' and tag = 'NetIncomeLoss' and unit = 'USD'
-              and abs(date_diff('day', period_start, period_end) - {QUARTER_DAYS}) <= 20
-              and form in {forms(amended=True)}
-        ),
-        other_year as (   -- an annual report's quarter that no earlier quarterly report gave for that quarter, but one
-                          -- gave for the same quarter a year later (early) or a year before (late)
-            select k.cik, k.accn, k.period_end,
-                   exists (select 1 from quarter_income q where q.cik = k.cik and q.form like '10-Q%' and q.filed <= k.filed
-                             and q.period_end between k.period_end + 350 and k.period_end + 380
-                             and abs(q.val - k.val) <= {OTHER_YEAR} * abs(q.val)) as early,
-                   exists (select 1 from quarter_income q where q.cik = k.cik and q.form like '10-Q%' and q.filed <= k.filed
-                             and q.period_end between k.period_end - 380 and k.period_end - 350
-                             and abs(q.val - k.val) <= {OTHER_YEAR} * abs(q.val)) as late
-            from quarter_income k
-            where k.form like '10-K%' and k.val <> 0
-              and exists (select 1 from quarter_income q where q.cik = k.cik and q.form like '10-Q%' and q.filed <= k.filed
-                            and q.period_start = k.period_start and q.period_end = k.period_end)
-              and not exists (select 1 from quarter_income q where q.cik = k.cik and q.form like '10-Q%' and q.filed <= k.filed
-                                and q.period_start = k.period_start and q.period_end = k.period_end
-                                and abs(q.val - k.val) <= {OWN_QUARTER} * abs(q.val))
-        ),
-        misdated as (   -- annual reports that give quarters under the wrong year, and whether a year late
-            select cik, accn, count(distinct period_end) filter (where late) >= {MISDATED} as late
-            from other_year
-            group by cik, accn
-            having count(distinct period_end) filter (where early) >= {MISDATED}
-                or count(distinct period_end) filter (where late) >= {MISDATED}
-        ),
-        named as (
+        create or replace temp table read_candidates as   -- each figure under one of our names, with when its
+                                                         -- filing went public
+        with named as (
             select f.cik, c.concept, c.kind, c.priority, c.stand_in, c.tag as name, c.taxonomy,
                    f.period_start, f.period_end, f.val, f.accn
             -- rule: Takes each number filed under one of our names
@@ -1083,168 +1096,316 @@ def _reported(con) -> None:
             group by all
             having bool_or(concept = 'revenue' and val < 0) and not bool_or(concept = 'revenue' and val > 0)
                and bool_or(concept <> 'revenue' and val < 0) and not bool_or(concept <> 'revenue' and val > 0)
-        ),
-        candidates as (
-            select c.* replace (
-                       -- rule: Turns back the signs of a filing that gives a period's revenue and costs all below zero
-                       case when x.cik is null then c.val
-                            when c.concept in ('revenue', 'cost_of_revenue', 'research_and_development',
-                                               'selling_general_admin', 'operating_expenses', 'interest_expense')
-                                 then abs(c.val)
-                            when c.concept in ('gross_profit', 'operating_income') then -c.val
-                            else c.val end as val)
-            from filed c
-            left join flipped x on x.cik = c.cik and x.accn = c.accn and x.period_start = c.period_start
-                               and x.period_end = c.period_end
-            -- rule: Reads no profit below operating income from such a filing, whose sign it cannot tell
-            where x.cik is null or c.concept not in ('pretax_income', 'income_tax', 'net_income')
-        ),
-        part as (   -- a company's revenue name under a fifth of another name's figure in nearly all its reports giving
-                    -- both: only a part, as Mohawk's Revenues beside its sales of goods
-            select a.cik, a.concept, a.name
-            from candidates a
-            join candidates b on b.cik = a.cik and b.concept = a.concept and b.accn = a.accn and b.period_end = a.period_end
-                             and b.period_start is not distinct from a.period_start and b.name <> a.name
+        )
+        select c.* replace (
+                   -- rule: Turns back the signs of a filing that gives a period's revenue and costs all below zero
+                   case when x.cik is null then c.val
+                        when c.concept in ('revenue', 'cost_of_revenue', 'research_and_development',
+                                           'selling_general_admin', 'operating_expenses', 'interest_expense')
+                             then abs(c.val)
+                        when c.concept in ('gross_profit', 'operating_income') then -c.val
+                        else c.val end as val),
+               a.since
+        from filed c
+        -- rule: Notes when each figure's filing went public: the moment it counts from in any judgement
+        join accepted a on a.accn = c.accn
+        left join flipped x on x.cik = c.cik and x.accn = c.accn and x.period_start = c.period_start
+                           and x.period_end = c.period_end
+        -- rule: Reads no profit below operating income from such a filing, whose sign it cannot tell
+        where x.cik is null or c.concept not in ('pretax_income', 'income_tax', 'net_income')""")
+        con.execute(f"""
+        create or replace temp table read_parts as   -- whether each own revenue name is only a part for its company,
+                                                    -- from each moment on, by the reports public by then
+        with seen as (   -- each report giving a company's own revenue name beside another for one period, and whether
+                         -- under a fifth of it
+            select a.cik, a.concept, a.name, a.since, a.accn, a.period_start, a.period_end,
+                   bool_or(abs(a.val) < {PART_SHARE} * b.val) as small
+            from read_candidates a
+            join read_candidates b on b.cik = a.cik and b.concept = a.concept and b.accn = a.accn
+                                  and b.period_end = a.period_end and b.period_start is not distinct from a.period_start
+                                  and b.name <> a.name
             where a.concept = 'revenue' and not a.stand_in
-            group by a.cik, a.concept, a.name
-            having count(distinct concat_ws('|', a.accn, a.period_start, a.period_end))
-                       filter (where abs(a.val) < {PART_SHARE} * b.val)
-                   >= {STAND_IN_AGREEMENT} * count(distinct concat_ws('|', a.accn, a.period_start, a.period_end))
+            group by all
+        )
+        select cik, concept, name, since,
+               -- rule: Finds a revenue name under a fifth of another in nearly all reports giving both by then
+               sum(small) over w >= {STAND_IN_AGREEMENT} * sum(seen) over w as part
+        from (select cik, concept, name, since, count(*) as seen, count(*) filter (where small) as small
+              from seen group by all)
+        window w as (partition by cik, concept, name order by since)""")
+        con.execute("""
+        create or replace temp table read_beside as   -- each stand-in next to the total its filing gives under the
+                                                     -- number's own names ranked above it, from its filing on and
+                                                     -- again each moment one of those names became or stopped being
+                                                     -- only a part
+        with turns as (   -- each moment a revenue name became only a part, or stopped being one
+            select cik, concept, name, since
+            from read_parts
+            window w as (partition by cik, concept, name order by since)
+            qualify part <> coalesce(lag(part) over w, false)
         ),
-        beside as (   -- each stand-in next to the total its filing gives under the concept's own names ranked above it
-            select s.cik, s.concept, s.taxonomy, s.name, s.period_end, s.val,
-                   first(m.val order by m.priority, m.val) as total
-            from candidates s
-            join candidates m on m.cik = s.cik and m.concept = s.concept and m.accn = s.accn
-                             and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
-                             and not m.stand_in and m.priority < s.priority
+        pairs as (   -- each stand-in beside each of the number's own names ranked above it, in one filing and period
+            select s.cik, s.concept, s.taxonomy, s.name, s.accn, s.period_start, s.period_end, s.val, s.since,
+                   m.name as total_name, m.priority as total_priority, m.val as total
+            from read_candidates s
+            join read_candidates m on m.cik = s.cik and m.concept = s.concept and m.accn = s.accn
+                                  and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
+                                  and not m.stand_in and m.priority < s.priority
             where s.stand_in
-              -- a part is no total to test a stand-in against
-              and not exists (select 1 from part x where x.cik = m.cik and x.concept = m.concept and x.name = m.name)
-            group by s.cik, s.concept, s.taxonomy, s.name, s.accn, s.period_start, s.period_end, s.val
         ),
-        trust as (   -- how often each company's stand-in agreed with the total it filed beside it, and came near it
-            select cik, concept, name, count(*) as beside,
-                   count(*) filter (where abs(val - total) <= {STAND_IN_TOLERANCE} * abs(total)) as agreed,
-                   count(*) filter (where abs(val - total) <= {NEAR_TOLERANCE} * abs(total)) as near
-            from beside
-            -- rule: Counts only a total above zero for a name in SHOWN: a zero beside a zero shows nothing
-            where not {_shown("beside")} or total > 0
-            group by all
+        moments as (
+            select distinct cik, concept, taxonomy, name, accn, period_start, period_end, val, since as moment from pairs
+            union
+            select p.cik, p.concept, p.taxonomy, p.name, p.accn, p.period_start, p.period_end, p.val, t.since
+            from pairs p
+            join turns t on t.cik = p.cik and t.concept = p.concept and t.name = p.total_name and t.since > p.since
+        )
+        select m.cik, m.concept, m.taxonomy, m.name, m.accn, m.period_start, m.period_end, m.val, m.moment,
+               -- rule: Tests a stand-in against no name that is only a part at that moment
+               first(p.total order by p.total_priority, p.total) filter (where not coalesce(x.part, false)) as total
+        from moments m
+        join pairs p on p.cik = m.cik and p.concept = m.concept and p.taxonomy = m.taxonomy and p.name = m.name
+                    and p.accn = m.accn and p.period_start is not distinct from m.period_start
+                    and p.period_end = m.period_end and p.val = m.val
+        asof left join read_parts x on x.cik = p.cik and x.concept = p.concept and x.name = p.total_name
+                                   and x.since <= m.moment
+        group by all""")
+        con.execute(f"""
+        create or replace temp table read_trust as   -- how often each company's stand-in agreed with the total it filed
+                                                    -- beside it, and came near it, from each moment on
+        with moves as (   -- how each stand-in beside a total changed its company's counts at each moment
+            select cik, concept, taxonomy, name, moment,
+                   counts::integer - coalesce(lag(counts::integer) over r, 0) as beside,
+                   agrees::integer - coalesce(lag(agrees::integer) over r, 0) as agreed,
+                   nears::integer - coalesce(lag(nears::integer) over r, 0) as near
+            from (select *,
+                         -- rule: Counts only a total above zero for a name in SHOWN: a zero beside a zero shows nothing
+                         coalesce(total is not null and (not {_shown("b")} or total > 0), false) as counts,
+                         coalesce(total is not null and (not {_shown("b")} or total > 0)
+                                  and abs(val - total) <= {STAND_IN_TOLERANCE} * abs(total), false) as agrees,
+                         coalesce(total is not null and (not {_shown("b")} or total > 0)
+                                  and abs(val - total) <= {NEAR_TOLERANCE} * abs(total), false) as nears
+                  from read_beside b)
+            window r as (partition by cik, concept, taxonomy, name, accn, period_start, period_end, val order by moment)
+        )
+        select cik, concept, taxonomy, name, moment as since,
+               -- rule: Counts how often it agreed, and came near, in the filings public by then
+               sum(beside) over w as beside, sum(agreed) over w as agreed, sum(near) over w as near
+        from (select cik, concept, taxonomy, name, moment, sum(beside) as beside, sum(agreed) as agreed,
+                     sum(near) as near
+              from moves group by all)
+        window w as (partition by cik, concept, taxonomy, name order by moment)""")
+        con.execute(f"""
+        create or replace temp table read_nearby as   -- whether a dropped revenue stand-in's quarter still fills, by
+                                                     -- the dates near it and by its year, from each moment on
+        with turns as (   -- each moment a revenue name became only a part, or stopped being one
+            select cik, concept, name, since
+            from read_parts
+            window w as (partition by cik, concept, name order by since)
+            qualify part <> coalesce(lag(part) over w, false)
         ),
-        nearby as (   -- each quarter a dropped revenue stand-in gives where it agreed with the total on every date
-                      -- giving both within a year of it, and there is one
-            select q.cik, q.concept, q.name, q.period_start, q.period_end
-            from (select distinct c.cik, c.concept, c.name, c.period_start, c.period_end
-                  from candidates c
-                  join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
-                  where c.stand_in and c.concept in {_near_fills()} and c.period_start is not null
-                    and abs(date_diff('day', c.period_start, c.period_end) - {QUARTER_DAYS}) <= 20
-                    -- rule: Leaves out a name in SHOWN: it is read only where the company agreed as a whole
-                    and not {_shown("c")}
-                    and t.agreed < {STAND_IN_AGREEMENT} * t.beside and t.near < {STAND_IN_AGREEMENT} * t.beside) q
+        in_doubt as (   -- each quarter a revenue stand-in gives, of a name its company dropped at some moment
+            select distinct c.cik, c.concept, c.taxonomy, c.name, c.period_start, c.period_end
+            from read_candidates c
+            semi join (select distinct cik, concept, taxonomy, name from read_trust t
+                       where coalesce(t.beside, 0) > 0 and not {_trusted("t")}) d
+                   on d.cik = c.cik and d.concept = c.concept and d.taxonomy = c.taxonomy and d.name = c.name
+            where c.stand_in and c.concept in {_near_fills()} and c.period_start is not null
+              and abs(date_diff('day', c.period_start, c.period_end) - {QUARTER_DAYS}) <= 20
+              -- rule: Leaves out a name in SHOWN: it is read only where the company agreed as a whole
+              and not {_shown("c")}
+        ),
+        near_moves as (   -- how each date giving both within a year changed such a quarter's test, at each moment
+            select q.cik, q.concept, q.taxonomy, q.name, q.period_start, q.period_end, b.moment,
+                   (b.total is not null)::integer - coalesce(lag((b.total is not null)::integer) over r, 0) as seen,
+                   coalesce(abs(b.val - b.total) > {STAND_IN_TOLERANCE} * abs(b.total), false)::integer
+                       - coalesce(lag(coalesce(abs(b.val - b.total) > {STAND_IN_TOLERANCE} * abs(b.total), false)
+                                      ::integer) over r, 0) as off
+            from in_doubt q
             -- rule: Grades a dropped revenue stand-in's quarter by the dates giving both within a year
-            join beside b on b.cik = q.cik and b.concept = q.concept and b.name = q.name
-                         and abs(date_diff('day', b.period_end, q.period_end)) <= {NEARBY_DAYS}
-            group by all
-            -- rule: Passes the quarter only when every one of those dates agreed within 1%
-            having bool_and(abs(b.val - b.total) <= {STAND_IN_TOLERANCE} * abs(b.total))
+            join read_beside b on b.cik = q.cik and b.concept = q.concept and b.taxonomy = q.taxonomy
+                              and b.name = q.name and abs(date_diff('day', b.period_end, q.period_end)) <= {NEARBY_DAYS}
+            window r as (partition by q.cik, q.concept, q.taxonomy, q.name, q.period_start, q.period_end, b.accn,
+                                      b.period_start, b.period_end, b.val order by b.moment)
         ),
-        filed_at as (   -- each revenue figure of a company with such a quarter, under one name, with when its report
-                        -- went public
+        nearby as (   -- whether such a quarter agreed on every date giving both within a year, and there is one
+            select cik, concept, taxonomy, name, period_start, period_end, moment as since,
+                   -- rule: Passes the quarter only when every one of those dates agreed within 1%
+                   sum(seen) over w > 0 and sum(off) over w = 0 as nearby
+            from (select cik, concept, taxonomy, name, period_start, period_end, moment, sum(seen) as seen,
+                         sum(off) as off
+                  from near_moves group by all)
+            window w as (partition by cik, concept, taxonomy, name, period_start, period_end order by moment)
+        ),
+        passing as (   -- each such quarter that passed by the dates near it at some moment: only those take the
+                       -- test by the year
+            select distinct cik, concept, taxonomy, name, period_start, period_end from nearby where nearby
+        ),
+        revenue_at as (   -- each revenue figure of a company with such a quarter, under one name, with when its
+                          -- report went public
             select c.cik, c.concept, c.name, c.stand_in, c.priority, c.period_start, c.period_end, c.val,
                    s.acceptance_datetime::timestamptz as public_at
-            from candidates c
+            from read_candidates c
             join report_dates s on s.cik = c.cik and s.accession_number = c.accn
             where c.concept in {_near_fills()} and c.period_start is not null and s.form in {forms(amended=True)}
-              and c.cik in (select cik from nearby)
-              -- a part is no total to test a stand-in against
-              and not exists (select 1 from part x where x.cik = c.cik and x.concept = c.concept and x.name = c.name)
+              and c.cik in (select cik from passing)
         ),
-        years as (   -- each year the company's own names give, as first filed
-            select cik, concept, period_start, period_end, first(val order by public_at, priority) as val
-            from filed_at
-            where not stand_in and abs(date_diff('day', period_start, period_end) - 4 * {QUARTER_DAYS}) <= 20
+        year_moments as (   -- each moment a figure that could test such a quarter by its year went public, or a
+                            -- revenue name of the company became or stopped being only a part
+            select distinct q.*, f.public_at as moment
+            from passing q
+            join revenue_at f on f.cik = q.cik and f.concept = q.concept and (not f.stand_in or f.name = q.name)
+                             and abs(date_diff('day', f.period_end, q.period_end)) <= 400
+            union
+            select distinct q.*, t.since from passing q join turns t on t.cik = q.cik and t.concept = q.concept
+        ),
+        year_known as (   -- each such figure at each such moment, from the reports public by then
+            select m.cik, m.concept, m.taxonomy, m.name, m.period_start, m.period_end, m.moment, f.stand_in,
+                   f.priority, f.period_start as f_start, f.period_end as f_end, f.val, f.public_at
+            from year_moments m
+            join revenue_at f on f.cik = m.cik and f.concept = m.concept and (not f.stand_in or f.name = m.name)
+                             and abs(date_diff('day', f.period_end, m.period_end)) <= 400 and f.public_at <= m.moment
+            asof left join read_parts x on x.cik = f.cik and x.concept = f.concept and x.name = f.name
+                                       and x.since <= m.moment
+            -- rule: Tests with no name that is only a part at that moment
+            where not coalesce(x.part, false)
+        ),
+        years as (   -- each year the company's own names give, as first filed by that moment
+            select cik, concept, taxonomy, name, period_start, period_end, moment, f_start as year_start,
+                   f_end as year_end, first(val order by public_at, priority) as val
+            from year_known
+            where not stand_in and abs(date_diff('day', f_start, f_end) - 4 * {QUARTER_DAYS}) <= 20
             group by all
         ),
-        year_quarters as (   -- each quarter of the year holding such a quarter, as first filed: under the company's
-                             -- own names first, else under the stand-in
-            select q.cik, q.concept, q.name, q.period_start, q.period_end, y.period_start as year_start,
-                   y.period_end as year_end, y.val as year_val, f.period_end as quarter_end,
+        year_quarters as (   -- each quarter of the year holding such a quarter, as first filed by that moment: under
+                             -- the company's own names first, else under the stand-in
+            select y.cik, y.concept, y.taxonomy, y.name, y.period_start, y.period_end, y.moment, y.year_start,
+                   y.year_end, y.val as year_val, f.f_end as quarter_end,
                    first(f.val order by f.stand_in, f.public_at, f.priority) as val
-            from nearby q
-            join years y on y.cik = q.cik and y.concept = q.concept and q.period_start >= y.period_start - {NEAR_DAYS}
-                        and q.period_end <= y.period_end + {NEAR_DAYS}
-            -- rule: Tests a quarter by its year only with quarters filed on their own, none worked out
-            join filed_at f on f.cik = q.cik and f.concept = q.concept and (not f.stand_in or f.name = q.name)
-                           and abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}) <= 20
-                           and f.period_start >= y.period_start - {NEAR_DAYS}
-                           and f.period_end <= y.period_end + {NEAR_DAYS}
+            from years y
+            join year_known f on f.cik = y.cik and f.concept = y.concept and f.taxonomy = y.taxonomy
+                             and f.name = y.name and f.period_start = y.period_start and f.period_end = y.period_end
+                             and f.moment = y.moment
+                             -- rule: Tests a quarter by its year only with quarters filed on their own, none worked out
+                             and abs(date_diff('day', f.f_start, f.f_end) - {QUARTER_DAYS}) <= 20
+                             and f.f_start >= y.year_start - {NEAR_DAYS} and f.f_end <= y.year_end + {NEAR_DAYS}
+            where y.period_start >= y.year_start - {NEAR_DAYS} and y.period_end <= y.year_end + {NEAR_DAYS}
             group by all
         ),
-        year_off as (   -- such a quarter whose year's four quarters miss the company's own year by more than 1%
-            select cik, concept, name, period_start, period_end
-            from year_quarters
-            group by cik, concept, name, period_start, period_end, year_start, year_end, year_val
-            -- rule: Fails a quarter whose year's four quarters miss the year by more than 1%
-            having count(*) = 4 and abs(sum(val) - year_val) > {STAND_IN_TOLERANCE} * abs(year_val)
+        year_off as (   -- whether such a quarter's year's four quarters miss the company's own year, at each moment
+            select m.cik, m.concept, m.taxonomy, m.name, m.period_start, m.period_end, m.moment,
+                   coalesce(o.off, false) as off
+            from year_moments m
+            left join (select cik, concept, taxonomy, name, period_start, period_end, moment,
+                              -- rule: Fails a quarter whose year's four quarters miss the year by more than 1%
+                              bool_or(quarters = 4 and abs(total - year_val) > {STAND_IN_TOLERANCE} * abs(year_val))
+                                  as off
+                       from (select cik, concept, taxonomy, name, period_start, period_end, moment, year_start,
+                                    year_end, year_val, count(*) as quarters, sum(val) as total
+                             from year_quarters group by all)
+                       group by all) o
+                   on o.cik = m.cik and o.concept = m.concept and o.taxonomy = m.taxonomy and o.name = m.name
+                  and o.period_start = m.period_start and o.period_end = m.period_end and o.moment = m.moment
+        ),
+        steps as (   -- each moment either test of such a quarter could change
+            select cik, concept, taxonomy, name, period_start, period_end, since from nearby
+            union
+            select cik, concept, taxonomy, name, period_start, period_end, moment from year_moments
+        )
+        select s.cik, s.concept, s.taxonomy, s.name, s.period_start, s.period_end, s.since,
+               -- rule: Passes a quarter by the dates near it unless its year's four quarters miss the year
+               coalesce(n.nearby, false) and not coalesce(o.off, false) as passes
+        from steps s
+        asof left join nearby n on n.cik = s.cik and n.concept = s.concept and n.taxonomy = s.taxonomy
+                               and n.name = s.name and n.period_start = s.period_start
+                               and n.period_end = s.period_end and n.since <= s.since
+        asof left join year_off o on o.cik = s.cik and o.concept = s.concept and o.taxonomy = s.taxonomy
+                                 and o.name = s.name and o.period_start = s.period_start
+                                 and o.period_end = s.period_end and o.moment <= s.since""")
+        con.execute(f"""
+        create or replace temp table read_apart as   -- whether a filing's figures under a name in EVERYWHERE are not
+                                                    -- the company's own, from each moment on
+        with own_counts as (   -- each figure of EVERYWHERE's numbers under the numbers' other names, with when its
+                               -- report went public
+            select n.cik, n.concept, n.period_end,
+                   round(date_diff('day', n.period_start, n.period_end) / {QUARTER_DAYS}) as nq, n.val, n.accn,
+                   s.acceptance_datetime::timestamptz as public_at
+            from read_candidates n
+            join report_dates s on s.cik = n.cik and s.accession_number = n.accn
+            where n.concept in {_everywhere_numbers()} and not {_everywhere("n")} and s.form in {forms(amended=True)}
+        ),
+        shows as (   -- each such figure beside each of the company's own to the same day, and whether it shows the
+                     -- figure wrong
+            select e.cik, e.taxonomy, e.name, e.accn, e.concept, e.period_start, e.period_end, e.val,
+                   o.concept as own_concept, o.nq, o.public_at, o.accn as own_accn, o.val as own_val,
+                   case when o.nq = round(date_diff('day', e.period_start, e.period_end) / {QUARTER_DAYS})
+                        -- rule: Finds one more than 1% from the company's own figure for as many quarters to that day
+                        then abs(e.val - o.val) > {STAND_IN_TOLERANCE} * abs(o.val)
+                        -- rule: Finds one over AVERAGE_STEP from one over more or fewer quarters: another share basis
+                        else e.val not between o.val / {AVERAGE_STEP} and o.val * {AVERAGE_STEP} end as wrong
+            from read_candidates e
+            join own_counts o on o.cik = e.cik and o.period_end = e.period_end and {_everywhere("e", "o.concept")}
+            where {_everywhere("e")}
+        ),
+        moves as (   -- how each own figure, the newest of its kind once public, changed what shows the figure wrong
+            select cik, taxonomy, name, accn, public_at,
+                   coalesce(wrong, false)::integer - coalesce(lag(coalesce(wrong, false)::integer) over r, 0) as wrong
+            from shows
+            window r as (partition by cik, taxonomy, name, accn, concept, period_start, period_end, val, own_concept, nq
+                         order by public_at, own_accn, own_val)
+        )
+        select cik, taxonomy, name, accn, public_at as since,
+               -- rule: Finds a filing whose figures under it the newest of the company's own by then show wrong
+               sum(wrong) over w > 0 as apart
+        from (select cik, taxonomy, name, accn, public_at, sum(wrong) as wrong from moves group by all)
+        window w as (partition by cik, taxonomy, name, accn order by public_at)""")
+        con.execute(f"""
+        create or replace temp table read_states as   -- what each filing gives for each period, when it went public and
+                                                     -- at each later moment a judgement behind it changed
+        with quarter_income as (   -- net income for one quarter, as each report gave it
+            select cik, accn, form, filed, period_start, period_end, val
+            from {facts}
+            where taxonomy = 'us-gaap' and tag = 'NetIncomeLoss' and unit = 'USD'
+              and abs(date_diff('day', period_start, period_end) - {QUARTER_DAYS}) <= 20
+              and form in {forms(amended=True)}
+        ),
+        other_year as (   -- an annual report's quarter that no earlier quarterly report gave for that quarter, but one
+                          -- gave for the same quarter a year later (early) or a year before (late)
+            select k.cik, k.accn, k.period_end,
+                   exists (select 1 from quarter_income q where q.cik = k.cik and q.form like '10-Q%' and q.filed <= k.filed
+                             and q.period_end between k.period_end + 350 and k.period_end + 380
+                             and abs(q.val - k.val) <= {OTHER_YEAR} * abs(q.val)) as early,
+                   exists (select 1 from quarter_income q where q.cik = k.cik and q.form like '10-Q%' and q.filed <= k.filed
+                             and q.period_end between k.period_end - 380 and k.period_end - 350
+                             and abs(q.val - k.val) <= {OTHER_YEAR} * abs(q.val)) as late
+            from quarter_income k
+            where k.form like '10-K%' and k.val <> 0
+              and exists (select 1 from quarter_income q where q.cik = k.cik and q.form like '10-Q%' and q.filed <= k.filed
+                            and q.period_start = k.period_start and q.period_end = k.period_end)
+              and not exists (select 1 from quarter_income q where q.cik = k.cik and q.form like '10-Q%' and q.filed <= k.filed
+                                and q.period_start = k.period_start and q.period_end = k.period_end
+                                and abs(q.val - k.val) <= {OWN_QUARTER} * abs(q.val))
+        ),
+        misdated as (   -- annual reports that give quarters under the wrong year, and whether a year late
+            select cik, accn, count(distinct period_end) filter (where late) >= {MISDATED} as late
+            from other_year
+            group by cik, accn
+            having count(distinct period_end) filter (where early) >= {MISDATED}
+                or count(distinct period_end) filter (where late) >= {MISDATED}
         ),
         lines as (   -- each filing's period where two stand-ins of a number with a SHOWN name give different figures
             select cik, concept, accn, period_start, period_end
-            from candidates
+            from read_candidates
             where stand_in and concept in {_shown_numbers()}
             group by all
             having max(val) - min(val) > {STAND_IN_TOLERANCE} * max(abs(val))
-        ),
-        own_newest as (   -- the newest figure a company gave for each period of EVERYWHERE's numbers, other names
-            select n.cik, n.concept, n.period_end,
-                   round(date_diff('day', n.period_start, n.period_end) / {QUARTER_DAYS}) as nq,
-                   arg_max(n.val, (s.acceptance_datetime::timestamptz, n.accn)) as val
-            from candidates n
-            join report_dates s on s.cik = n.cik and s.accession_number = n.accn
-            where n.concept in {_everywhere_numbers()} and not {_everywhere("n")} and s.form in {forms(amended=True)}
-            group by all
-        ),
-        apart as (   -- each filing giving a name in EVERYWHERE that one of those, to the same day, shows is wrong
-            select distinct e.cik, e.taxonomy, e.name, e.accn
-            from candidates e
-            join own_newest o on o.cik = e.cik and o.period_end = e.period_end and {_everywhere("e", "o.concept")}
-            where {_everywhere("e")}
-              and case when o.nq = round(date_diff('day', e.period_start, e.period_end) / {QUARTER_DAYS})
-                       -- rule: Finds one more than 1% from the company's own figure for as many quarters to that day
-                       then abs(e.val - o.val) > {STAND_IN_TOLERANCE} * abs(o.val)
-                       -- rule: Finds one over AVERAGE_STEP from one over more or fewer quarters: another share basis
-                       else e.val not between o.val / {AVERAGE_STEP} and o.val * {AVERAGE_STEP} end
-        ),
-        kept as (
-            select c.*,
-                   -- rule: Marks the stand-ins that only fill a date: FILLS_ONLY's, named ones and near ones dropped
-                   {_fills("c")} or (c.stand_in and coalesce(t.agreed < {STAND_IN_AGREEMENT} * t.beside, false))
-                       as fills_only
-            from candidates c
-            left join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
-            -- rule: Drops a stand-in that disagrees with the company's own total
-            where not c.stand_in or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
-               -- rule: Keeps one never given beside the total, unless it is in SHOWN
-               or (t.beside is null and not {_shown("c")})
-               -- rule: Keeps one in EVERYWHERE at every company, whatever it gave beside it
-               or {_everywhere("c")}
-               -- rule: Keeps a revenue stand-in not in SHOWN that came within 2% nearly always, only to fill
-               or (c.concept in {_near_fills()} and t.near >= {STAND_IN_AGREEMENT} * t.beside and not {_shown("c")})
-               -- rule: Keeps a dropped one's quarter that agreed on every date within a year, only to fill
-               or (exists (select 1 from nearby q where q.cik = c.cik and q.concept = c.concept and q.name = c.name
-                                                  and q.period_start = c.period_start and q.period_end = c.period_end)
-                   -- rule: Unless its year's four quarters, each filed on its own, miss the year
-                   and not exists (select 1 from year_off o where o.cik = c.cik and o.concept = c.concept
-                                     and o.name = c.name and o.period_start = c.period_start
-                                     and o.period_end = c.period_end))
         ),
         given as (
             -- rule: Notes when one of a number's own names first gave each date, in a report we read
             select n.cik, n.concept, n.period_end, min(s.acceptance_datetime::timestamptz) as public_at,
                    -- rule: Keeps each length apart for a per share figure: a year gives no quarter's
                    {_length("n")} as quarters
-            from candidates n
+            from read_candidates n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             where (n.concept in {_fills_only()} or n.concept in {_near_fills()}) and not n.stand_in
               and s.form in {forms(amended=True)}
@@ -1257,31 +1418,29 @@ def _reported(con) -> None:
             from {facts}
             where tag ilike '%DiscontinuedOperation%' and val <> 0
         ),
-        picked as (
+        readable as (   -- each figure as it can be read, but for how the judgements behind its name stand
             -- rule: Keeps annual and quarterly reports, with when each went public
-            select n.cik, n.concept, n.kind, n.priority, n.name,
+            select n.cik, n.concept, n.kind, n.priority, n.name, n.taxonomy, n.stand_in,
                    case when n.kind <> 'stock' then n.period_start end as period_start,
                    case when n.taxonomy = 'dei' then s.report_date else n.period_end end as period_end,
-                   n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at, s.report_date
-            from kept n
+                   n.period_start as filed_start, n.period_end as filed_end,
+                   n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at, s.report_date,
+                   -- rule: Reads a stand-in that only fills a date until the number's own names give it
+                   (g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
+                   -- rule: Reads such a stand-in only above zero, never for a day after it went public
+                   and (n.val > 0
+                        -- rule: Reads one of a per share figure below zero too, as a loss gives it
+                        or n.concept in {_fills_below_zero()})
+                   and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date as fills_ok
+            from read_candidates n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             left join given g on g.cik = n.cik and g.concept = n.concept and g.period_end = n.period_end
                              and g.quarters is not distinct from {_length("n")}
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
-              -- rule: Reads a stand-in that only fills a date until the number's own names give it
-              and (not n.fills_only or g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
                                                    and l.accn = n.accn and l.period_end = n.period_end
                                                    and l.period_start is not distinct from n.period_start))
-              -- rule: Reads one in EVERYWHERE only from a filing whose figures under it are the company's own
-              and not ({_everywhere("n")} and exists (select 1 from apart a where a.cik = n.cik and a.accn = n.accn
-                                                        and a.taxonomy = n.taxonomy and a.name = n.name))
-              -- rule: Reads such a stand-in only above zero, never for a day after it went public
-              and (not n.fills_only
-                   -- rule: Reads one of a per share figure below zero too, as a loss gives it
-                   or ((n.val > 0 or n.concept in {_fills_below_zero()})
-                       and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date))
               -- rule: Reads only its own last quarter from an annual report that misdates two or more quarters
               and not (n.period_start is not null
                        and abs(date_diff('day', n.period_start, n.period_end) - {QUARTER_DAYS}) <= 20
@@ -1291,18 +1450,86 @@ def _reported(con) -> None:
               and (case when n.taxonomy = 'dei' then s.report_date else n.period_end end)
                   <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
         ),
+        turns as (   -- each moment a judgement behind a name changed: whether it is only a part, how the company's
+                     -- figures agreed with it, how the dates near a quarter agreed, or the company's own counts
+            select 'part' as judgement, cik, concept, null::varchar as taxonomy, name, null::varchar as accn,
+                   null::date as period_start, null::date as period_end, since
+            from (select * from read_parts window w as (partition by cik, concept, name order by since)
+                  qualify part <> coalesce(lag(part) over w, false))
+            union all
+            select 'trust', cik, concept, taxonomy, name, null, null, null, since
+            from (select * from (select t.*, {_trusted("t")} as kept, {_filling("t")} as fills,
+                                        not {_shown("t")} as kept_before
+                                 from read_trust t)
+                  window w as (partition by cik, concept, taxonomy, name order by since)
+                  qualify kept <> coalesce(lag(kept) over w, kept_before) or fills <> coalesce(lag(fills) over w, false))
+            union all
+            select 'nearby', cik, concept, taxonomy, name, null, period_start, period_end, since
+            from (select * from read_nearby
+                  window w as (partition by cik, concept, taxonomy, name, period_start, period_end order by since)
+                  qualify passes <> coalesce(lag(passes) over w, false))
+            union all
+            select 'apart', cik, null, taxonomy, name, accn, null, null, since
+            from (select * from read_apart window w as (partition by cik, taxonomy, name, accn order by since)
+                  qualify apart <> coalesce(lag(apart) over w, false))
+        ),
+        moments as (   -- each moment a filing's figures for a period are read: when it went public, and each later
+                       -- moment a judgement behind one of its names changed
+            select distinct cik, concept, period_start, period_end, accn, public_at as moment from readable
+            union
+            select r.cik, r.concept, r.period_start, r.period_end, r.accn, t.since
+            from readable r
+            join turns t on t.cik = r.cik and t.name = r.name and t.since > r.public_at
+                        and case t.judgement
+                                 when 'part' then t.concept = r.concept and r.val < 0
+                                 when 'trust' then t.concept = r.concept and t.taxonomy = r.taxonomy
+                                 when 'nearby' then t.concept = r.concept and t.taxonomy = r.taxonomy
+                                                    and t.period_start = r.filed_start and t.period_end = r.filed_end
+                                 else t.taxonomy = r.taxonomy and t.accn = r.accn end
+        ),
+        judged as (   -- each figure at each such moment, with how the judgements behind its name stood then
+            select r.*, m.moment, coalesce(x.part, false) as part, t.beside, t.agreed, t.near,
+                   coalesce(n.passes, false) as passes, coalesce(a.apart, false) as apart
+            from moments m
+            join readable r on r.cik = m.cik and r.concept = m.concept and r.accn = m.accn
+                           and r.period_start is not distinct from m.period_start and r.period_end = m.period_end
+            asof left join read_parts x on x.cik = r.cik and x.concept = r.concept and x.name = r.name
+                                       and x.since <= m.moment
+            asof left join read_trust t on t.cik = r.cik and t.concept = r.concept and t.taxonomy = r.taxonomy
+                                       and t.name = r.name and t.since <= m.moment
+            asof left join read_nearby n on n.cik = r.cik and n.concept = r.concept and n.taxonomy = r.taxonomy
+                                        and n.name = r.name and n.period_start = r.filed_start
+                                        and n.period_end = r.filed_end and n.since <= m.moment
+            asof left join read_apart a on a.cik = r.cik and a.taxonomy = r.taxonomy and a.name = r.name
+                                       and a.accn = r.accn and a.since <= m.moment
+        ),
+        standing as (
+            select c.*,
+                   -- rule: Marks the stand-ins that only fill a date: FILLS_ONLY's, named ones and near ones dropped
+                   {_fills("c")} or (c.stand_in and {_filling("c")}) as fills_only,
+                   -- rule: Keeps a stand-in that agrees with the company's own total, as known at that moment
+                   not c.stand_in or {_trusted("c")}
+                   -- rule: Keeps one in EVERYWHERE at every company, whatever it gave beside it
+                   or {_everywhere("c")}
+                   -- rule: Keeps a dropped one's quarter that agreed on every date within a year, only to fill
+                   or c.passes as kept
+            from judged c
+        ),
         ranked as (
-            select p.*,
-                   -- the largest figure the filing gives for the number and period, under any of its names
-                   max(p.val) over (partition by p.cik, p.concept, p.period_start, p.period_end, p.accn) as largest,
-                   x.cik is not null as part
-            from picked p
-            left join part x on x.cik = p.cik and x.concept = p.concept and x.name = p.name
+            select s.*,
+                   -- the largest figure the filing gives for the number and period, under any name read then
+                   max(s.val) filter (where s.read) over (partition by s.cik, s.concept, s.period_start, s.period_end,
+                                                                     s.accn, s.moment) as largest
+            from (select s.*,
+                         s.kept and (not s.fills_only or s.fills_ok)
+                         -- rule: Reads one in EVERYWHERE only from a filing whose figures under it are the company's own
+                         and not ({_everywhere("s")} and s.apart) as read
+                  from standing s) s
         ),
         first_best as (   -- when a report first gave each period of a number in BEST_NAME_STAYS under its best name,
                           -- as a figure: a zero there beside another name's figure is none
             select cik, concept, period_start, period_end, min(public_at) as public_at
-            from ranked
+            from readable
             where concept in {_best_name_stays()} and priority = 0 and val <> 0
             group by all
         ),
@@ -1320,18 +1547,21 @@ def _reported(con) -> None:
                    -- 1 or more when a later year's report shows it again, perhaps restated
                    floor((date_diff('day', r.period_end, r.report_date) + 45) / 365.25)::integer as years_later,
                    -- rule: Notes the largest figure the filing gives under any name, and a business it sold
-                   r.largest, x.cik is not null as business_sold
-            from ranked r
+                   r.largest, x.cik is not null as business_sold,
+                   r.moment, r.read and not r.stays as read
+            from (select r.*,
+                         -- rule: Reads no other name for a period once a report gave its best name, for BEST_NAME_STAYS
+                         r.concept in {_best_name_stays()} and r.priority > 0
+                         and exists (select 1 from first_best b where b.cik = r.cik and b.concept = r.concept
+                                       and b.period_start = r.period_start and b.period_end = r.period_end
+                                       and b.public_at <= r.public_at) as stays
+                  from ranked r) r
             left join sold x on x.cik = r.cik and x.accn = r.accn and x.period_end = r.period_end
             where r.period_end is not null
-              -- rule: Reads no other name for a period once a report gave its best name, for BEST_NAME_STAYS
-              and not (r.concept in {_best_name_stays()} and r.priority > 0
-                       and exists (select 1 from first_best b where b.cik = r.cik and b.concept = r.concept
-                                     and b.period_start = r.period_start and b.period_end = r.period_end
-                                     and b.public_at <= r.public_at))
             -- rule: Keeps one number per filing and period, from the best name, not a zero beside a figure
-            qualify row_number() over (partition by r.cik, r.concept, r.period_start, r.period_end, r.accn
-                                       order by r.concept in {_never_negative()} and r.val = 0, r.priority, r.val) = 1
+            qualify row_number() over (partition by r.cik, r.concept, r.period_start, r.period_end, r.accn, r.moment
+                                       order by not (r.read and not r.stays),
+                                                r.concept in {_never_negative()} and r.val = 0, r.priority, r.val) = 1
         )
         select * from best
         -- rule: Keeps only periods of one to four whole quarters
@@ -1341,14 +1571,46 @@ def _reported(con) -> None:
                                  and (kind = 'flow' or nq = 1 or concept in {_shares()}))
               -- rule: Keeps a nine months of 36 weeks, from a year of 12 week quarters and one of 16
               or (kind = 'flow' and date_diff('day', period_start, period_end) = {NINE_MONTHS_OF_WEEKS})
+        -- rule: Keeps what a filing gives for a period again only when it changed
+        qualify row(read, val, largest) is distinct from lag(row(read, val, largest))
+                    over (partition by cik, concept, period_start, period_end, accn order by moment)""")
+        head = "create or replace temp table {} as" if share == 0 else "insert into {}"
+        con.execute(f"""
+        {head.format("reported_all")}
+        select cik, concept, kind, period_start, period_end, val, accn, form, public_at, nq, years_later, largest,
+               business_sold
+        from read_states
+        -- rule: Reads each filing's figures as they could be read when it went public
+        where read and moment = public_at
         -- rule: Keeps a number only when it changed
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
+        con.execute(f"""
+        {head.format("turned")}
+        select s.*
+        from read_states s
+        -- rule: Keeps every reading of a period whose reading changed after a filing
+        semi join (select distinct cik, concept, period_start, period_end from read_states
+                   group by cik, concept, period_start, period_end, accn having count(*) > 1) c
+               on c.cik = s.cik and c.concept = s.concept and c.period_start is not distinct from s.period_start
+              and c.period_end = s.period_end""")
+    for table in (
+        "read_candidates",
+        "read_parts",
+        "read_beside",
+        "read_trust",
+        "read_nearby",
+        "read_apart",
+        "read_states",
+    ):
+        con.execute(f"drop table {table}")  # their rows now live in reported_all and turned
 
 
 def _leave_out(con) -> None:
     """clean.reported: every reported number we use, one row per change, after what the checks found: a sign its own
     report shows turned is turned back, a copy that is plainly the wrong one is left out, and a figure no report can
-    settle stays as an empty version, so every quarter worked out from it is empty from then on."""
+    settle stays as an empty version, so every quarter worked out from it is empty from then on. A period whose
+    reading changed after a filing (turned) is read at each moment from the newest filing that then gives a figure the
+    build can read, and is empty from a moment none does."""
     con.execute(f"""
         create or replace table clean.reported as
         with checked as (
@@ -1365,11 +1627,51 @@ def _leave_out(con) -> None:
                                          and b.period_end = r.period_end
             -- rule: Leaves out each other figure a check found bad
             where b.fix is distinct from '{checks.LEFT_OUT}'
+              -- rule: Reads a period whose reading changed after a filing from each filing's readings instead
+              and not exists (select 1 from turned t where t.cik = r.cik and t.concept = r.concept
+                                 and t.period_start is not distinct from r.period_start and t.period_end = r.period_end)
+        ),
+        readings as (   -- each filing's figure for such a period at each moment its reading changed, after the checks
+            select t.* replace (
+                       case b.fix when '{checks.TURNED_BACK}' then -t.val when '{checks.EMPTIED}' then null
+                                  else t.val end as val,
+                       -- rule: Reads no figure a check left out, at any moment
+                       t.read and b.fix is distinct from '{checks.LEFT_OUT}' as read)
+            from turned t
+            left join clean.bad_figures b on b.cik = t.cik and b.concept = t.concept and b.accn = t.accn
+                                         and b.period_start is not distinct from t.period_start
+                                         and b.period_end = t.period_end
+        ),
+        held as (   -- at each such moment, what each filing public by then gave for the period
+            select e.moment as since, s.* exclude (moment)
+            from (select distinct cik, concept, period_start, period_end, moment from readings) e
+            join (select distinct cik, concept, period_start, period_end, accn, public_at from readings) f
+              on f.cik = e.cik and f.concept = e.concept and f.period_start is not distinct from e.period_start
+             and f.period_end = e.period_end and f.public_at <= e.moment
+            asof join readings s on s.cik = f.cik and s.concept = f.concept and s.period_start is not distinct from f.period_start
+                                and s.period_end = f.period_end and s.accn = f.accn and s.moment <= e.moment
+        ),
+        newest as (
+            select * from held
+            -- rule: Reads at each moment the newest filing that then gives a figure the build can read
+            qualify row_number() over (partition by cik, concept, period_start, period_end, since
+                                       order by read desc, public_at desc, accn desc) = 1
+        ),
+        timeline as (
+            select cik, concept, kind, period_start, period_end,
+                   -- rule: Empties the period from a moment no filing gives a figure the build can read
+                   case when read then val end as val,
+                   accn, form, since as public_at, nq, years_later, case when read then largest end as largest,
+                   business_sold
+            from newest
+            -- rule: Starts a period at the first moment a filing gives a figure the build can read
+            qualify bool_or(read) over (partition by cik, concept, period_start, period_end order by since)
         )
-        select * from checked
+        select * from (select * from checked union all by name select * from timeline)
         -- rule: Keeps a number only when it changed
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
     con.execute("drop table reported_all")  # its rows now live in clean.reported: free the memory before the quarters
+    con.execute("drop table turned")
 
 
 def _quarter_values(con) -> None:

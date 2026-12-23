@@ -37,7 +37,7 @@ import duckdb
 
 # the tables the clean and features builds make, each named by columns that stay put when a version comes or goes
 KEYS = {
-    "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
+    "clean.reported": ["cik", "concept", "accn", "period_start", "period_end", "public_at"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "public_at"],
     "features.ratios_as_known": ["cik", "quarter_end", "public_at"],

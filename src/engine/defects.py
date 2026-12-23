@@ -22,6 +22,7 @@ from .clean import (
     NONCURRENT_DEBT,
     OWN_REPORT_DAYS,
     QUARTER_DAYS,
+    SHOWN,
     cost_agrees,
     file_facts,
     joint_reports,
@@ -83,6 +84,14 @@ def _own_report(row: str, day: str) -> str:
     )
 
 
+# the numbers with a name in SHOWN, and those names, as clean.concepts holds them (concept:taxonomy:tag)
+_SHOWN_NUMBERS = ", ".join(f"'{c}'" for c in SHOWN)
+_SHOWN_NAMES = ", ".join(f"'{c}:{name}'" for c, names in SHOWN.items() for name in names)
+# their figures in raw.sec_facts, under any of their names
+_SHOWN_FACTS = f"""(select * from raw.sec_facts
+          where tag in (select tag from clean.concepts where concept in ({_SHOWN_NUMBERS})))"""
+
+
 # One entry per ticket, added with its fix and never removed, so its kept rows keep their problem
 PROBLEMS = {
     134: Problem(
@@ -123,7 +132,7 @@ PROBLEMS = {
         "A net income figure no report turned, in a report whose page is kept, that the company's other figures public "
         "by then work out at its size with the other sign.",
         "clean.reported",
-        ("cik", "concept", "accn", "period_start", "period_end"),
+        ("cik", "concept", "accn", "period_start", "period_end", "public_at"),
         f"""(cik, concept, accn, period_start, period_end) in (
             with nets as (
                 select cik, accn, period_start, period_end, nq, val, public_at
@@ -548,6 +557,55 @@ PROBLEMS = {
         )""",
         reads=("raw.sec_facts", "raw.sec_filings"),
     ),
+    120: Problem(
+        "A figure that came, on its version's own day, from a judgement that used a report filed after that day: "
+        "debt or revenue read under another name the company showed agrees with its own only in a later report.",
+        "clean.reported",
+        ("cik", "concept", "accn", "period_start", "period_end", "public_at"),
+        # a balance has no start: the day before any start stands for it, which an in can match
+        f"""(cik, concept, accn, coalesce(period_start, date '0001-01-01'), period_end, public_at) in (
+            with joint_moved as materialized ({joint_reports(_OUTSIDE)}),
+            figures as materialized (   -- each figure of a number with a name in SHOWN, under any of its names, as
+                                        -- the clean build reads the SEC's numbers
+                select f.cik, c.concept, c.taxonomy || ':' || c.tag as name, c.stand_in,
+                       c.concept || ':' || c.taxonomy || ':' || c.tag in ({_SHOWN_NAMES}) as shown,
+                       f.accn, f.period_start, f.period_end, f.val
+                from ({read_facts("joint_moved", f"({file_facts()})", _SHOWN_FACTS, _OUTSIDE)}) f
+                join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
+                where c.concept in ({_SHOWN_NUMBERS})
+            ),
+            accepted as (   -- when each of their filings went public
+                select accession_number as accn, min(acceptance_datetime::timestamptz) as public_at
+                from raw.sec_filings
+                where acceptance_datetime is not null and accession_number in (select accn from figures)
+                group by all
+            ),
+            beside as (   -- when the company first gave each name in SHOWN beside a figure under the number's own
+                          -- names, not zero, in one filing for one period: before then it had shown nothing
+                select s.cik, s.concept, s.name, min(a.public_at) as since
+                from figures s
+                join figures o on o.cik = s.cik and o.concept = s.concept and o.accn = s.accn
+                              and o.period_end = s.period_end and o.period_start is not distinct from s.period_start
+                              and not o.stand_in and o.val <> 0
+                join accepted a on a.accn = s.accn
+                where s.shown
+                group by all
+            )
+            select r.cik, r.concept, r.accn, coalesce(r.period_start, date '0001-01-01'), r.period_end, r.public_at
+            from clean.reported r
+            join figures s on s.cik = r.cik and s.concept = r.concept and s.accn = r.accn and s.shown
+                          and s.period_end = r.period_end and s.period_start is not distinct from r.period_start
+                          and s.val = r.val
+            left join beside b on b.cik = s.cik and b.concept = s.concept and b.name = s.name
+            -- read under a name in SHOWN: no other name gives the figure in its filing for its period
+            where not exists (select 1 from figures o where o.cik = r.cik and o.concept = r.concept and o.accn = r.accn
+                                and o.period_end = r.period_end and o.period_start is not distinct from r.period_start
+                                and not o.shown and o.val = r.val)
+            group by all
+            -- before any report public by then gave one of those names beside the company's own figure
+            having bool_and(b.since is null or b.since > r.public_at))""",
+        reads=("clean.concepts", "clean.pool", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
+    ),
 }
 
 
@@ -660,7 +718,7 @@ def report(con: duckdb.DuckDBPyConnection, ticket: int) -> str | None:
         return None
     before = con.execute(f"select count(*) from {BEFORE} where ticket = ?", [ticket]).fetchone()[0]
     now = con.execute(f"select count(*) from {problem.table} where {problem.where}").fetchone()[0]
-    same = " and ".join(f"b.{column} = n.{column}" for column in problem.key)
+    same = " and ".join(f"b.{column} is not distinct from n.{column}" for column in problem.key)  # a balance: no start
     return f"""## Before and after
 
 **The problem:** {problem.about}

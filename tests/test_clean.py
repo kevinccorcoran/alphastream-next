@@ -706,6 +706,136 @@ def test_a_revenue_name_in_shown_never_fills_a_quarter_by_the_dates_within_a_yea
     assert {q: revenue for q, _, revenue in _quarters(con, "revenue")}[Q2_END] is None
 
 
+# A rule that judges a figure by the company's other figures counts only the reports public by then (#120): a later
+# report changes the judgement from the moment it went public, and never a version before it
+
+
+def _versions(tmp_path, facts, columns, before=None):
+    """Each version of each quarter as (quarter end, the day it went public, these columns), built from these facts,
+    or from only those of the filings that went public before the filing named before."""
+    if before:
+        cutoff = {accn: when for accn, _, _, when, _ in FILINGS}[before]
+        earlier = {accn for accn, _, _, when, _ in FILINGS if when < cutoff}
+        facts = {
+            **facts,
+            "facts": {
+                taxonomy: {
+                    tag: {"units": {u: [r for r in rows if r["accn"] in earlier] for u, rows in t["units"].items()}}
+                    for tag, t in tags.items()
+                }
+                for taxonomy, tags in facts["facts"].items()
+            },
+        }
+        tmp_path = tmp_path / before
+        tmp_path.mkdir()
+    con = _warehouse(tmp_path, facts)
+    return con.execute(
+        f"select quarter_end, strftime(public_at, '%Y-%m-%d'), {columns} from clean.fundamentals order by 1, 2"
+    ).fetchall()
+
+
+def _later_report_changes_nothing_before_it(tmp_path, facts, later, columns):
+    """Each version of each quarter, as _versions gives them, from every filing. Each one public before the later
+    filing is the same as built from only the filings before it, or the test fails."""
+    every = _versions(tmp_path, facts, columns)
+    day = {accn: when[:10] for accn, _, _, when, _ in FILINGS}[later]
+    assert [v for v in every if v[1] < day] == _versions(tmp_path, facts, columns, before=later)
+    return every
+
+
+Q3 = ("2024-07-01", "2024-09-30")
+
+
+def test_a_stand_in_reads_by_the_reports_public_then_and_a_later_one_empties_it_from_when_it_went_public(tmp_path):
+    # sales of goods agreed with the total in the first quarter's report, so it fills the second quarter. The third
+    # quarter's report gives it as only a part: from then the company has agreed on half the dates, and drops it
+    facts = _us_gaap(
+        Revenues=[("A1", *Q1, 100), ("A3", *Q3, 120)],
+        SalesRevenueGoodsNet=[("A1", *Q1, 100), ("A2", *Q2, 110), ("A3", *Q3, 60)],
+        CostOfRevenue=[("A2", *Q2, 50)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A3", "revenue")
+    assert [v for v in every if v[0] == Q2_END] == [(Q2_END, "2024-08-01", 110), (Q2_END, "2024-11-01", None)]
+
+
+def test_debt_under_another_name_is_read_from_when_the_company_showed_it_agrees(tmp_path):
+    # the notes alone in the first quarter's report, and beside the company's own figure only in the second's: the
+    # first quarter has no debt until that report went public, and then the notes' figure
+    facts = _us_gaap(
+        Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)],
+        NotesPayableCurrent=[("A1", None, "2024-03-31", 200), ("A2", None, "2024-06-30", 250)],
+        DebtCurrent=[("A2", None, "2024-06-30", 250)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A2", "current_debt")
+    assert [v for v in every if v[0] == Q1_END] == [(Q1_END, "2024-05-01", None), (Q1_END, "2024-08-01", 200)]
+
+
+def test_a_revenue_name_is_only_a_part_by_the_reports_public_then(tmp_path):
+    # the first quarter's report gives a small loss under Revenues beside sales of goods: by then Revenues is only a
+    # part, so the quarter takes sales of goods. The second quarter's report gives Revenues as the whole: from then it
+    # is the company's total, the first quarter reads it, and sales of goods, a fifth off it there, is dropped
+    facts = _us_gaap(
+        Revenues=[("A1", *Q1, -5), ("A2", *Q2, 110)],
+        SalesRevenueGoodsNet=[("A1", *Q1, 100), ("A2", *Q2, 110)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A2", "revenue")
+    assert [v for v in every if v[0] == Q1_END] == [(Q1_END, "2024-05-01", 100), (Q1_END, "2024-08-01", -5)]
+
+
+def test_a_dropped_revenue_stand_in_s_quarter_is_graded_by_the_dates_public_then(tmp_path):
+    # dropped for a part two years before, sales of goods agreed in the quarter before, so it fills the second
+    # quarter. The third quarter's report gives it as a part within a year: from then the quarter is blank
+    facts = _us_gaap(
+        Revenues=[("A1", *Q1, 1000), ("A1", "2022-01-01", "2022-03-31", 1000), ("A3", *Q3, 1200)],
+        SalesRevenueGoodsNet=[
+            ("A1", *Q1, 1000),
+            ("A1", "2022-01-01", "2022-03-31", 600),
+            ("A2", *Q2, 1100),
+            ("A3", *Q3, 700),
+        ],
+        CostOfRevenue=[("A2", *Q2, 500)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A3", "revenue")
+    assert [v for v in every if v[0] == Q2_END] == [(Q2_END, "2024-08-01", 1100), (Q2_END, "2024-11-01", None)]
+
+
+def test_a_dropped_revenue_stand_in_s_quarter_is_tested_by_its_year_once_the_year_is_public(tmp_path):
+    # as above, with no part within a year. The annual report gives the year and its fourth quarter: the four
+    # quarters come to 5,000, 9% over the year's 4,600, so from then the second quarter is blank
+    facts = _us_gaap(
+        Revenues=[
+            ("A1", *Q1, 1000),
+            ("A1", "2022-01-01", "2022-03-31", 1000),
+            ("A3", *Q3, 1200),
+            ("A4", "2024-01-01", "2024-12-31", 4600),
+            ("A4", "2024-10-01", "2024-12-31", 1300),
+        ],
+        SalesRevenueGoodsNet=[("A1", *Q1, 1000), ("A1", "2022-01-01", "2022-03-31", 600), ("A2", *Q2, 1500)],
+        CostOfRevenue=[("A2", *Q2, 500)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A4", "revenue")
+    assert [v for v in every if v[0] == Q2_END] == [(Q2_END, "2024-08-01", 1500), (Q2_END, "2025-02-15", None)]
+
+
+def test_the_count_for_basic_and_diluted_at_once_is_read_until_the_company_s_own_count_shows_another(tmp_path):
+    # the second quarter's report gives only the count for both at once. The third's gives the company's own basic
+    # count for that quarter, another figure: from then the count for both is not read
+    facts = _us_gaap(Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)])
+    facts["facts"]["us-gaap"].update(
+        {
+            BOTH: {"units": {"shares": _entries([("A2", *Q2, 1000)])}},
+            BASIC: {"units": {"shares": _entries([("A3", *Q2, 2000)])}},
+        }
+    )
+    every = _later_report_changes_nothing_before_it(
+        tmp_path, facts, "A3", "shares_basic_average, shares_diluted_average"
+    )
+    assert [v for v in every if v[0] == Q2_END] == [
+        (Q2_END, "2024-08-01", 1000, 1000),
+        (Q2_END, "2024-11-01", 2000, None),
+    ]
+
+
 def _per_unit(tmp_path, **names):
     """Basic and diluted earnings per share and basic average shares in each version of each quarter, for a company
     filing these names, each given as its unit and its rows."""
@@ -1060,8 +1190,9 @@ def test_the_count_for_basic_and_diluted_at_once_is_never_read_apart_from_the_co
     # beside the company's own basic count, another figure is not both counts at once
     assert q2(**{BASIC: ("A2", 1000), BOTH: (None, 1200)}) == [(1000, None)]
     assert q2(**{DILUTED: ("A2", 1000), BOTH: (None, 995)}) == [(995, 1000)]  # within 1%
-    # nor where the company's own count for the period, given later, is another figure
-    assert q2(**{BASIC: ("A3", 2000), BOTH: (None, 1000)}) == [(None, None), (2000, None)]
+    # nor from the moment the company's own count for the period, given later, shows another figure: until then it
+    # fills both, as the reports public then gave nothing against it (#120)
+    assert q2(**{BASIC: ("A3", 2000), BOTH: (None, 1000)}) == [(1000, 1000), (2000, None)]
     # nor anywhere in a filing that gives one such figure: Ernexa's annual report of 2012 gave its counts in thousands
     thousands = [("A3", "2024-04-01", "2024-06-30", 1), ("A3", "2024-07-01", "2024-09-30", 1.1)]
     found = _counts(tmp_path, **{BASIC: [("A2", "2024-04-01", "2024-06-30", 1000)], BOTH: thousands})
