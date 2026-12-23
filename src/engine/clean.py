@@ -19,9 +19,9 @@ version that was public on its decision date. Rules built in:
     date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
     have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
     of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. A
-    stand-in of a number in SHOWN, debt's other names, is read only at a company that gave it beside its own figure and
-    agreed, and only where its filing gives no other such name with another figure for the date: two lines are two
-    parts, such as notes beside loans
+    stand-in in SHOWN, such as debt's other names or the average count for basic and diluted at once, is read only at
+    a company that gave it beside its own figure and agreed, and only where its filing gives no other such name with
+    another figure for the period: two lines are two parts, such as notes beside loans
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
@@ -275,6 +275,12 @@ PER_UNIT = {
     "eps_diluted": "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted",
     "shares_basic_average": "WeightedAverageLimitedPartnershipUnitsOutstanding",
 }
+# The average share count filed for basic and diluted at once, by a company whose two counts are the same, as a loss
+# makes them. Graded 2026-12-23 on the copy beside each company's own count for the same period in the same filing:
+# within 1% of the basic count on 13,713 of the 15,514 periods giving both (88%), and of the diluted on 12,046 of
+# 14,281 (84%). 757 of the 964 companies giving both agreed on 90% of them for basic, 680 of 944 for diluted. So a
+# company reads it only once it has shown it agrees (SHOWN)
+BASIC_AND_DILUTED = "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"
 # Debt filed under other names: the part due within a year, and the rest. One name holds a company's whole debt of its
 # kind, and only a part of another's, such as notes beside loans. Graded 2026-12-23 on the copy, beside each company's
 # own figure for the same date in the same filing: none came within 1% on half of those dates, from 0% to 47%. So a
@@ -366,7 +372,9 @@ STAND_INS = {
     # earnings per share on 147 of 155, of diluted on 111 of 118, and of basic average shares on 114 of 124
     "eps_basic": _gaap(PER_UNIT["eps_basic"]),
     "eps_diluted": _gaap(PER_UNIT["eps_diluted"]),
-    "shares_basic_average": _gaap(PER_UNIT["shares_basic_average"]),
+    # and the average count for basic and diluted at once, read only where a company has shown it agrees (SHOWN)
+    "shares_basic_average": _gaap(BASIC_AND_DILUTED, PER_UNIT["shares_basic_average"]),
+    "shares_diluted_average": _gaap(BASIC_AND_DILUTED),
     # the name before 2018 for available-for-sale securities held as current assets, replaced by the debt-only name.
     # Apple filed it for most quarters from 2008 to its 2018 annual report. Tested 2026-11-30: it agreed with the
     # total beside it on half the filing dates giving both, so it only fills a date (FILLS_ONLY)
@@ -388,17 +396,12 @@ STAND_INS = {
 # filing dates where that company gave both in one filing
 STAND_IN_TOLERANCE = 0.01
 STAND_IN_AGREEMENT = 0.9
-# Numbers whose stand-ins a company reads only once it has shown they agree: it gave one beside its own figure for the
-# same date, that figure above zero, and they agreed (STAND_IN_AGREEMENT). A company that never gave the two together
-# reads none. And one is read only where its filing gives no other of the number's stand-ins with another figure for
-# that date: two lines are two parts
-SHOWN = ("current_debt", "long_term_debt")
 # Numbers whose stand-in only fills a date that has no figure: it is read until one of the number's own names gives
 # that date, only above zero, and never for a day after its filing went public. Short-term investments' older name
 # agreed on only half the dates giving both, and read without this it put Motorola's 2014 year end at 0 over the
 # 246 million its own name gave, HCA's below zero and Penumbra's September a quarter early. Graded 2026-12-01 for
-# this number only. Debt's other names fill the same way, so no debt figure a company gave changes
-FILLS_ONLY = ("short_term_investments", *SHOWN)
+# this number only
+FILLS_ONLY = ("short_term_investments",)
 # Stand-ins that only fill a date, as FILLS_ONLY's do, while the number's other stand-ins read as before. Revenue's
 # industry names, read like the others, changed 283 versions at 37 companies whose revenue was already there: AES's
 # annual reports repeat its quarters under its utility name, some of them restated. Filling only, they change none.
@@ -411,6 +414,16 @@ FILLS_ONLY_NAMES = {
     ),
     "total_assets": _gaap(LIABILITIES_AND_EQUITY),
     **{concept: _gaap(name) for concept, name in PER_UNIT.items()},
+}
+# Stand-ins a company reads only once it has shown they agree: it gave one beside its own figure for the same period,
+# that figure above zero, and they agreed (STAND_IN_AGREEMENT). A company that never gave the two together reads none.
+# Each only fills a date, as FILLS_ONLY's do, so no figure a company gave changes. And each is read only where its
+# filing gives no other of the number's stand-ins with another figure for that period: two lines are two parts
+SHOWN = {
+    "current_debt": _gaap(*CURRENT_DEBT),
+    "long_term_debt": _gaap(*NONCURRENT_DEBT),
+    "shares_basic_average": _gaap(BASIC_AND_DILUTED),
+    "shares_diluted_average": _gaap(BASIC_AND_DILUTED),
 }
 # Per share figures, which a loss puts below zero: such a stand-in of one fills a date below zero too
 FILLS_BELOW_ZERO = ("eps_basic", "eps_diluted")
@@ -597,15 +610,18 @@ def _anchors() -> str:
 
 
 def _fills_only() -> str:
-    """The numbers with a stand-in that only fills a date, FILLS_ONLY's and FILLS_ONLY_NAMES', as SQL reads a list."""
-    return "(" + ", ".join(f"'{c}'" for c in (*FILLS_ONLY, *FILLS_ONLY_NAMES)) + ")"
+    """The numbers with a stand-in that only fills a date, FILLS_ONLY's, FILLS_ONLY_NAMES' and SHOWN's, as SQL reads a
+    list."""
+    return "(" + ", ".join(f"'{c}'" for c in dict.fromkeys((*FILLS_ONLY, *FILLS_ONLY_NAMES, *SHOWN))) + ")"
 
 
 def _fills(row: str) -> str:
     """SQL for whether the row is a stand-in that only fills a date: any of a FILLS_ONLY number's, or one named in
-    FILLS_ONLY_NAMES."""
+    FILLS_ONLY_NAMES or SHOWN."""
     numbers = ", ".join(f"'{c}'" for c in FILLS_ONLY)
-    named = ", ".join(f"'{c}:{name}'" for c, names in FILLS_ONLY_NAMES.items() for name in names)
+    named = ", ".join(
+        f"'{c}:{name}'" for listed in (FILLS_ONLY_NAMES, SHOWN) for c, names in listed.items() for name in names
+    )
     return (
         f"({row}.stand_in and ({row}.concept in ({numbers})"
         f" or {row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named})))"
@@ -622,8 +638,14 @@ def _near_fills() -> str:
     return "(" + ", ".join(f"'{c}'" for c in NEAR_FILLS) + ")"
 
 
-def _shown() -> str:
-    """SHOWN as SQL reads a list."""
+def _shown(row: str) -> str:
+    """SQL for whether the row's name is one in SHOWN."""
+    named = ", ".join(f"'{c}:{name}'" for c, names in SHOWN.items() for name in names)
+    return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def _shown_numbers() -> str:
+    """The numbers with a name in SHOWN, as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in SHOWN) + ")"
 
 
@@ -859,7 +881,7 @@ def _reported(con) -> None:
                    >= {STAND_IN_AGREEMENT} * count(distinct concat_ws('|', a.accn, a.period_start, a.period_end))
         ),
         beside as (   -- each stand-in next to the total its filing gives under the concept's own names ranked above it
-            select s.cik, s.concept, s.name, s.val, first(m.val order by m.priority, m.val) as total
+            select s.cik, s.concept, s.taxonomy, s.name, s.val, first(m.val order by m.priority, m.val) as total
             from candidates s
             join candidates m on m.cik = s.cik and m.concept = s.concept and m.accn = s.accn
                              and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
@@ -867,21 +889,21 @@ def _reported(con) -> None:
             where s.stand_in
               -- a part is no total to test a stand-in against
               and not exists (select 1 from part x where x.cik = m.cik and x.concept = m.concept and x.name = m.name)
-            group by s.cik, s.concept, s.name, s.accn, s.period_start, s.period_end, s.val
+            group by s.cik, s.concept, s.taxonomy, s.name, s.accn, s.period_start, s.period_end, s.val
         ),
         trust as (   -- how often each company's stand-in agreed with the total it filed beside it, and came near it
             select cik, concept, name, count(*) as beside,
                    count(*) filter (where abs(val - total) <= {STAND_IN_TOLERANCE} * abs(total)) as agreed,
                    count(*) filter (where abs(val - total) <= {NEAR_TOLERANCE} * abs(total)) as near
             from beside
-            -- rule: Counts only a total above zero for a number in SHOWN: a zero beside a zero shows nothing
-            where concept not in {_shown()} or total > 0
+            -- rule: Counts only a total above zero for a name in SHOWN: a zero beside a zero shows nothing
+            where not {_shown("beside")} or total > 0
             group by all
         ),
-        lines as (   -- each filing's date where two of a SHOWN number's stand-ins give different figures: two parts
-            select cik, concept, accn, period_end
+        lines as (   -- each filing's period where two stand-ins of a number with a SHOWN name give different figures
+            select cik, concept, accn, period_start, period_end
             from candidates
-            where stand_in and concept in {_shown()}
+            where stand_in and concept in {_shown_numbers()}
             group by all
             having max(val) - min(val) > {STAND_IN_TOLERANCE} * max(abs(val))
         ),
@@ -894,8 +916,8 @@ def _reported(con) -> None:
             left join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
             -- rule: Drops a stand-in that disagrees with the company's own total
             where not c.stand_in or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
-               -- rule: Keeps one never given beside the total, unless its number is in SHOWN
-               or (t.beside is null and c.concept not in {_shown()})
+               -- rule: Keeps one never given beside the total, unless it is in SHOWN
+               or (t.beside is null and not {_shown("c")})
                -- rule: Keeps a revenue stand-in that came within 2% of the total nearly always, only to fill
                or (c.concept in {_near_fills()} and t.near >= {STAND_IN_AGREEMENT} * t.beside)
         ),
@@ -927,9 +949,10 @@ def _reported(con) -> None:
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
               -- rule: Reads a stand-in that only fills a date until the number's own names give it
               and (not n.fills_only or g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
-              -- rule: Reads a SHOWN number's stand-in only where its filing gives no other with another figure
-              and not (n.stand_in and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
-                                                and l.accn = n.accn and l.period_end = n.period_end))
+              -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
+              and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
+                                                   and l.accn = n.accn and l.period_end = n.period_end
+                                                   and l.period_start is not distinct from n.period_start))
               -- rule: Reads such a stand-in only above zero, never for a day after it went public
               and (not n.fills_only
                    -- rule: Reads one of a per share figure below zero too, as a loss gives it

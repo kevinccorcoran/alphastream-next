@@ -812,6 +812,47 @@ def test_debt_under_another_name_never_replaces_a_figure_the_company_s_own_names
     assert found[Q2_END] == [(250, None), (260, None)]  # the notes until the company's own name gave the quarter
 
 
+def _counts(tmp_path, **names):
+    """Basic and diluted average shares in each version of each quarter, for a company filing these names beside its
+    assets."""
+    assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
+    facts = _us_gaap(Assets=assets)
+    facts["facts"]["us-gaap"].update({tag: {"units": {"shares": _entries(rows)}} for tag, rows in names.items()})
+    con = _warehouse(tmp_path, facts)
+    found = {}
+    for quarter, _, basic, diluted in _quarters(con, "shares_basic_average, shares_diluted_average"):
+        found.setdefault(quarter, []).append((basic, diluted))
+    return found
+
+
+def test_the_count_for_basic_and_diluted_at_once_fills_a_quarter_once_the_company_has_shown_it_agrees(tmp_path):
+    def q2(both_in_q1):
+        found = _counts(
+            tmp_path,
+            WeightedAverageNumberOfSharesOutstandingBasic=[("A1", "2024-01-01", "2024-03-31", 1000)],
+            WeightedAverageNumberOfDilutedSharesOutstanding=[("A1", "2024-01-01", "2024-03-31", 1000)],
+            WeightedAverageNumberOfShareOutstandingBasicAndDiluted=[
+                ("A1", "2024-01-01", "2024-03-31", both_in_q1),
+                ("A2", "2024-04-01", "2024-06-30", 1100),
+                ("A2", "2024-01-01", "2024-06-30", 1050),  # the six months: another period, so not a second line
+            ],
+        )
+        assert found[Q1_END] == [(1000, 1000)]  # the company's own names win beside it
+        return found[Q2_END]
+
+    assert q2(both_in_q1=1000) == [(1100, 1100)]  # it agreed with the company's own counts, so it fills the quarter
+    assert q2(both_in_q1=1200) == [(None, None)]  # it did not, so it is never read
+
+
+def test_the_count_for_basic_and_diluted_at_once_is_never_read_at_a_company_that_never_showed_it_agrees(tmp_path):
+    found = _counts(
+        tmp_path,
+        WeightedAverageNumberOfSharesOutstandingBasic=[("A1", "2024-01-01", "2024-03-31", 1000)],
+        WeightedAverageNumberOfShareOutstandingBasicAndDiluted=[("A2", "2024-04-01", "2024-06-30", 1100)],
+    )
+    assert found[Q2_END] == [(None, None)]
+
+
 def _assets(tmp_path, **names):
     """Total assets in each version of each quarter, for a company filing these names."""
     con = _warehouse(tmp_path, _us_gaap(**names))
@@ -1062,7 +1103,7 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert all(name in clean.STAND_INS[c] for c, names in clean.FILLS_ONLY_NAMES.items() for name in names)
     assert set(clean.NEAR_FILLS) <= set(clean.STAND_INS)
     assert clean.STAND_IN_TOLERANCE < clean.NEAR_TOLERANCE
-    assert set(clean.SHOWN) <= set(clean.FILLS_ONLY)
+    assert all(name in clean.STAND_INS[c] for c, names in clean.SHOWN.items() for name in names)
     assert not set(clean.CURRENT_DEBT) & set(clean.NONCURRENT_DEBT)
 
 
