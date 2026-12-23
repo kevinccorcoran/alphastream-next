@@ -19,7 +19,7 @@ profit equals revenue, which leaves no cost, and outside the core figures a line
 bank's inventory, one its filed statement leaves out because it held nothing, or one blank before the company first
 gives it, beside its filed statement.
 
-A wrong figure is judged only by what was public when it went public, and is emptied from that version on. Two checks
+A wrong figure is judged only by what was public when it went public, and is emptied from that version on. Three checks
 find the wrong figures the checks on the filings (checks.py) let through:
   - too big: a figure over a million dollars, over ten times the total assets known for its quarter, and over 500 times
     each of the company's two quarters before it, as filed by then, each at least 100,000 dollars: a slip of a
@@ -29,6 +29,9 @@ find the wrong figures the checks on the filings (checks.py) let through:
   - sign turned: a figure that turned the sign of the version before it, the same size within 2%. The checks on the
     filings judge the closer turns (checks.FLIPPED), so this takes the ones they never saw. Nothing shows which sign is
     right, so the turned figure is emptied
+  - not above zero: a share count at or below zero, an average one or the shares outstanding. No company that files
+    its numbers has none. A subsidiary's cover page gives 0 for the shares its parent holds, and Paysign's annual
+    report for 2015 gives its diluted count for the year as 0. EPS is never worked out over such a count
 
 Each blank figure of a quarter's newest version is put down to one cause, the first that fits (found_by):
   - emptied: a figure the checks on the filings emptied, a sign nothing settles
@@ -251,6 +254,11 @@ CHECKS = {
         ("net_income", "operating_cash_flow"),
         wrong=True,
     ),
+    "not above zero": Check(
+        "A share count at or below zero: no company that files its numbers has none.",
+        ("shares_basic_average", "shares_diluted_average", "shares"),
+        wrong=True,
+    ),
     "emptied": Check(
         "A figure the checks on the filings emptied: a sign nothing settles.", ("net_income", "operating_cash_flow")
     ),
@@ -304,6 +312,7 @@ TICKETS: dict[str | tuple[str, str], int] = {
     ("missing between", "net_income"): 77,
     ("missing between", "operating_cash_flow"): 72,
     "fourth quarter": 111,
+    "not above zero": 251,
     "gross profit equals revenue": 174,
     "gross profit tops revenue": 174,
     "cost disagreed": 174,
@@ -387,6 +396,7 @@ def _days(low_high: tuple[int, int]) -> str:
 def _wrong_figures() -> str:
     """SQL: each figure of clean.quarter_values a check finds wrong, with the check that found it (found_by)."""
     big, turned = CHECKS["too big"].figures, CHECKS["sign turned"].figures
+    counts = CHECKS["not above zero"].figures
     return f"""
         with checked as (
             select cik, concept, q_end, public_at, val
@@ -434,10 +444,18 @@ def _wrong_figures() -> str:
               and abs(val + before_val) <= {SAME_SIZE} * abs(before_val)
               -- rule: Leaves the closer turns to the checks on the filings, which judged them
               and abs(val + before_val) > {checks.FLIPPED} * abs(before_val)
+        ),
+        not_above_zero as (
+            select cik, concept, q_end, public_at, val, 'not above zero' as found_by
+            from clean.quarter_values
+            -- rule: Finds a share count at or below zero, each version of it
+            where concept in {_listed(counts)} and val <= 0
         )
         select * from too_big
         union all
-        select * from turned"""
+        select * from turned
+        union all
+        select * from not_above_zero"""
 
 
 def wrong(found_by: str, figure: str) -> str:

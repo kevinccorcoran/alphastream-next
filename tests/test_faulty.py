@@ -300,3 +300,27 @@ def test_a_wrong_figure_is_emptied_in_the_numbers_and_kept_with_its_value(tmp_pa
         "where quarter_end = ? and figure = 'net_income'",
         [second],
     ).fetchall() == [(2, "sign turned", 75, "remove record", -1.98e6)]
+
+
+def test_a_share_count_at_or_below_zero_is_emptied():
+    q1 = ENDS[0]
+    values = [
+        (1, "shares_basic_average", q1, _public(q1), 0.0),
+        (1, "shares_diluted_average", q1, _public(q1), -5.0),
+        (1, "shares", q1, _public(q1), 0.0),
+        (2, "shares_basic_average", q1, _public(q1), 100.0),
+    ]
+    con = _con(values)
+    faulty.leave_out_wrong(con)
+    assert con.execute("select cik, concept, found_by from wrong_figures order by all").fetchall() == [
+        (1, "shares", "not above zero"),
+        (1, "shares_basic_average", "not above zero"),
+        (1, "shares_diluted_average", "not above zero"),
+    ]
+    assert con.execute("select cik, concept, val from kept_values order by all").fetchall() == [
+        (1, "shares", None),
+        (1, "shares_basic_average", None),
+        (1, "shares_diluted_average", None),
+        (2, "shares_basic_average", 100.0),
+    ]
+    assert faulty.ticket("not above zero", "shares_diluted_average") == 251
