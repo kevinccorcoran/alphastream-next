@@ -1088,21 +1088,48 @@ def test_a_fourth_quarter_s_share_count_is_worked_out_from_its_year_and_its_eps_
     count, eps = _shares(tmp_path, counts)[date(2024, 12, 31)]
     assert count == pytest.approx((103 * 366 - 100 * 91 - 102 * 91 - 104 * 92) / 92)
     assert eps == pytest.approx(130 / count)
-    # a diluted count stays blank: a quarter with a loss counts no options while its year may, so they add up loosely
+    # a quarter with income works out its diluted count and EPS the same way
     (tmp_path / "diluted").mkdir()
-    assert _shares(tmp_path / "diluted", counts, kind="diluted")[date(2024, 12, 31)] == (None, None)
+    assert _shares(tmp_path / "diluted", counts, kind="diluted")[date(2024, 12, 31)] == pytest.approx((count, eps))
 
 
-def test_only_a_basic_share_count_is_read_over_more_than_one_quarter(tmp_path):
-    # no quarter is worked out from a longer period's diluted count or EPS, so they stay unread, as before
+def test_a_quarter_with_a_loss_takes_its_basic_count_as_its_diluted_count(tmp_path):
+    # the year counts the options of its quarters with income, so the year less them would give the fourth quarter,
+    # a loss of 30, options it never counted: 106 shares. It counts none, so its diluted count is its basic count
+    quarters = [
+        ("A1", "2024-01-01", "2024-03-31"),
+        ("A2", "2024-04-01", "2024-06-30"),
+        ("A3", "2024-07-01", "2024-09-30"),
+    ]
+    year = ("A4", "2024-01-01", "2024-12-31")
+    income = [("A3", "2024-01-01", "2024-09-30", 330), (*year, 300)]
+    basic = [(*q, 100) for q in quarters] + [(*year, 100)]
+    diluted = [(*q, 104) for q in quarters] + [(*year, 104.5)]
+    facts = _us_gaap(NetIncomeLoss=income)
+    counts = {
+        "WeightedAverageNumberOfSharesOutstandingBasic": basic,
+        "WeightedAverageNumberOfDilutedSharesOutstanding": diluted,
+    }
+    for tag, rows in counts.items():
+        facts["facts"]["us-gaap"][tag] = {"units": {"shares": _entries(rows)}}
+    con = _warehouse(tmp_path, facts)
+    columns = "shares_basic_average, shares_diluted_average, eps_basic, eps_diluted"
+    fourth = [rest for q, _, *rest in _quarters(con, columns) if q == date(2024, 12, 31)][-1]
+    assert fourth == pytest.approx([100, 100, -0.3, -0.3])
+
+
+def test_only_share_counts_are_read_over_more_than_one_quarter(tmp_path):
+    # no quarter is worked out from a longer period's EPS, so it stays unread, as before
     year, gaap = ("A4", "2024-01-01", "2024-12-31"), {}
     for tag in ("WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfDilutedSharesOutstanding"):
         gaap[tag] = {"units": {"shares": _entries([("A1", "2024-01-01", "2024-03-31", 100), (*year, 103)])}}
     for tag in ("EarningsPerShareBasic", "EarningsPerShareDiluted"):
         gaap[tag] = {"units": {"USD/shares": _entries([(*year, 4.5)])}}
     con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
-    longer = con.execute("select distinct concept from clean.reported where kind = 'average' and nq > 1").fetchall()
-    assert longer == [("shares_basic_average",)]
+    longer = con.execute(
+        "select distinct concept from clean.reported where kind = 'average' and nq > 1 order by 1"
+    ).fetchall()
+    assert longer == [("shares_basic_average",), ("shares_diluted_average",)]
 
 
 def test_a_quarter_given_only_in_its_year_so_far_takes_its_count_from_it(tmp_path):

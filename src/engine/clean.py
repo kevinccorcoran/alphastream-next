@@ -75,14 +75,15 @@ version that was public on its decision date. Rules built in:
   - once the quarters are built, the checks on the numbers (src/engine/faulty.py) empty each figure they find wrong
     from the version it went public in, and keep every faulty figure in clean.faulty_records
   - an average share count does not add up across quarters, but the count times the days it spans does. A quarter no
-    filing gives its own basic count for, as a fourth quarter after an annual report, takes its year so far's count
-    times its days, less the months before's, over its own days: Apple's annual reports give no quarter to September.
-    Its basic EPS is its net income over that count. A diluted count stays blank: a quarter with a loss counts no
-    options while its year may, so it came within 1% of the company's own only 69% of the time. The months before are their own figure, or each quarter before's, and the
-    quarter stays blank while one is missing. A count is read only from its own year's reports, since a later year's
-    restate it for a split. One worked out more than AVERAGE_STEP away from the months before's stays blank: a split
-    or a new share basis between them, as Apple's 4 for 1 split of August 2020 put its year on the new basis and its
-    quarters on the old
+    filing gives its own count for, as a fourth quarter after an annual report, takes its year so far's count times
+    its days, less the months before's, over its own days: Apple's annual reports give no quarter to September. Its
+    EPS is its net income over that count. A diluted count is worked out the same way, but in a quarter with a loss it
+    is the quarter's basic count: such a quarter counts no options, while its year so far may, so the year less its
+    quarters would give it options it never counted. The months before are their own figure, or each quarter
+    before's, and the quarter stays blank while one is missing. A count is read only from its own year's reports,
+    since a later year's restate it for a split. One worked out more than AVERAGE_STEP away from the months before's
+    stays blank: a split or a new share basis between them, as Apple's 4 for 1 split of August 2020 put its year on the
+    new basis and its quarters on the old
   - a re-reported number that did not change is not a new version
   - each figure in dollars has a twin beside it (revenue_real), at the prices of one fixed month, August 2012
     (price_index.BASE_OF), so old dollars and new are the same size and past twins never move. A quarter's
@@ -426,8 +427,12 @@ NEVER_NEGATIVE = (
     "dividends_paid",
     "buybacks",
 )
-# Each average share count with the EPS worked out from it, for a quarter no filing gives its own
-SHARES_EPS = {"shares_basic_average": "eps_basic"}  # basic only: diluted counts add up too loosely
+# Each average share count with the EPS worked out from it, for a quarter no filing gives its own. A quarter with a
+# loss counts no options, as the accounting standard for EPS has it, so its diluted count is its basic count. Tested
+# 2026-12-23 on the 4,201 fourth quarters companies gave their own diluted count for, beside their year and three
+# quarters, as first filed: 3,484 are worked out, 84% within 1% of the company's own count and 94% within 5%, and
+# their diluted EPS within a cent 86% of the time. The year less its quarters alone came within 1% 79% of the time
+SHARES_EPS = {"shares_basic_average": "eps_basic", "shares_diluted_average": "eps_diluted"}
 # A quarter's average share count worked out from its year so far is read only within this factor of the months
 # before's count, either way. Further is a split or a new share basis between them. Tested 2026-12-22 on the 4,152
 # fourth quarters companies gave themselves beside their year and three quarters, as first filed: worked out with no
@@ -979,7 +984,7 @@ def _reported(con) -> None:
         -- rule: Keeps only periods of one to four whole quarters
         where kind = 'stock' or (nq between 1 and 4
                                  and abs(date_diff('day', period_start, period_end) - nq * {QUARTER_DAYS}) <= 20
-                                 -- rule: Keeps an average over more than one quarter only for a basic share count
+                                 -- rule: Keeps an average over more than one quarter only for a share count
                                  and (kind = 'flow' or nq = 1 or concept in {_shares()}))
               -- rule: Keeps a nine months of 36 weeks, from a year of 12 week quarters and one of 16
               or (kind = 'flow' and date_diff('day', period_start, period_end) = {NINE_MONTHS_OF_WEEKS})
@@ -1389,8 +1394,42 @@ def _quarter_values(con) -> None:
                         then val end as val
             from worked
         ),
+        basic_counts as (   -- each quarter's basic count: its own, else the one worked out
+            select cik, period_end as q_end, public_at, val from clean.reported
+            where concept = 'shares_basic_average' and kind = 'average' and nq = 1
+            union all
+            select cik, q_end, public_at, val from guarded where concept = 'shares_basic_average'
+        ),
+        diluted_moments as (   -- each moment a diluted count, its quarter's net income or basic count changed
+            select cik, q_end, public_at as t from guarded where concept = 'shares_diluted_average'
+            union
+            select d.cik, d.q_end, x.public_at
+            from (select distinct cik, q_end from guarded where concept = 'shares_diluted_average') d
+            join (select cik, q_end, public_at from changes where concept = 'net_income'
+                  union all
+                  select cik, q_end, public_at from basic_counts) x on x.cik = d.cik and x.q_end = d.q_end
+        ),
+        diluted as (
+            select m.cik, 'shares_diluted_average' as concept, m.q_end, m.t as public_at,
+                   case
+                       -- rule: A quarter with a loss counts no options: its diluted count is its basic count
+                       when n.val < 0 then b.val
+                       -- rule: Else its diluted count is worked out as a basic one is
+                       when n.val >= 0 then d.val
+                   end as val
+            from diluted_moments m
+            asof join guarded d on d.cik = m.cik and d.concept = 'shares_diluted_average' and d.q_end = m.q_end
+                               and d.public_at <= m.t
+            asof left join changes n on n.cik = m.cik and n.concept = 'net_income' and n.q_end = m.q_end
+                                    and n.public_at <= m.t
+            asof left join basic_counts b on b.cik = m.cik and b.q_end = m.q_end and b.public_at <= m.t
+        ),
         worked_averages as (   -- each quarter's average share count no filing gives, as it changed
-            select * from guarded
+            select * from (
+                select * from guarded where concept <> 'shares_diluted_average'
+                union all
+                select * from diluted
+            )
             -- rule: Keeps a new version only when the number changed
             qualify val is distinct from lag(val) over (partition by cik, concept, q_end order by public_at)
         ),
