@@ -9,7 +9,11 @@ version that was public on its decision date. Rules built in:
     figure of is read from the tables alone
   - a report filed by a parent together with its subsidiaries is read under the company that holds the figures of
     most of the reports they file together (JOINT_USUAL): from July 2026 the SEC put several parents' figures under
-    a subsidiary, so Duke Energy's quarters to June and September 2026 sat under Duke Energy Progress
+    a subsidiary, so Duke Energy's quarters to June and September 2026 sat under Duke Energy Progress. A co-filer
+    outside the pool gives its figures to the member that holds most of the joint reports it files, over all of
+    them: FirstEnergy's quarter to September 2026 sat under FirstEnergy Pennsylvania Electric, which first filed with
+    it that quarter. A joint report's figures never go to a company outside the pool, and those that stay under one
+    are not read, nor its own data file's figures under one
   - each report is dated by the day its own figures end. The SEC's index gives most reports that day, but some the
     day they were signed or a slip: Kadant's third quarter report of 2011 is indexed 2011-10-26, while its figures
     end 2011-10-01. A report dated on a day no figure of the company ends takes the last day of the period it covers,
@@ -24,9 +28,18 @@ version that was public on its decision date. Rules built in:
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
     date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
     have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
-    of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. For a
+    of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. Such a
+    stand-in also fills a quarter where it agreed with the total within 1% on every date giving both within a year of
+    it (NEARBY_DAYS), and there is one, unless the year's four quarters, each filed on its own, miss the company's own
+    year by more than 1%: Bassett Furniture gave its quarters of 2013 only as sales of goods. For a
     per share figure only a period as long counts as given (FILLS_BY_LENGTH): Mammoth Energy's annual reports give the
-    year per share and the fourth quarter per unit, and the year leaves the quarter to fill
+    year per share and the fourth quarter per unit, and the year leaves the quarter to fill. A stand-in in SHOWN,
+    such as debt's other names or revenue's other industry names, is read only at a company that gave it beside its
+    own figure and agreed within 1%, and only where its filing gives no other such name with another figure for the
+    period: two lines are two parts, such as notes beside loans. One in EVERYWHERE, the average count for basic and
+    diluted at once, is read at every company, as the EPS for both at once is. It too only fills a date, and is never
+    read from a filing that shows it is no such figure: another figure than the company's own counts for the same
+    quarters, or on another share basis
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
@@ -283,6 +296,85 @@ PER_UNIT = {
     "eps_diluted": "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted",
     "shares_basic_average": "WeightedAverageLimitedPartnershipUnitsOutstanding",
 }
+# The average share count filed for basic and diluted at once, by a company whose two counts are the same, as a loss
+# makes them. Graded 2026-12-23 on the copy beside each company's own count for the same period in the same filing:
+# within 1% of the basic count on 13,713 of the 15,514 periods giving both (88%), and of the diluted on 12,046 of
+# 14,281 (84%). 757 of the 964 companies giving both agreed on 90% of them for basic, 680 of 944 for diluted. It is
+# read at every company all the same, as the EPS for basic and diluted at once is (EVERYWHERE), chosen 2026-12-23
+BASIC_AND_DILUTED = "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"
+# Revenue's other names: eight an industry files, and two a segment note gives. Graded 2026-12-23 on the copy beside
+# each company's own total for the same period in the same filing, that total above zero: the industry names came
+# within 1% on 0.1% to 23% of those periods, so they are mostly a part, such as gas sales beside the whole. The segment
+# note's consolidated revenue came within 1% on 40 of 43, its revenue from outside customers on 33 of 52. So a company
+# reads one only once it has shown it agrees (SHOWN), as 58 companies did for at least one name
+REVENUE_SHOWN = (
+    "ContractsRevenue",
+    "OilAndGasSalesRevenue",
+    "RegulatedOperatingRevenueGas",
+    "UnregulatedOperatingRevenue",
+    "HealthCareOrganizationRevenue",
+    "RealEstateRevenueNet",
+    "NaturalGasProductionRevenue",
+    "RegulatedOperatingRevenue",
+    "SegmentReportingEntityConsolidatedRevenue",
+    "EntityWideInformationRevenueFromExternalCustomerAmount",
+)
+# Debt filed under other names: the part due within a year, and the rest. One name holds a company's whole debt of its
+# kind, and only a part of another's, such as notes beside loans. Graded 2026-12-23 on the copy, beside each company's
+# own figure for the same date in the same filing: none came within 1% on half of those dates, from 0% to 47%. So a
+# company reads one only once it has shown it agrees (SHOWN), as 891 companies did for at least one name. Oracle's
+# quarterly reports give its debt only as notes, and its annual reports its own figure for the part due within a year
+# beside them, so its quarters get that part. A name for both parts at once, such as all notes payable, is not read:
+# it holds the part due within a year, which would then be counted twice
+CURRENT_DEBT = (
+    "LongTermDebtAndCapitalLeaseObligationsCurrent",
+    "NotesPayableCurrent",
+    "LinesOfCreditCurrent",
+    "ConvertibleNotesPayableCurrent",
+    "NotesPayableRelatedPartiesClassifiedCurrent",
+    "LoansPayableCurrent",
+    "ConvertibleDebtCurrent",
+    "SecuredDebtCurrent",
+    "ShortTermBankLoansAndNotesPayable",
+    "OtherLongTermDebtCurrent",
+    "OtherNotesPayableCurrent",
+    "LoansPayableToBankCurrent",
+    "NotesAndLoansPayableCurrent",
+    "OtherShortTermBorrowings",
+    "CommercialPaper",
+    "SeniorNotesCurrent",
+    "NotesPayableToBankCurrent",
+    "UnsecuredDebtCurrent",
+    "OtherLoansPayableCurrent",
+    "ShortTermNonBankLoansAndNotesPayable",
+    "CommercialPaperAtCarryingValue",
+    "ConvertibleSubordinatedDebtCurrent",
+    "NotesPayableRelatedPartiesCurrent",
+    "SubordinatedDebtCurrent",
+    "LongTermCommercialPaperCurrent",
+)
+NONCURRENT_DEBT = (
+    "LongTermNotesPayable",
+    "LongTermLineOfCredit",
+    "ConvertibleDebtNoncurrent",
+    "ConvertibleLongTermNotesPayable",
+    "LongTermLoansPayable",
+    "NotesPayableRelatedPartiesNoncurrent",
+    "OtherLongTermDebtNoncurrent",
+    "SecuredLongTermDebt",
+    "UnsecuredLongTermDebt",
+    "LongTermNotesAndLoans",
+    "LongTermLoansFromBank",
+    "OtherLongTermNotesPayable",
+    "NotesPayableToBankNoncurrent",
+    "ConvertibleSubordinatedDebtNoncurrent",
+    "OtherLoansPayableLongTerm",
+    "SubordinatedLongTermDebt",
+    "SeniorLongTermNotes",
+    "JuniorSubordinatedLongTermNotes",
+    "ConstructionLoanNoncurrent",
+    "CommercialPaperNoncurrent",
+)
 # Stand-ins: names that hold the number for some companies and only part of it for others. Each was tested against
 # the totals companies filed beside it in the same filing for the same date (2026-11-21 and 2026-11-30). A company
 # keeps one only where it agreed (STAND_IN_AGREEMENT), or where it never gave the two in one filing for the same date.
@@ -293,10 +385,11 @@ STAND_INS = {
     # Then an industry's own names for its whole revenue: a utility's operating revenue, which is all DTE Energy files,
     # an oil company's oil and gas revenue, a miner's mineral sales and an electric utility's revenue. Tested
     # 2026-12-22 on the dates they would fill, against what the filing's costs and operating income add up to: each
-    # came out smaller, so a part, about as rarely as revenue's own names do (3 to 11%): 0%, 9%, 0.4% and 9%. Left out
-    # as too often a part: contracts 15%, real estate 16%, health care 17%, oil and gas sales 25%, regulated operating
-    # revenue 72%. Beside a total under revenue's own names they agree on 61%, 22%, 32% and 15% of dates: a filing
-    # that gives both often holds the industry line as a part, and the company test drops it there
+    # came out smaller, so a part, about as rarely as revenue's own names do (3 to 11%): 0%, 9%, 0.4% and 9%. Too often
+    # a part to read like them: contracts 15%, real estate 16%, health care 17%, oil and gas sales 25%, regulated
+    # operating revenue 72%. Those are read only where a company has shown they agree (REVENUE_SHOWN). Beside a total
+    # under revenue's own names the four agree on 61%, 22%, 32% and 15% of dates: a filing that gives both often holds
+    # the industry line as a part, and the company test drops it there
     "revenue": _gaap(
         "SalesRevenueGoodsNet+SalesRevenueServicesNet",
         "SalesRevenueGoodsNet",
@@ -305,6 +398,7 @@ STAND_INS = {
         "OilAndGasRevenue",
         "RevenueMineralSales",
         "ElectricUtilityRevenue",
+        *REVENUE_SHOWN,
     ),
     "cost_of_revenue": _gaap("CostOfGoodsSold+CostOfServices"),
     "research_and_development": _gaap("ResearchAndDevelopmentExpenseSoftwareExcludingAcquiredInProcessCost"),
@@ -318,7 +412,9 @@ STAND_INS = {
     # earnings per share on 147 of 155, of diluted on 111 of 118, and of basic average shares on 114 of 124
     "eps_basic": _gaap(PER_UNIT["eps_basic"]),
     "eps_diluted": _gaap(PER_UNIT["eps_diluted"]),
-    "shares_basic_average": _gaap(PER_UNIT["shares_basic_average"]),
+    # and the average count for basic and diluted at once, read at every company (EVERYWHERE)
+    "shares_basic_average": _gaap(BASIC_AND_DILUTED, PER_UNIT["shares_basic_average"]),
+    "shares_diluted_average": _gaap(BASIC_AND_DILUTED),
     # The dividends paid to ordinary shareholders: Johnson & Johnson files the dividends it pays only under it, from
     # 2007 on. Graded 2026-12-23 on the copy beside the two names read before it: within 1% on 652 of the 940 dates
     # giving both (69%), and on 90% of its dates at 30 of the 56 companies giving both. So it only fills a date
@@ -336,6 +432,9 @@ STAND_INS = {
     # The balance sheet's bottom line, which always equals total assets: CPS Technologies and Fonar file only it.
     # Tested 2026-12-22 on the copy: it agreed within 1% with total assets on 235,876 of the 237,061 dates giving both
     "total_assets": _gaap(LIABILITIES_AND_EQUITY),
+    # debt's other names, read only where a company has shown they agree (SHOWN)
+    "current_debt": _gaap(*CURRENT_DEBT),
+    "long_term_debt": _gaap(*NONCURRENT_DEBT),
 }
 # A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
 # filing dates where that company gave both in one filing
@@ -361,6 +460,26 @@ FILLS_ONLY_NAMES = {
     **{concept: _gaap(name) for concept, name in PER_UNIT.items()},
     "dividends_paid": _gaap("PaymentsOfOrdinaryDividends"),
 }
+# Stand-ins a company reads only once it has shown they agree: it gave one beside its own figure for the same period,
+# that figure above zero, and they agreed (STAND_IN_AGREEMENT). A company that never gave the two together reads none.
+# Each only fills a date, as FILLS_ONLY's do, so no figure a company gave changes. And each is read only where its
+# filing gives no other of the number's stand-ins with another figure for that period: two lines are two parts
+SHOWN = {
+    "revenue": _gaap(*REVENUE_SHOWN),
+    "current_debt": _gaap(*CURRENT_DEBT),
+    "long_term_debt": _gaap(*NONCURRENT_DEBT),
+}
+# Stand-ins every company reads, whatever it gave beside them, as eps_basic and eps_diluted read the EPS for basic and
+# diluted at once among their own names. Each only fills a date, as FILLS_ONLY's do, so no figure a company gave
+# changes. And none is read from a filing that shows it is no such figure: one of its figures more than 1% from the
+# newest the company gave under the numbers' other names for as many quarters to the same day, from all its filings,
+# or more than AVERAGE_STEP from one over more or fewer quarters. A count for basic and diluted at once that is not the
+# company's basic count is not both, and Ernexa's annual report of 2012 gave its counts in thousands. On the copy of
+# 2026-12-23, 1,325 filings' periods gave it beside one of the company's counts but not the other, more than 1% from it
+EVERYWHERE = {
+    "shares_basic_average": _gaap(BASIC_AND_DILUTED),
+    "shares_diluted_average": _gaap(BASIC_AND_DILUTED),
+}
 # Per share figures, which a loss puts below zero: such a stand-in of one fills a date below zero too
 FILLS_BELOW_ZERO = ("eps_basic", "eps_diluted")
 # Per share figures, whose stand-in that only fills a date gives way only to the number's own names for a period as
@@ -375,6 +494,16 @@ FILLS_BY_LENGTH = ("eps_basic", "eps_diluted")
 # sales of goods sat 5% to 6% above its net sales on every date giving both, so it stays dropped
 NEAR_TOLERANCE = 0.02
 NEAR_FILLS = ("revenue",)
+# A revenue stand-in a company's total dropped still fills a quarter, as a near one does, where it agreed within 1%
+# (STAND_IN_TOLERANCE) with the total on every date giving both within this many days of the quarter's end, either side,
+# and there is at least one. A company can file one name as its whole revenue for some years and as a part in others.
+# Where the company's own names give the quarter's year, and each of its other quarters is filed on its own, not worked
+# out from the year, the four quarters must add up to the year within 1%, or the quarter stays blank. Tested 2026-12-23
+# on the copy: 849 blank newest quarters at 94 companies had a dropped name's quarter. 97 of them, at 29 companies,
+# agreed on every date within a year, and the year could test 26 of those: all 26 added up. 14 of them checked against
+# the printed report each print the figure as the company's whole revenue: Bassett's net sales of 79.8 million for its
+# quarter to March 2013. Like every stand-in rule, it is decided from all of the company's filings, later ones too
+NEARBY_DAYS = 366
 # Worked out when a filing leaves them out: the formula, and its rule in plain words
 GROSS_PROFIT = "coalesce(gross_profit.val, revenue.val - cost_of_revenue.val)"
 DERIVED = {
@@ -499,9 +628,12 @@ LAST_MONTH_BACK = 7
 ZONE = "America/New_York"  # a filing counts on a date when it was public by the end of that day here
 # A report filed under two or more companies at once, a parent and its subsidiaries, carries the parent's figures. The
 # SEC's tables put them under one of them, nearly always the parent. A company holding a joint report's figures gives
-# them to another on it that holds at least twice as many of the reports the two file together, and at least four
+# them to another on it that holds at least twice as many of the reports the two file together, and at least four.
+# A co-filer outside the pool gives them to a member that holds at least twice as many joint reports as it does over
+# all, and at least four
 JOINT_USUAL = 2
 JOINT_AT_LEAST = 4
+NONE_LEFT_OUT = "select null::integer as cik where false"  # without a pool, no company is left out
 # The SEC's numbers as the clean layer reads them: raw.sec_facts with each joint report's figures under its owner, and
 # the figures of each report's own data file whose figures the SEC's tables hold none of
 FACTS = "facts"
@@ -575,15 +707,22 @@ def _anchors() -> str:
 
 
 def _fills_only() -> str:
-    """The numbers with a stand-in that only fills a date, FILLS_ONLY's and FILLS_ONLY_NAMES', as SQL reads a list."""
-    return "(" + ", ".join(f"'{c}'" for c in (*FILLS_ONLY, *FILLS_ONLY_NAMES)) + ")"
+    """The numbers with a stand-in that only fills a date, FILLS_ONLY's, FILLS_ONLY_NAMES', SHOWN's and EVERYWHERE's,
+    as SQL reads a list."""
+    numbers = dict.fromkeys((*FILLS_ONLY, *FILLS_ONLY_NAMES, *SHOWN, *EVERYWHERE))
+    return "(" + ", ".join(f"'{c}'" for c in numbers) + ")"
 
 
 def _fills(row: str) -> str:
     """SQL for whether the row is a stand-in that only fills a date: any of a FILLS_ONLY number's, or one named in
-    FILLS_ONLY_NAMES."""
+    FILLS_ONLY_NAMES, SHOWN or EVERYWHERE."""
     numbers = ", ".join(f"'{c}'" for c in FILLS_ONLY)
-    named = ", ".join(f"'{c}:{name}'" for c, names in FILLS_ONLY_NAMES.items() for name in names)
+    named = ", ".join(
+        f"'{c}:{name}'"
+        for listed in (FILLS_ONLY_NAMES, SHOWN, EVERYWHERE)
+        for c, names in listed.items()
+        for name in names
+    )
     return (
         f"({row}.stand_in and ({row}.concept in ({numbers})"
         f" or {row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named})))"
@@ -608,6 +747,28 @@ def _length(row: str) -> str:
 def _near_fills() -> str:
     """NEAR_FILLS as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in NEAR_FILLS) + ")"
+
+
+def _shown(row: str) -> str:
+    """SQL for whether the row's name is one in SHOWN."""
+    named = ", ".join(f"'{c}:{name}'" for c, names in SHOWN.items() for name in names)
+    return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def _shown_numbers() -> str:
+    """The numbers with a name in SHOWN, as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in SHOWN) + ")"
+
+
+def _everywhere(row: str, concept: str = "") -> str:
+    """SQL for whether the row's name is one in EVERYWHERE for its number, or for the number the SQL concept gives."""
+    named = ", ".join(f"'{c}:{name}'" for c, names in EVERYWHERE.items() for name in names)
+    return f"({concept or f'{row}.concept'} || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def _everywhere_numbers() -> str:
+    """The numbers with a name in EVERYWHERE, as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in EVERYWHERE) + ")"
 
 
 def names(concept: str) -> list[tuple[str, bool]]:
@@ -689,9 +850,10 @@ def _prices(con) -> None:
 
 def joint_holders() -> str:
     """Who usually holds the figures of the reports two companies file together, as the steps of a SQL query, for after
-    its with: joint, each report filed under two or more companies at once, with each of them; pairs, every two
-    companies on one, and whether each holds its figures; and usual, each company with each other one that usually
-    holds the figures of the reports the two file together (JOINT_USUAL), and how many that one holds (other_held).
+    its with: joint, each report filed under two or more companies at once, with each of them; held, which of them
+    hold its figures; pairs, every two companies on one, and whether each holds its figures; counts, of the reports two
+    companies file together, how many each one holds; and usual, each company with each other one that usually holds
+    the figures of the reports the two file together (JOINT_USUAL), and how many that one holds (other_held).
     joint_reports() and the pool's subsidiaries (pool.py) both read them, so both use one test."""
     return f"""
         joint as (   -- each report filed under two or more companies at once, with each of them
@@ -711,38 +873,63 @@ def joint_holders() -> str:
             left join held ha on ha.cik = a.cik and ha.accn = a.accn
             left join held hb on hb.cik = b.cik and hb.accn = a.accn
         ),
-        usual as (   -- of the reports two companies file together, how many each one holds
+        counts as (   -- of the reports two companies file together, how many each one holds
             select one, other, count(*) filter (where one_holds) as one_held, count(*) filter (where other_holds) as other_held
             from pairs
             group by all
+        ),
+        usual as (   -- each company with each other one usually holding the figures of the reports the two file together
+            select * from counts
             -- rule: Takes as usual holder one holding far more of the reports the two file together
-            having other_held >= {JOINT_USUAL} * one_held and other_held >= {JOINT_AT_LEAST}
+            where other_held >= {JOINT_USUAL} * one_held and other_held >= {JOINT_AT_LEAST}
         )"""
 
 
-def joint_reports() -> str:
+def left_out(con: duckdb.DuckDBPyConnection) -> str:
+    """The companies the pool leaves out, as SQL. Raw holds one only as a co-filer of a member's report, for the
+    member's figures (src/engine/sec.py). None without a pool."""
+    return "select cik from clean.pool where not in_pool" if pool.exists(con) else NONE_LEFT_OUT
+
+
+def joint_reports(outside: str = NONE_LEFT_OUT) -> str:
     """Each joint report whose figures the SEC put under a company other than their owner, as SQL: the report
-    (accn), the company it came under (from_cik), its owner (to_cik), and whether the owner holds them too (dropped)."""
+    (accn), the company it came under (from_cik), its owner (to_cik), and whether the owner holds them too (dropped).
+    outside: the companies the pool leaves out (left_out), as SQL."""
     return f"""
-        with {joint_holders()}
+        with {joint_holders()},
+        holds as (   -- of all the joint reports each company files, how many it holds
+            select cik, count(*) as held from held group by cik
+        )
         select p.accn, p.one as from_cik, p.other as to_cik, p.other_holds as dropped
         from pairs p
-        -- rule: Gives a joint report's figures to the one usually holding the two companies' reports
-        join usual u on u.one = p.one and u.other = p.other
+        join counts u on u.one = p.one and u.other = p.other
+        left join usual v on v.one = p.one and v.other = p.other
+        left join holds a on a.cik = p.one
+        left join holds b on b.cik = p.other
         where p.one_holds
+          -- rule: Never gives a joint report's figures to a company the pool leaves out
+          and p.other not in ({outside})
+          and (
+            -- rule: Gives a joint report's figures to the one usually holding the two companies' reports
+            v.one is not null
+            -- rule: Gives a co-filer's outside the pool to a member usually holding the joint reports it files
+            or (p.one in ({outside}) and b.held >= {JOINT_USUAL} * a.held and b.held >= {JOINT_AT_LEAST}))
         -- rule: Takes the one holding the most, when two could own them
-        qualify row_number() over (partition by p.accn, p.one order by u.other_held desc, p.other) = 1"""
+        qualify row_number() over (partition by p.accn, p.one order by u.other_held desc, b.held desc, p.other) = 1"""
 
 
-def owned_facts(moved: str = "moved", facts: str = "raw.sec_facts") -> str:
+def owned_facts(moved: str = "moved", facts: str = "raw.sec_facts", outside: str = NONE_LEFT_OUT) -> str:
     """raw.sec_facts with each joint report's figures under their owner, as SQL. moved: the joint reports, a table or
-    a query in brackets. facts: raw.sec_facts, or some of its rows as a query in brackets."""
+    a query in brackets. facts: raw.sec_facts, or some of its rows as a query in brackets. outside: the companies the
+    pool leaves out (left_out), as SQL."""
     return f"""
         -- rule: Reads each joint report's figures under their owner, and none twice
         select f.* replace (coalesce(m.to_cik, f.cik) as cik)
         from {facts} f
         left join {moved} m on m.from_cik = f.cik and m.accn = f.accn
-        where m.dropped is not true"""
+        where m.dropped is not true
+          -- rule: Reads no figures that stay under a company the pool leaves out
+          and coalesce(m.to_cik, f.cik) not in ({outside})"""
 
 
 def files_held(con: duckdb.DuckDBPyConnection) -> bool:
@@ -785,29 +972,35 @@ def file_facts() -> str:
           and (f.period_end = o.day or f.taxonomy = 'dei')"""
 
 
-def read_facts(moved: str = "moved", files: str | None = "file_figures", facts: str = "raw.sec_facts") -> str:
+def read_facts(
+    moved: str = "moved", files: str | None = "file_figures", facts: str = "raw.sec_facts", outside: str = NONE_LEFT_OUT
+) -> str:
     """The SEC's numbers as the clean layer reads them, as SQL: raw.sec_facts with each joint report's figures under
     their owner, and the figures of each report's own data file whose figures the tables hold none of. moved: the joint
     reports, a table or a query in brackets. files: the data files' figures, a table or a query in brackets, or None
-    while the warehouse holds none. facts: raw.sec_facts, or some of its rows as a query in brackets."""
+    while the warehouse holds none. facts: raw.sec_facts, or some of its rows as a query in brackets. outside: the
+    companies the pool leaves out (left_out), as SQL: none of the figures under one is read, a data file's either."""
     if files is None:
-        return owned_facts(moved, facts)
-    return f"""{owned_facts(moved, facts)}
+        return owned_facts(moved, facts, outside)
+    return f"""{owned_facts(moved, facts, outside)}
         union all
-        select * from {files}"""
+        select * from {files}
+        -- rule: Reads no data file's figures under a company the pool leaves out
+        where cik not in ({outside})"""
 
 
 def _joint_reports(con) -> None:
     """The temp table moved: each joint report whose figures the SEC put under a company other than their owner. The
     temp table file_figures: the figures of each report's own data file whose figures the SEC's tables hold none of.
-    And the temp view facts, raw.sec_facts with each joint report's figures under their owner, and those figures
-    beside them. Raw itself stays as received."""
-    con.execute(f"create or replace temp table moved as {joint_reports()}")
+    And the temp view facts, raw.sec_facts with each joint report's figures under their owner and none left under a
+    company the pool leaves out, and those figures beside them, also none under such a company. Raw itself stays as
+    received."""
+    outside = left_out(con)
+    con.execute(f"create or replace temp table moved as {joint_reports(outside)}")
     if files_held(con):
         con.execute(f"create or replace temp table file_figures as {file_facts()}")
-    con.execute(
-        f"create or replace temp view {FACTS} as {read_facts(files='file_figures' if files_held(con) else None)}"
-    )
+    files = "file_figures" if files_held(con) else None
+    con.execute(f"create or replace temp view {FACTS} as {read_facts(files=files, outside=outside)}")
 
 
 def _reported(con) -> None:
@@ -913,7 +1106,8 @@ def _reported(con) -> None:
                    >= {STAND_IN_AGREEMENT} * count(distinct concat_ws('|', a.accn, a.period_start, a.period_end))
         ),
         beside as (   -- each stand-in next to the total its filing gives under the concept's own names ranked above it
-            select s.cik, s.concept, s.name, s.val, first(m.val order by m.priority, m.val) as total
+            select s.cik, s.concept, s.taxonomy, s.name, s.period_end, s.val,
+                   first(m.val order by m.priority, m.val) as total
             from candidates s
             join candidates m on m.cik = s.cik and m.concept = s.concept and m.accn = s.accn
                              and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
@@ -921,14 +1115,100 @@ def _reported(con) -> None:
             where s.stand_in
               -- a part is no total to test a stand-in against
               and not exists (select 1 from part x where x.cik = m.cik and x.concept = m.concept and x.name = m.name)
-            group by s.cik, s.concept, s.name, s.accn, s.period_start, s.period_end, s.val
+            group by s.cik, s.concept, s.taxonomy, s.name, s.accn, s.period_start, s.period_end, s.val
         ),
         trust as (   -- how often each company's stand-in agreed with the total it filed beside it, and came near it
             select cik, concept, name, count(*) as beside,
                    count(*) filter (where abs(val - total) <= {STAND_IN_TOLERANCE} * abs(total)) as agreed,
                    count(*) filter (where abs(val - total) <= {NEAR_TOLERANCE} * abs(total)) as near
             from beside
+            -- rule: Counts only a total above zero for a name in SHOWN: a zero beside a zero shows nothing
+            where not {_shown("beside")} or total > 0
             group by all
+        ),
+        nearby as (   -- each quarter a dropped revenue stand-in gives where it agreed with the total on every date
+                      -- giving both within a year of it, and there is one
+            select q.cik, q.concept, q.name, q.period_start, q.period_end
+            from (select distinct c.cik, c.concept, c.name, c.period_start, c.period_end
+                  from candidates c
+                  join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
+                  where c.stand_in and c.concept in {_near_fills()} and c.period_start is not null
+                    and abs(date_diff('day', c.period_start, c.period_end) - {QUARTER_DAYS}) <= 20
+                    -- rule: Leaves out a name in SHOWN: it is read only where the company agreed as a whole
+                    and not {_shown("c")}
+                    and t.agreed < {STAND_IN_AGREEMENT} * t.beside and t.near < {STAND_IN_AGREEMENT} * t.beside) q
+            -- rule: Grades a dropped revenue stand-in's quarter by the dates giving both within a year
+            join beside b on b.cik = q.cik and b.concept = q.concept and b.name = q.name
+                         and abs(date_diff('day', b.period_end, q.period_end)) <= {NEARBY_DAYS}
+            group by all
+            -- rule: Passes the quarter only when every one of those dates agreed within 1%
+            having bool_and(abs(b.val - b.total) <= {STAND_IN_TOLERANCE} * abs(b.total))
+        ),
+        filed_at as (   -- each revenue figure of a company with such a quarter, under one name, with when its report
+                        -- went public
+            select c.cik, c.concept, c.name, c.stand_in, c.priority, c.period_start, c.period_end, c.val,
+                   s.acceptance_datetime::timestamptz as public_at
+            from candidates c
+            join report_dates s on s.cik = c.cik and s.accession_number = c.accn
+            where c.concept in {_near_fills()} and c.period_start is not null and s.form in {forms(amended=True)}
+              and c.cik in (select cik from nearby)
+              -- a part is no total to test a stand-in against
+              and not exists (select 1 from part x where x.cik = c.cik and x.concept = c.concept and x.name = c.name)
+        ),
+        years as (   -- each year the company's own names give, as first filed
+            select cik, concept, period_start, period_end, first(val order by public_at, priority) as val
+            from filed_at
+            where not stand_in and abs(date_diff('day', period_start, period_end) - 4 * {QUARTER_DAYS}) <= 20
+            group by all
+        ),
+        year_quarters as (   -- each quarter of the year holding such a quarter, as first filed: under the company's
+                             -- own names first, else under the stand-in
+            select q.cik, q.concept, q.name, q.period_start, q.period_end, y.period_start as year_start,
+                   y.period_end as year_end, y.val as year_val, f.period_end as quarter_end,
+                   first(f.val order by f.stand_in, f.public_at, f.priority) as val
+            from nearby q
+            join years y on y.cik = q.cik and y.concept = q.concept and q.period_start >= y.period_start - {NEAR_DAYS}
+                        and q.period_end <= y.period_end + {NEAR_DAYS}
+            -- rule: Tests a quarter by its year only with quarters filed on their own, none worked out
+            join filed_at f on f.cik = q.cik and f.concept = q.concept and (not f.stand_in or f.name = q.name)
+                           and abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}) <= 20
+                           and f.period_start >= y.period_start - {NEAR_DAYS}
+                           and f.period_end <= y.period_end + {NEAR_DAYS}
+            group by all
+        ),
+        year_off as (   -- such a quarter whose year's four quarters miss the company's own year by more than 1%
+            select cik, concept, name, period_start, period_end
+            from year_quarters
+            group by cik, concept, name, period_start, period_end, year_start, year_end, year_val
+            -- rule: Fails a quarter whose year's four quarters miss the year by more than 1%
+            having count(*) = 4 and abs(sum(val) - year_val) > {STAND_IN_TOLERANCE} * abs(year_val)
+        ),
+        lines as (   -- each filing's period where two stand-ins of a number with a SHOWN name give different figures
+            select cik, concept, accn, period_start, period_end
+            from candidates
+            where stand_in and concept in {_shown_numbers()}
+            group by all
+            having max(val) - min(val) > {STAND_IN_TOLERANCE} * max(abs(val))
+        ),
+        own_newest as (   -- the newest figure a company gave for each period of EVERYWHERE's numbers, other names
+            select n.cik, n.concept, n.period_end,
+                   round(date_diff('day', n.period_start, n.period_end) / {QUARTER_DAYS}) as nq,
+                   arg_max(n.val, (s.acceptance_datetime::timestamptz, n.accn)) as val
+            from candidates n
+            join report_dates s on s.cik = n.cik and s.accession_number = n.accn
+            where n.concept in {_everywhere_numbers()} and not {_everywhere("n")} and s.form in {forms(amended=True)}
+            group by all
+        ),
+        apart as (   -- each filing giving a name in EVERYWHERE that one of those, to the same day, shows is wrong
+            select distinct e.cik, e.taxonomy, e.name, e.accn
+            from candidates e
+            join own_newest o on o.cik = e.cik and o.period_end = e.period_end and {_everywhere("e", "o.concept")}
+            where {_everywhere("e")}
+              and case when o.nq = round(date_diff('day', e.period_start, e.period_end) / {QUARTER_DAYS})
+                       -- rule: Finds one more than 1% from the company's own figure for as many quarters to that day
+                       then abs(e.val - o.val) > {STAND_IN_TOLERANCE} * abs(o.val)
+                       -- rule: Finds one over AVERAGE_STEP from one over more or fewer quarters: another share basis
+                       else e.val not between o.val / {AVERAGE_STEP} and o.val * {AVERAGE_STEP} end
         ),
         kept as (
             select c.*,
@@ -938,9 +1218,20 @@ def _reported(con) -> None:
             from candidates c
             left join trust t on t.cik = c.cik and t.concept = c.concept and t.name = c.name
             -- rule: Drops a stand-in that disagrees with the company's own total
-            where not c.stand_in or t.beside is null or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
-               -- rule: Keeps a revenue stand-in that came within 2% of the total nearly always, only to fill
-               or (c.concept in {_near_fills()} and t.near >= {STAND_IN_AGREEMENT} * t.beside)
+            where not c.stand_in or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
+               -- rule: Keeps one never given beside the total, unless it is in SHOWN
+               or (t.beside is null and not {_shown("c")})
+               -- rule: Keeps one in EVERYWHERE at every company, whatever it gave beside it
+               or {_everywhere("c")}
+               -- rule: Keeps a revenue stand-in not in SHOWN that came within 2% nearly always, only to fill
+               or (c.concept in {_near_fills()} and t.near >= {STAND_IN_AGREEMENT} * t.beside and not {_shown("c")})
+               -- rule: Keeps a dropped one's quarter that agreed on every date within a year, only to fill
+               or (exists (select 1 from nearby q where q.cik = c.cik and q.concept = c.concept and q.name = c.name
+                                                  and q.period_start = c.period_start and q.period_end = c.period_end)
+                   -- rule: Unless its year's four quarters, each filed on its own, miss the year
+                   and not exists (select 1 from year_off o where o.cik = c.cik and o.concept = c.concept
+                                     and o.name = c.name and o.period_start = c.period_start
+                                     and o.period_end = c.period_end))
         ),
         given as (
             -- rule: Notes when one of a number's own names first gave each date, in a report we read
@@ -973,6 +1264,13 @@ def _reported(con) -> None:
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
               -- rule: Reads a stand-in that only fills a date until the number's own names give it
               and (not n.fills_only or g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
+              -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
+              and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
+                                                   and l.accn = n.accn and l.period_end = n.period_end
+                                                   and l.period_start is not distinct from n.period_start))
+              -- rule: Reads one in EVERYWHERE only from a filing whose figures under it are the company's own
+              and not ({_everywhere("n")} and exists (select 1 from apart a where a.cik = n.cik and a.accn = n.accn
+                                                        and a.taxonomy = n.taxonomy and a.name = n.name))
               -- rule: Reads such a stand-in only above zero, never for a day after it went public
               and (not n.fills_only
                    -- rule: Reads one of a per share figure below zero too, as a loss gives it

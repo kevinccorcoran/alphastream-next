@@ -17,7 +17,9 @@ import duckdb
 from . import faulty, pool
 from .clean import (
     ANCHORS,
+    CURRENT_DEBT,
     NEVER_NEGATIVE,
+    NONCURRENT_DEBT,
     OWN_REPORT_DAYS,
     QUARTER_DAYS,
     cost_agrees,
@@ -47,19 +49,22 @@ class Problem:
 _LINES = ", ".join(f"('{line}', '{anchor}')" for anchor, lines in ANCHORS.items() for line in lines)
 # SQL: the version f holds a figure of the line w names
 _HELD = " or ".join(f"(w.concept = '{line}' and f.{line} is not null)" for lines in ANCHORS.values() for line in lines)
+# the companies the pool leaves out, as the clean build leaves them out (clean.left_out): none of their figures is read
+_OUTSIDE = "select cik from clean.pool where not in_pool"
 
 
 def _own_statements(ciks: str) -> str:
     """The statement's anchor as each report gave it, with the report's own date as the clean build dates it
     (clean.report_dates), for the companies the query ciks gives, as SQL: cik, period_end, report_date, public_at.
-    The reports are read as the clean build reads them, the data files' figures too (clean.read_facts). A with before
-    it gives the joint reports as joint_moved (clean.joint_reports)."""
+    The reports are read as the clean build reads them, the data files' figures too, and none under a company the
+    pool leaves out (clean.read_facts). A with before it gives the joint reports as joint_moved (clean.joint_reports)."""
     # only those companies' figures, and those of the joint reports they own, before the joint reports move
     raw = (
         f"(select * from raw.sec_facts where cik in ({ciks})"
         f" or cik in (select from_cik from joint_moved where to_cik in ({ciks})))"
     )
-    facts = f"(select * from ({read_facts('joint_moved', f'({file_facts()})', raw)}) where cik in ({ciks}))"
+    read = read_facts("joint_moved", f"({file_facts()})", raw, _OUTSIDE)
+    facts = f"(select * from ({read}) where cik in ({ciks}))"
     anchors = ", ".join(f"'{anchor}'" for anchor in ANCHORS)
     return f"""
         select r.cik, r.period_end, s.report_date, r.public_at
@@ -94,6 +99,18 @@ PROBLEMS = {
             from features.ranks r
             join ({pool.found()}) s on s.cik = r.cik and s.since <= r.decision_date)""",
         ("clean.pool", "raw.sec_filings", "raw.sec_facts"),
+    ),
+    131: Problem(
+        "A listed member's 10-K or 10-Q since July 2026 with no figures under it in raw, and none read in the clean "
+        "layer.",
+        "raw.sec_filings",
+        ("cik", "accession_number"),
+        "form in ('10-K', '10-Q') and filing_date >= date '2026-07-01' "
+        "and cik in (select cik from clean.pool where in_pool and listed_until is null) "
+        "and not exists (select 1 from raw.sec_facts x where x.cik = sec_filings.cik "
+        "and x.accn = sec_filings.accession_number) "
+        "and accession_number not in (select accn from clean.reported)",
+        ("clean.pool", "raw.sec_facts", "clean.reported"),
     ),
     128: Problem(
         "A net income figure no report turned, in a report whose page is kept, that the company's other figures public "
@@ -264,7 +281,7 @@ PROBLEMS = {
                   and not exists (select 1 from clean.quarter_values v where v.cik = d.cik and v.concept = d.concept
                                   and v.q_end = d.period_end)
             ),
-            joint_moved as materialized ({joint_reports()}),
+            joint_moved as materialized ({joint_reports(_OUTSIDE)}),
             own as ({_own_statements("select cik from blank")})
             select m.cik, m.q_end
             from blank m
@@ -283,7 +300,14 @@ PROBLEMS = {
             having not (m.concept in {NEVER_NEGATIVE}
                         and m.val < coalesce(max(p.val) filter (where p.period_start = m.s), 0)
                                     + coalesce(max(p.val) filter (where p.period_start <> m.s), 0)))""",
-        reads=("clean.reported", "clean.quarter_values", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
+        reads=(
+            "clean.reported",
+            "clean.quarter_values",
+            "raw.sec_facts",
+            "raw.sec_file_facts",
+            "raw.sec_filings",
+            "clean.pool",
+        ),
     ),
     235: Problem(
         "A second or third quarter's buybacks or dividends that count a quarter before them as nothing, though no "
@@ -327,7 +351,7 @@ PROBLEMS = {
                 group by w.cik, w.concept, w.q_end, w.known, w.first_day, w.last_day
                 having coalesce(min(g.public_at) > w.known, true)
             ),
-            joint_moved as materialized ({joint_reports()}),
+            joint_moved as materialized ({joint_reports(_OUTSIDE)}),
             own as ({_own_statements("select cik from open")}),
             nothing as (   -- when its own report first filed its cash flow, and when the quarter first gave the line
                            -- on its own
@@ -347,7 +371,7 @@ PROBLEMS = {
               and coalesce(w.given > f.public_at, true)
               and coalesce(w.filed > f.public_at, true)
               and coalesce(w.quarter_given > f.public_at, true))""",
-        reads=("clean.reported", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
+        reads=("clean.reported", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings", "clean.pool"),
     ),
     180: Problem(
         "A quarter with no total assets, though the company filed the total of its liabilities and equity for that "
@@ -494,6 +518,24 @@ PROBLEMS = {
             join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
             where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.period_start is not null
               and f.taxonomy = 'us-gaap' and f.tag = 'PaymentsOfOrdinaryDividends' and f.unit = 'USD' and f.val > 0
+              and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
+    ),
+    146: Problem(
+        "A quarter's debt left blank while its balance sheet gives debt for that date under another name, such as "
+        "notes payable, in a report public by then.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.period_start is null
+              and f.taxonomy = 'us-gaap' and f.unit = 'USD' and f.val > 0
+              and ((fundamentals.current_debt is null and f.tag in {CURRENT_DEBT})
+                   or (fundamentals.long_term_debt is null and f.tag in {NONCURRENT_DEBT}))
               and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
               and s.acceptance_datetime::timestamptz <= fundamentals.public_at
         )""",
