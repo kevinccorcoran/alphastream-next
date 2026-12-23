@@ -28,7 +28,8 @@ version that was public on its decision date. Rules built in:
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
     date. Each such judgement counts only the filings public by then (#120): a later filing that changes it changes
     the number from the moment it went public, so a figure the judgement drops is emptied then, and one it takes in
-    is read from then. A version before it stays as it was. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
+    is read from then. A version before it stays as it was. A stand-in of a number in FILLS_ONLY, or one named in
+    FILLS_ONLY_NAMES, only fills a date its own names
     have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
     of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. Such a
     stand-in also fills a quarter where it agreed with the total within 1% on every date giving both within a year of
@@ -476,8 +477,8 @@ SHOWN = {
 # diluted at once among their own names. Each only fills a date, as FILLS_ONLY's do, so no figure a company gave
 # changes. And none is read from a filing that shows it is no such figure: one of its figures more than 1% from the
 # newest the company gave under the numbers' other names for as many quarters to the same day, in its filings public
-# by then, or more than AVERAGE_STEP from one over more or fewer quarters. A count for basic and diluted at once that is not the
-# company's basic count is not both, and Ernexa's annual report of 2012 gave its counts in thousands. On the copy of
+# by then, or more than AVERAGE_STEP from one over more or fewer quarters. A count for basic and diluted at once that
+# is not the company's basic count is not both, and Ernexa's annual report of 2012 gave its counts in thousands. On the copy of
 # 2026-12-23, 1,325 filings' periods gave it beside one of the company's counts but not the other, more than 1% from it
 EVERYWHERE = {
     "shares_basic_average": _gaap(BASIC_AND_DILUTED),
