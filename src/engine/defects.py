@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import duckdb
 
-from . import faulty
+from . import faulty, pool
 from .clean import (
     ANCHORS,
     NEVER_NEGATIVE,
@@ -84,6 +84,16 @@ PROBLEMS = {
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    113: Problem(
+        "A member ranked as a company of its own though it is another member's subsidiary or reports its figures.",
+        "features.ranks",
+        ("cik", "decision_date"),
+        f"""(cik, decision_date) in (
+            select r.cik, r.decision_date
+            from features.ranks r
+            join ({pool.found()}) s on s.cik = r.cik and s.since <= r.decision_date)""",
+        ("clean.pool", "raw.sec_filings", "raw.sec_facts"),
     ),
     128: Problem(
         "A net income figure no report turned, in a report whose page is kept, that the company's other figures public "
