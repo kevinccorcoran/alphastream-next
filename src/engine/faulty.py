@@ -1,0 +1,862 @@
+"""The checks on the numbers. Once the quarters are built, checks run on them and keep each faulty figure in
+clean.faulty_records: one row per company, quarter, figure, version and check (found_by), with the ticket it counts
+under, what is done with it (action), the ticket of the fix that can mend it, and the figure as it stood. A figure is
+faulty when it is wrong, or blank where the company's reports do not explain it.
+
+What is done with a faulty figure (action):
+  - fixable: an approved fix's own rule fills it (FIXES, fix_ticket). Once the fix is in, it is filled and leaves the
+    table. Whatever the fix leaves blank is a record removed
+  - look: a name like the figure's, which the clean layer never reads, is filed for the quarter (similar_name). It
+    stays faulty until someone looks at it
+  - remove record: the company's quarter is left out of anything that needs the figure. A wrong figure is emptied in
+    clean.fundamentals, so every table and view built on the numbers does without it. A blank one is blank already
+Taking a company out altogether is only proposed (remove_ticker): one faulty with no fix in at least half its quarters
+for at least half the core figures (CORE). No company leaves the numbers until Kevin confirms it, one by one.
+
+A blank that is the company as it is, is expected, never faulty, and gets no row: a sum the year's annual report gives
+and none of its quarterly reports do, revenue a company with no sales yet never gives, cost of revenue where gross
+profit equals revenue, which leaves no cost, and outside the core figures a line the company never gives, such as a
+bank's inventory, one its filed statement leaves out because it held nothing, or one blank before the company first
+gives it, beside its filed statement.
+
+A wrong figure is judged only by what was public when it went public, and is emptied from that version on. Two checks
+find the wrong figures the checks on the filings (checks.py) let through:
+  - too big: a figure over a million dollars, over ten times the total assets known for its quarter, and over 500 times
+    each of the company's two quarters before it, as filed by then, each at least 100,000 dollars: a slip of a
+    thousand. Day One Biopharmaceuticals' annual reports give a year's loss of 72.7 billion dollars beside assets of
+    290 million. CRISPR's 900 million dollars of revenue in its quarter to June 2021, an upfront payment, stands: it
+    is under its assets
+  - sign turned: a figure that turned the sign of the version before it, the same size within 2%. The checks on the
+    filings judge the closer turns (checks.FLIPPED), so this takes the ones they never saw. Nothing shows which sign is
+    right, so the turned figure is emptied
+
+Each blank figure of a quarter's newest version is put down to one cause, the first that fits (found_by):
+  - emptied: a figure the checks on the filings emptied, a sign nothing settles
+  - per unit: a partnership's EPS or average units, which it files per unit
+  - per share: EPS or average shares whose year or year so far is filed and not the quarter: a rate or an average
+    cannot be subtracted
+  - liabilities and equity: total assets blank beside a balance sheet
+  - gross profit equals revenue, gross profit tops revenue, cost disagreed: cost of revenue blank beside revenue and
+    gross profit, put down to what the two show. Gross profit equal to revenue leaves no cost. Above revenue, or at a
+    company whose own cost disagreed with revenue less gross profit, they cannot give it, so revenue less gross profit
+    (#174) leaves it blank
+  - only yearly: a sum the year's annual report gives and none of its quarterly reports do
+  - fourth quarter: a sum's fourth quarter blank though its year and three quarters are filed, with no nine months
+  - year to date: a sum whose year so far is filed and not its quarter
+  - never filed, before first filed: a figure the company never gives, or one blank before it first gives it
+  - missing between: net income or cash from operations blank between two quarters that have it
+  - left out, no statement: a line a filed statement leaves out, or a quarter with no statement for the figure
+Whatever its cause, a blank is fixable only where an approved fix's own rule fills it (FIXES): a basic average share
+count and basic EPS worked out from the year so far, within clean.AVERAGE_STEP of the months before's; a second or
+third quarter's buybacks or dividends paid worked out from the year so far; or cost of revenue as revenue less gross
+profit, at a company whose own cost agreed with it."""
+
+from dataclasses import dataclass
+
+import duckdb
+
+from . import checks
+
+TABLE = "clean.faulty_records"
+# The figures of each statement, in clean.CONCEPTS' order
+INCOME = (
+    "revenue",
+    "cost_of_revenue",
+    "gross_profit",
+    "research_and_development",
+    "selling_general_admin",
+    "operating_expenses",
+    "operating_income",
+    "interest_expense",
+    "pretax_income",
+    "income_tax",
+    "net_income",
+    "eps_basic",
+    "eps_diluted",
+    "shares_basic_average",
+    "shares_diluted_average",
+)
+CASH_FLOW = (
+    "operating_cash_flow",
+    "depreciation_amortization",
+    "stock_compensation",
+    "capex",
+    "investing_cash_flow",
+    "financing_cash_flow",
+    "dividends_paid",
+    "buybacks",
+)
+BALANCE = (
+    "cash",
+    "short_term_investments",
+    "receivables",
+    "inventory",
+    "current_assets",
+    "property_plant_equipment",
+    "goodwill",
+    "intangibles",
+    "total_assets",
+    "accounts_payable",
+    "current_debt",
+    "current_liabilities",
+    "long_term_debt",
+    "total_liabilities",
+    "retained_earnings",
+    "equity",
+    "shares",
+)
+FIGURES = INCOME + CASH_FLOW + BALANCE
+# The figures every company that files its statements has
+CORE = (
+    "revenue",
+    "net_income",
+    "pretax_income",
+    "eps_basic",
+    "eps_diluted",
+    "shares_basic_average",
+    "shares_diluted_average",
+    "operating_cash_flow",
+    "cash",
+    "total_assets",
+    "total_liabilities",
+    "equity",
+    "retained_earnings",
+    "shares",
+)
+AVERAGES = ("eps_basic", "eps_diluted", "shares_basic_average", "shares_diluted_average")  # a rate or an average
+SUMS = tuple(f for f in INCOME + CASH_FLOW if f not in AVERAGES)  # a quarter is the year so far less the one before
+# A partnership's per unit names for its EPS and average units, which the clean layer reads as stand-ins
+OTHER_NAMES = {
+    "eps_basic": "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax",
+    "eps_diluted": "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted",
+    "shares_basic_average": "WeightedAverageLimitedPartnershipUnitsOutstanding",
+}
+PER_UNIT = tuple(OTHER_NAMES)
+# A filed period's length in days: about a quarter, a year so far, a year
+QUARTER = (80, 100)
+YEAR_TO_DATE = (101, 300)
+YEAR = (301, 380)
+# The approved fixes not yet in the numbers, each by the ticket it mends. A blank is fixable only where a fix's own rule
+# fills it, and once the fix is in, it is filled and leaves the table. Whatever a fix leaves blank is a record removed:
+#   - average shares from the year so far: a quarter's basic average share count, as its year so far's count times
+#     its days less the months before's, over its own days, and its basic EPS as its net income over that count
+#   - payments from the year so far: a second or third quarter's buybacks or dividends paid, as its six or nine months
+#     less the quarters before, one that filed its cash flow but left the payment out counting as nothing
+#   - revenue less gross profit: cost of revenue, above zero, at a company whose own cost agreed with it
+FIXES = {
+    "average shares from the year so far": 178,
+    "payments from the year so far": 181,
+    "revenue less gross profit": 174,
+}
+# Names like each figure's, in its unit, which the clean layer may not read. Any company's own names count
+SIMILAR_NAMES = {
+    "revenue": ["%Revenue%", "%SalesRevenue%", "%NetSales%"],
+    "cost_of_revenue": [
+        "%CostOfRevenue%",
+        "%CostOfGoods%",
+        "%CostOfServices%",
+        "%CostOfPurchased%",
+        "%CostsOfRevenue%",
+        "%CostDirect%",
+    ],
+    "gross_profit": ["%GrossProfit%", "%GrossMargin%"],
+    "research_and_development": ["%ResearchAndDevelopment%"],
+    "selling_general_admin": ["%SellingGeneral%", "%GeneralAndAdministrative%", "%SellingAndMarketing%"],
+    "operating_expenses": ["%OperatingExpense%", "%CostsAndExpenses%"],
+    "operating_income": ["%OperatingIncome%"],
+    "interest_expense": ["%InterestExpense%", "%InterestAndDebtExpense%"],
+    "pretax_income": ["%BeforeIncomeTax%"],
+    "income_tax": ["%IncomeTaxExpense%"],
+    "net_income": ["%NetIncomeLoss%", "%ProfitLoss%"],
+    "eps_basic": ["%PerShareBasic%", "%PerUnitBasic%", "%BasicNetOfTax%"],
+    "eps_diluted": ["%PerShareDiluted%", "%PerUnitDiluted%", "%DilutedNetOfTax%"],
+    "shares_basic_average": ["%WeightedAverage%"],
+    "shares_diluted_average": ["%WeightedAverage%Diluted%", "%DilutedShares%"],
+    "operating_cash_flow": ["%OperatingActivities%"],
+    "depreciation_amortization": ["%Depreciation%Amortization%", "%DepreciationDepletion%"],
+    "stock_compensation": ["%ShareBasedCompensation%", "%StockBasedCompensation%"],
+    "capex": [
+        "%PaymentsToAcquire%Property%",
+        "%PaymentsToAcquire%Equipment%",
+        "%PaymentsToAcquireProductiveAssets%",
+        "%CapitalExpenditure%",
+    ],
+    "investing_cash_flow": ["%InvestingActivities%"],
+    "financing_cash_flow": ["%FinancingActivities%"],
+    "dividends_paid": ["%PaymentsOf%Dividends%", "%DividendsPaid%", "%PaymentsOfDistributions%"],
+    "buybacks": ["%PaymentsForRepurchase%"],
+    "cash": ["%CashAndCashEquivalents%", "%CashAndDueFromBanks%"],
+    "short_term_investments": ["%ShortTermInvestments%", "%MarketableSecuritiesCurrent%", "%Securities%Current%"],
+    "receivables": ["%AccountsReceivable%", "%ReceivablesNetCurrent%", "%TradeReceivable%"],
+    "inventory": ["%Inventor%"],
+    "current_assets": ["%AssetsCurrent%"],
+    "property_plant_equipment": ["%PropertyPlantAndEquipment%"],
+    "goodwill": ["%Goodwill%"],
+    "intangibles": ["%IntangibleAssets%"],
+    "total_assets": ["%LiabilitiesAndStockholdersEquity%", "%LiabilitiesAndEquity%"],
+    "accounts_payable": ["%AccountsPayable%"],
+    "current_debt": ["%Debt%Current%", "%ShortTermBorrowings%", "%CommercialPaper%", "%NotesPayableCurrent%"],
+    "current_liabilities": ["%LiabilitiesCurrent%"],
+    "long_term_debt": ["%LongTermDebt%", "%Debt%Noncurrent%", "%NotesPayable%Noncurrent%"],
+    "total_liabilities": ["us-gaap:Liabilities"],
+    "retained_earnings": ["%RetainedEarnings%", "%AccumulatedDeficit%"],
+    "equity": ["%StockholdersEquity%", "%PartnersCapital%", "%MembersEquity%"],
+    "shares": ["%SharesOutstanding%"],
+}
+# Words that make a name a change, a payment, a gain or a total of two figures: not another name for the figure. A
+# payment is one only for the figures paid out
+NOT_SIMILAR = (
+    "Proceeds|IncreaseDecrease|Allowance|GainLoss|GainsLosses|Impairment|Deferred|Securities|LiabilitiesAnd|Unpriced|"
+    "Discontinued|Reconciliation|ClosedBlock|ProForma|Assumption|Maturity|PolicyBenefit|Acquired|StockOwnershipPlan|"
+    "Cumulative|Preferred|Arrangement|RetailLand"
+)
+PAID = ("capex", "dividends_paid", "buybacks")
+# A like name filed beside the figure at least this often, and the same within 1% less than nine times in ten, is
+# another thing
+SIMILAR_PAIRS = 30
+SIMILAR_AGREES = 0.9
+SIMILAR_SAME = 0.01
+# Too big: over this many dollars, ten times the quarter's assets (checks.ABOVE_ASSETS), and this many times each of
+# the company's quarters before it within this many days, each at least this many dollars
+TOO_BIG_FLOOR = 1e6
+TOO_BIG = 500
+DAYS_BEFORE = 200
+BEFORE_FLOOR = 1e5
+# Sign turned: a figure over this many dollars and the next version this close in size, opposite in sign
+TURNED_FLOOR = 1e6
+SAME_SIZE = 0.02
+# Taking a company out is proposed when, for this many core figures, its quarters faulty with no fix are this share
+TICKER_SHARE = 0.5
+TICKER_FIGURES = len(CORE) // 2
+
+
+@dataclass(frozen=True)
+class Check:
+    about: str  # what it finds, in plain words
+    figures: tuple[str, ...]  # the figures it checks
+    wrong: bool = False  # it finds wrong figures, emptied in the numbers; else blank ones
+
+
+CHECKS = {
+    "too big": Check(
+        "A figure far above the company's quarters before it and its own assets: a slip of a thousand.",
+        ("net_income", "operating_cash_flow", "revenue"),
+        wrong=True,
+    ),
+    "sign turned": Check(
+        "A figure that turned the sign of the version before it, the same size, that no check settled.",
+        ("net_income", "operating_cash_flow"),
+        wrong=True,
+    ),
+    "emptied": Check(
+        "A figure the checks on the filings emptied: a sign nothing settles.", ("net_income", "operating_cash_flow")
+    ),
+    "per unit": Check("A partnership's EPS or average units, filed per unit.", PER_UNIT),
+    "per share": Check("EPS or average shares whose year or year so far is filed, not the quarter.", AVERAGES),
+    "liabilities and equity": Check("Total assets blank beside a balance sheet.", ("total_assets",)),
+    "gross profit equals revenue": Check(
+        "Cost of revenue blank where gross profit equals revenue: there is no cost.", ("cost_of_revenue",)
+    ),
+    "gross profit tops revenue": Check(
+        "Cost of revenue blank where gross profit is above revenue.", ("cost_of_revenue",)
+    ),
+    "cost disagreed": Check(
+        "Cost of revenue blank beside revenue and gross profit, at a company whose own cost disagreed with revenue "
+        "less gross profit.",
+        ("cost_of_revenue",),
+    ),
+    "only yearly": Check("A sum the annual report gives and none of the year's quarterly reports do.", SUMS),
+    "fourth quarter": Check("A sum's fourth quarter blank though its year and three quarters are filed.", SUMS),
+    "year to date": Check("A sum whose year so far is filed, not its quarter.", SUMS),
+    "never filed": Check("A figure the company never gives.", FIGURES),
+    "before first filed": Check("A figure blank before the company first gives it.", FIGURES),
+    "missing between": Check(
+        "Net income or cash from operations blank between two quarters that have it.",
+        ("net_income", "operating_cash_flow"),
+    ),
+    "left out": Check("A line a filed statement leaves out.", FIGURES),
+    "no statement": Check("A quarter with no statement for the figure.", FIGURES),
+}
+# Cost of revenue blank beside revenue and gross profit, by what the two show (#174)
+COST_BLANKS = ("gross profit equals revenue", "gross profit tops revenue", "cost disagreed")
+EXPECTED = ("only yearly", "gross profit equals revenue")  # blanks that are the company as it is, whatever the figure
+EXPECTED_BEYOND_CORE = ("never filed", "left out")  # and outside the core figures, with one before first filed
+# Blanks a like name filed for the quarter may explain
+LOOKED_AT = ("never filed", "before first filed", "left out", *COST_BLANKS)
+# The ticket each faulty figure counts under: by check and figure, else by check, else by figure. Each figure has a
+# ticket of its own for its blanks
+TICKETS: dict[str | tuple[str, str], int] = {
+    ("too big", "net_income"): 78,
+    ("too big", "operating_cash_flow"): 73,
+    ("too big", "revenue"): 107,
+    ("sign turned", "net_income"): 75,
+    ("sign turned", "operating_cash_flow"): 71,
+    ("emptied", "net_income"): 75,
+    ("emptied", "operating_cash_flow"): 71,
+    ("missing between", "net_income"): 77,
+    ("missing between", "operating_cash_flow"): 72,
+    "fourth quarter": 111,
+    "gross profit equals revenue": 174,
+    "gross profit tops revenue": 174,
+    "cost disagreed": 174,
+    "revenue": 189,
+    "cost_of_revenue": 190,
+    "gross_profit": 191,
+    "research_and_development": 192,
+    "selling_general_admin": 193,
+    "operating_expenses": 194,
+    "operating_income": 195,
+    "interest_expense": 196,
+    "pretax_income": 197,
+    "income_tax": 198,
+    "net_income": 199,
+    "eps_basic": 200,
+    "eps_diluted": 201,
+    "shares_basic_average": 202,
+    "shares_diluted_average": 203,
+    "operating_cash_flow": 204,
+    "depreciation_amortization": 205,
+    "stock_compensation": 206,
+    "capex": 207,
+    "investing_cash_flow": 208,
+    "financing_cash_flow": 209,
+    "dividends_paid": 210,
+    "buybacks": 211,
+    "cash": 212,
+    "short_term_investments": 213,
+    "receivables": 214,
+    "inventory": 215,
+    "current_assets": 216,
+    "property_plant_equipment": 217,
+    "goodwill": 218,
+    "intangibles": 219,
+    "total_assets": 220,
+    "accounts_payable": 221,
+    "current_debt": 222,
+    "current_liabilities": 223,
+    "long_term_debt": 224,
+    "total_liabilities": 225,
+    "retained_earnings": 226,
+    "equity": 227,
+    "shares": 228,
+}
+
+
+def ticket(found_by: str, figure: str) -> int | None:
+    """The ticket a faulty figure counts under, as clean.faulty_records gives it."""
+    return TICKETS.get((found_by, figure), TICKETS.get(found_by, TICKETS.get(figure)))
+
+
+def _listed(names) -> str:
+    return "(" + ", ".join(f"'{n}'" for n in names) + ")"
+
+
+def _rows(rows: list[tuple]) -> str:
+    """SQL values, null for none."""
+    return ", ".join("(" + ", ".join("null" if v is None else repr(v) for v in row) + ")" for row in rows)
+
+
+def _given(figure: str) -> str:
+    """SQL for the line that shows a quarter's statement of the figure was filed: the statement's bottom line, or for
+    the bottom line itself the statement's other totals."""
+    if figure in INCOME:
+        return "coalesce(revenue, pretax_income, operating_income)" if figure == "net_income" else "net_income"
+    if figure in CASH_FLOW:
+        return (
+            "coalesce(investing_cash_flow, financing_cash_flow)"
+            if figure == "operating_cash_flow"
+            else "operating_cash_flow"
+        )
+    if figure == "total_assets":
+        return "coalesce(total_liabilities, current_assets, current_liabilities)"
+    return "total_assets"
+
+
+def _days(low_high: tuple[int, int]) -> str:
+    return f"date_diff('day', f.period_start, f.period_end) between {low_high[0]} and {low_high[1]}"
+
+
+def _wrong_figures() -> str:
+    """SQL: each figure of clean.quarter_values a check finds wrong, with the check that found it (found_by)."""
+    big, turned = CHECKS["too big"].figures, CHECKS["sign turned"].figures
+    return f"""
+        with checked as (
+            select cik, concept, q_end, public_at, val
+            from clean.quarter_values
+            -- rule: Checks each version of the figures a slip of size or sign would swamp
+            where concept in {_listed(sorted(set(big + turned)))} and val is not null
+        ),
+        sized as (
+            select c.*
+            from checked c
+            -- rule: Reads the total assets known for the figure's quarter when it went public
+            asof join (select cik, q_end, public_at, val from clean.quarter_values where concept = 'total_assets') a
+                   on a.cik = c.cik and a.q_end = c.q_end and a.public_at <= c.public_at
+            -- rule: Finds a figure over a million dollars and over ten times its quarter's assets
+            where c.concept in {_listed(big)} and abs(c.val) > {TOO_BIG_FLOOR} and a.val > 0
+              and abs(c.val) > {checks.ABOVE_ASSETS} * a.val
+        ),
+        before as (
+            select s.*, b.q_end as before_end, b.val as before_val
+            from sized s
+            -- rule: Reads the company's quarters before it, each as last filed by then
+            join checked b on b.cik = s.cik and b.concept = s.concept and b.q_end < s.q_end
+                          and b.q_end >= s.q_end - interval {DAYS_BEFORE} day and b.public_at <= s.public_at
+            qualify row_number() over (partition by s.cik, s.concept, s.q_end, s.public_at, b.q_end
+                                       order by b.public_at desc) = 1
+        ),
+        too_big as (
+            select cik, concept, q_end, public_at, val, 'too big' as found_by
+            from before
+            group by all
+            -- rule: Keeps one over 500 times each of two quarters before, each at least 100,000 dollars
+            having count(*) >= 2 and min(abs(before_val)) >= {BEFORE_FLOOR}
+               and abs(val) > {TOO_BIG} * max(abs(before_val))
+        ),
+        turns as (
+            select *, lag(val) over (partition by cik, concept, q_end order by public_at) as before_val
+            from checked
+            where concept in {_listed(turned)}
+        ),
+        turned as (
+            select cik, concept, q_end, public_at, val, 'sign turned' as found_by
+            from turns
+            -- rule: Finds a figure that turned the sign of the version before, the same size within 2%
+            where sign(val) <> sign(before_val) and abs(before_val) > {TURNED_FLOOR}
+              and abs(val + before_val) <= {SAME_SIZE} * abs(before_val)
+              -- rule: Leaves the closer turns to the checks on the filings, which judged them
+              and abs(val + before_val) > {checks.FLIPPED} * abs(before_val)
+        )
+        select * from too_big
+        union all
+        select * from turned"""
+
+
+def wrong(found_by: str, figure: str) -> str:
+    """SQL for a fix's problem in defects.py: the rows of clean.fundamentals that hold a figure the check finds wrong,
+    in the version it went public in. None once it is emptied."""
+    return f"""{figure} is not null and exists (
+            select 1
+            from ({_wrong_figures()}) w
+            where w.found_by = '{found_by}' and w.concept = '{figure}' and w.cik = fundamentals.cik
+              and w.q_end = fundamentals.quarter_end and w.public_at = fundamentals.public_at)"""
+
+
+def leave_out_wrong(con: duckdb.DuckDBPyConnection) -> None:
+    """Before clean.fundamentals: the temp table wrong_figures, each figure of clean.quarter_values a check finds wrong,
+    and kept_values, clean.quarter_values with them emptied, which clean.fundamentals reads."""
+    con.execute(f"create or replace temp table wrong_figures as {_wrong_figures()}")
+    con.execute("""
+        create or replace temp table kept_values as
+        select v.* replace (case when w.cik is null then v.val end as val)
+        from clean.quarter_values v
+        -- rule: Empties each figure found wrong, from the version it went public in
+        left join (select distinct cik, concept, q_end, public_at from wrong_figures) w
+               on w.cik = v.cik and w.concept = v.concept and w.q_end = v.q_end and w.public_at = v.public_at""")
+
+
+def _fourth_quarters(con: duckdb.DuckDBPyConnection) -> None:
+    """The temp table fourth_quarters: each sum's fourth quarter whose year is filed, and its three quarters or its six
+    months and third quarter, with no nine months, as the problem of the fourth quarters (#111) names them."""
+    from . import clean
+
+    con.execute(f"""
+        create or replace temp table fourth_quarters as
+        select distinct y.cik, y.period_end as quarter_end, y.concept as figure
+        from clean.reported y
+        -- rule: Finds the year's first quarter or six months, and its third quarter
+        join clean.reported a on a.cik = y.cik and a.concept = y.concept and a.nq in (1, 2)
+                             and a.period_start = y.period_start
+        join clean.reported c on c.cik = y.cik and c.concept = y.concept and c.nq = 1
+                             and abs(date_diff('day', c.period_end, y.period_end) - {clean.QUARTER_DAYS}) <= 30
+        left join clean.reported b on a.nq = 1 and b.cik = y.cik and b.concept = y.concept and b.nq = 1
+                                  and b.period_start = a.period_end + 1 and c.period_start = b.period_end + 1
+        where y.kind = 'flow' and y.nq = 4 and y.concept in {_listed(SUMS)}
+          -- rule: Takes a year whose quarters before the fourth are filed, with no gap
+          and (b.cik is not null or (a.nq = 2 and c.period_start = a.period_end + 1))
+          -- rule: And no nine months is filed for it
+          and not exists (select 1 from clean.reported n where n.cik = y.cik and n.concept = y.concept
+                          and n.kind = 'flow' and n.nq = 3 and n.period_start = y.period_start)""")
+
+
+def _fixes(con: duckdb.DuckDBPyConnection) -> None:
+    """The blanks each approved fix's own rule fills (FIXES): the temp tables worked_counts, the quarters whose basic
+    average share count it works out; worked_payments, the buybacks and dividends paid it works out; and
+    cost_agrees, the companies whose cost of revenue it works out as revenue less gross profit."""
+    from . import clean
+
+    days = clean.QUARTER_DAYS
+    con.execute(f"""
+        create or replace temp table worked_counts as
+        with spans as (
+            select cik, period_start as s, period_end as e, nq, val,
+                   date_diff('day', period_start, period_end) + 1 as days
+            from clean.reported
+            -- rule: Reads each basic average share count from its own year's reports, as last known
+            where concept = 'shares_basic_average' and years_later = 0
+            qualify row_number() over (partition by cik, period_start, period_end order by public_at desc) = 1
+        ),
+        targets as (
+            select y.* from spans y
+            -- rule: Works out a quarter's count from its year so far only when no filing gives its own
+            where y.nq between 2 and 4
+              and not exists (select 1 from clean.reported q where q.cik = y.cik and q.concept = 'shares_basic_average'
+                                and q.nq = 1 and q.period_end = y.e)
+        ),
+        ways as (   -- the months before each: their own figure (1), or each quarter before, one by one (2)
+            select t.cik, t.s, t.e, 1 as way, p.s as ps, p.e as pe, p.days, p.val
+            from targets t
+            join spans p on p.cik = t.cik and p.s = t.s and p.nq = t.nq - 1
+            union all
+            select t.cik, t.s, t.e, 2 as way, q.s, q.e, q.days, q.val
+            from targets t
+            join spans q on q.cik = t.cik and q.nq = 1 and q.s >= t.s and q.e < t.e
+        ),
+        tiled as (
+            select cik, s, e, way, max(pe) as prev_e, sum(days) as before_days,
+                   -- rule: Waits until each piece of the months before is known
+                   case when count(val) = count(*) then sum(val * days) end as share_days
+            from ways
+            group by cik, s, e, way
+            -- rule: Takes months before that run from the year's start to a quarter before, with no gap
+            having min(ps) = s and sum(days) = date_diff('day', s, max(pe)) + 1 and count(*) = count(distinct ps)
+               and abs(date_diff('day', max(pe), e) - {days}) <= 30
+            -- rule: Takes the months before's own figure over the quarters before
+            qualify row_number() over (partition by cik, e order by way, s desc) = 1
+        ),
+        worked as (
+            -- rule: Works out the count from the year so far's and the months before's, times their days
+            select t.cik, t.e as quarter_end, (y.val * y.days - t.share_days) / date_diff('day', t.prev_e, t.e) as val,
+                   t.share_days / t.before_days as before_average
+            from tiled t
+            join targets y on y.cik = t.cik and y.s = t.s and y.e = t.e
+        )
+        select distinct cik, quarter_end from worked
+        -- rule: Leaves it blank further than AVERAGE_STEP from the months before's count: a split
+        where val between before_average / {clean.AVERAGE_STEP} and before_average * {clean.AVERAGE_STEP}""")
+    anchors = ", ".join(f"('{line}', '{anchor}')" for anchor, lines in clean.ANCHORS.items() for line in lines)
+    con.execute(f"""
+        create or replace temp table worked_payments as
+        select distinct d.cik, d.period_end as quarter_end, d.concept as figure
+        from clean.reported d
+        join (values {anchors}) x (concept, anchor) on x.concept = d.concept
+        -- rule: Finds the quarters before a six or nine months by its statement's anchor
+        join clean.reported a on a.cik = d.cik and a.concept = x.anchor and a.kind = 'flow' and a.nq = 1
+                             and a.period_start = d.period_start
+        left join clean.reported b on d.nq = 3 and b.cik = d.cik and b.concept = x.anchor and b.kind = 'flow'
+                                  and b.nq = 2 and b.period_start = d.period_start and b.period_end > a.period_end
+        left join clean.reported p on p.cik = d.cik and p.concept = d.concept and p.kind = 'flow' and p.nq = 1
+                                  and ((p.period_start = d.period_start and p.period_end = a.period_end)
+                                       or (p.period_start = a.period_end + 1 and p.period_end = b.period_end))
+        where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
+          and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {days}) <= 30
+          -- rule: Only for a year so far no filing gives the months before for
+          and not exists (select 1 from clean.reported n where n.cik = d.cik and n.concept = d.concept
+                          and n.kind = 'flow' and n.nq = d.nq - 1 and n.period_start = d.period_start)
+          -- rule: Never where a filing gives the line for another period ending with a quarter before
+          and not exists (select 1 from clean.reported z where z.cik = d.cik and z.concept = d.concept
+                          and z.kind = 'flow' and ((z.period_end = a.period_end and z.period_start <> d.period_start)
+                               or (z.period_end = b.period_end and z.period_start <> a.period_end + 1)))
+          -- rule: Only for a quarter with no figure of its own
+          and not exists (select 1 from clean.quarter_values v where v.cik = d.cik and v.concept = d.concept
+                          and v.q_end = d.period_end)
+        group by d.cik, d.period_end, d.concept, d.val
+        -- rule: Never where the quarter comes out below zero, a quarter left out counting as nothing
+        having not (d.concept in {clean.NEVER_NEGATIVE}
+                    and d.val < coalesce(max(p.val) filter (where p.period_start = d.period_start), 0)
+                                + coalesce(max(p.val) filter (where p.period_start <> d.period_start), 0))""")
+    con.execute(f"create or replace temp table cost_agrees as {clean.cost_agrees()}")
+
+
+def build(con: duckdb.DuckDBPyConnection) -> None:
+    """After clean.fundamentals: finds each faulty figure and keeps it in clean.faulty_records."""
+    from . import clean  # clean runs this step, so it is read once it is loaded
+
+    facts, forms = clean.FACTS, clean.forms(amended=True)
+    con.execute("""
+        create or replace temp table newest as
+        select * from clean.fundamentals
+        -- rule: Checks each quarter's newest version
+        qualify version = max(version) over (partition by cik, quarter_end)""")
+    rows = "\n            union all\n            ".join(
+        f"select cik, quarter_end, version, public_at, fiscal_year, fiscal_quarter, '{f}' as figure, {f} as val, "
+        f"{_given(f)} is not null as given from newest"
+        for f in FIGURES
+    )
+    con.execute(f"""
+        create or replace temp table figure_places as
+        with figure_rows as (
+            -- rule: Puts each figure on a row of its own, with whether its statement was filed
+            {rows}
+        )
+        select *,
+               -- rule: Finds the company's first quarter that gives the figure
+               min(case when val is not null then quarter_end end) over (partition by cik, figure) as first_given,
+               -- rule: Reads the figure in the quarters before and after
+               lag(val) over w as val_before, lead(val) over w as val_after
+        from figure_rows
+        window w as (partition by cik, figure order by quarter_end)""")
+    con.execute("""
+        create or replace temp table companies as
+        select cik, count(*) as quarters,
+               -- rule: Marks a company with net income and never revenue, cost or gross profit: no sales yet
+               count(revenue) = 0 and count(cost_of_revenue) = 0 and count(gross_profit) = 0
+               and count(net_income) > 0 as no_sales
+        from newest
+        group by cik""")
+    quarters = (
+        "semi join (select distinct cik, quarter_end from newest) q on q.cik = f.cik and q.quarter_end = f.period_end"
+    )
+    con.execute(f"""
+        create or replace temp table filed_lengths as
+        select f.cik, f.period_end, c.concept as figure,
+               -- rule: Marks each length of period filed for the figure: about a quarter, a year so far, a year
+               bool_or({_days(QUARTER)}) as quarter,
+               bool_or({_days(YEAR_TO_DATE)}) as year_to_date,
+               bool_or({_days(YEAR)}) as year
+        from {facts} f
+        -- rule: Reads the names the clean layer reads for each sum and average, from the reports
+        join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit and c.kind <> 'stock'
+        {quarters}
+        where f.form in {forms} and f.period_start is not null
+        group by all""")
+    con.execute(f"""
+        create or replace temp table other_names as
+        select distinct f.cik, f.period_end, n.figure
+        from {facts} f
+        -- rule: Reads a partnership's per unit names, for any period ending with the quarter
+        join (values {_rows(list(OTHER_NAMES.items()))}) n(figure, tag) on n.tag = f.tag
+        {quarters}
+        where f.taxonomy = 'us-gaap' and f.form in {forms}""")
+    patterns = _rows([(figure, pattern) for figure, names in SIMILAR_NAMES.items() for pattern in names])
+    con.execute(f"""
+        create or replace temp table similar_names as
+        with names as (
+            select distinct taxonomy, tag, taxonomy || ':' || tag as name, unit, period_start is null as instant
+            from {facts}
+            where form in {forms}
+        ),
+        kinds as (select concept as figure, any_value(kind) as kind, any_value(unit) as unit
+                  from clean.concepts group by all),
+        alike as (
+            select distinct n.taxonomy, n.tag, n.name, k.figure, k.kind
+            from names n
+            -- rule: Finds the names like each figure's, in its unit, for a date or a period as the figure is
+            join (values {patterns}) p(figure, pattern) on n.name ilike p.pattern
+            join kinds k on k.figure = p.figure and k.unit = n.unit and (k.kind = 'stock') = n.instant
+            -- rule: Takes only the names the clean layer never reads
+            anti join clean.concepts c on c.taxonomy = n.taxonomy and c.tag = n.tag
+            -- rule: Leaves out a name for a change, a payment, a gain or a total of two figures
+            where not (regexp_matches(n.name, '(?i)({NOT_SIMILAR})')
+                       or (n.name ilike '%Payments%' and k.figure not in {_listed(PAID)}))
+               or (k.figure = 'total_assets' and n.name ilike '%LiabilitiesAnd%')
+        ),
+        filed as (
+            select distinct f.cik, f.taxonomy, f.tag, f.period_start, f.period_end, f.val
+            from {facts} f
+            semi join alike a on a.taxonomy = f.taxonomy and a.tag = f.tag
+            where f.form in {forms}
+        ),
+        pairs as (
+            select a.taxonomy, a.tag, a.figure, count(*) as pairs,
+                   count(*) filter (where abs(f.val - p.val) <= {SIMILAR_SAME} * abs(p.val)) as agreed
+            from alike a
+            join filed f on f.taxonomy = a.taxonomy and f.tag = a.tag
+            -- rule: Holds each like name against the figure filed beside it, for a date or a quarter
+            join figure_places p on p.cik = f.cik and p.quarter_end = f.period_end and p.figure = a.figure
+                                and p.val is not null
+            where (a.kind = 'stock') = (f.period_start is null) and (f.period_start is null or {_days(QUARTER)})
+            group by all
+        )
+        select a.*
+        from alike a
+        -- rule: Drops a name that often disagreed with the figure beside it: it is another thing
+        anti join pairs p on p.taxonomy = a.taxonomy and p.tag = a.tag and p.figure = a.figure
+                         and p.pairs >= {SIMILAR_PAIRS} and p.agreed < {SIMILAR_AGREES} * p.pairs""")
+    con.execute(f"""
+        create or replace temp table similar_filed as
+        select f.cik, f.period_end, s.figure, min(s.name) as name
+        from {facts} f
+        -- rule: Finds a name like the figure's filed for the quarter's date, or a period ending then
+        join similar_names s on s.taxonomy = f.taxonomy and s.tag = f.tag and (s.kind = 'stock') = (f.period_start is null)
+        {quarters}
+        where f.form in {forms}
+        group by all""")
+    con.execute("""
+        create or replace temp table emptied as
+        select cik, concept as figure, q_end as quarter_end
+        from clean.quarter_values
+        -- rule: Finds a figure the checks on the filings emptied, as it stands
+        qualify row_number() over (partition by cik, concept, q_end order by public_at desc) = 1 and val is null""")
+    _fourth_quarters(con)
+    _fixes(con)
+    con.execute(f"""
+        create or replace temp table only_yearly as
+        select distinct p.cik, p.fiscal_year, p.figure
+        from figure_places p
+        -- rule: Finds a year whose annual report gives a sum and no quarterly report gives it
+        join filed_lengths l on l.cik = p.cik and l.period_end = p.quarter_end and l.figure = p.figure
+        anti join (select distinct cik, fiscal_year, figure from figure_places
+                   where fiscal_quarter in ('Q1', 'Q2', 'Q3') and val is not null) g
+               on g.cik = p.cik and g.fiscal_year = p.fiscal_year and g.figure = p.figure
+        where p.figure in {_listed(SUMS)} and p.fiscal_quarter = 'Q4' and p.val is null and l.year and not l.quarter""")
+    con.execute("""
+        create or replace temp table cost_blanks as
+        select n.cik, n.quarter_end,
+               case
+                   -- rule: Gross profit equal to revenue leaves no cost
+                   when n.gross_profit = n.revenue then 'gross profit equals revenue'
+                   -- rule: Gross profit above revenue cannot give a cost
+                   when n.gross_profit > n.revenue then 'gross profit tops revenue'
+                   -- rule: Else the company's own cost disagreed with revenue less gross profit
+                   else 'cost disagreed'
+               end as found_by
+        from newest n
+        -- rule: Finds cost of revenue blank beside revenue and gross profit
+        where n.cost_of_revenue is null and n.revenue is not null and n.gross_profit is not null
+          -- rule: Leaves a quarter that revenue less gross profit fills to that fix
+          and not (n.revenue > n.gross_profit and n.cik in (select cik from cost_agrees))""")
+    con.execute(f"""
+        create or replace temp table blank_figures as
+        with causes as (
+            select p.*,
+                   case
+                       -- rule: A figure the checks on the filings emptied
+                       when e.cik is not null then 'emptied'
+                       -- rule: A partnership's EPS or average units, filed per unit
+                       when p.figure in {_listed(PER_UNIT)} and o.figure is not null then 'per unit'
+                       -- rule: EPS or average shares whose year or year so far is filed, not its quarter
+                       when p.figure in {_listed(AVERAGES)} and p.given and (l.year or l.year_to_date)
+                            and not l.quarter then 'per share'
+                       -- rule: Total assets blank beside a balance sheet
+                       when p.figure = 'total_assets' and p.given then 'liabilities and equity'
+                       -- rule: Cost of revenue blank beside revenue and gross profit, by what the two show
+                       when b.cik is not null then b.found_by
+                       -- rule: A sum only the year's annual report gives
+                       when y.cik is not null then 'only yearly'
+                       -- rule: A sum's fourth quarter blank though its year and three quarters are filed
+                       when q.cik is not null then 'fourth quarter'
+                       -- rule: A sum whose year so far is filed, not its quarter
+                       when p.figure in {_listed(SUMS)} and p.given and p.fiscal_quarter is distinct from 'Q4'
+                            and (l.year_to_date or l.year) and not l.quarter then 'year to date'
+                       -- rule: A figure the company never gives
+                       when p.first_given is null then 'never filed'
+                       -- rule: A figure blank before the company first gives it
+                       when p.quarter_end < p.first_given then 'before first filed'
+                       -- rule: Net income or cash from operations blank between two quarters that have it
+                       when p.figure in {_listed(CHECKS["missing between"].figures)} and p.val_before is not null
+                            and p.val_after is not null then 'missing between'
+                       -- rule: A line a filed statement leaves out
+                       when p.given then 'left out'
+                       -- rule: A quarter with no statement for the figure
+                       else 'no statement'
+                   end as found_by
+            from figure_places p
+            left join emptied e on e.cik = p.cik and e.quarter_end = p.quarter_end and e.figure = p.figure
+            left join filed_lengths l on l.cik = p.cik and l.period_end = p.quarter_end and l.figure = p.figure
+            left join other_names o on o.cik = p.cik and o.period_end = p.quarter_end and o.figure = p.figure
+            left join only_yearly y on y.cik = p.cik and y.fiscal_year = p.fiscal_year and y.figure = p.figure
+            left join fourth_quarters q on q.cik = p.cik and q.quarter_end = p.quarter_end and q.figure = p.figure
+            left join cost_blanks b on p.figure = 'cost_of_revenue' and b.cik = p.cik and b.quarter_end = p.quarter_end
+            -- rule: Checks each blank, but a figure found wrong only by its own check
+            anti join wrong_figures w on w.cik = p.cik and w.q_end = p.quarter_end and w.concept = p.figure
+            where p.val is null
+        ),
+        mended as (
+            select c.*, k.no_sales,
+                   case
+                       -- rule: Fixable only where an approved fix's own rule fills it
+                       when c.figure = 'shares_basic_average' and w.cik is not null
+                            or (c.figure = 'eps_basic' and w.cik is not null and n.net_income is not null)
+                            then 'average shares from the year so far'
+                       when pf.cik is not null then 'payments from the year so far'
+                       when c.figure = 'cost_of_revenue' and n.revenue > n.gross_profit and g.cik is not null
+                            then 'revenue less gross profit'
+                   end as fix
+            from causes c
+            join newest n on n.cik = c.cik and n.quarter_end = c.quarter_end
+            join companies k on k.cik = c.cik
+            left join worked_counts w on w.cik = c.cik and w.quarter_end = c.quarter_end
+            left join worked_payments pf on pf.cik = c.cik and pf.quarter_end = c.quarter_end and pf.figure = c.figure
+            left join cost_agrees g on g.cik = c.cik
+        )
+        select m.cik, m.quarter_end, m.version, m.public_at, m.figure, m.found_by, m.fix, s.name as similar_name,
+               case
+                   -- rule: A fix can fill it
+                   when m.fix is not null then 'fixable'
+                   -- rule: A name like the figure's is filed for the quarter: faulty until looked at
+                   when s.name is not null and (m.found_by in {_listed(LOOKED_AT)}
+                                                or (m.found_by = 'missing between' and m.given)) then 'look'
+                   -- rule: A sum only the annual report gives, or no cost beside equal gross profit: expected
+                   when m.found_by in {_listed(EXPECTED)} then 'expected'
+                   -- rule: So is revenue a company with no sales yet never gives
+                   when m.figure = 'revenue' and m.found_by = 'never filed' and m.no_sales then 'expected'
+                   -- rule: Beyond the core figures: never given, left out, or before the first beside its statement
+                   when m.figure not in {_listed(CORE)} and (m.found_by in {_listed(EXPECTED_BEYOND_CORE)}
+                                                            or (m.found_by = 'before first filed' and m.given))
+                        then 'expected'
+                   -- rule: Else its quarter is left out of anything that needs the figure
+                   else 'remove record'
+               end as action
+        from mended m
+        left join similar_filed s on s.cik = m.cik and s.period_end = m.quarter_end and s.figure = m.figure""")
+    lookup = [
+        (*key, n) if isinstance(key, tuple) else (key, None, n) if key in CHECKS else (None, key, n)
+        for key, n in TICKETS.items()
+    ]
+    con.execute(f"""
+        create or replace temp table tickets as
+        select found_by::varchar as found_by, figure::varchar as figure, ticket::integer as ticket
+        -- rule: Lists the ticket each check and figure, check or figure counts under
+        from (values {_rows(lookup)}) t(found_by, figure, ticket)""")
+    con.execute(f"""
+        create or replace temp table fixes as
+        select fix::varchar as fix, ticket::integer as ticket
+        -- rule: Lists the ticket of each fix that can fill a blank
+        from (values {_rows(list(FIXES.items()))}) f(fix, ticket)""")
+    con.execute(f"""
+        create or replace table {TABLE} as
+        with found as (
+            select cik, quarter_end, figure, version, public_at, found_by, action, fix, similar_name, null::double as val
+            from blank_figures
+            -- rule: Keeps the faulty blanks, never an expected one
+            where action <> 'expected'
+            union all
+            select f.cik, f.quarter_end, w.concept, f.version, w.public_at, w.found_by, 'remove record', null, null, w.val
+            from wrong_figures w
+            -- rule: Keeps a wrong figure in the version it went public in
+            join clean.fundamentals f on f.cik = w.cik and f.quarter_end = w.q_end and f.public_at = w.public_at
+        ),
+        core as (
+            select f.cik, f.figure
+            from found f
+            join companies k on k.cik = f.cik
+            where f.figure in {_listed(CORE)} and f.action = 'remove record'
+            group by f.cik, f.figure, k.quarters
+            -- rule: Finds the core figures faulty with no fix in at least half the company's quarters
+            having count(distinct f.quarter_end) >= {TICKER_SHARE} * k.quarters
+        ),
+        proposed as (
+            select cik from core
+            group by cik
+            -- rule: Proposes taking out a company faulty so in at least half its core figures
+            having count(*) >= {TICKER_FIGURES}
+        )
+        select f.cik, f.quarter_end, f.figure, f.version, f.public_at, f.found_by,
+               -- rule: Counts it under the ticket of its check and figure, else of its check, else of its figure
+               coalesce(t1.ticket, t2.ticket, t3.ticket) as ticket,
+               f.action,
+               x.ticket as fix_ticket,
+               f.similar_name,
+               -- rule: Proposes taking the company out on each of its records removed
+               f.action = 'remove record' and p.cik is not null as remove_ticker,
+               f.val
+        from found f
+        left join proposed p on p.cik = f.cik
+        left join fixes x on x.fix = f.fix
+        left join tickets t1 on t1.found_by = f.found_by and t1.figure = f.figure
+        left join tickets t2 on t2.found_by = f.found_by and t2.figure is null
+        left join tickets t3 on t3.found_by is null and t3.figure = f.figure""")
+    con.execute(f"create unique index faulty_records_key on {TABLE} (cik, quarter_end, figure, version, found_by)")
+    n = con.execute(f"select count(*), count(distinct cik) from {TABLE}").fetchall()[0]
+    print(f"{TABLE}  {n[0]:,} faulty figures at {n[1]:,} companies", flush=True)

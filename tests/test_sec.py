@@ -362,3 +362,96 @@ def test_each_page_is_fetched_once_kept_as_received_and_its_lines_kept_word_for_
     ]
     assert sec.pages_to_read(con) == []  # read, or noted as not at the SEC: never asked for again
     assert (tmp_path / "data" / "raw" / "sec" / "pages" / "A" / "A.htm.gz").exists()
+
+
+DATA_FILE = b"""<?xml version="1.0" encoding="utf-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:us-gaap="http://fasb.org/us-gaap/2024" xmlns:dei="http://xbrl.sec.gov/dei/2024">
+  <xbrli:context id="h1"><xbrli:entity><xbrli:identifier scheme="http://www.sec.gov/CIK">0000000001</xbrli:identifier>
+    </xbrli:entity><xbrli:period><xbrli:startDate>2024-01-01</xbrli:startDate><xbrli:endDate>2024-06-30</xbrli:endDate>
+    </xbrli:period></xbrli:context>
+  <xbrli:unit id="usd"><xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unit>
+  <dei:DocumentFiscalYearFocus contextRef="h1">2024</dei:DocumentFiscalYearFocus>
+  <dei:DocumentFiscalPeriodFocus contextRef="h1">Q2</dei:DocumentFiscalPeriodFocus>
+  <us-gaap:Revenues contextRef="h1" unitRef="usd" decimals="-3">210000</us-gaap:Revenues>
+</xbrli:xbrl>"""
+
+
+def _reports(tmp_path, con):
+    """Acme's reports: A's figures are in the SEC's tables. B and C came with a data file and the tables hold none of
+    their figures. D came with none, E is dated the day A is, F is no report, and G was filed before 2012."""
+    entries = [{"start": "2024-01-01", "end": "2024-03-31", "val": 100, "accn": "A", "fy": 2024, "fp": "Q1",
+                "form": "10-Q", "filed": "2024-05-01"}]  # fmt: skip
+    facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": entries}}}}}
+    sec.load_companyfacts(con, _zip(tmp_path / "companyfacts.zip", {"CIK0000000001.json": facts}), FETCHED)
+    reports = [  # accession number, form, report date, filed, a data file, one made from an inline page
+        ("A", "10-Q", "2024-03-31", "2024-05-01", 1, 0),
+        ("B", "10-Q", "2024-06-30", "2024-08-01", 1, 1),
+        ("C", "10-K", "2024-12-31", "2025-02-15", 1, 0),
+        ("D", "10-Q", "2024-09-30", "2024-11-01", 0, 0),
+        ("E", "10-Q/A", "2024-03-31", "2024-06-01", 1, 0),
+        ("F", "8-K", "2024-07-15", "2024-07-15", 1, 1),
+        ("G", "10-Q", "2011-06-30", "2011-08-18", 1, 0),
+    ]
+    recent = {
+        "accessionNumber": [r[0] for r in reports],
+        "form": [r[1] for r in reports],
+        "reportDate": [r[2] for r in reports],
+        "filingDate": [r[3] for r in reports],
+        "acceptanceDateTime": [f"{r[3]}T20:00:00.000Z" for r in reports],
+        "isXBRL": [r[4] for r in reports],
+        "isInlineXBRL": [r[5] for r in reports],
+    }
+    company = {"cik": "1", "name": "Acme", "filings": {"recent": recent, "files": []}}
+    sec.load_submissions(con, _zip(tmp_path / "submissions.zip", {"CIK0000000001.json": company}), FETCHED, {1})
+
+
+def test_a_data_file_is_read_for_a_report_the_sec_s_tables_hold_none_of_and_no_other_report_dates(tmp_path, con):
+    _reports(tmp_path, con)
+    assert sec.files_to_read(con) == [(1, "B", "10-Q", date(2024, 8, 1)), (1, "C", "10-K", date(2025, 2, 15))]
+
+
+def test_each_data_file_is_fetched_once_kept_as_received_and_its_figures_kept(tmp_path, con, monkeypatch):
+    _reports(tmp_path, con)
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path / "data")
+    listing = {"directory": {"item": [{"name": n} for n in ("b.htm", "b_htm.xml", "b.xsd", "b_cal.xml")]}}
+    asked = []
+
+    def fake(url, dest, notes=None, opener=None):
+        asked.append(url)
+        if "/C/" in url:
+            raise sec.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(gzip.compress(json.dumps(listing).encode() if url.endswith("index.json") else DATA_FILE))
+        dest.with_name(dest.name + ".json").write_text(json.dumps({"fetched_at": "2026-12-22T12:00:00+00:00"}))
+
+    monkeypatch.setattr(sec, "download", fake)
+    assert sec.pull_files(con) == 1
+    assert asked == [
+        "https://www.sec.gov/Archives/edgar/data/1/B/index.json",
+        "https://www.sec.gov/Archives/edgar/data/1/B/b_htm.xml",
+        "https://www.sec.gov/Archives/edgar/data/1/C/index.json",
+    ]
+    assert con.execute(
+        "select accession_number, document, tag, period_start::varchar, period_end::varchar, val, fy, fp, form, "
+        "filed::varchar from raw.sec_file_facts order by 1, tag nulls first"
+    ).fetchall() == [
+        ("B", "b_htm.xml", None, None, None, None, 2024, "Q2", "10-Q", "2024-08-01"),  # it was read
+        ("B", "b_htm.xml", "Revenues", "2024-01-01", "2024-06-30", 210_000.0, 2024, "Q2", "10-Q", "2024-08-01"),
+        ("C", None, None, None, None, None, None, None, "10-K", "2025-02-15"),  # none at the SEC
+    ]
+    assert sec.files_to_read(con) == []  # read, or noted as not at the SEC: never asked for again
+    assert (tmp_path / "data" / "raw" / "sec" / "files" / "B" / "b_htm.xml.gz").exists()
+
+
+def test_a_data_file_the_sec_is_too_busy_to_send_waits_for_the_next_run(tmp_path, con, monkeypatch):
+    _reports(tmp_path, con)
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path / "data")
+
+    def busy(url, dest, notes=None, opener=None):
+        raise sec.urllib.error.HTTPError(url, 504, "Gateway Time-out", {}, None)
+
+    monkeypatch.setattr(sec, "download", busy)
+    assert sec.pull_files(con) == 0
+    assert con.execute("select count(*) from raw.sec_file_facts").fetchone() == (0,)  # nothing noted as read
+    assert [accn for _, accn, _, _ in sec.files_to_read(con)] == ["B", "C"]  # so both are asked for again
