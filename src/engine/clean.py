@@ -39,8 +39,8 @@ version that was public on its decision date. Rules built in:
     but left the payment out counts as nothing: Boston Scientific's report for its first quarter of 2026 filed its
     cash flow with no buybacks, so its second quarter is its six months' 2.0 billion. A later report's columns for
     that quarter never stand in for its own (OWN_REPORT_DAYS): CBIZ's own report for its first quarter of 2026 is
-    blank in the SEC's tables. The quarter stays blank while a report before it is missing or blank, and the quarter
-    before never takes a figure from it
+    blank in the SEC's tables, and counts once its own data file is read. The quarter stays blank while a report before
+    it is missing or blank, and the quarter before never takes a figure from it
   - a filing can give one quarter twice, with different starts and figures: net income from 1 July and from 2 July.
     The one that starts the day after the company's previous quarter ended, as known then, is read. Else the one
     nearest a quarter long. Two filings that went public at the same moment give the higher accession number's
@@ -442,11 +442,12 @@ AVERAGE_STEP = 1.25
 # Those stay blank until their other names are read
 ANCHORS = {"operating_cash_flow": ("dividends_paid", "buybacks")}
 # A quarter before counts as nothing only when its own report filed the statement: a report the build dates within
-# this many days of the quarter's end gave the anchor up to a day as near it. A later report's columns for that quarter
-# never stand in for it: CBIZ's report for its first quarter of 2026 holds no figures in the SEC's tables, and its
-# second quarter's report gave the first quarter's cash flow, so its second quarter took all of its six months'
-# buybacks, 67.5 million, where the right figure is 38.5 million. Without this, 945 of the newest quarters filled from
-# the quarters before rested on such a quarter in the copy of 2026-12-23: 674 of buybacks and 271 of dividends
+# this many days of the quarter's end gave the anchor up to a day as near it, in the SEC's tables or its own data file.
+# A later report's columns for that quarter never stand in for it: CBIZ's report for its first quarter of 2026 holds
+# no figures in the SEC's tables, and its second quarter's report gave the first quarter's cash flow, so until its data
+# file was read its second quarter took all of its six months' buybacks, 67.5 million, where the right figure is 38.5
+# million. Without this, 943 of the newest quarters filled from the quarters before rested on such a quarter in the
+# copy of 2026-12-23: 673 of buybacks and 270 of dividends
 OWN_REPORT_DAYS = 7
 # A revenue quarter worked out below zero is real only when the company's own figures confirm it: the months before
 # it add up from their own quarters within this share, and the quarter takes back at most this share of them.
