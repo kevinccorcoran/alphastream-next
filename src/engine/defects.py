@@ -238,6 +238,22 @@ PROBLEMS = {
         faulty.wrong("too big", "revenue"),
         reads=("clean.quarter_values",),
     ),
+    145: Problem(
+        "A quarter's dividends paid left blank while its company files them as ordinary dividends for a period ending "
+        "that quarter, in a report public by then.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """dividends_paid is null and exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.period_start is not null
+              and f.taxonomy = 'us-gaap' and f.tag = 'PaymentsOfOrdinaryDividends' and f.unit = 'USD' and f.val > 0
+              and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
+    ),
 }
 
 

@@ -745,6 +745,48 @@ def test_the_older_name_is_never_read_for_a_day_after_its_report_went_public(tmp
     assert early[Q3_END] == [None]
 
 
+def _dividends(tmp_path, **names):
+    """Dividends paid in each version of each quarter, for a company filing these names beside its assets."""
+    assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
+    con = _warehouse(tmp_path, _us_gaap(Assets=assets, **names))
+    found = {}
+    for quarter, _, paid in _quarters(con, "dividends_paid"):
+        found.setdefault(quarter, []).append(paid)
+    return found
+
+
+def test_a_company_that_files_only_ordinary_dividends_gets_dividends_paid(tmp_path):
+    # Johnson & Johnson files the dividends it pays only as ordinary dividends, for the year so far
+    ordinary = [("A1", "2024-01-01", "2024-03-31", 30), ("A2", "2024-01-01", "2024-06-30", 65)]
+    assert _dividends(tmp_path, PaymentsOfOrdinaryDividends=ordinary) == {Q1_END: [30], Q2_END: [35], Q3_END: [None]}
+
+
+def test_ordinary_dividends_count_only_for_a_company_whose_own_figure_they_agree_with(tmp_path):
+    def q2(ordinary_in_q1):
+        return _dividends(
+            tmp_path,
+            PaymentsOfDividends=[("A1", "2024-01-01", "2024-03-31", 30)],
+            PaymentsOfOrdinaryDividends=[
+                ("A1", "2024-01-01", "2024-03-31", ordinary_in_q1),
+                ("A2", "2024-01-01", "2024-06-30", 65),
+            ],
+        )
+
+    agreed = q2(ordinary_in_q1=30)
+    assert agreed[Q1_END] == [30]  # the company's own name wins beside it
+    assert agreed[Q2_END] == [35]  # the six months less the first quarter, where it is all there is
+    assert q2(ordinary_in_q1=20)[Q2_END] == [None]  # only a part of this company's dividends, so never read
+
+
+def test_ordinary_dividends_never_replace_a_figure_the_company_s_own_names_gave(tmp_path):
+    found = _dividends(
+        tmp_path,
+        PaymentsOfDividends=[("A1", "2024-01-01", "2024-03-31", 30)],
+        PaymentsOfOrdinaryDividends=[("A1", "2024-01-01", "2024-03-31", 30), ("A4", "2024-01-01", "2024-03-31", 33)],
+    )
+    assert found[Q1_END] == [30]
+
+
 def _assets(tmp_path, **names):
     """Total assets in each version of each quarter, for a company filing these names."""
     con = _warehouse(tmp_path, _us_gaap(**names))
