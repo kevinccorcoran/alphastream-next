@@ -22,7 +22,9 @@ version that was public on its decision date. Rules built in:
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
     date. A stand-in of a number in FILLS_ONLY, or one named in FILLS_ONLY_NAMES, only fills a date its own names
     have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
-    of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it
+    of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. For a
+    per share figure only a period as long counts as given (FILLS_BY_LENGTH): Mammoth Energy's annual reports give the
+    year per share and the fourth quarter per unit, and the year leaves the quarter to fill
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
@@ -353,6 +355,10 @@ FILLS_ONLY_NAMES = {
 }
 # Per share figures, which a loss puts below zero: such a stand-in of one fills a date below zero too
 FILLS_BELOW_ZERO = ("eps_basic", "eps_diluted")
+# Per share figures, whose stand-in that only fills a date gives way only to the number's own names for a period as
+# long. A year's earnings per share gives no quarter's, since a rate cannot be subtracted: Mammoth Energy's annual
+# reports give each fourth quarter per unit beside the year per share, and its fourth quarters read none
+FILLS_BY_LENGTH = ("eps_basic", "eps_diluted")
 # A revenue stand-in a company's total dropped still fills a date, as one in FILLS_ONLY does, when it came within this
 # share of that total on nearly all (STAND_IN_AGREEMENT) the dates giving both: the same figure, rounded or moved a
 # little. Tested 2026-12-22 on the copy: of the 1,746 sales of goods or of services names companies dropped, 33 came
@@ -564,6 +570,16 @@ def _fills(row: str) -> str:
 def _fills_below_zero() -> str:
     """FILLS_BELOW_ZERO as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in FILLS_BELOW_ZERO) + ")"
+
+
+def _length(row: str) -> str:
+    """SQL for the quarters a FILLS_BY_LENGTH number's period spans, which a figure for it must match to be given.
+    Null for any other number: a figure for any period ending that day gives it."""
+    numbers = ", ".join(f"'{c}'" for c in FILLS_BY_LENGTH)
+    return (
+        f"case when {row}.concept in ({numbers}) "
+        f"then round(date_diff('day', {row}.period_start, {row}.period_end) / {QUARTER_DAYS}) end"
+    )
 
 
 def _near_fills() -> str:
@@ -892,7 +908,9 @@ def _reported(con) -> None:
         ),
         given as (
             -- rule: Notes when one of a number's own names first gave each date, in a report we read
-            select n.cik, n.concept, n.period_end, min(s.acceptance_datetime::timestamptz) as public_at
+            select n.cik, n.concept, n.period_end, min(s.acceptance_datetime::timestamptz) as public_at,
+                   -- rule: Keeps each length apart for a per share figure: a year gives no quarter's
+                   {_length("n")} as quarters
             from candidates n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             where (n.concept in {_fills_only()} or n.concept in {_near_fills()}) and not n.stand_in
@@ -915,6 +933,7 @@ def _reported(con) -> None:
             from kept n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             left join given g on g.cik = n.cik and g.concept = n.concept and g.period_end = n.period_end
+                             and g.quarters is not distinct from {_length("n")}
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
               -- rule: Reads a stand-in that only fills a date until the number's own names give it
               and (not n.fills_only or g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)

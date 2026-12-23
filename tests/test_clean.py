@@ -628,6 +628,30 @@ def test_per_share_figures_beside_a_per_unit_one_stand_and_are_never_replaced_by
     assert found[Q2_END] == [(0.70, None, None)]  # per unit where it is all there is
 
 
+def test_a_year_per_share_leaves_its_fourth_quarter_per_unit_to_fill(tmp_path):
+    # Mammoth Energy's annual reports give the year per share and the fourth quarter per unit. A rate cannot be
+    # subtracted, so the year gives no quarter's: the fourth quarter reads the per unit figure
+    found = _per_unit(
+        tmp_path,
+        Revenues=("USD", REVENUE),
+        EarningsPerShareBasic=(
+            "USD/shares",
+            [("A1", "2024-01-01", "2024-03-31", 0.65), ("A4", "2024-01-01", "2024-12-31", -2.81)],
+        ),
+        EarningsPerShareDiluted=("USD/shares", [("A4", "2024-01-01", "2024-12-31", -2.81)]),
+        NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax=(
+            "USD/shares",
+            [("A4", "2024-10-01", "2024-12-31", -1.57)],
+        ),
+        NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted=(
+            "USD/shares",
+            [("A4", "2024-10-01", "2024-12-31", -1.57)],
+        ),
+    )
+    assert found[Q1_END] == [(0.65, None, None)]
+    assert found[date(2024, 12, 31)] == [(-1.57, -1.57, None)]
+
+
 def _investments(tmp_path, **names):
     """Short-term investments in each version of each quarter, for a company filing these names beside its assets."""
     assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
