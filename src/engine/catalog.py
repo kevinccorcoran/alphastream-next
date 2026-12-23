@@ -27,7 +27,7 @@ import time
 
 import duckdb
 
-from engine import checks, clean, defects, models_repo, targets
+from engine import checks, clean, defects, models_repo, pool, targets
 
 LAYERS = {  # what each layer holds, said on the map
     "raw": "the SEC's data, the price index and Massive's daily bars, exactly as received",
@@ -64,6 +64,9 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "clean.concepts": "The numbers the warehouse keeps, such as revenue, and the SEC names each one is read from, "
     "in priority order.",
     "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
+    "clean.subsidiaries": "Each member of the pool the model never ranks from a day on, with the member it belongs to "
+    "and why: a subsidiary that files its reports with its parent, or a member that reports another's figures. "
+    "Each stays in the pool and keeps being fetched. Ranked, it would be a duplicate.",
     "clean.reported": "Every reported number the warehouse uses, under the number it stands for, "
     "with the time it became public.",
     "clean.bad_figures": "Each figure a check found that cannot be right, with its kind, the figure it was "
@@ -117,15 +120,26 @@ BUILT_FROM = {
     "clean.concepts": [],
     # decided from the SEC's company records, their filings and the day's ticker list, also saved in raw.sec_tickers
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
+    # the members' reports filed together with another company, and who the SEC's tables put their figures under
+    "clean.subsidiaries": ["raw.sec_filings", "raw.sec_facts", "clean.pool"],
+    # each reads the SEC's numbers with a co-filer's under its member, and none of a company the pool leaves out
     "clean.bad_figures": [
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_filings",
         "raw.sec_page_lines",
         "clean.concepts",
+        "clean.pool",
     ],
-    "clean.reported": ["raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings", "clean.concepts", "clean.bad_figures"],
-    "clean.quarter_values": ["clean.reported"],
+    "clean.reported": [
+        "raw.sec_facts",
+        "raw.sec_file_facts",
+        "raw.sec_filings",
+        "clean.concepts",
+        "clean.bad_figures",
+        "clean.pool",
+    ],
+    "clean.quarter_values": ["clean.reported", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings", "clean.pool"],
     "clean.fundamentals": [
         "clean.quarter_values",
         "clean.pool",
@@ -143,9 +157,10 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_filings",
+        "clean.pool",
     ],
     "features.ratios_as_known": ["clean.fundamentals"],
-    "features.ranks": ["features.ratios_as_known", "clean.pool"],
+    "features.ranks": ["features.ratios_as_known", "clean.pool", "clean.subsidiaries"],
 }
 
 # The columns that name one row of each table. Only clean.fundamentals and the features tables enforce theirs, with an
@@ -164,6 +179,7 @@ KEYS = {
     "raw.massive_splits": ["id", "fetched_at"],  # Massive's own id for each event
     "raw.massive_dividends": ["id", "fetched_at"],
     "clean.pool": ["cik"],
+    "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
     "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
@@ -183,6 +199,8 @@ LINKS = [
     ("raw.sec_page_lines", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("raw.sec_file_facts", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.pool", ["cik"], "raw.sec_companies", ["cik"]),
+    ("clean.subsidiaries", ["cik"], "clean.pool", ["cik"]),
+    ("clean.subsidiaries", ["parent_cik"], "clean.pool", ["cik"]),
     ("clean.concepts", ["taxonomy", "tag"], "raw.sec_tags", ["taxonomy", "tag"]),
     ("clean.reported", ["cik", "accn"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.reported", ["concept"], "clean.concepts", ["concept"]),
@@ -212,14 +230,24 @@ LINKS = [
     ),
 ]
 
-# Each problem a fix closed keeps the rows that had it, one table per ticket (src/engine/defects.py)
+# Each problem a fix closed, listed once, and the rows that had it, marked with its ticket (src/engine/defects.py).
+# Every problem's rows share one table, so a fix adds rows and never a box. It reads each table a problem is found
+# in or its where reads.
 ABOUT |= {
-    defects.table(ticket): f"The rows that had ticket #{ticket}'s problem before its fix went live, kept as they were "
-    f"and never changed. {problem.about}"
-    for ticket, problem in defects.PROBLEMS.items()
+    defects.KEPT: "Each problem a fix closed, once: the problem in one sentence, the table and the where that found "
+    "its rows, and how many rows had it when its fix went live.",
+    defects.BEFORE: "The rows that had each problem before its fix went live, marked with its ticket, kept as they "
+    "were and never changed. A row fills the columns of the table its problem was found in.",
 }
-BUILT_FROM |= {defects.table(ticket): [problem.table, *problem.reads] for ticket, problem in defects.PROBLEMS.items()}
-KEYS |= {defects.table(ticket): list(problem.key) for ticket, problem in defects.PROBLEMS.items()}
+BUILT_FROM |= {
+    defects.KEPT: [],
+    defects.BEFORE: sorted({name for p in defects.PROBLEMS.values() for name in (p.table, *p.reads)}),
+}
+KEYS |= {
+    defects.KEPT: ["ticket"],
+    defects.BEFORE: ["ticket", *dict.fromkeys(column for p in defects.PROBLEMS.values() for column in p.key)],
+}
+LINKS.append((defects.BEFORE, ["ticket"], defects.KEPT, ["ticket"]))
 
 TABLES = {  # the map's own tables, in the main schema
     "layers": "name varchar, about varchar",
@@ -303,6 +331,7 @@ def made(
     reads: dict[str, set[str]] = {}
     steps: dict[str, list[tuple[str, str]]] = {}
     fresh: set[str] = set()
+    ran: dict[tuple[str, str], int] = {}  # each step, and when it ran
     for sql in dict.fromkeys(statements):  # each once, in the order it first ran
         found = MAKES.match(sql)
         if not found or found["kept"]:
@@ -325,7 +354,9 @@ def made(
             elif source in temps:
                 read |= temps[source][0]
                 behind += [s for s in temps[source][1] if s not in behind]
+        behind.sort(key=ran.__getitem__)  # in the order they ran, not the order the query names them in
         name, step = found["name"], (found["name"], sql)
+        ran[step] = len(ran)
         if found["temp"] or "." not in name:
             temps[name] = (read, [*behind, step])
         elif sql.lstrip()[:6].lower() == "create":
@@ -362,8 +393,13 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     found = []
     chosen = targets.tickers()
     if chosen == targets.POOL:
-        only = "select cik from clean.pool where in_pool"
-        load = ("where company in pool", "TICKERS_FULL", "POOL")
+        # a member, or a co-filer: a company on a report a member filed, kept for that report (src/engine/sec.py)
+        only = (
+            "select cik from clean.pool where in_pool union select o.cik from raw.sec_filings o "
+            "join raw.sec_filings m on m.accession_number = o.accession_number and m.cik <> o.cik "
+            "where m.cik in (select cik from clean.pool where in_pool)"
+        )
+        load = ("where company in pool, or files a report with one", "TICKERS_FULL", "POOL")
     elif chosen is not targets.ALL:
         only = _sql(targets.resolve(con))[1:-1] or "null"
         load = (f"where ticker = {_said(chosen)}", "TICKERS_SUB", _written(chosen))
@@ -395,8 +431,12 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
                 )
             )
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
+    duplicates = list(targets.POOL_DUPLICATES)
     # the numbers as the clean build reads them, the data files' figures too once the warehouse holds them
-    read = clean.read_facts("joint_moved", f"({clean.file_facts()})" if clean.files_held(con) else None)
+    outside = clean.left_out(con)  # the companies the pool leaves out: none of their figures is read
+    read = clean.read_facts(
+        "joint_moved", f"({clean.file_facts()})" if clean.files_held(con) else None, outside=outside
+    )
     found += [
         {
             "name": "clean.pool",
@@ -444,7 +484,7 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "applies": AT_BUILD,
             # each report dated as the clean layer dates it: by the day its own figures end, read where the build
             # reads them, each joint report's under its owner. The joint reports are worked out once, as in the build
-            "breaks": f"with joint_moved as materialized ({clean.joint_reports()}) "
+            "breaks": f"with joint_moved as materialized ({clean.joint_reports(outside)}) "
             "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
             f"where not exists (select 1 from ({clean.report_dates('(' + read + ')')}) s "
             f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",
@@ -457,6 +497,30 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "set_in": TARGETS,
             "applies": AT_BUILD,
             "breaks": f"select count(*) from features.ranks where decision_date < date '{targets.RANKS_FROM}'",
+        },
+        {
+            "name": "features.ranks",
+            "condition": f"where company is not yet a subsidiary filing {targets.SUBSIDIARY_SHARE:.0%} of its reports "
+            "with its parent",
+            "variable": "SUBSIDIARY_SHARE",
+            "value": str(targets.SUBSIDIARY_SHARE),
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            # a subsidiary's ranks from its day in clean.subsidiaries on
+            "breaks": "select count(*) from features.ranks r join clean.subsidiaries s on s.cik = r.cik "
+            f"and s.since <= r.decision_date where s.reason = '{pool.SUBSIDIARY}'",
+        },
+        {
+            "name": "features.ranks",
+            "condition": f"where company is not {_said(duplicates)}, which reports another member's figures"
+            if duplicates
+            else "where company is not one that reports another member's figures: none listed",
+            "variable": "POOL_DUPLICATES",
+            "value": str(targets.POOL_DUPLICATES),
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            # any rank of a member the code lists: each is never ranked, from its first day in the pool
+            "breaks": f"select count(*) from features.ranks where cik in ({_sql(duplicates)[1:-1] or 'null'})",
         },
     ]
     return found

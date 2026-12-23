@@ -202,6 +202,10 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
     catalog.save(con, ran)
     steps = _steps(con)
     assert steps["clean.quarter_values"] == [
+        "moved",  # each report's own date, which says whether a quarter's own report filed its cash flow
+        "file_figures",
+        "facts",
+        "report_dates",
         "flows",
         "durations",
         "quarters",
@@ -302,7 +306,9 @@ def test_the_map_says_each_filter_as_a_where_on_its_table_with_the_value_behind_
     said = _filters(con)
     assert set(said) == {*catalog.LOADED, "clean.pool", "clean.reported", "clean.fundamentals"}
     for name in catalog.LOADED:  # production holds the pool's companies only, from its first tables on
-        assert said[name] == [("where company in pool", "TICKERS_FULL", "POOL", "src/engine/targets.py", 0)]
+        assert said[name] == [
+            ("where company in pool, or files a report with one", "TICKERS_FULL", "POOL", "src/engine/targets.py", 0)
+        ]
     assert said["clean.pool"] == [
         ("where type = ordinary", "POOL_TYPES", '("ordinary",)', "src/engine/targets.py", 0),
         ("where exchange = Nasdaq or NYSE, or delisted", "POOL_EXCHANGES", '("Nasdaq", "NYSE")', catalog.TARGETS, 0),
@@ -321,14 +327,56 @@ def test_the_ranks_say_their_first_month_as_a_filter_and_count_the_rows_before_i
     features.build(con)
     catalog.save(con)
     said = _filters(con)
-    assert said["features.ranks"] == [
-        ("where decision date is 2012-09-30 or later", "RANKS_FROM", '"2012-09-30"', catalog.TARGETS, 0)
-    ]
+    assert said["features.ranks"][0] == (
+        "where decision date is 2012-09-30 or later",
+        "RANKS_FROM",
+        '"2012-09-30"',
+        catalog.TARGETS,
+        0,
+    )
     monkeypatch.setattr(targets, "RANKS_FROM", "2020-01-31")  # moved on in the code, not yet applied to the data
     con.execute("insert into features.ranks (cik, decision_date) values (1, '2015-01-31')")
     catalog.save(con)
     assert _filters(con)["features.ranks"][0][0] == "where decision date is 2020-01-31 or later"
     assert _filters(con)["features.ranks"][0][-1] == 1
+
+
+def test_the_ranks_say_who_they_leave_out_and_count_a_rank_that_should_be_gone(con, monkeypatch):
+    clean.build(con)
+    features.build(con)
+    catalog.save(con)
+    said = _filters(con)["features.ranks"]
+    assert said[1:] == [
+        (
+            "where company is not yet a subsidiary filing 50% of its reports with its parent",
+            "SUBSIDIARY_SHARE",
+            "0.5",
+            catalog.TARGETS,
+            0,
+        ),
+        (
+            "where company is not 1125259, which reports another member's figures",
+            "POOL_DUPLICATES",
+            "{1125259: 815097}",
+            catalog.TARGETS,
+            0,
+        ),
+    ]
+    # a subsidiary from 2014-03-05: its rank of February 2014 is fine, the one a year on should be gone. And a member
+    # listed as a duplicate in the code, not yet applied to the data
+    con.execute("insert into clean.subsidiaries values (7, 8, '2014-03-05', ?)", [pool.SUBSIDIARY])
+    con.execute(
+        "insert into features.ranks (cik, decision_date) values (7, '2014-02-28'), (7, '2015-03-31'), (5, '2016-01-31')"
+    )
+    monkeypatch.setattr(targets, "POOL_DUPLICATES", {1125259: 815097, 5: 6})
+    catalog.save(con)
+    assert [broken for *_, broken in _filters(con)["features.ranks"]] == [0, 1, 1]
+    monkeypatch.setattr(targets, "POOL_DUPLICATES", {})  # none listed: the map still says the filter
+    catalog.save(con)
+    assert (
+        _filters(con)["features.ranks"][2][0]
+        == "where company is not one that reports another member's figures: none listed"
+    )
 
 
 def test_the_code_that_applies_a_filter_reads_its_value_from_targets(con, monkeypatch):
@@ -362,7 +410,7 @@ def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsy
     assert said["raw.sec_companies"][0][-1] == 0
     out = capsys.readouterr().out
     assert "clean.pool (1 rows break 'where type = ordinary')" in out
-    assert "raw.sec_filings (1 rows break 'where company in pool')" in out
+    assert "raw.sec_filings (1 rows break 'where company in pool, or files a report with one')" in out
 
 
 def test_dev_s_filter_names_its_own_companies(con, monkeypatch):

@@ -42,6 +42,15 @@ REPORT_FORMS = ("10-K", "10-Q")
 # the biggest companies in 2009 and reached the rest in 2011, so an earlier rank compares big companies only.
 # Move it back once older numbers fill the pool. Applies at the next build of the features layer
 RANKS_FROM = "2012-09-30"
+# A member is another member's subsidiary, never ranked, from the first year in which it files at least this share of
+# its reports together with one company that usually holds their figures, its parent, and in every year after: Alabama
+# Power files its reports with Southern Company. It stays in the pool and is fetched (src/engine/pool.py).
+# Applies at the next build of the clean layer, and the ranks after it
+SUBSIDIARY_SHARE = 0.5
+# Members that report another member's figures, each with that member, by CIK: never ranked, from their first day in
+# the pool. They stay in it and are fetched. Carnival plc reports Carnival Corporation's combined figures, and became
+# its subsidiary when Carnival unified the two in May 2026. Applies at the next build of the clean layer, and the ranks
+POOL_DUPLICATES = {1125259: 815097}
 
 
 def tickers() -> list | str | None:
