@@ -13,7 +13,7 @@ version that was public on its decision date. Rules built in:
     outside the pool gives its figures to the member that holds most of the joint reports it files, over all of
     them: FirstEnergy's quarter to September 2026 sat under FirstEnergy Pennsylvania Electric, which first filed with
     it that quarter. A joint report's figures never go to a company outside the pool, and those that stay under one
-    are not read
+    are not read, nor its own data file's figures under one
   - each report is dated by the day its own figures end. The SEC's index gives most reports that day, but some the
     day they were signed or a slip: Kadant's third quarter report of 2011 is indexed 2011-10-26, while its figures
     end 2011-10-01. A report dated on a day no figure of the company ends takes the last day of the period it covers,
@@ -754,19 +754,23 @@ def read_facts(moved: str = "moved", files: str | None = "file_figures", outside
     """The SEC's numbers as the clean layer reads them, as SQL: raw.sec_facts with each joint report's figures under
     their owner, and the figures of each report's own data file whose figures the tables hold none of. moved: the joint
     reports, a table or a query in brackets. files: the data files' figures, a table or a query in brackets, or None
-    while the warehouse holds none. outside: the companies the pool leaves out (left_out), as SQL."""
+    while the warehouse holds none. outside: the companies the pool leaves out (left_out), as SQL: none of the figures
+    under one is read, a data file's either."""
     if files is None:
         return owned_facts(moved, outside)
     return f"""{owned_facts(moved, outside)}
         union all
-        select * from {files}"""
+        select * from {files}
+        -- rule: Reads no data file's figures under a company the pool leaves out
+        where cik not in ({outside})"""
 
 
 def _joint_reports(con) -> None:
     """The temp table moved: each joint report whose figures the SEC put under a company other than their owner. The
     temp table file_figures: the figures of each report's own data file whose figures the SEC's tables hold none of.
     And the temp view facts, raw.sec_facts with each joint report's figures under their owner and none left under a
-    company the pool leaves out, and those figures beside them. Raw itself stays as received."""
+    company the pool leaves out, and those figures beside them, also none under such a company. Raw itself stays as
+    received."""
     outside = left_out(con)
     con.execute(f"create or replace temp table moved as {joint_reports(outside)}")
     if files_held(con):

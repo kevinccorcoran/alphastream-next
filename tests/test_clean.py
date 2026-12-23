@@ -963,10 +963,11 @@ def test_the_map_dates_each_report_by_its_owner_s_figures_as_the_build_does(tmp_
     assert con.execute(forms["breaks"]).fetchone()[0] == 0
 
 
-def _co_filed(tmp_path, reports, members):
+def _co_filed(tmp_path, reports, members, files=None):
     """Each company's quarters, built from JOINT's five reports with a pool. reports: for each report, the companies
-    that file it and the one the SEC's tables put its figures under. members: the companies in the pool. The others
-    are outside it, as co-filers of a member's reports."""
+    that file it and the one the SEC's tables put its figures under, or None. members: the companies in the pool. The
+    others are outside it, as co-filers of a member's reports. files: the companies the last report's own data file
+    was read under, if any."""
     facts, filed = {}, {}
     for i, ((accn, form, end, accepted, fp), (filers, holder)) in enumerate(zip(JOINT, reports, strict=True)):
         row = {"end": end, "val": 1000 + 100 * i, "accn": accn, "fy": 2024, "fp": fp, "form": form}
@@ -996,6 +997,17 @@ def _co_filed(tmp_path, reports, members):
     con.execute(f"create table clean.pool ({pool.TABLE})")
     for cik in filed:
         con.execute("insert into clean.pool (cik, type, in_pool) values (?, 'ordinary', ?)", [cik, cik in members])
+    if files:
+        con.execute(f"create table raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")
+        accn, form, end, accepted, fp = JOINT[-1]
+        rows = [(None, None, None, None), ("Revenues", "2025-01-01", end, 500), ("Assets", None, end, 1500)]
+        for cik in files:
+            for tag, start, end_, val in rows:
+                con.execute(
+                    "insert into raw.sec_file_facts values (?, ?, 'joint_htm.xml', ?, ?, 'USD', ?, ?, ?, '-3', 2024, "
+                    "?, ?, ?, ?)",
+                    [cik, accn, tag and "us-gaap", tag, start, end_, val, fp, form, accepted[:10], FETCHED],
+                )
     clean.build(con)
     found = {}
     for cik, quarter in con.execute(
@@ -1022,6 +1034,13 @@ def test_a_joint_report_s_figures_never_go_to_a_company_outside_the_pool(tmp_pat
     # Prologis's reports sit under Prologis Inc., a REIT outside the pool. Its partnership, a member, holds two
     prologis = _co_filed(tmp_path, [({1, 2}, 2)] * 4 + [({1, 2}, 1)], members={1})
     assert prologis == {1: [date(2025, 3, 31)]}  # the partnership keeps its own, and the REIT's are not read
+
+
+def test_a_data_file_s_figures_under_a_company_outside_the_pool_are_not_read(tmp_path):
+    # FirstEnergy's 10-Q of July 2026: the SEC's tables hold none of its figures. Its data file, read under each
+    # company that filed it, gives the member its quarter, and the co-filer outside the pool none
+    firstenergy = _co_filed(tmp_path, [({1, 2}, 1)] * 4 + [({1, 2}, None)], members={1}, files={1, 2})
+    assert firstenergy == {1: ALL_FIVE}
 
 
 def test_split_lines_add_up_and_operating_expenses_are_worked_out(tmp_path):
