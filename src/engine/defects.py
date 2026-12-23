@@ -16,6 +16,7 @@ import duckdb
 
 from . import faulty
 from .clean import ANCHORS, NEVER_NEGATIVE, QUARTER_DAYS, cost_agrees
+from .pages import TURNED
 
 SCHEMA = "defects"
 KEPT = f"{SCHEMA}.problems"  # each kept problem once: what it was, and how many rows had it
@@ -39,6 +40,53 @@ PROBLEMS = {
         "features.ranks",
         ("cik", "decision_date"),
         "decision_date - quarter_end > 210",
+    ),
+    128: Problem(
+        "A net income figure no report turned, in a report whose page is kept, that the company's other figures public "
+        "by then work out at its size with the other sign.",
+        "clean.reported",
+        ("cik", "concept", "accn", "period_start", "period_end"),
+        f"""(cik, concept, accn, period_start, period_end) in (
+            with nets as (
+                select cik, accn, period_start, period_end, nq, val, public_at
+                from clean.reported
+                where concept = 'net_income' and period_start is not null
+            ),
+            doubted as (   -- a figure no other report gave with the other sign
+                select n.* from nets n
+                where n.val <> 0 and n.accn in (select accession_number from raw.sec_page_lines)
+                  and not exists (select 1 from nets x
+                                  where x.cik = n.cik and x.accn <> n.accn and x.period_start = n.period_start
+                                    and x.period_end = n.period_end and sign(x.val) = -sign(n.val)
+                                    and abs(x.val + n.val) <= {TURNED} * greatest(abs(x.val), abs(n.val)))
+            ),
+            known as (   -- each nearby period's figure as known when the doubted one went public
+                select d.cik, d.accn, d.period_start as d_start, d.period_end as d_end, d.nq as d_nq, d.val as d_val,
+                       n.period_start, n.period_end, n.nq, arg_max(n.val, n.public_at) as val
+                from doubted d
+                join nets n on n.cik = d.cik and n.public_at <= d.public_at
+                           and n.period_end between d.period_start - 400 and d.period_end
+                           and not (n.period_start = d.period_start and n.period_end = d.period_end)
+                group by all
+            ),
+            worked as (   -- a quarter as the year so far less the months before it, or months as shorter plus quarter
+                select y.cik, y.accn, y.d_start, y.d_end, y.d_val, y.val - p.val as worked
+                from known y
+                join known p on p.cik = y.cik and p.accn = y.accn and p.d_start = y.d_start and p.d_end = y.d_end
+                            and p.period_start = y.period_start and p.period_end = y.d_start - 1 and p.nq = y.nq - 1
+                where y.d_nq = 1 and y.period_end = y.d_end and y.nq >= 2
+                union all
+                select p.cik, p.accn, p.d_start, p.d_end, p.d_val, p.val + q.val
+                from known p
+                join known q on q.cik = p.cik and q.accn = p.accn and q.d_start = p.d_start and q.d_end = p.d_end
+                            and q.nq = 1 and q.period_end = q.d_end and q.period_start = p.period_end + 1
+                where p.d_nq >= 2 and p.period_start = p.d_start and p.nq = p.d_nq - 1
+            )
+            select cik, 'net_income', accn, d_start, d_end
+            from worked
+            group by all
+            having bool_and(abs(worked + d_val) <= {TURNED} * abs(d_val)))""",
+        ("raw.sec_page_lines",),
     ),
     174: Problem(
         "Cost of revenue left blank where a quarter gives revenue and gross profit, at a company whose own cost agreed "
