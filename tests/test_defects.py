@@ -1,10 +1,12 @@
 """Each data problem's rows are kept once, as they were before its fix, and its ticket gets the before and after."""
 
 import re
+from datetime import date
 from pathlib import Path
 
 import duckdb
 import pytest
+from test_clean import _us_gaap, _warehouse
 
 from engine import catalog, clean, config, defects, features, jobs
 
@@ -123,6 +125,22 @@ def test_every_problem_reads_today_s_tables_and_names_its_rows_by_the_map_s_key(
         assert problem.about[:1].isupper() and problem.about.endswith("."), f"#{ticket}: one plain sentence"
         for query in SQL.findall(defects.report(con, ticket)):
             con.execute(query)  # each query the ticket gets runs
+
+
+def test_retained_earnings_blank_beside_their_other_lines_is_a_problem_until_the_build_works_them_out(tmp_path):
+    # #226: the second quarter's report gave equity and paid-in capital, no retained earnings; the first gave all three
+    equity = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)]
+    paid_in = [("A1", None, "2024-03-31", 600), ("A2", None, "2024-06-30", 610)]
+    facts = _us_gaap(
+        StockholdersEquity=equity,
+        CommonStockIncludingAdditionalPaidInCapital=paid_in,
+        RetainedEarningsAccumulatedDeficit=[("A1", None, "2024-03-31", 400)],
+    )
+    con = _warehouse(tmp_path, facts)
+    found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[226].where}"
+    assert con.execute(found).fetchall() == []
+    con.execute("update clean.fundamentals set retained_earnings = null where quarter_end = '2024-06-30'")
+    assert con.execute(found).fetchall() == [(date(2024, 6, 30),)]
 
 
 def test_each_problem_is_written_the_way_the_merge_and_deploy_looks_for_it():

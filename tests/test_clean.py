@@ -1124,6 +1124,54 @@ def _liabilities(tmp_path, **names):
     return found
 
 
+def _retained(tmp_path, **names):
+    """Retained earnings in each version of each quarter, for a company filing these names."""
+    con = _warehouse(tmp_path, _us_gaap(**names))
+    found = {}
+    for quarter, _, kept in _quarters(con, "retained_earnings"):
+        found.setdefault(quarter, []).append(kept)
+    return found
+
+
+EQUITY = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)]
+PAID_IN = [("A1", None, "2024-03-31", 600), ("A2", None, "2024-06-30", 610)]
+
+
+def test_retained_earnings_a_report_left_out_are_its_equity_less_its_other_lines(tmp_path):
+    # Microsoft's report for its quarter to September 2011 gave equity, paid-in capital and other comprehensive income,
+    # but no retained earnings. Here the first quarter's report gave all of them, and they agreed
+    found = _retained(
+        tmp_path,
+        StockholdersEquity=EQUITY,
+        CommonStockIncludingAdditionalPaidInCapital=PAID_IN,
+        AccumulatedOtherComprehensiveIncomeLossNetOfTax=[
+            ("A1", None, "2024-03-31", 50),
+            ("A2", None, "2024-06-30", 40),
+        ],
+        TreasuryStockValue=[("A1", None, "2024-03-31", -20), ("A2", None, "2024-06-30", -20)],  # given below zero
+        RetainedEarningsAccumulatedDeficit=[("A1", None, "2024-03-31", 370)],
+    )
+    assert found[Q1_END] == [370]  # its own: 1000 - 600 - 50 + 20
+    assert found[Q2_END] == [470]  # 1100 - 610 - 40 + 20
+
+
+def test_retained_earnings_stay_blank_at_a_company_whose_own_disagreed_with_its_other_lines(tmp_path):
+    # the lines leave one of equity's out: equity less them is not its retained earnings
+    found = _retained(
+        tmp_path,
+        StockholdersEquity=EQUITY,
+        CommonStockIncludingAdditionalPaidInCapital=PAID_IN,
+        RetainedEarningsAccumulatedDeficit=[("A1", None, "2024-03-31", 300)],
+    )
+    assert found == {Q1_END: [300], Q2_END: [None]}
+
+
+def test_retained_earnings_stay_blank_at_a_company_that_never_gave_them(tmp_path):
+    # nothing shows its lines are whole
+    found = _retained(tmp_path, StockholdersEquity=EQUITY, CommonStockIncludingAdditionalPaidInCapital=PAID_IN)
+    assert found == {Q1_END: [None], Q2_END: [None]}
+
+
 def test_total_liabilities_a_company_gives_no_total_for_are_its_bottom_line_less_its_equity(tmp_path):
     bottom = [("A1", None, "2024-03-31", 1000)]
     plain = _liabilities(

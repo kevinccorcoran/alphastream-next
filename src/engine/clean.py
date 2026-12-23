@@ -290,6 +290,53 @@ EQUITY_LINES = [
     ["StockholdersEquity", "TemporaryEquityCarryingAmountAttributableToParent"],
     ["StockholdersEquity"],
 ]
+# Retained earnings worked out where a company gives none (DERIVED): its equity less the other lines of equity the same
+# report gives for the same day. Equity is its own total, else the total with minority interests less them. Paid-in
+# capital is common stock and paid-in capital as one line, else common stock and additional paid-in capital, each as
+# given. Treasury stock and the amounts owed for shares count back in, whatever their sign. Only from a report that
+# gives a line of paid-in capital. Graded 2026-12-24 on the copy, on each day a report gave retained earnings too: it
+# matched within 0.5% on 91.5% of 226,502 days, but on 86.9% of 14,198 at the 454 companies whose statement left the
+# line out elsewhere, as Microsoft's report for its quarter to September 2011. So a company keeps it only where it
+# agreed with its own retained earnings within 1% on 90% of the days a report gave both (STAND_IN_AGREEMENT). So kept,
+# it matched 98.3% of 190,550 days, each judged only by the company's other days, and 97.1% of 10,427 at those
+# companies. One that never gave both keeps the blank: nothing shows its lines are whole
+RETAINED_LINES = {
+    "retained": "RetainedEarningsAccumulatedDeficit",
+    "equity": "StockholdersEquity",
+    "with_minority": "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+    "minority": "MinorityInterest",
+    "paid_in": "CommonStocksIncludingAdditionalPaidInCapital",
+    "paid_in_singular": "CommonStockIncludingAdditionalPaidInCapital",
+    "common": "CommonStockValue",
+    "common_outstanding": "CommonStockValueOutstanding",
+    "additional": "AdditionalPaidInCapital",
+    "additional_common": "AdditionalPaidInCapitalCommonStock",
+    "additional_preferred": "AdditionalPaidInCapitalPreferredStock",
+    "preferred_paid_in": "PreferredStockIncludingAdditionalPaidInCapital",
+    "preferred": "PreferredStockValue",
+    "preferred_outstanding": "PreferredStockValueOutstanding",
+    "other_comprehensive": "AccumulatedOtherComprehensiveIncomeLossNetOfTax",
+    "other_equity": "StockholdersEquityOther",
+    "treasury": "TreasuryStockValue",
+    "treasury_common": "TreasuryStockCommonValue",
+    "treasury_preferred": "TreasuryStockPreferredValue",
+    "subscriptions": "StockholdersEquityNoteSubscriptionsReceivable",
+    "subscribed": "CommonStockSharesSubscribedButUnissuedSubscriptionsReceivable",
+    "unearned_esop": "UnearnedESOPShares",
+    "deferred_pay": "DeferredCompensationEquity",
+    "owed": "ReceivableFromShareholdersOrAffiliatesForIssuanceOfCapitalStock",
+}
+PAID_IN_LINES = ("paid_in", "paid_in_singular", "common", "common_outstanding", "additional", "additional_common")
+WORKED_RETAINED = """coalesce(equity, with_minority - coalesce(minority, 0))
+                   - coalesce(paid_in, paid_in_singular,
+                              coalesce(common, common_outstanding, 0)
+                              + coalesce(additional, additional_common + coalesce(additional_preferred, 0),
+                                         additional_common, 0))
+                   - coalesce(preferred_paid_in, preferred, preferred_outstanding, 0)
+                   - coalesce(other_comprehensive, 0) - coalesce(other_equity, 0)
+                   + abs(coalesce(treasury, treasury_common, 0)) + abs(coalesce(treasury_preferred, 0))
+                   + coalesce(subscriptions, 0) + coalesce(subscribed, 0) + coalesce(unearned_esop, 0)
+                   + coalesce(deferred_pay, 0) + coalesce(owed, 0)"""
 # A partnership's names for its per share figures, per unit
 PER_UNIT = {
     "eps_basic": "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax",
@@ -516,6 +563,11 @@ DERIVED = {
     "total_liabilities": (
         "coalesce(total_liabilities.val, worked_liabilities.val)",
         "Works out total liabilities when not filed: the balance sheet's bottom line less equity",
+    ),
+    # only at a company whose own retained earnings agreed with it (worked_retained)
+    "retained_earnings": (
+        "coalesce(retained_earnings.val, worked_retained.val)",
+        "Works out retained earnings when not filed: equity less its other lines",
     ),
     # only for a company in worked_cost (cost_agrees). Tested 2026-12-22: where all three were given, revenue less
     # gross profit agreed within 1% with the cost filed beside them in 94% of 125,674 quarters. It gives 5,554 latest
@@ -811,6 +863,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     _leave_out(con)
     _quarter_values(con)
     _worked_liabilities(con)
+    _worked_retained(con)
     con.execute(f"create or replace temp table worked_cost as {cost_agrees()}")
     _prices(con)
     faulty.leave_out_wrong(con)
@@ -1877,6 +1930,69 @@ def _worked_liabilities(con) -> None:
         qualify val is distinct from lag(val) over (partition by cik, q_end order by public_at)""")
 
 
+def worked_retained(facts: str) -> str:
+    """Retained earnings worked out from each report's lines of equity (RETAINED_LINES, WORKED_RETAINED), as SQL: cik,
+    accn, period_end, val, one row per company, report and day the report gives a balance for. Only from a report that
+    gives a line of paid-in capital, and only at a company whose worked figure agreed with the retained earnings it
+    gave beside it, within STAND_IN_TOLERANCE, on STAND_IN_AGREEMENT of the days a report gave both. One that never
+    gave both is left out: nothing shows its lines are whole. facts: where the figures are read."""
+    lines = ",\n                   ".join(
+        f"min(val) filter (where tag = '{t}') as {k}" for k, t in RETAINED_LINES.items()
+    )
+    paid_in = " or ".join(f"{k} is not null" for k in PAID_IN_LINES)
+    return f"""
+        with lines as (
+            -- rule: Reads each report's equity and the lines under it, one row a day
+            select cik, accn, period_end,
+                   {lines}
+            from {facts}
+            where taxonomy = 'us-gaap' and unit = 'USD' and period_start is null
+              and tag in {tuple(RETAINED_LINES.values())}
+            group by cik, accn, period_end
+        ),
+        figures as (
+            -- rule: Works out retained earnings: equity less the other lines of equity given
+            select cik, accn, period_end, retained as filed,
+                   {WORKED_RETAINED} as val
+            from lines
+            -- rule: Only from a report that gives a line of paid-in capital
+            where {paid_in}
+        ),
+        trust as (   -- how often each company's worked figure agreed with the one it filed beside it
+            select cik, count(filed) as beside,
+                   count(*) filter (where abs(val - filed) <= {STAND_IN_TOLERANCE} * abs(filed)) as agreed
+            from figures
+            where val is not null
+            group by cik
+        )
+        select f.cik, f.accn, f.period_end, f.val
+        from figures f
+        join trust t on t.cik = f.cik
+        -- rule: Keeps it at a company whose own retained earnings agreed with it, as a stand-in
+        where f.val is not null and t.beside > 0 and t.agreed >= {STAND_IN_AGREEMENT} * t.beside"""
+
+
+def _worked_retained(con) -> None:
+    """The temp table worked_retained: retained earnings worked out from each report's lines of equity
+    (worked_retained), one row per company, quarter end and change, like clean.quarter_values. clean.fundamentals
+    reads it only where the company gave none."""
+    con.execute(f"""
+        create or replace temp table worked_retained as
+        with dated as (
+            select w.cik, w.period_end as q_end, w.val, s.acceptance_datetime::timestamptz as public_at
+            from ({worked_retained(FACTS)}) w
+            join report_dates s on s.cik = w.cik and s.accession_number = w.accn
+            -- rule: Reads it from annual and quarterly reports, never for a later day
+            where s.form in {forms(amended=True)}
+              and w.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
+            -- rule: Keeps one figure when two filings went public at once, the same on every rebuild
+            qualify row_number() over (partition by w.cik, w.period_end, public_at order by w.val) = 1
+        )
+        select * from dated
+        -- rule: Keeps a figure only when it changed
+        qualify val is distinct from lag(val) over (partition by cik, q_end order by public_at)""")
+
+
 def cost_agrees() -> str:
     """The companies that keep cost of revenue worked out from revenue and gross profit (DERIVED), one row each. As a
     stand-in: one whose revenue less gross profit agreed with the cost it filed beside them (STAND_IN_AGREEMENT), or
@@ -1933,6 +2049,8 @@ def _fundamentals(con) -> None:
         + [
             "asof left join worked_liabilities on worked_liabilities.cik = v.cik "
             "and worked_liabilities.q_end = v.q_end and worked_liabilities.public_at <= v.public_at",
+            "asof left join worked_retained on worked_retained.cik = v.cik "
+            "and worked_retained.q_end = v.q_end and worked_retained.public_at <= v.public_at",
             "left join worked_cost on worked_cost.cik = v.cik",
         ]
     )
