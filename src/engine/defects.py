@@ -591,6 +591,14 @@ PROBLEMS = {
         """shares_basic_average <= 0 or shares_diluted_average <= 0 or shares <= 0
             or not isfinite(eps_basic) or not isfinite(eps_diluted)""",
     ),
+    260: Problem(
+        "A share count a thousand or a million times too small, a count in thousands or millions read as shares, or "
+        "an EPS worked out over one.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        faulty.still_wrong("too small", (*faulty.CHECKS["too small"].figures, *faulty.EPS)),
+        reads=("clean.quarter_values", "clean.reported"),
+    ),
     188: Problem(
         "A company ranked though most of its core figures are faulty: one Kevin took out of the ranks.",
         "features.ranks",

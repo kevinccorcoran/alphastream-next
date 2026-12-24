@@ -2777,3 +2777,33 @@ def test_no_eps_is_worked_out_over_a_share_count_of_zero(tmp_path):
     assert fourth == [None, None, None, None]
     found = "select figure, ticket, val from clean.faulty_records where found_by = 'not above zero' order by all"
     assert con.execute(found).fetchall() == [("shares_basic_average", 251, 0.0), ("shares_diluted_average", 251, 0.0)]
+
+
+def test_a_share_count_in_thousands_is_corrected_and_one_with_no_eps_beside_it_emptied_with_its_eps(tmp_path):
+    # Hub Group gave its average counts in thousands as shares. Each quarterly report's EPS beside its net income
+    # shows it: the count is corrected. The fourth quarter's count, worked out from the year's, has no EPS of its own
+    # to show it, and the EPS worked out over it read 337. Both are emptied and kept as faulty under #260
+    quarters = [
+        ("A1", "2024-01-01", "2024-03-31"),
+        ("A2", "2024-04-01", "2024-06-30"),
+        ("A3", "2024-07-01", "2024-09-30"),
+    ]
+    nine, year = ("A3", "2024-01-01", "2024-09-30"), ("A4", "2024-01-01", "2024-12-31")
+    income = [(*q, v) for q, v in zip(quarters, (9.831e6, 10e6, 12.617e6), strict=True)]
+    income += [(*nine, 32.448e6), (*year, 45e6)]
+    eps = [(*q, v) for q, v in zip(quarters, (0.26, 0.27, 0.34), strict=True)]
+    basic = [(*q, v) for q, v in zip(quarters, (37_373, 37_300, 37_118), strict=True)]
+    basic += [(*nine, 37_264), (*year, 37_250)]
+    facts = _us_gaap(NetIncomeLoss=income)
+    facts["facts"]["us-gaap"]["EarningsPerShareBasic"] = {"units": {"USD/shares": _entries(eps)}}
+    facts["facts"]["us-gaap"]["WeightedAverageNumberOfSharesOutstandingBasic"] = {"units": {"shares": _entries(basic)}}
+    con = _warehouse(tmp_path, facts)
+    newest = {q: rest for q, _, *rest in _quarters(con, "shares_basic_average, eps_basic")}
+    assert newest[date(2024, 3, 31)] == [37_373_000, 0.26]
+    assert newest[date(2024, 9, 30)] == [37_118_000, 0.34]
+    assert newest[date(2024, 12, 31)] == [None, None]
+    found = "select figure, quarter_end, ticket from clean.faulty_records where found_by = 'too small' order by all"
+    assert con.execute(found).fetchall() == [
+        ("eps_basic", date(2024, 12, 31), 260),
+        ("shares_basic_average", date(2024, 12, 31), 260),
+    ]
