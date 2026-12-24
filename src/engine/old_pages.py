@@ -270,7 +270,8 @@ def value(text: str) -> tuple[float, int, bool] | None:
 
 
 def _is_year(text: str) -> bool:
-    return bool(re.fullmatch(r"\$?\s*(19|20)\d\d", text.strip()))
+    """A year over a column, such as "2010" or "2009 (a)"."""
+    return bool(re.fullmatch(r"\$?\s*(19|20)\d\d", FOOTNOTE.sub("", text.strip()).strip()))
 
 
 @dataclass
@@ -432,7 +433,7 @@ def _title_of(line: str) -> str | None:
 NOT_GROUP = re.compile(
     r"parent\s+only|parent\s+company|schedule\s+i\b|registrant|guarantor|consolidating|"
     r"condensed\s+financial\s+information|summarized|significant\s+subsidiar|investee|"
-    r"equity\s+method",
+    r"equity\s+method|condensed\s+combined",
     re.I,
 )
 
@@ -1119,6 +1120,7 @@ class Figure:
     statement: str
     how: str = ""
     known: bool = True  # whether the page names the unit; a share count's unit may be settled by its EPS instead
+    guessed: bool = False  # a share count read in the dollars' unit: kept only if its EPS settles it
 
 
 def read(documents: list[str], form: str, report_date: date) -> list[Figure]:
@@ -1242,10 +1244,12 @@ def figures(st: Statement, form: str, report_date: date, scale: float, shares_wh
             c = cur.get(v.col)
             if c is None:
                 continue
+            guessed = False
             if name in PER_SHARE:
                 unit = 1.0
             elif name in SHARE_COUNTS:
                 unit = _share_unit(pick.row) or (1.0 if shares_whole else scale)
+                guessed = not _share_unit(pick.row) and not shares_whole and scale != 1.0
             else:
                 unit = scale
             val = _signed(name, pick.name, v.val * unit, v.bracketed)
@@ -1261,6 +1265,7 @@ def figures(st: Statement, form: str, report_date: date, scale: float, shares_wh
                     st.kind,
                     pick.how,
                     known or name in PER_SHARE,
+                    guessed,
                 )
             )
     return out
@@ -1270,21 +1275,23 @@ def _shares_by_eps(figs: list[Figure]) -> list[Figure]:
     """Settles the scale of the average share counts by net income over earnings per share, which must come within a
     factor of two of the count: a page in thousands may print its shares whole or in thousands, and a page that names
     no unit prints its dollars and shares alike only if the two agree. Where no scale fits, the counts go, and a page
-    that names no unit loses its dollars too."""
+    that names no unit loses its dollars too. With no EPS to settle them, counts read in the dollars' unit go."""
     by = {(f.figure, f.days, f.end): f for f in figs if f.statement == "income"}
     votes = set()
     for (name, days, end), eps in by.items():
-        if name != "eps_basic" or abs(eps.val) < 0.05:
+        half = 0.5 * 10.0**-eps.decimals  # the rounding of the printed cents
+        if name != "eps_basic" or abs(eps.val) < 1.5 * half:
             continue
         ni, sh = by.get(("net_income", days, end)), by.get(("shares_basic_average", days, end))
         if not ni or not sh or not ni.val or not sh.val:
             continue
-        implied = abs(ni.val / eps.val)
+        low = abs(ni.val) / (abs(eps.val) + half) / 2
+        high = abs(ni.val) / (abs(eps.val) - half) * 2
         printed = sh.val / sh.unit
-        fits = [s for s in (1.0, 1e3, 1e6) if 0.5 <= printed * s / implied <= 2]
+        fits = [s for s in (1.0, 1e3, 1e6) if low <= printed * s <= high]
         votes.add(fits[0] if len(fits) == 1 else None)
     if not votes:
-        return figs
+        return [f for f in figs if not (f.statement == "income" and f.guessed)]
     if len(votes) == 1 and None not in votes:
         s = votes.pop()
         out = []

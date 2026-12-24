@@ -215,3 +215,23 @@ def test_a_page_from_before_a_rename_or_a_shell_change_may_be_another_company():
     # Summer Energy: renamed in 2012, after its first data file: the later reports keep Castwell Precast's history
     assert not old_pages.another_company(date(2010, 6, 30), date(2011, 8, 15), [date(2012, 3, 30)], [])
     assert old_pages.another_company(date(2010, 6, 30), date(2011, 8, 15), [], [date(2011, 1, 10)])
+
+
+def test_share_counts_with_no_earnings_per_share_to_settle_their_unit_are_left_blank():
+    # Parlux printed its dollars in thousands and its share counts whole. With no earnings per share, nothing says which
+    page = _statement(
+        "CONSOLIDATED STATEMENTS OF OPERATIONS",
+        "(In thousands, except per share data)",
+        ["", "Three Months Ended June 30,", ""],
+        ["", "2010 (a)", "2009 (a)"],
+        ["Net sales", "$ 30,532", "$ 31,113"],
+        ["Income before income taxes", "380", "1,511"],
+        ["Net income", "$ 232", "$ 937"],
+        ["Basic", "$ 0.00", "$ 0.05"],
+        ["Weighted average number of shares outstanding:", "", ""],
+        ["Basic", "20,475,801", "20,343,005"],
+    )
+    got = _figures(page, "10-Q", date(2010, 6, 30))
+    quarter = (date(2010, 6, 30), 91)
+    assert got[("net_income", *quarter)] == 232_000  # a year with a footnote mark still heads its column
+    assert ("shares_basic_average", *quarter) not in got
