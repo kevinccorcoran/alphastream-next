@@ -27,10 +27,13 @@ A few members are another member's subsidiary, such as Alabama Power, Southern C
 preferred shares on an exchange, and file their reports together with their parent. And one member reports another's
 figures: Carnival plc reports Carnival Corporation's (POOL_DUPLICATES in targets.py). Both stay in the pool and keep
 being fetched, because the SEC files some parents' figures under their subsidiaries. But they are never ranked: they
-would be duplicates. clean.subsidiaries, built with the clean layer, lists each with the day its ranks stop:
+would be duplicates. Nor is a company Kevin took out of the ranks because most of its core figures are faulty
+(RANKS_TAKEN_OUT in targets.py, #188). It too stays in the pool and keeps its figures. clean.subsidiaries, built with
+the clean layer, lists each with the day its ranks stop:
   subsidiary   its first report filed with its parent, when it filed at least SUBSIDIARY_SHARE of its reports with that
                parent in that year and in every year after, and the parent usually holds the figures of their reports
-  duplicate    its first day in the pool"""
+  duplicate    its first day in the pool
+  taken out    its first day in the pool. One also a subsidiary or a duplicate keeps the member it belongs to"""
 
 import duckdb
 
@@ -53,6 +56,7 @@ LATER_COLUMNS = {"reported_from": "date", "reported_until": "date"}
 SUBSIDIARIES = "cik integer, parent_cik integer, since date, reason varchar"
 SUBSIDIARY = "files its reports with its parent"
 DUPLICATE = "reports another member's figures"
+TAKEN_OUT = "most of its core figures are faulty"
 
 
 def _sql(values: tuple) -> str:
@@ -199,7 +203,13 @@ def subsidiaries(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(f"create or replace table clean.subsidiaries ({SUBSIDIARIES})")
     con.execute(f"""
         insert into clean.subsidiaries by name
-{found()}""")
+        select cik,
+               -- rule: Keeps the member a subsidiary or a duplicate belongs to, when Kevin also took it out
+               max(parent_cik) as parent_cik,
+               -- rule: Keeps one row a member, from the earliest day any list gives, the older reason on a tie
+               min(since) as since, arg_min(reason, struct_pack(day := since, taken := reason = '{TAKEN_OUT}')) as reason
+        from (select * from ({found()}) union all by name select * from ({taken_out()}))
+        group by cik""")
     print(
         f"clean.subsidiaries  {con.execute('select count(*) from clean.subsidiaries').fetchone()[0]:,} rows", flush=True
     )
@@ -261,6 +271,19 @@ def found() -> str:
         select * from (select * from subsidiary union all by name select * from duplicate)
         -- rule: Keeps one row a member, from the earliest day either gives
         qualify row_number() over (partition by cik order by since, reason) = 1"""
+
+
+def taken_out() -> str:
+    """The companies RANKS_TAKEN_OUT names, each from its first day in the pool, as a query with clean.subsidiaries'
+    columns. #188's problem rows read it too, before the table holds them."""
+    rows = ", ".join(f"({int(cik)})" for cik in targets.RANKS_TAKEN_OUT)
+    if not rows:
+        return "select null::integer as cik, null::integer as parent_cik, null::date as since, null::varchar as reason where false"
+    return f"""
+        select p.cik, null::integer as parent_cik, p.listed_from as since, '{TAKEN_OUT}' as reason
+        from (values {rows}) t(cik)
+        -- rule: Lists each company Kevin took out of the ranks, from its first day in the pool
+        join clean.pool p on p.cik = t.cik and p.in_pool"""
 
 
 def _duplicates() -> str:

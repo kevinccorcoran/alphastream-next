@@ -405,6 +405,32 @@ def test_a_rank_moves_from_the_day_a_subsidiary_leaves_the_ranks_and_before_it_i
     )
 
 
+def test_a_row_of_a_list_the_tickets_name_is_the_ticket_s_own_change(tmp_path):
+    # a company taken out of the ranks joins the members never ranked: that row is the fix's own change when its
+    # tickets name the list, and outside when they do not. The ranks from its day on follow, as for a subsidiary
+    tables = """
+        create schema clean; create schema features;
+        create table clean.subsidiaries as select * from (values
+            (2, 4, date '2021-03-31', 'files its reports with its parent')) t(cik, parent_cik, since, reason);
+        create table features.ranks as select * from (values
+            (1, date '2020-12-31', 0.0), (3, date '2020-12-31', 0.5), (5, date '2020-12-31', 1.0))
+            t(cik, decision_date, net_margin_rank)"""
+    taken = """;
+        insert into clean.subsidiaries values (5, null, date '2020-01-01', 'taken out of the ranks');
+        delete from features.ranks where cik = 5;
+        update features.ranks set net_margin_rank = 1.0 where cik = 3"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + taken)
+    assert grouped(trial.compare(before, after, ["clean.subsidiaries"])) == {
+        ("clean.subsidiaries", "(whole row)", "added", "ticket", 1),
+        ("features.ranks", "(whole row)", "removed", "built", 1),  # the company taken out, from its day
+        ("features.ranks", "net_margin_rank", "changed", "built", 1),  # another company, in the smaller pool
+    }
+    assert ("clean.subsidiaries", "(whole row)", "added", "outside", 1) in grouped(
+        trial.compare(before, after, ["net_income"])
+    )
+
+
 def test_a_rank_whose_quarter_the_ticket_empties_is_the_ticket_s_and_the_rest_of_its_day_is_built(tmp_path):
     # Daxor's last report covers 2011: a fix that ranks no company on a quarter too old empties its row in 2026, and
     # the others' ranks that day move in the smaller pool

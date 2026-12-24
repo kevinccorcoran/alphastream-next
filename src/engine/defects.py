@@ -557,6 +557,16 @@ PROBLEMS = {
         """shares_basic_average <= 0 or shares_diluted_average <= 0 or shares <= 0
             or not isfinite(eps_basic) or not isfinite(eps_diluted)""",
     ),
+    188: Problem(
+        "A company ranked though most of its core figures are faulty: one Kevin took out of the ranks.",
+        "features.ranks",
+        ("cik", "decision_date"),
+        f"""(cik, decision_date) in (
+            select r.cik, r.decision_date
+            from features.ranks r
+            join ({pool.taken_out()}) t on t.cik = r.cik and t.since <= r.decision_date)""",
+        ("clean.pool",),
+    ),
     226: Problem(
         "A quarter's retained earnings blank though a report public by then gave its equity and the other lines of "
         "equity for that day, at a company whose own retained earnings had agreed with equity less those lines by then.",
