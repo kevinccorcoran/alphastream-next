@@ -339,6 +339,7 @@ def test_a_member_that_leaves_the_exchange_stays_until_the_last_day_it_was_seen(
 
 SUBSIDIARY = "files its reports with its parent"
 DUPLICATE = "reports another member's figures"
+TAKEN_OUT = "most of its core figures are faulty"
 
 
 def _reports(ciks, years, months=(2, 5, 8, 11)):
@@ -400,3 +401,18 @@ def test_a_member_that_reports_another_member_s_figures_is_listed_from_its_first
     # one also filing its reports with its parent has one row, from the earlier day. One not in the pool has none
     monkeypatch.setattr(targets, "POOL_DUPLICATES", {2: 1, 9: 1})
     assert _subsidiaries(_reports((1, 2), [2023, 2024])) == {2: (1, date(1995, 1, 1), DUPLICATE)}
+
+
+def test_a_company_kevin_took_out_of_the_ranks_is_listed_from_its_first_day_in_the_pool(monkeypatch):
+    # #188: most of its core figures are faulty, so Kevin took it out of the ranks. It stays in the pool
+    assert len(targets.RANKS_TAKEN_OUT) == 210
+    monkeypatch.setattr(targets, "RANKS_TAKEN_OUT", {2: "Faulty Subsidiary", 3: "Faulty Co", 9: "Gone Co"})
+    # company 2 also files its reports with company 1 from 2023: one row, from the earlier day, with its parent.
+    # Company 9 is not in the pool, so it has none
+    assert _subsidiaries(_reports((1, 2), [2023, 2024])) == {
+        2: (1, date(1995, 1, 1), TAKEN_OUT),
+        3: (None, date(1995, 1, 1), TAKEN_OUT),
+    }
+    # one also listed as a duplicate from the same day keeps the duplicate's reason
+    monkeypatch.setattr(targets, "POOL_DUPLICATES", {3: 1})
+    assert _subsidiaries([])[3] == (1, date(1995, 1, 1), DUPLICATE)
