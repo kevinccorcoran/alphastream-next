@@ -836,6 +836,152 @@ def test_the_count_for_basic_and_diluted_at_once_is_read_until_the_company_s_own
     ]
 
 
+def test_a_count_worked_out_from_its_own_year_gives_eps_until_a_later_report_moves_it_to_a_later_year(
+    tmp_path, monkeypatch
+):
+    # the third quarter's report gives its nine months only as the count for both at once, the annual report the
+    # year: the fourth quarter's count is its own year's, with its EPS. Next year's third quarter report gives the
+    # company's own count for those nine months, another figure: from then the count comes from that later year's
+    # report, with no EPS, and the diluted count is blank
+    later = [("E1", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3")]
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + later)
+    year, nine = ("2024-01-01", "2024-12-31"), ("2024-01-01", "2024-09-30")
+    facts = _us_gaap(NetIncomeLoss=INCOME)
+    facts["facts"]["us-gaap"].update(
+        {
+            BOTH: {"units": {"shares": _entries([("A3", *nine, 101)])}},
+            BASIC: {"units": {"shares": _entries([("A4", *year, 103), ("E1", *nine, 104)])}},
+            DILUTED: {"units": {"shares": _entries([("A4", *year, 103)])}},
+        }
+    )
+    columns = "shares_basic_average, shares_diluted_average, eps_basic, eps_diluted"
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "E1", columns)
+    fourth = [v[1:] for v in every if v[0] == date(2024, 12, 31)]
+    own, moved = (103 * 366 - 101 * 274) / 92, (103 * 366 - 104 * 274) / 92
+    assert len(fourth) == 2
+    assert fourth[0] == pytest.approx(("2025-02-15", own, own, 130 / own, 130 / own))
+    assert fourth[1] == pytest.approx(("2025-11-01", moved, None, None, None))
+
+
+# Each way a quarter is worked out is chosen at each moment from the figures that then give their periods: a figure
+# no filing then gives a readable figure for counts as no figure, as if never filed
+
+
+def test_a_fourth_quarter_takes_nine_months_worked_out_from_its_quarters_once_no_filing_gives_them(
+    tmp_path, monkeypatch
+):
+    # the third quarter's report gives its nine months only as sales of goods, which agreed with the total in the
+    # first quarter: the fourth quarter is the year less them. Next year's first quarter report gives sales of goods
+    # as only half the total: from then the nine months is the three quarters added up
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + NEXT_YEAR[:1])
+    facts = _us_gaap(
+        Revenues=[("A1", *Q1, 1000), ("A2", *Q2, 1100), ("A3", *Q3, 1200), ("A4", "2024-01-01", "2024-12-31", 4600),
+                  ("G1", *Q1_2025, 1200)],
+        SalesRevenueGoodsNet=[("A1", *Q1, 1000), ("A3", "2024-01-01", "2024-09-30", 3290), ("G1", *Q1_2025, 600)],
+    )  # fmt: skip
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "G1", "revenue")
+    assert [v for v in every if v[0] == date(2024, 12, 31)] == [
+        (date(2024, 12, 31), "2025-02-15", 1310),
+        (date(2024, 12, 31), "2025-05-01", 1300),
+    ]
+
+
+def test_a_quarter_two_filings_give_with_different_starts_reads_the_newest_that_still_gives_it(tmp_path, monkeypatch):
+    # the second quarter's report gives the quarter only as sales of goods, which agreed with the total in the first
+    # quarter. Next year's second quarter report gives the total for it, from a start a day earlier. Its third gives
+    # sales of goods for the third quarter as only half the total: the quarter keeps the newer filing's figure
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + NEXT_YEAR[1:3])
+    facts = _us_gaap(
+        Revenues=[("A1", *Q1, 1000), ("G2", "2024-03-31", "2024-06-30", 1150), ("G3", *Q3, 1200)],
+        SalesRevenueGoodsNet=[("A1", *Q1, 1000), ("A2", *Q2, 1100), ("G3", *Q3, 600)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "G3", "revenue")
+    assert [v[1:] for v in every if v[0] == Q2_END] == [("2024-08-01", 1100), ("2025-08-01", 1150)]
+
+
+def test_months_before_worked_out_count_until_a_filing_gives_them(tmp_path):
+    # the first quarter's report gave net income and no income tax: the six months' tax is all the second quarter's.
+    # The amended second quarter report gives the first quarter's tax: from then the second is the rest
+    facts = _us_gaap(
+        NetIncomeLoss=FIRST_HALF_INCOME,
+        IncomeTaxExpenseBenefit=[("A2", "2024-01-01", "2024-06-30", 12), ("A5", *Q1, 3)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A5", "income_tax")
+    assert [v[1:] for v in every if v[0] == Q2_END] == [("2024-08-01", 12), ("2025-03-01", 9)]
+
+
+def test_a_quarter_s_count_is_worked_out_from_when_no_filing_gives_its_own(tmp_path):
+    # the second quarter's report gives the quarter's count only as the count for both at once. The third quarter's
+    # report gives the company's own count for the six months, and another first quarter count than the second
+    # quarter's report did: from then the count for both is not read, and the second quarter's is worked out
+    facts = _us_gaap(Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)])
+    facts["facts"]["us-gaap"].update(
+        {
+            BOTH: {"units": {"shares": _entries([("A2", *Q2, 1000), ("A2", *Q1, 980)])}},
+            BASIC: {"units": {"shares": _entries([("A1", *Q1, 980), ("A3", "2024-01-01", "2024-06-30", 995),
+                                                  ("A3", *Q1, 900)])}},
+        }
+    )  # fmt: skip
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A3", "shares_basic_average")
+    second = [v[1:] for v in every if v[0] == Q2_END]
+    assert len(second) == 2
+    assert second[0] == ("2024-08-01", 1000)
+    assert second[1] == pytest.approx(("2024-11-01", (995 * 182 - 900 * 91) / 91))
+
+
+def test_a_count_is_worked_out_another_way_from_when_a_piece_of_the_first_stops_giving_its_period(tmp_path):
+    # the third quarter's count is worked out from its nine months and the six months, given only as the count for
+    # both at once. The annual report gives another first quarter count than the second quarter's report did: from
+    # then the count for both is not read, and the third quarter's comes from the first and second quarters
+    facts = _us_gaap(Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)])
+    facts["facts"]["us-gaap"].update(
+        {
+            BOTH: {"units": {"shares": _entries([("A2", "2024-01-01", "2024-06-30", 1005), ("A2", *Q1, 1000)])}},
+            BASIC: {"units": {"shares": _entries([("A1", *Q1, 1000), ("A3", *Q2, 1030),
+                                                  ("A3", "2024-01-01", "2024-09-30", 1020), ("A4", *Q1, 950)])}},
+        }
+    )  # fmt: skip
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A4", "shares_basic_average")
+    third = [v[1:] for v in every if v[0] == Q3_END]
+    assert len(third) == 2
+    assert third[0] == pytest.approx(("2024-11-01", (1020 * 274 - 1005 * 182) / 92))
+    assert third[1] == pytest.approx(("2025-02-15", (1020 * 274 - (950 + 1030) * 91) / 92))
+
+
+def test_a_count_two_filings_give_with_different_starts_reads_the_newest_that_still_gives_it(tmp_path, monkeypatch):
+    # the second quarter's report gives the quarter's count only as the count for both at once. Next year's second
+    # quarter report gives the company's own basic count for it, from a start a day earlier. Its third gives another
+    # first quarter count than the second quarter's report did: the quarter keeps the newer filing's count
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + NEXT_YEAR[1:3])
+    facts = _us_gaap(Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)])
+    facts["facts"]["us-gaap"].update(
+        {
+            BOTH: {"units": {"shares": _entries([("A2", *Q2, 1000), ("A2", *Q1, 990)])}},
+            BASIC: {"units": {"shares": _entries([("A1", *Q1, 990), ("G2", "2024-03-31", "2024-06-30", 1005),
+                                                  ("G3", *Q1, 900)])}},
+        }
+    )  # fmt: skip
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "G3", "shares_basic_average")
+    assert [v[1:] for v in every if v[0] == Q2_END] == [
+        ("2024-08-01", 1000),
+        ("2025-08-01", 1005),
+        ("2025-11-01", 1005),
+    ]
+
+
+def test_a_quarter_s_count_is_never_worked_out_before_a_later_filing_gives_its_own(tmp_path):
+    # the second quarter's report gives the six months' count, so the quarter's could be worked out. The amended
+    # report gives the quarter's own. Counts worked out before the quarter's own was filed matched it in under 90% of
+    # cases, too few for a rule to fill: the quarter has no count until the amended report
+    facts = _us_gaap(Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)])
+    facts["facts"]["us-gaap"].update(
+        {BASIC: {"units": {"shares": _entries([("A1", *Q1, 980), ("A2", "2024-01-01", "2024-06-30", 995),
+                                               ("A5", *Q2, 1012)])}}}
+    )  # fmt: skip
+    every = _versions(tmp_path, facts, "shares_basic_average")
+    assert [v[1:] for v in every if v[0] == Q2_END] == [("2024-08-01", None), ("2025-03-01", 1012)]
+
+
 def _per_unit(tmp_path, **names):
     """Basic and diluted earnings per share and basic average shares in each version of each quarter, for a company
     filing these names, each given as its unit and its rows."""

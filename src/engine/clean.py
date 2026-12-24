@@ -1892,6 +1892,13 @@ def _checked(source: str, only: str = "true", first: str = "") -> str:
         )"""
 
 
+def _given(row: str) -> str:
+    """SQL: whether a row of clean.reported or own_year_counts gives its period at its moment. A row with no figure and
+    no largest figure gives none: from then no filing gives a figure the build can read, as if none gave the period
+    (#120). A figure the checks emptied is given: it cannot be known from then on."""
+    return f"({row}.val is not null or {row}.largest is not null)"
+
+
 def _leave_out(con) -> None:
     """clean.reported: every reported number we use, one row per change, after what the checks found: a sign its own
     report shows turned is turned back, a copy that is plainly the wrong one is left out, and a figure no report can
@@ -1942,20 +1949,18 @@ def not_a_page(con: duckdb.DuckDBPyConnection, row: str) -> str:
 def _quarter_values(con) -> None:
     """Every version of every single quarter number: cik, concept, quarter end, value, public_at. Reads report_dates."""
     con.execute(f"""
-        create or replace temp table flows as   -- every flow figure, and nine months worked out where none is filed
+        create or replace temp table flows as   -- every flow figure, and nine months and months before worked out.
+                                                -- given: it gives its period at that moment
         with own as (   -- each single quarter and six months as filed
-            select cik, concept, period_start, period_end, nq, val, public_at, accn, years_later
-            from clean.reported where kind = 'flow' and nq in (1, 2)
+            select cik, concept, period_start, period_end, nq, val, public_at, accn, years_later, {_given("r")} as given
+            from clean.reported r where kind = 'flow' and nq in (1, 2)
         ),
         spans as (select distinct cik, concept, period_start, period_end, nq from own),
         years as (
-            select distinct y.cik, y.concept, y.period_start as s, y.period_end as e
-            from clean.reported y
-            where y.kind = 'flow' and y.nq = 4
-              -- rule: Works out nine months only for a year no filing gives nine months of
-              and not exists (select 1 from clean.reported n
-                               where n.cik = y.cik and n.concept = y.concept and n.kind = 'flow' and n.nq = 3
-                                 and n.period_start = y.period_start)
+            select distinct cik, concept, period_start as s, period_end as e
+            from clean.reported
+            -- rule: Works out nine months for every year: the quarters take it where no filing then gives one
+            where kind = 'flow' and nq = 4
         ),
         chains as (   -- the parts nine months is made of: ending e1, e2 and e3, or e1 and e2 with no third
             select y.cik, y.concept, y.s, a.period_end as e1, b.period_end as e2, c.period_end as e3
@@ -1993,7 +1998,9 @@ def _quarter_values(con) -> None:
                    m.t as public_at, 3 as nq,
                    greatest(a.years_later, b.years_later, coalesce(c.years_later, a.years_later)) as years_later,
                    a.val + b.val + case when m.e3 is null then 0 else c.val end as largest,
-                   null::boolean as business_sold, true as worked
+                   null::boolean as business_sold, true as worked,
+                   -- rule: Gives nine months only while each of its parts gives its period
+                   a.given and b.given and coalesce(c.given, true) as given
             from moments m
             asof join own a on a.cik = m.cik and a.concept = m.concept and a.period_start = m.s
                            and a.period_end = m.e1 and a.public_at <= m.t
@@ -2023,8 +2030,9 @@ def _quarter_values(con) -> None:
               -- rule: Counts no printed page as a filed statement: it is read for a few lines only
               and {not_a_page(con, "r")}
         ),
-        alone as (   -- a six or nine months with no months before it filed, the quarters before it ending e1 and e2,
-                     -- and when each one's own report first gave the statement's anchor
+        alone as (   -- a six or nine months, the quarters before it ending e1 and e2, and when each one's own report
+                     -- first gave the statement's anchor: the quarters take the months before worked out from them
+                     -- where no filing then gives the months before
             select d.cik, d.concept, d.period_start as s, a.period_end as e1, b.period_end as e2,
                    min(o1.public_at) as k1, min(o2.public_at) as k2
             from clean.reported d
@@ -2043,20 +2051,23 @@ def _quarter_values(con) -> None:
                                    and abs(date_diff('day', o2.period_end, b.period_end)) <= {OWN_REPORT_DAYS}
             where d.kind = 'flow' and d.nq in (2, 3) and (d.nq = 2 or b.cik is not null)
               and abs(date_diff('day', coalesce(b.period_end, a.period_end), d.period_end) - {QUARTER_DAYS}) <= 30
-              -- rule: Works out the months before only for a year so far no filing gives them for
-              and not exists (select 1 from clean.reported n
-                               where n.cik = d.cik and n.concept = d.concept and n.kind = 'flow' and n.nq = d.nq - 1
-                                 and n.period_start = d.period_start)
-              -- rule: Never where a filing gives the line for another period ending with a quarter before
-              and not exists (select 1 from clean.reported z
-                               where z.cik = d.cik and z.concept = d.concept and z.kind = 'flow'
-                                 and ((z.period_end = a.period_end and z.period_start <> d.period_start)
-                                      or (z.period_end = b.period_end and z.period_start <> a.period_end + 1)))
             group by d.cik, d.concept, d.period_start, a.period_end, b.period_end
             qualify row_number() over (partition by d.cik, d.concept, d.period_start, coalesce(b.period_end, a.period_end)
                                        order by a.period_end) = 1
         ),
-        alone_moments as (   -- each moment a quarter before changed, or its own report first filed its statement
+        others as (   -- each figure a filing gives for the line for another period ending with a quarter before,
+                      -- until the moment its period next changed
+            select z.cik, z.concept, z.period_start, z.period_end, z.public_at, {_given("z")} as given,
+                   lead(z.public_at) over (partition by z.cik, z.concept, z.period_start, z.period_end
+                                           order by z.public_at, z.accn) as until
+            from clean.reported z
+            where z.kind = 'flow'
+              and exists (select 1 from alone m where m.cik = z.cik and m.concept = z.concept
+                                and ((z.period_end = m.e1 and z.period_start <> m.s)
+                                     or (z.period_end = m.e2 and z.period_start <> m.e1 + 1)))
+        ),
+        alone_moments as (   -- each moment a quarter before changed, its own report first filed its statement, or
+                             -- another period ending with a quarter before changed
             select distinct m.*, o.public_at as t
             from alone m
             join own o on o.cik = m.cik and o.concept = m.concept and o.nq = 1
@@ -2066,6 +2077,12 @@ def _quarter_values(con) -> None:
             select m.*, m.k1 as t from alone m where m.k1 is not null
             union
             select m.*, m.k2 as t from alone m where m.k2 is not null
+            union
+            select m.*, z.public_at as t
+            from alone m
+            join others z on z.cik = m.cik and z.concept = m.concept
+                         and ((z.period_end = m.e1 and z.period_start <> m.s)
+                              or (z.period_end = m.e2 and z.period_start <> m.e1 + 1))
         ),
         before as (
             -- rule: Adds up the quarters before as each was known then
@@ -2078,7 +2095,15 @@ def _quarter_values(con) -> None:
                    greatest(coalesce(a.years_later, 0), coalesce(b.years_later, 0)) as years_later,
                    case when a.public_at is null then 0 else a.val end
                        + case when b.public_at is null then 0 else b.val end as largest,
-                   null::boolean as business_sold, true as worked
+                   null::boolean as business_sold, true as worked,
+                   -- rule: Gives the months before only while each quarter before that gave the line gives it
+                   coalesce(a.given, true) and coalesce(b.given, true)
+                   -- rule: Never while a filing gives the line for another period ending with a quarter before
+                   and not exists (select 1 from others z
+                                    where z.cik = m.cik and z.concept = m.concept and z.given
+                                      and z.public_at <= m.t and (z.until is null or z.until > m.t)
+                                      and ((z.period_end = m.e1 and z.period_start <> m.s)
+                                           or (z.period_end = m.e2 and z.period_start <> m.e1 + 1))) as given
             from alone_moments m
             asof left join own a on a.cik = m.cik and a.concept = m.concept and a.period_start = m.s
                                 and a.period_end = m.e1 and a.public_at <= m.t
@@ -2089,89 +2114,118 @@ def _quarter_values(con) -> None:
               and (m.e2 is null or b.public_at is not null or m.k2 <= m.t)
         )
         select cik, concept, kind, period_start, period_end, val, accn, public_at, nq, years_later, largest,
-               business_sold, false as worked
-        from clean.reported where kind = 'flow'
+               business_sold, false as worked, {_given("r")} as given
+        from clean.reported r where kind = 'flow'
         union all by name
         select * from confirmed
         union all by name
         select * from before""")
     con.execute("""
-        create or replace temp table durations as   -- each period a number is filed for, and when it first went public
-        select cik, concept, period_start as s, period_end as e, nq, min(public_at) as known, bool_or(worked) as worked
+        create or replace temp table durations as   -- each period a number is filed for or worked out, and when it
+                                                    -- first went public
+        select cik, concept, period_start as s, period_end as e, nq, worked, min(public_at) as known
         from flows
-        group by cik, concept, period_start, period_end, nq""")
+        group by cik, concept, period_start, period_end, nq, worked""")
     con.execute("""
-        create or replace temp table quarters as
-        with pairs as (   -- a year to date figure and the one a quarter shorter from the same start
-            select d.cik, d.concept, d.e as q_end, d.s, p.e as prev_e
-            from durations d
-            join durations p on p.cik = d.cik and p.concept = d.concept and p.s = d.s and p.nq = d.nq - 1
-            -- rule: Uses worked out months only as the months before a year so far
-            where d.nq >= 2 and not d.worked
-            -- rule: Prefers months before that a filing gives over worked out ones, for a year so far
-            qualify row_number() over (partition by d.cik, d.concept, d.e
-                                       order by p.worked and d.nq < 4, d.s desc, p.e desc) = 1
-        )
-        select cik, concept, q_end, max(s) as s, max(prev_e) as prev_e
-        -- rule: Never writes worked out months into a quarter before as its own figure
-        from (select cik, concept, e as q_end, null::date as s, null::date as prev_e from durations
-              where nq = 1 and not worked
-              union all by name
-              select * from pairs)
-        group by all""")
+        create or replace temp table quarters as   -- each way to work a quarter out: a year to date figure and the one
+                                                   -- a quarter shorter from the same start
+        select d.cik, d.concept, d.e as q_end, d.s, d.nq, p.e as prev_e, p.worked as p_worked
+        from durations d
+        join durations p on p.cik = d.cik and p.concept = d.concept and p.s = d.s and p.nq = d.nq - 1
+        -- rule: Uses worked out months only as the months before a year so far
+        where d.nq >= 2 and not d.worked""")
     con.execute("""
         create or replace temp table flow_events as   -- each moment a number behind a quarter changed
-        select distinct q.*, r.public_at as t
+        select cik, concept, period_end as q_end, public_at as t
+        from flows
+        -- rule: Never writes worked out months into a quarter before as its own figure
+        where nq = 1 and not worked
+        union
+        select q.cik, q.concept, q.q_end, r.public_at
         from quarters q
-        join flows r on r.cik = q.cik and r.concept = q.concept
-         and ((r.period_end = q.q_end and (r.nq = 1 or r.period_start = q.s))
-              or (r.period_start = q.s and r.period_end = q.prev_e))""")
+        join flows r on r.cik = q.cik and r.concept = q.concept and r.period_start = q.s
+         and ((r.period_end = q.q_end and not r.worked) or (r.period_end = q.prev_e and r.worked = q.p_worked))""")
     con.execute(f"""
         create or replace temp table flow_pairs as   -- at each moment, a quarter's own figure or the two it comes from
         with ytd as (
-            select cik, concept, period_start, period_end, val, public_at, nq, years_later, largest, business_sold,
-                   worked,
+            select cik, concept, period_start, period_end, val, public_at, accn, nq, years_later, largest,
+                   business_sold, worked, given,
                    -- a figure that differs from its period's first one is restated
                    val is distinct from first_value(val) over w as restated
             from flows
-            window w as (partition by cik, concept, period_start, period_end order by public_at, accn)
+            window w as (partition by cik, concept, period_start, period_end, worked order by public_at, accn)
             -- rule: Keeps the higher accession number's figure when two filings went public at once
             qualify public_at is distinct from lead(public_at) over w
         ),
         ends as (   -- each day one of the company's periods ends, and when that was first public
             select cik, e, min(known) as known from durations group by all
         ),
-        direct as (   -- each quarter's own figure, one a moment
-            select f.cik, f.concept, f.period_end, f.val, f.public_at
+        own as (   -- each quarter's own figure as filed, with when the filing it is read from went public
+            select f.*, a.since as filed_at
             from ytd f
-            left join ends n on n.cik = f.cik and n.e = f.period_start - 1 and n.known <= f.public_at
+            join accepted a on a.accn = f.accn
             -- rule: Reads a quarter's own figure only as filed, never from months worked out
             where f.nq = 1 and not f.worked
-            -- rule: Takes one figure when a filing gives a quarter twice, with different starts
+        ),
+        direct as (   -- each quarter's own figure at each moment, the period it is read from, and whether it changed then
+            select ev.cik, ev.concept, ev.q_end, ev.t, o.val, o.public_at, o.period_start, o.public_at = ev.t as moved
+            from flow_events ev
+            join (select distinct cik, concept, period_start, period_end from own) g
+              on g.cik = ev.cik and g.concept = ev.concept and g.period_end = ev.q_end
+            asof join own o on o.cik = g.cik and o.concept = g.concept and o.period_start = g.period_start
+                           and o.period_end = g.period_end and o.public_at <= ev.t
+            left join ends n on n.cik = o.cik and n.e = o.period_start - 1 and n.known <= o.filed_at
+            -- rule: Reads a quarter's own figure at each moment only from the periods that then give it
+            where o.given
+            -- rule: Takes the newest filing's when periods with different starts end that day
             qualify row_number() over (
-                partition by f.cik, f.concept, f.period_end, f.public_at
-                -- rule: First the one starting the day after the company's previous quarter ended, as known then
-                order by n.e is null,
+                partition by ev.cik, ev.concept, ev.q_end, ev.t
+                order by o.filed_at desc,
+                -- rule: Then the one starting the day after the company's previous quarter ended, as known then
+                         n.e is null,
                 -- rule: Then the one nearest a quarter long, then the earlier start
-                         abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}), f.period_start) = 1
+                         abs(date_diff('day', o.period_start, o.period_end) - {QUARTER_DAYS}), o.period_start) = 1
+        ),
+        pairs as (   -- at each moment, the year so far and the months before the quarter is worked out from
+            select ev.cik, ev.concept, ev.q_end, ev.t, q.s, q.prev_e,
+                   y.val as y_val, y.years_later as y_later, y.restated as y_restated, y.largest as y_largest,
+                   y.business_sold as y_sold,
+                   p.val as p_val, p.years_later as p_later, p.restated as p_restated, p.largest as p_largest,
+                   p.nq as p_nq, p.worked as p_worked, y.public_at = ev.t or p.public_at = ev.t as moved
+            from flow_events ev
+            join quarters q on q.cik = ev.cik and q.concept = ev.concept and q.q_end = ev.q_end
+            -- rule: Uses only what was public at that moment
+            asof join ytd y on y.cik = q.cik and y.concept = q.concept and y.period_start = q.s
+                           and y.period_end = q.q_end and not y.worked and y.public_at <= ev.t
+            asof join ytd p on p.cik = q.cik and p.concept = q.concept and p.period_start = q.s
+                           and p.period_end = q.prev_e and p.worked = q.p_worked and p.public_at <= ev.t
+            -- rule: Works a quarter out at each moment only from figures that then give their periods
+            where y.given and p.given
+            -- rule: Prefers months before that a filing gives over worked out ones, for a year so far
+            qualify row_number() over (partition by ev.cik, ev.concept, ev.q_end, ev.t
+                                       order by q.p_worked and q.nq < 4, q.s desc,
+                                       -- rule: And filed nine months over worked out ones from the same start
+                                                q.p_worked, q.prev_e desc) = 1
+        ),
+        events as (   -- at each moment, the quarter's own figure and the two it comes from, as then given
+            select ev.cik, ev.concept, ev.q_end, w.s, w.prev_e, ev.t as public_at, d.val as filed,
+                   d.public_at as filed_at, w.y_val, w.y_later, w.y_restated, w.y_largest, w.y_sold,
+                   w.p_val, w.p_later, w.p_restated, w.p_largest, w.p_nq, w.p_worked,
+                   -- a figure the checks emptied is there, with no value: it cannot be known from that moment on
+                   (d.public_at is not null and d.val is null) or (w.t is not null and (w.y_val is null or w.p_val is null))
+                   -- rule: Empties a quarter from a moment nothing then gives it
+                   or (d.public_at is null and w.t is null) as in_doubt,
+                   coalesce(d.moved, false) or coalesce(w.moved, false) as moved,
+                   row(d.period_start, w.s, w.prev_e, w.p_worked) as way
+            from flow_events ev
+            left join direct d on d.cik = ev.cik and d.concept = ev.concept and d.q_end = ev.q_end and d.t = ev.t
+            left join pairs w on w.cik = ev.cik and w.concept = ev.concept and w.q_end = ev.q_end and w.t = ev.t
         )
         -- y is the year so far, ending with the quarter. p is the figure a quarter shorter, from the same start
-        select ev.cik, ev.concept, ev.q_end, ev.s, ev.prev_e, ev.t as public_at, d.val as filed, d.public_at as filed_at,
-               y.val as y_val, y.years_later as y_later, y.restated as y_restated, y.largest as y_largest,
-               y.business_sold as y_sold,
-               p.val as p_val, p.years_later as p_later, p.restated as p_restated, p.largest as p_largest, p.nq as p_nq,
-               p.worked as p_worked,
-               -- a figure the checks emptied is there, with no value: it cannot be known from that moment on
-               (d.public_at is not null and d.val is null) or (y.public_at is not null and y.val is null)
-               or (p.public_at is not null and p.val is null) as in_doubt
-        from flow_events ev
-        -- rule: Uses only what was public at that moment
-        asof left join direct d on d.cik = ev.cik and d.concept = ev.concept and d.period_end = ev.q_end
-                               and d.public_at <= ev.t
-        asof left join ytd y on y.cik = ev.cik and y.concept = ev.concept and y.period_start = ev.s
-                            and y.period_end = ev.q_end and y.public_at <= ev.t
-        asof left join ytd p on p.cik = ev.cik and p.concept = ev.concept and p.period_start = ev.s
-                            and p.period_end = ev.prev_e and p.public_at <= ev.t""")
+        select * exclude (moved, way) from (
+            select * from events
+            -- rule: Works a quarter out again only when a figure it comes from, or the way it comes, changed
+            qualify moved or way is distinct from lag(way) over (partition by cik, concept, q_end order by public_at))""")
     con.execute(f"""
         create or replace temp table revenue_below_zero as   -- each moment revenue works out below zero, and what it becomes
         with below as (select * from flow_pairs where concept = 'revenue' and filed is null and y_val < p_val),
@@ -2240,21 +2294,22 @@ def _quarter_values(con) -> None:
             qualify val is distinct from lag(val) over (partition by cik, concept, q_end order by public_at)
         ),
         spans as (   -- each average share count from the first year's reports that give it, and the days it spans.
-                     -- own_year: every reading of the period came from its own year's reports
-            select cik, concept, period_start, period_end, nq, val, public_at,
-                   bool_and(years_later = 0) over (partition by cik, concept, period_start, period_end) as own_year,
-                   date_diff('day', period_start, period_end) + 1 as days
+                     -- own_row: this reading came from its own year's reports. given: it gives its period then
+            select cik, concept, period_start, period_end, nq, val, public_at, years_later = 0 as own_row,
+                   {_given("c")} as given, date_diff('day', period_start, period_end) + 1 as days
             -- rule: Reads a count from the first year whose reports give it, as each read then
-            from own_year_counts
+            from own_year_counts c
         ),
-        periods as (select distinct cik, concept, period_start, period_end, nq, days, own_year from spans),
+        periods as (   -- own_year: a reading of the period came from its own year's reports
+            select cik, concept, period_start, period_end, nq, days, bool_or(own_row) as own_year
+            from spans
+            group by all
+        ),
         targets as (
             select y.cik, y.concept, y.period_start as s, y.period_end as q_end, y.nq, y.own_year
             from periods y
+            -- rule: Works out a count for each year so far, for quarters no filing gives their own
             where y.nq between 2 and 4
-              -- rule: Works out a quarter's count only when no filing gives its own
-              and not exists (select 1 from clean.reported q where q.cik = y.cik and q.concept = y.concept
-                                 and q.nq = 1 and q.period_end = y.period_end)
         ),
         ways as (   -- the months before each, from its own year's reports and start: their own figure (1), or each
                     -- quarter before, one by one (2); for a basic count, else the same from a later year's reports
@@ -2287,48 +2342,74 @@ def _quarter_values(con) -> None:
                           and q.period_end < t.q_end
             where t.concept = 'shares_basic_average'
         ),
-        tiled as (
+        tiled as (   -- each way the months before can be pieced together
             select cik, concept, s, q_end, way, max(pe) as prev_e, sum(days) as days
             from ways
             group by cik, concept, s, q_end, way
             -- rule: Takes months before that run from the year's start to a quarter before, with no gap
             having min(ps) = s and sum(days) = date_diff('day', s, max(pe)) + 1 and count(*) = count(distinct ps)
                and abs(date_diff('day', max(pe), q_end) - {QUARTER_DAYS}) <= 30
-            -- rule: Takes its own year's reports first, and the months before's own figure over quarters
-            qualify row_number() over (partition by cik, concept, q_end order by way, s desc) = 1
         ),
-        pieces as (   -- own: of its own year's reports and start alone
-            select w.*, t.prev_e, t.days as before_days, t.way < 3 as own
+        pieces as (
+            select w.*, t.prev_e, t.days as before_days
             from ways w
             join tiled t using (cik, concept, s, q_end, way)
         ),
-        moments as (   -- each moment the year so far or a piece of the months before changed
-            select distinct p.cik, p.concept, p.s, p.q_end, p.prev_e, p.before_days, p.own, v.public_at as t
+        moments as (   -- each moment a year so far or a piece of the months before changed
+            select distinct p.cik, p.concept, p.q_end, v.public_at as t
             from pieces p
             join spans v on v.cik = p.cik and v.concept = p.concept
                         and ((v.period_start = p.vs and v.period_end = p.pe)
                              or (v.period_start = p.s and v.period_end = p.q_end))
         ),
-        before as (   -- the months before's count times days at each moment, once each piece is known
-            select m.cik, m.concept, m.s, m.q_end, m.prev_e, m.before_days, m.own, m.t,
-                   case when count(v.val) = count(*) then sum(v.val * p.days) end as share_days
+        before as (   -- each way's months before at each moment: count times days, once each piece is known
+            select m.cik, m.concept, m.q_end, m.t, p.s, p.way, p.prev_e, p.before_days,
+                   case when count(v.val) = count(*) then sum(v.val * p.days) end as share_days,
+                   bool_and(v.given) as given,
+                   bool_and(v.own_row) as own_year,                    -- each from its own year's reports
+                   bool_and(v.own_row and p.ps = p.vs) as pieces_own,  -- and from its own start
+                   bool_or(v.public_at = m.t) as moved,                -- a piece changed at that moment
+                   max(v.public_at) as figures_at                      -- when the newest piece was read
             from moments m
-            join pieces p on p.cik = m.cik and p.concept = m.concept and p.s = m.s and p.q_end = m.q_end
+            join pieces p on p.cik = m.cik and p.concept = m.concept and p.q_end = m.q_end
             asof left join spans v on v.cik = p.cik and v.concept = p.concept and v.period_start = p.vs
                                   and v.period_end = p.pe and v.public_at <= m.t
-            group by m.cik, m.concept, m.s, m.q_end, m.prev_e, m.before_days, m.own, m.t
+            group by m.cik, m.concept, m.q_end, m.t, p.s, p.way, p.prev_e, p.before_days
             -- rule: Waits until each piece of the months before is known
             having count(v.public_at) = count(*)
         ),
-        worked as (
-            -- rule: Works out the count from the year so far's and the months before's, times their days
-            select b.cik, b.concept, b.q_end, b.t as public_at, b.prev_e, b.own, y.val as so_far,
-                   (y.val * (date_diff('day', b.s, b.q_end) + 1) - b.share_days) / date_diff('day', b.prev_e, b.q_end)
-                       as val,
-                   b.share_days / b.before_days as before_average, y.val is not null as year_known
+        chosen as (   -- the way each quarter's count is worked out at each moment. moved: a figure it uses changed then
+            select b.* replace (b.moved or y.public_at = b.t as moved, greatest(b.figures_at, y.public_at) as figures_at),
+                   y.val as so_far, y.own_row as so_far_own
             from before b
             asof join spans y on y.cik = b.cik and y.concept = b.concept and y.period_start = b.s
                              and y.period_end = b.q_end and y.public_at <= b.t
+            -- rule: Works a count out at each moment only from figures that then give their periods
+            where b.given and y.given
+              -- rule: Reads the first two ways at each moment from its own year's reports alone
+              and (b.way > 2 or (b.own_year and y.own_row))
+            -- rule: Takes its own year's reports first, and the months before's own figure over quarters
+            qualify row_number() over (partition by b.cik, b.concept, b.q_end, b.t order by b.way, b.s desc) = 1
+        ),
+        ways_then as (   -- at each moment, the way the count is worked out, if any
+            select m.cik, m.concept, m.q_end, m.t, c.* exclude (cik, concept, q_end, t),
+                   row(c.s, c.way) as way_then
+            from (select distinct cik, concept, q_end, t from before) m
+            -- rule: Leaves it blank at a moment no way's figures give their periods
+            left join chosen c on c.cik = m.cik and c.concept = m.concept and c.q_end = m.q_end and c.t = m.t
+            -- rule: Works it out again only when a figure it uses, or the way it is worked out, changed
+            qualify c.moved or c.cik is null
+                    or way_then is distinct from lag(way_then) over (partition by m.cik, m.concept, m.q_end order by m.t)
+        ),
+        worked as (
+            select cik, concept, q_end, t as public_at, prev_e, figures_at,
+                   -- rule: Worked out another way, it is its own year's while each figure it uses is
+                   way < 3 or (pieces_own and so_far_own) as own,
+                   so_far,
+                   -- rule: Works out the count from the year so far's and the months before's, times their days
+                   (so_far * (date_diff('day', s, q_end) + 1) - share_days) / date_diff('day', prev_e, q_end) as val,
+                   share_days / before_days as before_average
+            from ways_then
         ),
         outstanding as (select cik, period_end, public_at, val from clean.reported where concept = 'shares' and val > 0),
         guarded as (   -- within_step: within AVERAGE_STEP of the months before's count
@@ -2345,17 +2426,58 @@ def _quarter_values(con) -> None:
                             then w.val
                    end as val
             from worked w
-            -- the shares outstanding at the months before's end and at the quarter's, as known then
-            asof left join outstanding a on a.cik = w.cik and a.period_end = w.prev_e and a.public_at <= w.public_at
-            asof left join outstanding z on z.cik = w.cik and z.period_end = w.q_end and z.public_at <= w.public_at
+            -- the shares outstanding at the months before's end and at the quarter's, as known when its figures were
+            -- rule: Checks a count against the shares outstanding as known when the figures it uses were read
+            asof left join outstanding a on a.cik = w.cik and a.period_end = w.prev_e and a.public_at <= w.figures_at
+            asof left join outstanding z on z.cik = w.cik and z.period_end = w.q_end and z.public_at <= w.figures_at
         ),
-        basic_counts as (   -- each quarter's basic count: its own, else the one worked out
-            select cik, period_end as q_end, public_at, val from clean.reported
-            where concept = 'shares_basic_average' and kind = 'average' and nq = 1
-            union all
-            select cik, q_end, public_at, case when within_step then val end from guarded
-            -- rule: Gives a diluted count only a basic count of its own year's reports, within AVERAGE_STEP
-            where concept = 'shares_basic_average' and own
+        own_rows as (   -- each average share count and EPS a filing gives for one quarter, with when it went public
+            select r.cik, r.concept, r.period_start, r.period_end as q_end, r.val, r.public_at,
+                   {_given("r")} as given, a.since as filed_at
+            from clean.reported r
+            join accepted a on a.accn = r.accn
+            -- rule: Takes per share numbers over one quarter as filed
+            where r.kind = 'average' and r.nq = 1
+        ),
+        own_moments as (select distinct cik, concept, q_end, public_at as t from own_rows),
+        own_read as (   -- each quarter's own figure at each moment one changed
+            select m.cik, m.concept, m.q_end, m.t, r.val
+            from own_moments m
+            join (select distinct cik, concept, period_start, q_end from own_rows) g
+              on g.cik = m.cik and g.concept = m.concept and g.q_end = m.q_end
+            asof join own_rows r on r.cik = g.cik and r.concept = g.concept and r.period_start = g.period_start
+                                and r.q_end = g.q_end and r.public_at <= m.t
+            -- rule: Reads a quarter's own count or EPS at each moment only from the periods that then give it
+            where r.given
+            -- rule: Takes the newest filing's when periods with different starts end that day, else the lowest
+            qualify row_number() over (partition by m.cik, m.concept, m.q_end, m.t order by r.filed_at desc, r.val) = 1
+        ),
+        own_counts as (   -- each quarter's own count or EPS at each moment one changed. given: a filing then gives it
+            select m.cik, m.concept, m.q_end, m.t as public_at, o.val, o.cik is not null as given
+            from own_moments m
+            left join own_read o on o.cik = m.cik and o.concept = m.concept and o.q_end = m.q_end and o.t = m.t
+        ),
+        own_last as (   -- the last moment a filing gave each quarter's own count or EPS. Before it, none is worked
+                        -- out: counts and EPS worked out before the quarter's own was filed matched it in under 90%
+                        -- of cases (#120), too few for a rule to fill. A figure no longer read does not count
+            select cik, concept, q_end, max(public_at) as last_at from own_rows where given group by all
+        ),
+        basic_counts as (   -- each quarter's basic count at each moment: its own while a filing gives it, else the one
+                            -- worked out, blank while not its own year's, so none before it counts then
+            select m.cik, m.q_end, m.t as public_at,
+                   case when o.given then o.val
+                        -- rule: Works none out while a later filing gives the quarter's own
+                        when m.t < l.last_at then null
+                        -- rule: Gives a diluted count only a basic count of its own year's reports, within AVERAGE_STEP
+                        when g.own and g.within_step then g.val end as val
+            from (select cik, q_end, public_at as t from own_counts where concept = 'shares_basic_average'
+                  union
+                  select cik, q_end, public_at from guarded where concept = 'shares_basic_average') m
+            asof left join own_counts o on o.cik = m.cik and o.concept = 'shares_basic_average' and o.q_end = m.q_end
+                                       and o.public_at <= m.t
+            asof left join guarded g on g.cik = m.cik and g.concept = 'shares_basic_average' and g.q_end = m.q_end
+                                    and g.public_at <= m.t
+            left join own_last l on l.cik = m.cik and l.concept = 'shares_basic_average' and l.q_end = m.q_end
         ),
         diluted_moments as (   -- each moment a diluted count, its quarter's net income or basic count changed
             select cik, q_end, public_at as t from guarded where concept = 'shares_diluted_average'
@@ -2368,7 +2490,13 @@ def _quarter_values(con) -> None:
         ),
         known as (   -- whether each quarter's diluted year so far could be read at each moment: a figure a later
                      -- report shows the build cannot read stops counting from then (#120)
-            select cik, q_end, public_at, year_known from worked where concept = 'shares_diluted_average'
+            select m.cik, m.q_end, m.t as public_at, coalesce(bool_or(y.given and y.val is not null), false) as year_known
+            from (select distinct cik, q_end, t from before where concept = 'shares_diluted_average') m
+            join (select distinct cik, s, q_end from tiled where concept = 'shares_diluted_average') g
+              on g.cik = m.cik and g.q_end = m.q_end
+            asof left join spans y on y.cik = g.cik and y.concept = 'shares_diluted_average' and y.period_start = g.s
+                                  and y.period_end = g.q_end and y.public_at <= m.t
+            group by m.cik, m.q_end, m.t
         ),
         diluted as (
             select m.cik, 'shares_diluted_average' as concept, m.q_end, m.t as public_at,
@@ -2387,8 +2515,8 @@ def _quarter_values(con) -> None:
             -- rule: Only while its diluted year so far can be read
             asof join known k on k.cik = m.cik and k.q_end = m.q_end and k.public_at <= m.t
         ),
-        worked_averages as (   -- each quarter's average share count no filing gives, as it changed. gives_eps:
-                               -- of its own year's reports and start, within AVERAGE_STEP
+        worked_averages as (   -- each quarter's average share count worked out, as it changed. gives_eps: of its
+                               -- own year's reports and start, within AVERAGE_STEP
             select * from (
                 select cik, concept, q_end, public_at, val, own and within_step as gives_eps from guarded
                 where concept <> 'shares_diluted_average'
@@ -2398,11 +2526,32 @@ def _quarter_values(con) -> None:
             -- rule: Keeps a new version only when the number changed
             qualify val is distinct from lag(val) over (partition by cik, concept, q_end order by public_at)
         ),
+        counts as (   -- each quarter's average share count at each moment: its own while a filing gives it, else the
+                      -- one worked out. gives_eps: the one worked out, and it gives EPS
+            select m.cik, m.concept, m.q_end, m.t as public_at,
+                   -- rule: Takes a quarter's own count while a filing gives it, else the one worked out
+                   case when o.given then o.val
+                        -- rule: Works none out while a later filing gives the quarter's own
+                        when m.t < l.last_at then null
+                        else w.val end as val,
+                   coalesce(o.given or m.t < l.last_at, false) as own_given,
+                   coalesce(o.public_at = m.t, false) as own_moment,
+                   not coalesce(o.given or m.t < l.last_at, false) and coalesce(w.gives_eps, false) as gives_eps
+            from (select cik, concept, q_end, public_at as t from own_counts where concept in {_shares()}
+                  union
+                  select cik, concept, q_end, public_at from worked_averages) m
+            asof left join own_counts o on o.cik = m.cik and o.concept = m.concept and o.q_end = m.q_end
+                                       and o.public_at <= m.t
+            asof left join worked_averages w on w.cik = m.cik and w.concept = m.concept and w.q_end = m.q_end
+                                            and w.public_at <= m.t
+            left join own_last l on l.cik = m.cik and l.concept = m.concept and l.q_end = m.q_end
+        ),
         eps_of (shares, concept) as (values {", ".join(f"('{a}', '{e}')" for a, e in SHARES_EPS.items())}),
-        eps_moments as (   -- each moment a worked out count or the quarter's net income changed
-            select w.cik, e.concept, w.concept as shares, w.q_end, w.public_at as t
-            from worked_averages w
+        eps_moments as (   -- each moment a count worked out, or the quarter's net income, changed
+            select w.cik, e.concept, w.concept as shares, w.q_end, c.public_at as t
+            from (select distinct cik, concept, q_end from worked_averages) w
             join eps_of e on e.shares = w.concept
+            join counts c on c.cik = w.cik and c.concept = w.concept and c.q_end = w.q_end
             union
             select w.cik, e.concept, w.concept, w.q_end, n.public_at
             from (select distinct cik, concept, q_end from worked_averages) w
@@ -2418,26 +2567,42 @@ def _quarter_values(con) -> None:
                              and w.gives_eps
                         then n.val / w.val end as eps
             from eps_moments m
-            asof join worked_averages w on w.cik = m.cik and w.concept = m.shares and w.q_end = m.q_end
-                                       and w.public_at <= m.t
+            asof join counts w on w.cik = m.cik and w.concept = m.shares and w.q_end = m.q_end
+                              and w.public_at <= m.t
             asof join changes n on n.cik = m.cik and n.concept = 'net_income' and n.q_end = m.q_end
                                and n.public_at <= m.t
-            -- rule: Only for a quarter no filing gives its own EPS for
-            where not exists (select 1 from clean.reported r where r.cik = m.cik and r.concept = m.concept
-                                and r.nq = 1 and r.period_end = m.q_end)
             -- rule: Keeps a new version only when the number changed
             qualify eps is distinct from lag(eps) over (partition by m.cik, m.concept, m.q_end order by m.t)
+        ),
+        per_share as (   -- each quarter's EPS at each moment: its own while a filing gives it, else the one worked out
+            select m.cik, m.concept, m.q_end, m.t as public_at,
+                   -- rule: Takes a quarter's own EPS while a filing gives it, else the one worked out
+                   case when o.given then o.val
+                        -- rule: Works none out while a later filing gives the quarter's own
+                        when m.t < l.last_at then null
+                        else w.eps end as val,
+                   coalesce(o.given or m.t < l.last_at, false) as own_given,
+                   coalesce(o.public_at = m.t, false) as own_moment
+            from (select cik, concept, q_end, public_at as t from own_counts where concept not in {_shares()}
+                  union
+                  select cik, concept, q_end, public_at from eps) m
+            asof left join own_counts o on o.cik = m.cik and o.concept = m.concept and o.q_end = m.q_end
+                                       and o.public_at <= m.t
+            asof left join eps w on w.cik = m.cik and w.concept = m.concept and w.q_end = m.q_end
+                                and w.public_at <= m.t
+            left join own_last l on l.cik = m.cik and l.concept = m.concept and l.q_end = m.q_end
         ),
         everything as (
             select cik, concept, q_end, val, public_at from changes
             union all
-            -- rule: Takes balance sheet numbers as filed, and per share numbers over one quarter
-            select cik, concept, period_end as q_end, val, public_at from clean.reported
-            where kind = 'stock' or (kind = 'average' and nq = 1)
+            -- rule: Takes balance sheet numbers as filed
+            select cik, concept, period_end as q_end, val, public_at from clean.reported where kind = 'stock'
             union all
-            select cik, concept, q_end, val, public_at from worked_averages
+            select cik, concept, q_end, val, public_at from counts
+            -- rule: Keeps a count or EPS worked out only while no filing gives its own, then or later
+            where own_moment or not own_given
             union all
-            select cik, concept, q_end, eps as val, public_at from eps
+            select cik, concept, q_end, val, public_at from per_share where own_moment or not own_given
         )
         -- rule: Keeps one value when two filings went public at once, the same on every rebuild
         select * from everything
