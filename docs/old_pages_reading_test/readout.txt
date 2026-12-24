@@ -1,0 +1,9 @@
+scored 2026-12-24T13:54:35+00:00, reader reader_final.py
+FAIL at 99%: 368 of 372 figures the reader gives equal the page (98.92%)
+coverage: the reader gives 368 of the 524 figures written down by hand (70.2%)
+pages giving figures: 29 of 30
+misses: 4
+  0000950152-06-006510 OM GROUP INC: total_liabilities 2006-06-30 0m reader=714,780,000 page=not printed | reader line: Total liabilities and stockholders' equity less equity | hand: no total liabilities line | open: minority interest 37,630 sits inside the liabilities lis
+  0001082510-06-000012 UIL HOLDINGS CORP: revenue 2006-02-17 12m reader=111,800,000 page=not printed | reader line: Total Operating Revenues | hand: no such period
+  0001082510-06-000012 UIL HOLDINGS CORP: eps_basic 2006-02-17 12m reader=-0.15 page=not printed | reader line: Total UI - basic | hand: no such period
+  0001082510-06-000012 UIL HOLDINGS CORP: eps_diluted 2006-02-17 12m reader=-0.16 page=not printed | reader line: Total UI - diluted (Note A) | hand: no such period

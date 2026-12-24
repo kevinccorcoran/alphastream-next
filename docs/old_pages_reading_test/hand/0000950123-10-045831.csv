@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2010-03-31,3,66435,1000,Revenues,
+pretax_income,2010-03-31,3,562,1000,Income before income taxes,
+net_income,2010-03-31,3,391,1000,Net income,
+eps_basic,2010-03-31,3,0.01,1,Earnings per common share Basic,
+eps_diluted,2010-03-31,3,0.01,1,Earnings per common share Diluted,
+shares_basic_average,2010-03-31,3,36689,1000,Weighted-average number of common and common equivalent shares Basic,in thousands per heading
+shares_diluted_average,2010-03-31,3,36809,1000,Weighted-average number of common and common equivalent shares Diluted,
+operating_cash_flow,2010-03-31,3,-1948,1000,Net cash (used in) provided by operating activities,
+cash,2010-03-31,0,31418,1000,Cash and cash equivalents,
+total_assets,2010-03-31,0,171028,1000,Total assets,
+total_liabilities,2010-03-31,0,86225,1000,worked out: total liabilities and equity 171028 less total stockholders equity 84803,no total printed
+equity,2010-03-31,0,84803,1000,Total stockholders' equity,
+retained_earnings,2010-03-31,0,-21468,1000,Accumulated deficit,
+shares,2010-03-31,0,,,issued 40742815 less treasury 4008963,not printed as one outstanding count

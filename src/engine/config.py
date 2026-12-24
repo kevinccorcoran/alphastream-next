@@ -54,6 +54,13 @@ def raw_dir(source: str) -> Path:
     return data_dir() / "raw" / source
 
 
+def old_pages_dir() -> Path:
+    """The old report pages, each in a folder of its own: old_pages/<cik>/<accession number>/. A folder holds the
+    report's main document and any EX-13, each gzipped as it came inside the filing, and note.json, written last: the
+    filing's URL, when it arrived and its checksum. A folder without note.json is a fetch cut short."""
+    return data_dir() / "old_pages"
+
+
 def live_warehouse() -> Path:
     """Set only inside the engine's container, so nothing on the Mac can open it by mistake."""
     live_dir = setting("LIVE_DIR")

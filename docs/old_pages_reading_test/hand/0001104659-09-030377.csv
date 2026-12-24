@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2009-03-28,3,59360,1000,Net sales,
+revenue,2009-03-28,6,119007,1000,Net sales,
+pretax_income,2009-03-28,3,-17259,1000,Pretax (loss) income,
+pretax_income,2009-03-28,6,-16134,1000,Pretax (loss) income,
+net_income,2009-03-28,3,-11173,1000,Net (loss) income,
+net_income,2009-03-28,6,-10470,1000,Net (loss) income,
+eps_basic,2009-03-28,3,-0.94,1,Net (loss) income per share Basic,
+eps_basic,2009-03-28,6,-0.88,1,Net (loss) income per share Basic,
+eps_diluted,2009-03-28,3,-0.94,1,Net (loss) income per share Diluted,
+eps_diluted,2009-03-28,6,-0.88,1,Net (loss) income per share Diluted,
+shares_basic_average,2009-03-28,3,,,,not printed on the income statement
+shares_basic_average,2009-03-28,6,,,,not printed on the income statement
+shares_diluted_average,2009-03-28,3,,,,not printed on the income statement
+shares_diluted_average,2009-03-28,6,,,,not printed on the income statement
+operating_cash_flow,2009-03-28,6,10273,1000,Cash provided from operating activities,
+cash,2009-03-28,0,124,1000,Cash and cash equivalents,
+total_assets,2009-03-28,0,212886,1000,Total assets,
+total_liabilities,2009-03-28,0,51112,1000,Total liabilities,
+equity,2009-03-28,0,161774,1000,Total stockholders' equity,
+retained_earnings,2009-03-28,0,134456,1000,Retained earnings,
+shares,2009-03-28,0,,,Common stock issued 11911000 at March 28 2009,open: prints shares issued only with no outstanding count (no treasury line) so written as not printed

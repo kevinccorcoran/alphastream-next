@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2006-07-01,3,76763,1000,Revenues,
+revenue,2006-07-01,6,148369,1000,Revenues,
+pretax_income,2006-07-01,3,5194,1000,Income before income taxes,
+pretax_income,2006-07-01,6,8576,1000,Income before income taxes,
+net_income,2006-07-01,3,3542,1000,Net income,
+net_income,2006-07-01,6,5849,1000,Net income,
+eps_basic,2006-07-01,3,0.25,1,Net income per share Basic,
+eps_basic,2006-07-01,6,0.41,1,Net income per share Basic,
+eps_diluted,2006-07-01,3,0.24,1,Net income per share Diluted,
+eps_diluted,2006-07-01,6,0.40,1,Net income per share Diluted,
+shares_basic_average,2006-07-01,3,14218,1000,Shares used in computing net income per share Basic,in thousands per heading
+shares_basic_average,2006-07-01,6,14206,1000,Shares used in computing net income per share Basic,
+shares_diluted_average,2006-07-01,3,14530,1000,Shares used in computing net income per share Diluted,
+shares_diluted_average,2006-07-01,6,14508,1000,Shares used in computing net income per share Diluted,
+operating_cash_flow,2006-07-01,6,14891,1000,Net cash provided by operating activities,
+cash,2006-07-01,0,9296,1000,Cash and cash equivalents,
+total_assets,2006-07-01,0,214309,1000,Total assets,
+total_liabilities,2006-07-01,0,63613,1000,Total liabilities,
+equity,2006-07-01,0,150696,1000,Total stockholders' equity,
+retained_earnings,2006-07-01,0,12996,1000,Retained earnings,
+shares,2006-07-01,0,14225,1000,"Common stock ... 14,179 and 14,225 shares issued and outstanding",in thousands per heading

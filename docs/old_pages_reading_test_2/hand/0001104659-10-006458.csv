@@ -1,0 +1,21 @@
+figure,end,months,printed,unit,line,note,open_values
+revenue,2009-12-31,3,5529,1000,Revenue,,
+revenue,2009-12-31,9,15771,1000,Revenue,,
+net_income,2009-12-31,3,-1780,1000,Net loss,"before preferred dividends (attributable to common shareholders: 2,190 loss). No line before income taxes",
+net_income,2009-12-31,9,-4900,1000,Net loss,"before preferred dividends (attributable to common shareholders: 6,134 loss)",
+eps_basic,2009-12-31,3,-0.02,1,"Loss per common share, and Loss per share attributable to common shareholders, basic and fully diluted",both lines print (0.02),
+eps_basic,2009-12-31,9,,1,"Loss per common share (0.05), Loss per share attributable to common shareholders, basic and fully diluted (0.06)",open: two lines could be it,-0.05|-0.06
+eps_diluted,2009-12-31,3,-0.02,1,"Loss per common share, and Loss per share attributable to common shareholders, basic and fully diluted",both lines print (0.02),
+eps_diluted,2009-12-31,9,,1,"Loss per common share (0.05), Loss per share attributable to common shareholders, basic and fully diluted (0.06)",open: two lines could be it,-0.05|-0.06
+shares_basic_average,2009-12-31,3,114120883,1,"Weighted average number of common shares outstanding, basic and fully diluted",in whole shares,
+shares_basic_average,2009-12-31,9,106433608,1,"Weighted average number of common shares outstanding, basic and fully diluted",,
+shares_diluted_average,2009-12-31,3,114120883,1,"Weighted average number of common shares outstanding, basic and fully diluted",,
+shares_diluted_average,2009-12-31,9,106433608,1,"Weighted average number of common shares outstanding, basic and fully diluted",,
+operating_cash_flow,2009-12-31,3,-1447,1000,Net cash used in operating activities,the cash flow statement prints the quarter too,
+operating_cash_flow,2009-12-31,9,-2181,1000,Net cash used in operating activities,,
+cash,2009-12-31,0,751,1000,Cash and cash equivalents,,
+total_assets,2009-12-31,0,8955,1000,"(the assets' total, printed with no name)",,
+total_liabilities,2009-12-31,0,10884,1000,"(the liabilities' total, printed with no name)","also the bottom line 8,955 less the deficit of 1,929",
+equity,2009-12-31,0,-1929,1000,"(the shareholders' deficit total, printed with no name)",,
+retained_earnings,2009-12-31,0,-120521,1000,Accumulated deficit,,
+shares,2009-12-31,0,,1,"Common Stock, shares issued 116,732 (thousands)","open: only shares issued, no treasury line and no outstanding count: the issued count or the cover's 119,257,875 (January 31, 2010)",116732000|119257875

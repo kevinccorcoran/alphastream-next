@@ -1,0 +1,361 @@
+accn,company,figure,end,months,reader,page,status,reader_line,hand
+0001193125-06-224900,GSI GROUP INC,cash,2006-09-29,0,130994000.0,130994000.0,equal,Cash and cash equivalents (note 8),Cash and cash equivalents (note 8)
+0001193125-06-224900,GSI GROUP INC,total_liabilities,2006-09-29,0,81696000.0,81696000.0,equal,Total liabilities,Total liabilities
+0001193125-06-224900,GSI GROUP INC,retained_earnings,2006-09-29,0,24706000.0,24706000.0,equal,Retained earnings,Retained earnings
+0001193125-06-224900,GSI GROUP INC,equity,2006-09-29,0,332473000.0,332473000.0,equal,Total stockholders' equity,Total stockholders' equity
+0001193125-06-224900,GSI GROUP INC,total_assets,2006-09-29,0,414169000.0,414169000.0,equal,,"(the assets' total, printed with no name)"
+0001193125-06-224900,GSI GROUP INC,revenue,2006-09-29,3,81627000.0,81627000.0,equal,Sales,Sales
+0001193125-06-224900,GSI GROUP INC,revenue,2006-09-29,9,234151000.0,234151000.0,equal,Sales,Sales
+0001193125-06-224900,GSI GROUP INC,net_income,2006-09-29,3,5731000.0,5731000.0,equal,Net income,Net income
+0001193125-06-224900,GSI GROUP INC,net_income,2006-09-29,9,17018000.0,17018000.0,equal,Net income,Net income
+0001193125-06-224900,GSI GROUP INC,pretax_income,2006-09-29,3,8111000.0,8111000.0,equal,Income before income taxes,Income before income taxes
+0001193125-06-224900,GSI GROUP INC,pretax_income,2006-09-29,9,24181000.0,24181000.0,equal,Income before income taxes,Income before income taxes
+0001193125-06-224900,GSI GROUP INC,eps_basic,2006-09-29,3,0.14,0.14,equal,Basic,Net income per common share: Basic
+0001193125-06-224900,GSI GROUP INC,eps_basic,2006-09-29,9,0.41,0.41,equal,Basic,Net income per common share: Basic
+0001193125-06-224900,GSI GROUP INC,eps_diluted,2006-09-29,3,0.14,0.14,equal,Diluted,Net income per common share: Diluted
+0001193125-06-224900,GSI GROUP INC,eps_diluted,2006-09-29,9,0.4,0.4,equal,Diluted,Net income per common share: Diluted
+0001193125-06-224900,GSI GROUP INC,operating_cash_flow,2006-09-29,3,15837000.0,15837000.0,equal,Cash provided by operating activities,Cash provided by operating activities | the cash flow statement prints the quarter too
+0001193125-06-224900,GSI GROUP INC,operating_cash_flow,2006-09-29,9,30355000.0,30355000.0,equal,Cash provided by operating activities,Cash provided by operating activities
+0000950137-06-001966,NEWELL RUBBERMAID INC,revenue,2005-12-31,12,6342500000.0,6342500000.0,equal,Net sales,Net sales
+0000950137-06-001966,NEWELL RUBBERMAID INC,net_income,2005-12-31,12,251300000.0,251300000.0,equal,Net income (loss),Net income (loss)
+0000950137-06-001966,NEWELL RUBBERMAID INC,pretax_income,2005-12-31,12,418100000.0,418100000.0,equal,Income from continuing operations before income taxes,Income from continuing operations before income taxes
+0000950137-06-001966,NEWELL RUBBERMAID INC,cash,2005-12-31,0,115500000.0,115500000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0000950137-06-001966,NEWELL RUBBERMAID INC,total_assets,2005-12-31,0,6445800000.0,6445800000.0,equal,Total Assets,Total Assets
+0000950137-06-001966,NEWELL RUBBERMAID INC,retained_earnings,2005-12-31,0,1538300000.0,1538300000.0,equal,Retained earnings,Retained earnings
+0000950137-06-001966,NEWELL RUBBERMAID INC,equity,2005-12-31,0,1643200000.0,1643200000.0,equal,Total Stockholders' Equity,Total Stockholders' Equity
+0000950137-06-001966,NEWELL RUBBERMAID INC,operating_cash_flow,2005-12-31,12,641600000.0,641600000.0,equal,Net Cash Provided by Operating Activities,Net Cash Provided by Operating Activities
+0000950137-06-001966,NEWELL RUBBERMAID INC,total_liabilities,2005-12-31,0,4802600000.0,4802600000.0,equal,Total Liabilities and Stockholders' Equity less equity,"Total Liabilities and Stockholders' Equity less Total Stockholders' Equity | worked out: 6,445.8 less 1,643.2, no minority or temporary equity line (the liabilities add to 4,802.6)"
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,cash,2006-09-30,0,83977000.0,83977000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,total_assets,2006-09-30,0,1098106000.0,1098106000.0,equal,Total Assets,Total Assets
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,retained_earnings,2006-09-30,0,95996000.0,95996000.0,equal,Retained earnings,Retained earnings
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,equity,2006-09-30,0,403443000.0,403443000.0,equal,Total Stockholders' Equity,Total Stockholders' Equity
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,net_income,2006-09-30,3,15438000.0,15438000.0,equal,Net income,Net income
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,net_income,2006-09-30,9,23362000.0,23362000.0,equal,Net income,Net income
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,pretax_income,2006-09-30,3,21828000.0,21828000.0,equal,Income before taxes,Income before taxes
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,pretax_income,2006-09-30,9,36402000.0,36402000.0,equal,Income before taxes,Income before taxes
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,eps_basic,2006-09-30,3,0.43,0.43,equal,"Net income per share of common stock, basic","Net income per share of common stock, basic"
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,eps_basic,2006-09-30,9,0.66,0.66,equal,"Net income per share of common stock, basic","Net income per share of common stock, basic"
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,eps_diluted,2006-09-30,3,0.43,0.43,equal,"Net income per share of common stock, diluted","Net income per share of common stock, diluted"
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,eps_diluted,2006-09-30,9,0.65,0.65,equal,"Net income per share of common stock, diluted","Net income per share of common stock, diluted"
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,operating_cash_flow,2006-09-30,9,55238000.0,55238000.0,equal,Net Cash provided by Operating Activities,Net Cash provided by Operating Activities
+0001193125-06-228237,CENTRAL EUROPEAN DISTRIBUTION CORP,total_liabilities,2006-09-30,0,672836000.0,672836000.0,equal,Total Liabilities and Stockholders' Equity less equity,"Total Liabilities and Stockholders' Equity less equity and Minority interests | worked out: 1,098,106 less 403,443 less minority interests 21,827 (current 225,655 and long term 447,181 add to it)"
+0000891618-06-000073,SELECTICA INC,cash,2005-12-31,0,16553000.0,16553000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0000891618-06-000073,SELECTICA INC,total_assets,2005-12-31,0,99186000.0,99186000.0,equal,Total assets,Total assets
+0000891618-06-000073,SELECTICA INC,retained_earnings,2005-12-31,0,-188542000.0,-188542000.0,equal,Accumulated deficit,Accumulated deficit
+0000891618-06-000073,SELECTICA INC,equity,2005-12-31,0,82761000.0,82761000.0,equal,Total stockholders' equity,Total stockholders' equity
+0000891618-06-000073,SELECTICA INC,revenue,2005-12-31,3,5257000.0,5257000.0,equal,Total revenues,Total revenues
+0000891618-06-000073,SELECTICA INC,revenue,2005-12-31,9,18415000.0,18415000.0,equal,Total revenues,Total revenues
+0000891618-06-000073,SELECTICA INC,net_income,2005-12-31,3,-10780000.0,-10780000.0,equal,Net loss,Net loss
+0000891618-06-000073,SELECTICA INC,net_income,2005-12-31,9,-15929000.0,-15929000.0,equal,Net loss,Net loss
+0000891618-06-000073,SELECTICA INC,pretax_income,2005-12-31,3,-10755000.0,-10755000.0,equal,Loss before provision for income taxes,Loss before provision for income taxes
+0000891618-06-000073,SELECTICA INC,pretax_income,2005-12-31,9,-15856000.0,-15856000.0,equal,Loss before provision for income taxes,Loss before provision for income taxes
+0000891618-06-000073,SELECTICA INC,eps_basic,2005-12-31,3,-0.33,-0.33,equal,Basic and diluted net loss per share,Basic and diluted net loss per share
+0000891618-06-000073,SELECTICA INC,eps_basic,2005-12-31,9,-0.48,-0.48,equal,Basic and diluted net loss per share,Basic and diluted net loss per share
+0000891618-06-000073,SELECTICA INC,eps_diluted,2005-12-31,3,-0.33,-0.33,equal,Basic and diluted net loss per share,Basic and diluted net loss per share
+0000891618-06-000073,SELECTICA INC,eps_diluted,2005-12-31,9,-0.48,-0.48,equal,Basic and diluted net loss per share,Basic and diluted net loss per share
+0000891618-06-000073,SELECTICA INC,operating_cash_flow,2005-12-31,9,-7396000.0,-7396000.0,equal,Net cash used in operating activities,Net cash used in operating activities
+0000891618-06-000073,SELECTICA INC,total_liabilities,2005-12-31,0,16425000.0,16425000.0,equal,Total liabilities and stockholders' equity less equity,"Total liabilities and stockholders' equity less Total stockholders' equity | worked out: 99,186 less 82,761. The page's own lines disagree: its liabilities add to 16,758 and its equity lines to 82,428"
+0001019056-06-000363,PRESSURE BIOSCIENCES INC,revenue,2005-12-31,12,105526.0,105526.0,equal,Total revenue,Total revenue
+0001019056-06-000363,PRESSURE BIOSCIENCES INC,net_income,2005-12-31,12,1845196.0,1845196.0,equal,Net income,Net income
+0001019056-06-000363,PRESSURE BIOSCIENCES INC,pretax_income,2005-12-31,12,1202943.0,1202943.0,equal,Income (loss) from continuing operations before income taxes,Income (loss) from continuing operations before income taxes
+0001019056-06-000363,PRESSURE BIOSCIENCES INC,operating_cash_flow,2005-12-31,12,-2828260.0,-2828260.0,equal,Net cash used in operating activities,Net cash used in operating activities | continuing operations: the discontinued operations' operating cash flows are apart and no total is printed
+0001157523-07-008343,"Opexa Therapeutics, Inc.",cash,2007-06-30,0,8918101.0,8918101.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001157523-07-008343,"Opexa Therapeutics, Inc.",total_assets,2007-06-30,0,34906636.0,34906636.0,equal,Total assets,Total assets
+0001157523-07-008343,"Opexa Therapeutics, Inc.",total_liabilities,2007-06-30,0,3976809.0,3976809.0,equal,Total liabilities,Total liabilities
+0001157523-07-008343,"Opexa Therapeutics, Inc.",retained_earnings,2007-06-30,0,-47610313.0,"open: -47,610,313.00",left out,Deficit accumulated during the development stage,Deficit accumulated during the development stage | open: a development stage company's deficit
+0001157523-07-008343,"Opexa Therapeutics, Inc.",equity,2007-06-30,0,30929827.0,30929827.0,equal,Total stockholders' equity,Total stockholders' equity
+0001157523-07-008343,"Opexa Therapeutics, Inc.",operating_cash_flow,2007-06-30,6,-3126508.0,-3126508.0,equal,Net cash provided by (used in) operating activities,Net cash provided by (used in) operating activities
+0000950133-07-003189,"GeoEye, Inc.",revenue,2007-06-30,3,48254000.0,48254000.0,equal,Revenues,Revenues
+0000950133-07-003189,"GeoEye, Inc.",revenue,2007-06-30,6,85050000.0,85050000.0,equal,Revenues,Revenues
+0000950133-07-003189,"GeoEye, Inc.",net_income,2007-06-30,3,23424000.0,23424000.0,equal,Net income (loss),Net income (loss)
+0000950133-07-003189,"GeoEye, Inc.",net_income,2007-06-30,6,-6801000.0,-6801000.0,equal,Net income (loss),Net income (loss)
+0000950133-07-003189,"GeoEye, Inc.",pretax_income,2007-06-30,3,24649000.0,24649000.0,equal,Income (loss) before provision for income taxes,Income (loss) before provision for income taxes
+0000950133-07-003189,"GeoEye, Inc.",pretax_income,2007-06-30,6,-5372000.0,-5372000.0,equal,Income (loss) before provision for income taxes,Income (loss) before provision for income taxes
+0000950133-07-003189,"GeoEye, Inc.",eps_basic,2007-06-30,3,1.33,1.33,equal,Earnings (loss) per common share – basic,Earnings (loss) per common share - basic
+0000950133-07-003189,"GeoEye, Inc.",eps_basic,2007-06-30,6,-0.39,-0.39,equal,Earnings (loss) per common share – basic,Earnings (loss) per common share - basic
+0000950133-07-003189,"GeoEye, Inc.",eps_diluted,2007-06-30,3,1.07,1.07,equal,Earnings (loss) per common share – diluted,Earnings (loss) per common share - diluted
+0000950133-07-003189,"GeoEye, Inc.",eps_diluted,2007-06-30,6,-0.39,-0.39,equal,Earnings (loss) per common share – diluted,Earnings (loss) per common share - diluted
+0000950133-07-003189,"GeoEye, Inc.",cash,2007-06-30,0,162558000.0,162558000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0000950133-07-003189,"GeoEye, Inc.",total_assets,2007-06-30,0,691399000.0,691399000.0,equal,Total assets,Total assets
+0000950133-07-003189,"GeoEye, Inc.",total_liabilities,2007-06-30,0,533774000.0,533774000.0,equal,Total liabilities,Total liabilities
+0000950133-07-003189,"GeoEye, Inc.",retained_earnings,2007-06-30,0,-32388000.0,-32388000.0,equal,Accumulated deficit,Accumulated deficit
+0000950133-07-003189,"GeoEye, Inc.",equity,2007-06-30,0,157625000.0,157625000.0,equal,Total stockholders' equity,Total stockholders' equity
+0000950133-07-003189,"GeoEye, Inc.",operating_cash_flow,2007-06-30,6,3289000.0,3289000.0,equal,Net cash provided by operating activities,Net cash provided by operating activities
+0001193125-07-108178,VAALCO ENERGY INC /DE/,net_income,2007-03-31,3,4555000.0,4555000.0,equal,Net income,Net income
+0001193125-07-108178,VAALCO ENERGY INC /DE/,pretax_income,2007-03-31,3,12977000.0,12977000.0,equal,"Income from continuing operations before income taxes, and minority interest","Income from continuing operations before income taxes, and minority interest"
+0001193125-07-108178,VAALCO ENERGY INC /DE/,operating_cash_flow,2007-03-31,3,5056000.0,5056000.0,equal,Net cash provided by operating activities,Net cash provided by operating activities
+0001140361-07-009971,"REXAHN PHARMACEUTICALS, INC.",cash,2007-03-31,0,3196108.0,3196108.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001140361-07-009971,"REXAHN PHARMACEUTICALS, INC.",total_assets,2007-03-31,0,4097662.0,4097662.0,equal,Total Assets,Total Assets
+0001140361-07-009971,"REXAHN PHARMACEUTICALS, INC.",total_liabilities,2007-03-31,0,1779222.0,1779222.0,equal,Total Liabilities,Total Liabilities
+0001140361-07-009971,"REXAHN PHARMACEUTICALS, INC.",retained_earnings,2007-03-31,0,-21874653.0,"open: -21,874,653.00",left out,Accumulated deficit during the development stage,Accumulated deficit during the development stage | open: a development stage company's deficit
+0001140361-07-009971,"REXAHN PHARMACEUTICALS, INC.",equity,2007-03-31,0,2318440.0,2318440.0,equal,Total Stockholders' Equity,Total Stockholders' Equity
+0001140361-07-009971,"REXAHN PHARMACEUTICALS, INC.",net_income,2007-03-31,3,-1184327.0,-1184327.0,equal,Net Loss,Net Loss | no line before income taxes
+0001140361-07-009971,"REXAHN PHARMACEUTICALS, INC.",shares_basic_average,2007-03-31,3,50308132.0,50308132.0,equal,"Weighted average number of shares outstanding, basic and diluted","Weighted average number of shares outstanding, basic and diluted"
+0001140361-07-009971,"REXAHN PHARMACEUTICALS, INC.",shares_diluted_average,2007-03-31,3,50308132.0,50308132.0,equal,"Weighted average number of shares outstanding, basic and diluted","Weighted average number of shares outstanding, basic and diluted"
+0001140361-07-009971,"REXAHN PHARMACEUTICALS, INC.",operating_cash_flow,2007-03-31,3,-837952.0,-837952.0,equal,Net Cash (Used in) Operating Activities,Net Cash (Used in) Operating Activities
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,shares,2007-03-31,0,44434325.0,44434325.0,equal,"Common stock, $0.01 par value, 150,000,000 shares authorized; 44,434,325 and 43,799,662 shares outstanding as of March 31, 2007 and December 31, 2006","Common stock, 44,434,325 shares outstanding as of March 31, 2007"
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,cash,2007-03-31,0,17718000.0,17718000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,total_assets,2007-03-31,0,994080000.0,994080000.0,equal,Total assets,Total assets
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,retained_earnings,2007-03-31,0,-85350000.0,-85350000.0,equal,Accumulated deficit,Accumulated deficit
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,equity,2007-03-31,0,114113000.0,114113000.0,equal,Total stockholders' equity,Total stockholders' equity
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,revenue,2007-03-31,3,143958000.0,143958000.0,equal,Net sales,Net sales
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,net_income,2007-03-31,3,4138000.0,4138000.0,equal,Net income,Net income
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,pretax_income,2007-03-31,3,6005000.0,6005000.0,equal,Income before provision for income taxes,Income before provision for income taxes
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,eps_basic,2007-03-31,3,0.09,0.09,equal,Basic,Net income per share: Basic
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,eps_diluted,2007-03-31,3,0.09,0.09,equal,Diluted,Net income per share: Diluted
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,shares_basic_average,2007-03-31,3,43912491.0,43912491.0,equal,Basic,Shares used in computing net income per share: Basic | printed in whole shares
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,shares_diluted_average,2007-03-31,3,44076366.0,44076366.0,equal,Diluted,Shares used in computing net income per share: Diluted | printed in whole shares
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,operating_cash_flow,2007-03-31,3,15254000.0,15254000.0,equal,Net cash provided by operating activities,Net cash provided by operating activities
+0001193125-07-108243,XERIUM TECHNOLOGIES INC,total_liabilities,2007-03-31,0,879967000.0,879967000.0,equal,Total liabilities and stockholders' equity less equity,"Total liabilities and stockholders' equity less Total stockholders' equity | worked out: 994,080 less 114,113 (the liabilities add to it)"
+0001019687-08-001103,ACACIA RESEARCH CORP,cash,2007-12-31,0,40467000.0,40467000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001019687-08-001103,ACACIA RESEARCH CORP,total_liabilities,2007-12-31,0,6247000.0,6247000.0,equal,Total liabilities,Total liabilities
+0001019687-08-001103,ACACIA RESEARCH CORP,equity,2007-12-31,0,64804000.0,64804000.0,equal,Total stockholders' equity,Total stockholders' equity
+0001019687-08-001103,ACACIA RESEARCH CORP,total_assets,2007-12-31,0,71051000.0,71051000.0,equal,,"(the assets' total, printed with no name)"
+0001019687-08-001103,ACACIA RESEARCH CORP,net_income,2007-12-31,12,-15445000.0,-15445000.0,equal,Net loss,Net loss
+0001019687-08-001103,ACACIA RESEARCH CORP,pretax_income,2007-12-31,12,-7152000.0,-7152000.0,equal,Loss from continuing operations before income taxes,Loss from continuing operations before income taxes
+0001019687-08-001103,ACACIA RESEARCH CORP,operating_cash_flow,2007-12-31,12,-2616000.0,-2616000.0,equal,Net cash used in operating activities,Net cash used in operating activities | the total over continuing and discontinued operations
+0001140361-08-023953,ARI NETWORK SERVICES INC /WI,cash,2008-07-31,0,1086000.0,1086000.0,equal,Cash,Cash
+0001140361-08-023953,ARI NETWORK SERVICES INC /WI,total_assets,2008-07-31,0,12193000.0,12193000.0,equal,Total assets,Total assets
+0001140361-08-023953,ARI NETWORK SERVICES INC /WI,total_liabilities,2008-07-31,0,9297000.0,9297000.0,equal,Total liabilities,Total liabilities
+0001140361-08-023953,ARI NETWORK SERVICES INC /WI,retained_earnings,2008-07-31,0,-92708000.0,-92708000.0,equal,Accumulated deficit,Accumulated deficit
+0001140361-08-023953,ARI NETWORK SERVICES INC /WI,equity,2008-07-31,0,2896000.0,2896000.0,equal,Total shareholders' equity,Total shareholders' equity
+0001140361-08-023953,ARI NETWORK SERVICES INC /WI,revenue,2008-07-31,12,16917000.0,16917000.0,equal,Total net revenues,Total net revenues
+0001140361-08-023953,ARI NETWORK SERVICES INC /WI,net_income,2008-07-31,12,1383000.0,1383000.0,equal,Net income,Net income
+0001140361-08-023953,ARI NETWORK SERVICES INC /WI,pretax_income,2008-07-31,12,793000.0,793000.0,equal,Income before provision for income taxes,Income before provision for income taxes
+0001140361-08-023953,ARI NETWORK SERVICES INC /WI,eps_basic,2008-07-31,12,0.21,0.21,equal,Basic,Basic and diluted net income per common share: Basic
+0001140361-08-023953,ARI NETWORK SERVICES INC /WI,eps_diluted,2008-07-31,12,0.2,0.2,equal,Diluted,Basic and diluted net income per common share: Diluted
+0001140361-08-023953,ARI NETWORK SERVICES INC /WI,operating_cash_flow,2008-07-31,12,2027000.0,2027000.0,equal,Net cash provided by operating activities,Net cash provided by operating activities
+0001362310-08-002400,SYNTROLEUM CORP,shares,2008-03-31,0,62573000.0,62573000.0,equal,"Common stock, $0.01 par value, 150,000 shares authorized, 62,573 and 62,523 shares issued and outstanding at March 31, 2008 and December 31, 2007, respectively","Common stock, 62,573 shares issued and outstanding at March 31, 2008 | in thousands, as the balance sheet says (the cover counts 62,623,242 on May 1, 2008)"
+0001362310-08-002400,SYNTROLEUM CORP,cash,2008-03-31,0,23904000.0,23904000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001362310-08-002400,SYNTROLEUM CORP,retained_earnings,2008-03-31,0,-336009000.0,-336009000.0,equal,Accumulated deficit,Accumulated deficit
+0001362310-08-002400,SYNTROLEUM CORP,equity,2008-03-31,0,4287000.0,4287000.0,equal,Total stockholders' equity,Total stockholders' equity
+0001362310-08-002400,SYNTROLEUM CORP,total_assets,2008-03-31,0,30919000.0,30919000.0,equal,,"(the assets' total, printed with no name)"
+0001362310-08-002400,SYNTROLEUM CORP,revenue,2008-03-31,3,1562000.0,1562000.0,equal,Total revenues,Total revenues
+0001362310-08-002400,SYNTROLEUM CORP,net_income,2008-03-31,3,-2231000.0,-2231000.0,equal,NET INCOME (LOSS),NET INCOME (LOSS)
+0001362310-08-002400,SYNTROLEUM CORP,pretax_income,2008-03-31,3,-2165000.0,-2165000.0,equal,INCOME (LOSS) FROM CONTINUING OPERATIONS BEFORE INCOME TAXES,INCOME (LOSS) FROM CONTINUING OPERATIONS BEFORE INCOME TAXES
+0001362310-08-002400,SYNTROLEUM CORP,eps_basic,2008-03-31,3,-0.04,-0.04,equal,Net income (loss),BASIC AND DILUTED NET INCOME (LOSS) PER SHARE: Net income (loss)
+0001362310-08-002400,SYNTROLEUM CORP,eps_diluted,2008-03-31,3,-0.04,-0.04,equal,Net income (loss),BASIC AND DILUTED NET INCOME (LOSS) PER SHARE: Net income (loss)
+0001362310-08-002400,SYNTROLEUM CORP,shares_basic_average,2008-03-31,3,62570000.0,62570000.0,equal,Basic and diluted,WEIGHTED AVERAGE COMMON SHARES OUTSTANDING: Basic and diluted
+0001362310-08-002400,SYNTROLEUM CORP,shares_diluted_average,2008-03-31,3,62570000.0,62570000.0,equal,Basic and diluted,WEIGHTED AVERAGE COMMON SHARES OUTSTANDING: Basic and diluted
+0001362310-08-002400,SYNTROLEUM CORP,operating_cash_flow,2008-03-31,3,-1463000.0,-1463000.0,equal,Net cash used in operating activities,Net cash used in operating activities | the total over continuing and discontinued operations
+0001362310-08-002400,SYNTROLEUM CORP,total_liabilities,2008-03-31,0,26632000.0,26632000.0,equal, less equity,"bottom line less Total stockholders' equity | worked out: 30,919 less 4,287 (the liabilities add to it)"
+0001104659-08-014170,WHOLE FOODS MARKET INC,cash,2008-01-20,0,43871000.0,43871000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001104659-08-014170,WHOLE FOODS MARKET INC,total_assets,2008-01-20,0,3211676000.0,3211676000.0,equal,Total assets,Total assets
+0001104659-08-014170,WHOLE FOODS MARKET INC,total_liabilities,2008-01-20,0,1749860000.0,1749860000.0,equal,Total liabilities,Total liabilities
+0001104659-08-014170,WHOLE FOODS MARKET INC,retained_earnings,2008-01-20,0,420139000.0,420139000.0,equal,Retained earnings,Retained earnings
+0001104659-08-014170,WHOLE FOODS MARKET INC,equity,2008-01-20,0,1461816000.0,1461816000.0,equal,Total shareholders' equity,Total shareholders' equity
+0001104659-08-014170,WHOLE FOODS MARKET INC,revenue,2008-01-20,4,2457258000.0,2457258000.0,equal,Sales,"Sales | sixteen weeks: 112 days, 4 months by round(days / 30.44)"
+0001104659-08-014170,WHOLE FOODS MARKET INC,net_income,2008-01-20,4,39143000.0,39143000.0,equal,Net income,Net income
+0001104659-08-014170,WHOLE FOODS MARKET INC,pretax_income,2008-01-20,4,65787000.0,65787000.0,equal,Income before income taxes,Income before income taxes
+0001104659-08-014170,WHOLE FOODS MARKET INC,eps_basic,2008-01-20,4,0.28,0.28,equal,Basic earnings per share,Basic earnings per share
+0001104659-08-014170,WHOLE FOODS MARKET INC,eps_diluted,2008-01-20,4,0.28,0.28,equal,Diluted earnings per share,Diluted earnings per share
+0001104659-08-014170,WHOLE FOODS MARKET INC,operating_cash_flow,2008-01-20,4,70237000.0,70237000.0,equal,Net cash provided by operating activities,Net cash provided by operating activities
+0000950144-08-008161,TOTAL SYSTEM SERVICES INC,total_assets,2008-09-30,0,1586497000.0,1586497000.0,equal,Total assets,Total assets
+0000950144-08-008161,TOTAL SYSTEM SERVICES INC,total_liabilities,2008-09-30,0,595686000.0,595686000.0,equal,Total liabilities,Total liabilities
+0000950144-08-008161,TOTAL SYSTEM SERVICES INC,retained_earnings,2008-09-30,0,867739000.0,867739000.0,equal,Retained earnings,Retained earnings
+0000950144-08-008161,TOTAL SYSTEM SERVICES INC,equity,2008-09-30,0,981257000.0,981257000.0,equal,Total shareholders' equity,Total shareholders' equity
+0000950144-08-008161,TOTAL SYSTEM SERVICES INC,revenue,2008-09-30,3,500392000.0,500392000.0,equal,Total revenues,Total revenues
+0000950144-08-008161,TOTAL SYSTEM SERVICES INC,net_income,2008-09-30,3,64074000.0,64074000.0,equal,Net income,Net income
+0000950144-08-008161,TOTAL SYSTEM SERVICES INC,pretax_income,2008-09-30,3,95843000.0,95843000.0,equal,"Income before income taxes, minority interests and equity in income of equity investments","Income before income taxes, minority interests and equity in income of equity investments"
+0000950144-08-008161,TOTAL SYSTEM SERVICES INC,eps_basic,2008-09-30,3,0.33,0.33,equal,Basic earnings per share,Basic earnings per share
+0000950144-08-008161,TOTAL SYSTEM SERVICES INC,eps_diluted,2008-09-30,3,0.33,0.33,equal,Diluted earnings per share,Diluted earnings per share
+0000950144-08-008161,TOTAL SYSTEM SERVICES INC,operating_cash_flow,2008-09-30,9,279400000.0,279400000.0,equal,Net cash provided by operating activities,Net cash provided by operating activities
+0001081316-09-000035,MIDAMERICAN ENERGY HOLDINGS CO /NEW/,cash,2009-06-30,0,875000000.0,875000000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001081316-09-000035,MIDAMERICAN ENERGY HOLDINGS CO /NEW/,total_assets,2009-06-30,0,41838000000.0,41838000000.0,equal,Total assets,Total assets
+0001081316-09-000035,MIDAMERICAN ENERGY HOLDINGS CO /NEW/,total_liabilities,2009-06-30,0,30619000000.0,30619000000.0,equal,Total liabilities,Total liabilities
+0001081316-09-000035,MIDAMERICAN ENERGY HOLDINGS CO /NEW/,retained_earnings,2009-06-30,0,6119000000.0,6119000000.0,equal,Retained earnings,Retained earnings
+0001081316-09-000035,MIDAMERICAN ENERGY HOLDINGS CO /NEW/,equity,2009-06-30,0,10952000000.0,10952000000.0,equal,Total MEHC shareholders' equity,Total MEHC shareholders' equity | before noncontrolling interests
+0001081316-09-000035,MIDAMERICAN ENERGY HOLDINGS CO /NEW/,revenue,2009-06-30,3,2502000000.0,2502000000.0,equal,Total operating revenue,Total operating revenue
+0001081316-09-000035,MIDAMERICAN ENERGY HOLDINGS CO /NEW/,revenue,2009-06-30,6,5471000000.0,5471000000.0,equal,Total operating revenue,Total operating revenue
+0001081316-09-000035,MIDAMERICAN ENERGY HOLDINGS CO /NEW/,net_income,2009-06-30,3,271000000.0,271000000.0,equal,Net income attributable to MEHC,"Net income attributable to MEHC | the company's own, after noncontrolling interests"
+0001081316-09-000035,MIDAMERICAN ENERGY HOLDINGS CO /NEW/,net_income,2009-06-30,6,488000000.0,488000000.0,equal,Net income attributable to MEHC,Net income attributable to MEHC
+0001081316-09-000035,MIDAMERICAN ENERGY HOLDINGS CO /NEW/,pretax_income,2009-06-30,3,368000000.0,368000000.0,equal,Income before income tax expense and equity income,Income before income tax expense and equity income
+0001081316-09-000035,MIDAMERICAN ENERGY HOLDINGS CO /NEW/,pretax_income,2009-06-30,6,644000000.0,644000000.0,equal,Income before income tax expense and equity income,Income before income tax expense and equity income
+0001081316-09-000035,MIDAMERICAN ENERGY HOLDINGS CO /NEW/,operating_cash_flow,2009-06-30,6,1782000000.0,1782000000.0,equal,Net cash flows from operating activities,Net cash flows from operating activities
+0000950134-09-005160,QUIKSILVER INC,revenue,2009-01-31,3,443278000.0,443278000.0,equal,"Revenues, net","Revenues, net"
+0000950134-09-005160,QUIKSILVER INC,net_income,2009-01-31,3,-194426000.0,-194426000.0,equal,Net loss,Net loss
+0000950134-09-005160,QUIKSILVER INC,pretax_income,2009-01-31,3,-15281000.0,-15281000.0,equal,(Loss) income before provision for income taxes,(Loss) income before provision for income taxes
+0000950134-09-005160,QUIKSILVER INC,eps_diluted,2009-01-31,3,-1.53,-1.53,equal,"Net loss per share, assuming dilution","Net loss per share, assuming dilution"
+0000950134-09-005160,QUIKSILVER INC,cash,2009-01-31,0,42089000.0,42089000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0000950134-09-005160,QUIKSILVER INC,total_assets,2009-01-31,0,1759818000.0,1759818000.0,equal,Total assets,Total assets
+0000950134-09-005160,QUIKSILVER INC,total_liabilities,2009-01-31,0,1393936000.0,1393936000.0,equal,Total liabilities,Total liabilities
+0000950134-09-005160,QUIKSILVER INC,retained_earnings,2009-01-31,0,-4007000.0,-4007000.0,equal,(Accumulated deficit) retained earnings,(Accumulated deficit) retained earnings
+0000950134-09-005160,QUIKSILVER INC,equity,2009-01-31,0,365882000.0,365882000.0,equal,Total stockholders' equity,Total stockholders' equity
+0000950134-09-005160,QUIKSILVER INC,operating_cash_flow,2009-01-31,3,28658000.0,28658000.0,equal,Net cash provided by operating activities,Net cash provided by operating activities | the total over continuing and discontinued operations
+0001144204-09-027612,"VirtualScopics, Inc.",shares,2009-03-31,0,23723342.0,23723342.0,equal,"Common stock, $0.001 par value; 85,000,000 shares authorized; issued and outstanding, 23,723,342 shares at March 31, 2009 and 23,502,352 shares at December 31, 2008","Common stock, issued and outstanding, 23,723,342 shares at March 31, 2009"
+0001144204-09-027612,"VirtualScopics, Inc.",cash,2009-03-31,0,3137405.0,3137405.0,equal,Cash,Cash
+0001144204-09-027612,"VirtualScopics, Inc.",total_assets,2009-03-31,0,7026440.0,7026440.0,equal,Total assets,Total assets
+0001144204-09-027612,"VirtualScopics, Inc.",retained_earnings,2009-03-31,0,-9254087.0,-9254087.0,equal,Accumulated deficit,Accumulated deficit
+0001144204-09-027612,"VirtualScopics, Inc.",equity,2009-03-31,0,4464050.0,4464050.0,equal,Total stockholders' equity,Total stockholders' equity
+0001144204-09-027612,"VirtualScopics, Inc.",revenue,2009-03-31,3,2134370.0,2134370.0,equal,Revenues,Revenues
+0001144204-09-027612,"VirtualScopics, Inc.",net_income,2009-03-31,3,-756113.0,-756113.0,equal,Net loss,"Net loss | before the Series B preferred dividend (attributable to common stockholders: 840,633 loss). No line before income taxes"
+0001144204-09-027612,"VirtualScopics, Inc.",eps_basic,2009-03-31,3,-0.04,-0.04,equal,Basic and diluted net loss per common share,Basic and diluted net loss per common share
+0001144204-09-027612,"VirtualScopics, Inc.",eps_diluted,2009-03-31,3,-0.04,-0.04,equal,Basic and diluted net loss per common share,Basic and diluted net loss per common share
+0001144204-09-027612,"VirtualScopics, Inc.",shares_basic_average,2009-03-31,3,23533785.0,23533785.0,equal,Weighted average number of common shares outstanding basic and diluted,Weighted average number of common shares outstanding basic and diluted
+0001144204-09-027612,"VirtualScopics, Inc.",shares_diluted_average,2009-03-31,3,23533785.0,23533785.0,equal,Weighted average number of common shares outstanding basic and diluted,Weighted average number of common shares outstanding basic and diluted
+0001144204-09-027612,"VirtualScopics, Inc.",operating_cash_flow,2009-03-31,3,155233.0,155233.0,equal,Net cash provided by (used in) operating activities,Net cash provided by (used in) operating activities
+0001144204-09-027612,"VirtualScopics, Inc.",total_liabilities,2009-03-31,0,2562390.0,2562390.0,equal,Total liabilities and stockholders' equity less equity,"Total liabilities and stockholders' equity less Total stockholders' equity | worked out: 7,026,440 less 4,464,050, the same as total current liabilities, the only liabilities"
+0001193125-09-037098,SHILOH INDUSTRIES INC,shares,2009-01-31,0,16355867.0,16355867.0,equal,"Common stock, 16,355,867 shares issued and outstanding at January 31, 2009 and October 31, 2008","Common stock, 16,355,867 shares issued and outstanding at January 31, 2009"
+0001193125-09-037098,SHILOH INDUSTRIES INC,cash,2009-01-31,0,268000.0,268000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001193125-09-037098,SHILOH INDUSTRIES INC,total_assets,2009-01-31,0,247011000.0,247011000.0,equal,Total assets,Total assets
+0001193125-09-037098,SHILOH INDUSTRIES INC,total_liabilities,2009-01-31,0,132558000.0,132558000.0,equal,Total liabilities,Total liabilities
+0001193125-09-037098,SHILOH INDUSTRIES INC,retained_earnings,2009-01-31,0,70269000.0,70269000.0,equal,Retained earnings,Retained earnings
+0001193125-09-037098,SHILOH INDUSTRIES INC,equity,2009-01-31,0,114453000.0,114453000.0,equal,Total stockholders' equity,Total stockholders' equity
+0001193125-09-037098,SHILOH INDUSTRIES INC,revenue,2009-01-31,3,63022000.0,63022000.0,equal,Revenues,Revenues
+0001193125-09-037098,SHILOH INDUSTRIES INC,net_income,2009-01-31,3,-6134000.0,-6134000.0,equal,Net income (loss),Net income (loss)
+0001193125-09-037098,SHILOH INDUSTRIES INC,pretax_income,2009-01-31,3,-8916000.0,-8916000.0,equal,Income (loss) before income taxes,Income (loss) before income taxes
+0001193125-09-037098,SHILOH INDUSTRIES INC,eps_basic,2009-01-31,3,-0.38,-0.38,equal,Basic earnings (loss) per share,Basic earnings (loss) per share
+0001193125-09-037098,SHILOH INDUSTRIES INC,eps_diluted,2009-01-31,3,-0.38,-0.38,equal,Diluted earnings (loss) per share,Diluted earnings (loss) per share
+0001193125-09-037098,SHILOH INDUSTRIES INC,shares_basic_average,2009-01-31,3,16355000.0,16355000.0,equal,Basic weighted average number of common shares,Basic weighted average number of common shares | amounts in thousands
+0001193125-09-037098,SHILOH INDUSTRIES INC,shares_diluted_average,2009-01-31,3,16355000.0,16355000.0,equal,Diluted weighted average number of common shares,Diluted weighted average number of common shares | amounts in thousands
+0001193125-09-037098,SHILOH INDUSTRIES INC,operating_cash_flow,2009-01-31,3,6715000.0,6715000.0,equal,Net cash provided by operating activities,Net cash provided by operating activities
+0001144204-09-002960,J&J SNACK FOODS CORP,cash,2008-12-27,0,37028000.0,37028000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001144204-09-002960,J&J SNACK FOODS CORP,retained_earnings,2008-12-27,0,272899000.0,272899000.0,equal,Retained earnings,Retained earnings
+0001144204-09-002960,J&J SNACK FOODS CORP,total_assets,2008-12-27,0,388531000.0,388531000.0,equal,,"(the assets' total, printed with no name)"
+0001144204-09-002960,J&J SNACK FOODS CORP,revenue,2008-12-27,3,141142000.0,141142000.0,equal,Net Sales,Net Sales
+0001144204-09-002960,J&J SNACK FOODS CORP,net_income,2008-12-27,3,4319000.0,4319000.0,equal,NET EARNINGS,NET EARNINGS
+0001144204-09-002960,J&J SNACK FOODS CORP,pretax_income,2008-12-27,3,7263000.0,7263000.0,equal,Earnings before income taxes,Earnings before income taxes
+0001144204-09-002960,J&J SNACK FOODS CORP,eps_basic,2008-12-27,3,0.23,0.23,equal,Earnings per basic share,Earnings per basic share
+0001144204-09-002960,J&J SNACK FOODS CORP,eps_diluted,2008-12-27,3,0.23,0.23,equal,Earnings per diluted share,Earnings per diluted share
+0001144204-09-002960,J&J SNACK FOODS CORP,shares_basic_average,2008-12-27,3,18616000.0,18616000.0,equal,Weighted average number of basic shares,Weighted average number of basic shares
+0001144204-09-002960,J&J SNACK FOODS CORP,shares_diluted_average,2008-12-27,3,18774000.0,18774000.0,equal,Weighted average number of diluted shares,Weighted average number of diluted shares
+0001144204-09-002960,J&J SNACK FOODS CORP,operating_cash_flow,2008-12-27,3,12953000.0,12953000.0,equal,Net cash provided by operating activities,Net cash provided by operating activities
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,cash,2009-12-31,0,751000.0,751000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,retained_earnings,2009-12-31,0,-120521000.0,-120521000.0,equal,Accumulated deficit,Accumulated deficit
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,total_assets,2009-12-31,0,8955000.0,8955000.0,equal,,"(the assets' total, printed with no name)"
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,revenue,2009-12-31,3,5529000.0,5529000.0,equal,Revenue,Revenue
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,revenue,2009-12-31,9,15771000.0,15771000.0,equal,Revenue,Revenue
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,net_income,2009-12-31,3,-1780000.0,-1780000.0,equal,Net loss,"Net loss | before preferred dividends (attributable to common shareholders: 2,190 loss). No line before income taxes"
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,net_income,2009-12-31,9,-4900000.0,-4900000.0,equal,Net loss,"Net loss | before preferred dividends (attributable to common shareholders: 6,134 loss)"
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,eps_basic,2009-12-31,3,-0.02,-0.02,equal,"Loss per share attributable to common shareholders, basic and fully diluted","Loss per common share, and Loss per share attributable to common shareholders, basic and fully diluted | both lines print (0.02)"
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,eps_basic,2009-12-31,9,-0.06,open: -0.05 or -0.06,left out,"Loss per share attributable to common shareholders, basic and fully diluted","Loss per common share (0.05), Loss per share attributable to common shareholders, basic and fully diluted (0.06) | open: two lines could be it"
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,eps_diluted,2009-12-31,3,-0.02,-0.02,equal,"Loss per share attributable to common shareholders, basic and fully diluted","Loss per common share, and Loss per share attributable to common shareholders, basic and fully diluted | both lines print (0.02)"
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,eps_diluted,2009-12-31,9,-0.06,open: -0.05 or -0.06,left out,"Loss per share attributable to common shareholders, basic and fully diluted","Loss per common share (0.05), Loss per share attributable to common shareholders, basic and fully diluted (0.06) | open: two lines could be it"
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,shares_basic_average,2009-12-31,3,114120883.0,114120883.0,equal,"Weighted average number of common shares outstanding, basic and fully diluted","Weighted average number of common shares outstanding, basic and fully diluted | in whole shares"
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,shares_basic_average,2009-12-31,9,106433608.0,106433608.0,equal,"Weighted average number of common shares outstanding, basic and fully diluted","Weighted average number of common shares outstanding, basic and fully diluted"
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,shares_diluted_average,2009-12-31,3,114120883.0,114120883.0,equal,"Weighted average number of common shares outstanding, basic and fully diluted","Weighted average number of common shares outstanding, basic and fully diluted"
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,shares_diluted_average,2009-12-31,9,106433608.0,106433608.0,equal,"Weighted average number of common shares outstanding, basic and fully diluted","Weighted average number of common shares outstanding, basic and fully diluted"
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,operating_cash_flow,2009-12-31,3,-1447000.0,-1447000.0,equal,Net cash used in operating activities,Net cash used in operating activities | the cash flow statement prints the quarter too
+0001104659-10-006458,XPLORE TECHNOLOGIES CORP,operating_cash_flow,2009-12-31,9,-2181000.0,-2181000.0,equal,Net cash used in operating activities,Net cash used in operating activities
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,cash,2010-04-03,0,184081000.0,184081000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,total_assets,2010-04-03,0,472397000.0,472397000.0,equal,Total assets,Total assets
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,total_liabilities,2010-04-03,0,261635000.0,261635000.0,equal,Total liabilities,Total liabilities
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,retained_earnings,2010-04-03,0,-160814000.0,-160814000.0,equal,Accumulated deficit,Accumulated deficit
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,equity,2010-04-03,0,210762000.0,210762000.0,equal,Total shareholders' equity,Total shareholders' equity
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,revenue,2010-04-03,3,153838000.0,153838000.0,equal,Net revenue,Net revenue | this year's columns come second
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,revenue,2010-04-03,6,282253000.0,282253000.0,equal,Net revenue,Net revenue
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,net_income,2010-04-03,3,21158000.0,21158000.0,equal,Net income (loss),Net income (loss)
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,net_income,2010-04-03,6,36998000.0,36998000.0,equal,Net income (loss),Net income (loss)
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,pretax_income,2010-04-03,3,21306000.0,21306000.0,equal,Income (loss) from continuing operations before tax,Income (loss) from continuing operations before tax
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,pretax_income,2010-04-03,6,37306000.0,37306000.0,equal,Income (loss) from continuing operations before tax,Income (loss) from continuing operations before tax
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,eps_basic,2010-04-03,3,0.3,0.3,equal,Basic,Net income (loss) per share: Basic
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,eps_basic,2010-04-03,6,0.52,0.52,equal,Basic,Net income (loss) per share: Basic
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,eps_diluted,2010-04-03,3,0.28,0.28,equal,Diluted,Net income (loss) per share: Diluted
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,eps_diluted,2010-04-03,6,0.5,0.5,equal,Diluted,Net income (loss) per share: Diluted
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,shares_basic_average,2010-04-03,3,69806000.0,69806000.0,equal,Basic,Weighted average shares outstanding: Basic
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,shares_basic_average,2010-04-03,6,69745000.0,69745000.0,equal,Basic,Weighted average shares outstanding: Basic
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,shares_diluted_average,2010-04-03,3,74371000.0,74371000.0,equal,Diluted,Weighted average shares outstanding: Diluted
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,shares_diluted_average,2010-04-03,6,74143000.0,74143000.0,equal,Diluted,Weighted average shares outstanding: Diluted
+0001144204-10-024962,KULICKE & SOFFA INDUSTRIES INC,operating_cash_flow,2010-04-03,6,39413000.0,39413000.0,equal,Net cash provided by (used in) operating activities,Net cash provided by (used in) operating activities | the total over continuing and discontinued operations
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,revenue,2010-03-31,3,48585000.0,48585000.0,equal,Operating revenues,Operating revenues
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,revenue,2010-03-31,6,84915000.0,84915000.0,equal,Operating revenues,Operating revenues
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,net_income,2010-03-31,3,-2706000.0,-2706000.0,equal,Net (loss) income,Net (loss) income
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,net_income,2010-03-31,6,-6922000.0,-6922000.0,equal,Net (loss) income,Net (loss) income
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,pretax_income,2010-03-31,3,-4207000.0,-4207000.0,equal,(Loss) income before income tax,(Loss) income before income tax
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,pretax_income,2010-03-31,6,-10895000.0,-10895000.0,equal,(Loss) income before income tax,(Loss) income before income tax
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,eps_diluted,2010-03-31,3,-0.35,-0.35,equal,Net (loss) income per common share-assuming dilution,Net (loss) income per common share-assuming dilution
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,eps_diluted,2010-03-31,6,-0.89,-0.89,equal,Net (loss) income per common share-assuming dilution,Net (loss) income per common share-assuming dilution
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,shares_diluted_average,2010-03-31,3,7779256.0,7779256.0,equal,Weighted average equivalent common shares outstanding - -assuming dilution,Weighted average equivalent common shares outstanding - assuming dilution
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,shares_diluted_average,2010-03-31,6,7775483.0,7775483.0,equal,Weighted average equivalent common shares outstanding - -assuming dilution,Weighted average equivalent common shares outstanding - assuming dilution
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,cash,2010-03-31,0,19117000.0,19117000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,total_assets,2010-03-31,0,239324000.0,239324000.0,equal,Total assets,Total assets
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,retained_earnings,2010-03-31,0,99611000.0,99611000.0,equal,Retained earnings,Retained earnings
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,equity,2010-03-31,0,191949000.0,191949000.0,equal,Total stockholders' equity,Total stockholders' equity
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,operating_cash_flow,2010-03-31,6,2510000.0,2510000.0,equal,Net cash provided by operating activities,Net cash provided by operating activities
+0000950123-10-046523,DAWSON GEOPHYSICAL CO,total_liabilities,2010-03-31,0,47375000.0,47375000.0,equal,Total liabilities and stockholders' equity less equity,"Total liabilities and stockholders' equity less Total stockholders' equity | worked out: 239,324,000 less 191,949,000 (the liabilities add to it)"
+0001193125-10-113022,WILLIAM LYON HOMES,cash,2010-03-31,0,151000000.0,151000000.0,equal,Cash and cash equivalents — Note 6,Cash and cash equivalents
+0001193125-10-113022,WILLIAM LYON HOMES,retained_earnings,2010-03-31,0,93249000.0,93249000.0,equal,Retained earnings,Retained earnings
+0001193125-10-113022,WILLIAM LYON HOMES,total_assets,2010-03-31,0,859412000.0,859412000.0,equal,,"(the assets' total, printed with no name)"
+0001193125-10-113022,WILLIAM LYON HOMES,net_income,2010-03-31,3,-8484000.0,-8484000.0,equal,Net loss attributable to William Lyon Homes,"Net loss attributable to William Lyon Homes | the company's own (consolidated net loss 8,454)"
+0001193125-10-113022,WILLIAM LYON HOMES,pretax_income,2010-03-31,3,-8519000.0,-8519000.0,equal,Loss before benefit from income taxes,Loss before benefit from income taxes
+0001193125-10-113022,WILLIAM LYON HOMES,operating_cash_flow,2010-03-31,3,40204000.0,40204000.0,equal,Net cash provided by operating activities,Net cash provided by operating activities
+0001188112-10-001245,RPC INC,cash,2010-03-31,0,3821000.0,3821000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001188112-10-001245,RPC INC,total_assets,2010-03-31,0,685861000.0,685861000.0,equal,Total assets,Total assets
+0001188112-10-001245,RPC INC,total_liabilities,2010-03-31,0,266695000.0,266695000.0,equal,Total liabilities,Total liabilities
+0001188112-10-001245,RPC INC,retained_earnings,2010-03-31,0,410519000.0,410519000.0,equal,Retained earnings,Retained earnings
+0001188112-10-001245,RPC INC,revenue,2010-03-31,3,213144000.0,213144000.0,equal,Revenues,Revenues
+0001188112-10-001245,RPC INC,net_income,2010-03-31,3,13400000.0,13400000.0,equal,Net income,Net income
+0001188112-10-001245,RPC INC,pretax_income,2010-03-31,3,22453000.0,22453000.0,equal,Income before income taxes,Income before income taxes
+0001188112-10-001245,RPC INC,eps_basic,2010-03-31,3,0.14,0.14,equal,Basic,Earnings per share: Basic
+0001188112-10-001245,RPC INC,eps_diluted,2010-03-31,3,0.14,0.14,equal,Diluted,Earnings per share: Diluted
+0001188112-10-001245,RPC INC,shares_basic_average,2010-03-31,3,96531000.0,96531000.0,equal,Basic,Average shares outstanding: Basic
+0001188112-10-001245,RPC INC,shares_diluted_average,2010-03-31,3,97449000.0,97449000.0,equal,Diluted,Average shares outstanding: Diluted
+0001188112-10-001245,RPC INC,operating_cash_flow,2010-03-31,3,-11454000.0,-11454000.0,equal,Net cash (used for) provided by operating activities,Net cash (used for) provided by operating activities
+0001157523-11-003196,"Stratus Media Group, Inc",cash,2011-03-31,0,0.0,0.0,equal,Cash and equivalents,Cash and equivalents | printed as a dash: no cash (a bank overdraft is among the liabilities)
+0001157523-11-003196,"Stratus Media Group, Inc",total_assets,2011-03-31,0,5448722.0,5448722.0,equal,Total assets,Total assets
+0001157523-11-003196,"Stratus Media Group, Inc",total_liabilities,2011-03-31,0,6171617.0,6171617.0,equal,Total liabilities,Total liabilities
+0001157523-11-003196,"Stratus Media Group, Inc",retained_earnings,2011-03-31,0,-28174646.0,-28174646.0,equal,Accumulated deficit,Accumulated deficit
+0001157523-11-003196,"Stratus Media Group, Inc",equity,2011-03-31,0,-722895.0,-722895.0,equal,Total shareholders' equity (deficit),Total shareholders' equity (deficit)
+0001157523-11-003196,"Stratus Media Group, Inc",net_income,2011-03-31,3,-1714378.0,-1714378.0,equal,Net loss,Net loss | no revenue line and no line before income taxes
+0001157523-11-003196,"Stratus Media Group, Inc",eps_basic,2011-03-31,3,-0.03,-0.03,equal,Basic and diluted loss per share,Basic and diluted loss per share
+0001157523-11-003196,"Stratus Media Group, Inc",eps_diluted,2011-03-31,3,-0.03,-0.03,equal,Basic and diluted loss per share,Basic and diluted loss per share
+0001157523-11-003196,"Stratus Media Group, Inc",shares_basic_average,2011-03-31,3,64220069.0,64220069.0,equal,Basic and diluted weighted- average common shares,Basic and diluted weighted-average common shares
+0001157523-11-003196,"Stratus Media Group, Inc",shares_diluted_average,2011-03-31,3,64220069.0,64220069.0,equal,Basic and diluted weighted- average common shares,Basic and diluted weighted-average common shares
+0001157523-11-003196,"Stratus Media Group, Inc",operating_cash_flow,2011-03-31,3,-572194.0,-572194.0,equal,Net cash used in operating activities,Net cash used in operating activities
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,shares,2011-06-30,0,37127000.0,37127000.0,equal,"Common stock; shares issued and outstanding — 37,127 and 24,784 shares at 2011 and 2010, respectively","Common stock: shares issued and outstanding - 37,127 and 24,784 shares | in thousands (the cover prints 37.6 million at July 31, 2011). A treasury line of 72 is printed apart"
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,cash,2011-06-30,0,10229000.0,10229000.0,equal,Cash and cash equivalents,Cash and cash equivalents | not the restricted cash line
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,total_assets,2011-06-30,0,797077000.0,797077000.0,equal,Total Assets,Total Assets
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,total_liabilities,2011-06-30,0,492655000.0,492655000.0,equal,Total Liabilities,"Total Liabilities | the Series C preferred stock (48,428) sits between the liabilities and the equity"
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,retained_earnings,2011-06-30,0,-156926000.0,-156926000.0,equal,Accumulated deficit,Accumulated deficit
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,equity,2011-06-30,0,255994000.0,255994000.0,equal,Total Stockholders' Equity,Total Stockholders' Equity
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,revenue,2011-06-30,3,19053000.0,19053000.0,equal,Revenues,Revenues
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,revenue,2011-06-30,6,33157000.0,33157000.0,equal,Revenues,Revenues
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,net_income,2011-06-30,3,-15604000.0,-15604000.0,equal,Net Income (Loss),"Net Income (Loss) | before preferred dividends (to common stockholders: 16,110 loss)"
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,net_income,2011-06-30,6,-23060000.0,-23060000.0,equal,Net Income (Loss),"Net Income (Loss) | before preferred dividends (to common stockholders: 24,112 loss)"
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,pretax_income,2011-06-30,3,-13578000.0,-13578000.0,equal,Income (Loss) Before Income Taxes,Income (Loss) Before Income Taxes
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,pretax_income,2011-06-30,6,-23747000.0,-23747000.0,equal,Income (Loss) Before Income Taxes,Income (Loss) Before Income Taxes
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,eps_basic,2011-06-30,3,-0.42,-0.42,equal,Net Loss per Common Share — Basic and Diluted,Net Loss per Common Share - Basic and Diluted | the one per share line
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,eps_basic,2011-06-30,6,-0.74,-0.74,equal,Net Loss per Common Share — Basic and Diluted,Net Loss per Common Share - Basic and Diluted
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,eps_diluted,2011-06-30,3,-0.42,-0.42,equal,Net Loss per Common Share — Basic and Diluted,Net Loss per Common Share - Basic and Diluted
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,eps_diluted,2011-06-30,6,-0.74,-0.74,equal,Net Loss per Common Share — Basic and Diluted,Net Loss per Common Share - Basic and Diluted
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,shares_basic_average,2011-06-30,3,38612000.0,38612000.0,equal,Basic and Diluted,Weighted Average Number of Common Shares Outstanding: Basic and Diluted | in thousands (the cover prints 37.6 million outstanding)
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,shares_basic_average,2011-06-30,6,32714000.0,32714000.0,equal,Basic and Diluted,Weighted Average Number of Common Shares Outstanding: Basic and Diluted
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,shares_diluted_average,2011-06-30,3,38612000.0,38612000.0,equal,Basic and Diluted,Weighted Average Number of Common Shares Outstanding: Basic and Diluted
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,shares_diluted_average,2011-06-30,6,32714000.0,32714000.0,equal,Basic and Diluted,Weighted Average Number of Common Shares Outstanding: Basic and Diluted
+0000950123-11-073918,ENDEAVOUR INTERNATIONAL CORP,operating_cash_flow,2011-06-30,6,-23867000.0,-23867000.0,equal,Net Cash Provided by (Used in) Operating Activities,Net Cash Provided by (Used in) Operating Activities | the cash flow statement prints six months only
+0001398432-11-000674,FriendFinder Networks Inc.,cash,2011-06-30,0,28005000.0,28005000.0,equal,Cash,Cash | no cash and cash equivalents line. Not the restricted cash line
+0001398432-11-000674,FriendFinder Networks Inc.,total_liabilities,2011-06-30,0,626707000.0,626707000.0,equal,Total liabilities,Total liabilities
+0001398432-11-000674,FriendFinder Networks Inc.,total_assets,2011-06-30,0,505336000.0,505336000.0,equal,,"(the assets' total, printed with no name)"
+0001398432-11-000674,FriendFinder Networks Inc.,net_income,2011-06-30,3,-11861000.0,-11861000.0,equal,Net loss,Net loss
+0001398432-11-000674,FriendFinder Networks Inc.,net_income,2011-06-30,6,-15542000.0,-15542000.0,equal,Net loss,Net loss
+0001398432-11-000674,FriendFinder Networks Inc.,pretax_income,2011-06-30,3,-17345000.0,-17345000.0,equal,Loss before income tax (benefit),Loss before income tax (benefit)
+0001398432-11-000674,FriendFinder Networks Inc.,pretax_income,2011-06-30,6,-21002000.0,-21002000.0,equal,Loss before income tax (benefit),Loss before income tax (benefit)
+0001398432-11-000674,FriendFinder Networks Inc.,eps_basic,2011-06-30,3,-0.55,-0.55,equal,Net loss per common share — basic and diluted,Net loss per common share - basic and diluted
+0001398432-11-000674,FriendFinder Networks Inc.,eps_basic,2011-06-30,6,-0.88,-0.88,equal,Net loss per common share — basic and diluted,Net loss per common share - basic and diluted
+0001398432-11-000674,FriendFinder Networks Inc.,eps_diluted,2011-06-30,3,-0.55,-0.55,equal,Net loss per common share — basic and diluted,Net loss per common share - basic and diluted
+0001398432-11-000674,FriendFinder Networks Inc.,eps_diluted,2011-06-30,6,-0.88,-0.88,equal,Net loss per common share — basic and diluted,Net loss per common share - basic and diluted
+0001398432-11-000674,FriendFinder Networks Inc.,shares_basic_average,2011-06-30,3,21426000.0,21426000.0,equal,Weighted average shares outstanding — basic and diluted,Weighted average shares outstanding - basic and diluted | in thousands
+0001398432-11-000674,FriendFinder Networks Inc.,shares_basic_average,2011-06-30,6,17580000.0,17580000.0,equal,Weighted average shares outstanding — basic and diluted,Weighted average shares outstanding - basic and diluted
+0001398432-11-000674,FriendFinder Networks Inc.,shares_diluted_average,2011-06-30,3,21426000.0,21426000.0,equal,Weighted average shares outstanding — basic and diluted,Weighted average shares outstanding - basic and diluted
+0001398432-11-000674,FriendFinder Networks Inc.,shares_diluted_average,2011-06-30,6,17580000.0,17580000.0,equal,Weighted average shares outstanding — basic and diluted,Weighted average shares outstanding - basic and diluted
+0001398432-11-000674,FriendFinder Networks Inc.,operating_cash_flow,2011-06-30,6,21293000.0,21293000.0,equal,Net cash provided by operating activities,Net cash provided by operating activities | the cash flow statement prints six months only
+0001144204-11-056824,SYMS CORP,cash,2011-08-27,0,2412000.0,2412000.0,equal,Cash and cash equivalents,Cash and cash equivalents
+0001144204-11-056824,SYMS CORP,total_assets,2011-08-27,0,244668000.0,244668000.0,equal,TOTAL ASSETS,TOTAL ASSETS
+0001144204-11-056824,SYMS CORP,retained_earnings,2011-08-27,0,177092000.0,177092000.0,equal,Retained earnings,Retained earnings
+0001144204-11-056824,SYMS CORP,equity,2011-08-27,0,150911000.0,150911000.0,equal,TOTAL SHAREHOLDERS' EQUITY,TOTAL SHAREHOLDERS' EQUITY
+0001144204-11-056824,SYMS CORP,revenue,2011-08-27,3,86319000.0,86319000.0,equal,Net sales,Net sales | thirteen weeks
+0001144204-11-056824,SYMS CORP,revenue,2011-08-27,6,191674000.0,191674000.0,equal,Net sales,Net sales | twenty-six weeks
+0001144204-11-056824,SYMS CORP,net_income,2011-08-27,3,-11546000.0,-11546000.0,equal,Net loss,Net loss
+0001144204-11-056824,SYMS CORP,net_income,2011-08-27,6,-10072000.0,-10072000.0,equal,Net loss,Net loss
+0001144204-11-056824,SYMS CORP,pretax_income,2011-08-27,3,-19244000.0,-19244000.0,equal,Loss before income taxes,Loss before income taxes
+0001144204-11-056824,SYMS CORP,pretax_income,2011-08-27,6,-16690000.0,-16690000.0,equal,Loss before income taxes,Loss before income taxes
+0001144204-11-056824,SYMS CORP,eps_basic,2011-08-27,3,-0.8,-0.8,equal,Net loss per share - basic and diluted,Net loss per share - basic and diluted
+0001144204-11-056824,SYMS CORP,eps_basic,2011-08-27,6,-0.7,-0.7,equal,Net loss per share - basic and diluted,Net loss per share - basic and diluted
+0001144204-11-056824,SYMS CORP,eps_diluted,2011-08-27,3,-0.8,-0.8,equal,Net loss per share - basic and diluted,Net loss per share - basic and diluted
+0001144204-11-056824,SYMS CORP,eps_diluted,2011-08-27,6,-0.7,-0.7,equal,Net loss per share - basic and diluted,Net loss per share - basic and diluted
+0001144204-11-056824,SYMS CORP,shares_basic_average,2011-08-27,3,14448000.0,14448000.0,equal,Weighted average shares outstanding - basic and diluted,Weighted average shares outstanding - basic and diluted | in thousands
+0001144204-11-056824,SYMS CORP,shares_basic_average,2011-08-27,6,14448000.0,14448000.0,equal,Weighted average shares outstanding - basic and diluted,Weighted average shares outstanding - basic and diluted
+0001144204-11-056824,SYMS CORP,shares_diluted_average,2011-08-27,3,14448000.0,14448000.0,equal,Weighted average shares outstanding - basic and diluted,Weighted average shares outstanding - basic and diluted
+0001144204-11-056824,SYMS CORP,shares_diluted_average,2011-08-27,6,14448000.0,14448000.0,equal,Weighted average shares outstanding - basic and diluted,Weighted average shares outstanding - basic and diluted
+0001144204-11-056824,SYMS CORP,operating_cash_flow,2011-08-27,6,-7168000.0,-7168000.0,equal,Net cash (used in) provided by operating activities,Net cash (used in) provided by operating activities | the cash flow statement prints twenty-six weeks only
+0001144204-11-056824,SYMS CORP,total_liabilities,2011-08-27,0,93757000.0,93757000.0,equal,TOTAL LIABILITIES AND SHAREHOLDERS' EQUITY less equity,"TOTAL LIABILITIES AND SHAREHOLDERS' EQUITY less TOTAL SHAREHOLDERS' EQUITY | worked out: 244,668 less 150,911. No total liabilities line. The liability lines add to the same (60,470 + 20,327 + 12,960)"

@@ -1,0 +1,57 @@
+figure,end,months,printed,unit,line,note
+revenue,2005-03-31,3,46968,1,REVENUES,the cover names three quarterly periods (March 31 and June 30 and September 30 2005) so all three are written down
+pretax_income,2005-03-31,3,-68536,1,INCOME (LOSS) FROM CONTINUING OPERARION BEFORE INCOME TAXES,
+net_income,2005-03-31,3,-68536,1,NET INCOME (LOSS),
+eps_basic,2005-03-31,3,-0.001,1,Basic Income (Loss) Per Share (Note 2),
+eps_diluted,2005-03-31,3,,,,not printed: basic only
+shares_basic_average,2005-03-31,3,129588136,1,WEIGHTED AVERAGE NUMBER OF SHARES OUTSTANDING,behind basic per share only
+shares_diluted_average,2005-03-31,3,,,,not printed: basic only
+operating_cash_flow,2005-03-31,3,-62072,1,Net Cash Used in Operating Activities,
+cash,2005-03-31,0,4847,1,Cash,
+total_assets,2005-03-31,0,786502,1,TOTAL ASSETS,
+total_liabilities,2005-03-31,0,2226101,1,Total Liabilities,
+equity,2005-03-31,0,-1439599,1,Total Stockholders' Equity (Deficit),
+retained_earnings,2005-03-31,0,-15413784,1,Accumulated deficit,
+shares,2005-03-31,0,136584717,1,shares issued and outstanding 03/31/05 136584717,
+revenue,2005-06-30,3,87110,1,REVENUES,
+revenue,2005-06-30,6,134078,1,REVENUES,
+pretax_income,2005-06-30,3,-416,1,INCOME (LOSS) FROM CONTINUING OPERARION BEFORE INCOME TAXES,
+pretax_income,2005-06-30,6,-68952,1,INCOME (LOSS) FROM CONTINUING OPERARION BEFORE INCOME TAXES,
+net_income,2005-06-30,3,-416,1,NET INCOME (LOSS),
+net_income,2005-06-30,6,-68952,1,NET INCOME (LOSS),
+eps_basic,2005-06-30,3,0.000,1,Basic Income (Loss) Per Share (Note 2),printed (0.000)
+eps_basic,2005-06-30,6,-0.001,1,Basic Income (Loss) Per Share (Note 2),
+eps_diluted,2005-06-30,3,,,,not printed: basic only
+eps_diluted,2005-06-30,6,,,,not printed: basic only
+shares_basic_average,2005-06-30,3,140473605,1,WEIGHTED AVERAGE NUMBER OF SHARES OUTSTANDING,
+shares_basic_average,2005-06-30,6,135030871,1,WEIGHTED AVERAGE NUMBER OF SHARES OUTSTANDING,
+shares_diluted_average,2005-06-30,3,,,,not printed: basic only
+shares_diluted_average,2005-06-30,6,,,,not printed: basic only
+operating_cash_flow,2005-06-30,6,-85736,1,Net Cash Used in Operating Activities,
+cash,2005-06-30,0,11919,1,Cash,
+total_assets,2005-06-30,0,793574,1,TOTAL ASSETS,
+total_liabilities,2005-06-30,0,2202853,1,Total Liabilities,
+equity,2005-06-30,0,-1409279,1,Total Stockholders' Equity (Deficit),
+retained_earnings,2005-06-30,0,-15414200,1,Accumulated deficit,
+shares,2005-06-30,0,140473605,1,shares issued and outstanding 06/30/05 140473605,
+revenue,2005-09-30,3,633,1,REVENUES,
+revenue,2005-09-30,9,134711,1,REVENUES,
+pretax_income,2005-09-30,3,-34113,1,INCOME (LOSS) FROM CONTINUING OPERARION BEFORE INCOME TAXES,
+pretax_income,2005-09-30,9,-103065,1,INCOME (LOSS) FROM CONTINUING OPERARION BEFORE INCOME TAXES,
+net_income,2005-09-30,3,-34113,1,NET INCOME (LOSS),
+net_income,2005-09-30,9,-103065,1,NET INCOME (LOSS),
+eps_basic,2005-09-30,3,0.000,1,Basic Income (Loss) Per Share (Note 2),printed (0.000)
+eps_basic,2005-09-30,9,-0.001,1,Basic Income (Loss) Per Share (Note 2),
+eps_diluted,2005-09-30,3,,,,not printed: basic only
+eps_diluted,2005-09-30,9,,,,not printed: basic only
+shares_basic_average,2005-09-30,3,140473605,1,WEIGHTED AVERAGE NUMBER OF SHARES OUTSTANDING,
+shares_basic_average,2005-09-30,9,138845115,1,WEIGHTED AVERAGE NUMBER OF SHARES OUTSTANDING,
+shares_diluted_average,2005-09-30,3,,,,not printed: basic only
+shares_diluted_average,2005-09-30,9,,,,not printed: basic only
+operating_cash_flow,2005-09-30,9,-97655,1,Net Cash Used in Operating Activities,
+cash,2005-09-30,0,0,1,Cash,
+total_assets,2005-09-30,0,781655,1,TOTAL ASSETS,
+total_liabilities,2005-09-30,0,2225047,1,Total Liabilities,
+equity,2005-09-30,0,-1443392,1,Total Stockholders' Equity (Deficit),
+retained_earnings,2005-09-30,0,-15448313,1,Accumulated deficit,
+shares,2005-09-30,0,140473605,1,shares issued and outstanding 09/30/05 140473605,

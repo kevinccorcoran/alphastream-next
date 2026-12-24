@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2009-03-31,3,26570949,1,Revenue,columns print 2008 first then 2009
+pretax_income,2009-03-31,3,-2293970,1,Loss before provision for income taxes,
+net_income,2009-03-31,3,-1673037,1,Net loss,
+eps_basic,2009-03-31,3,-0.05,1,Basic and diluted net loss per share applicable to Class A and Class B common stockholders,
+eps_diluted,2009-03-31,3,-0.05,1,Basic and diluted net loss per share applicable to Class A and Class B common stockholders,
+shares_basic_average,2009-03-31,3,10931216,1,Shares used to calculate basic net loss per share Class A,first class
+shares_diluted_average,2009-03-31,3,10931216,1,Shares used to calculate diluted net loss per share Class A,first class
+operating_cash_flow,2009-03-31,3,4173782,1,Net cash provided by operating activities,
+cash,2009-03-31,0,25762291,1,Cash and cash equivalents,balance sheet column is headed March 31 2008 on the page (a misprint): its cash ties to the 2009 cash flow column end
+total_assets,2009-03-31,0,160873238,1,Total assets,column headed March 31 2008 (misprint)
+total_liabilities,2009-03-31,0,18042940,1,Total liabilities,column headed March 31 2008 (misprint)
+equity,2009-03-31,0,142830298,1,Total stockholders' equity,column headed March 31 2008 (misprint)
+retained_earnings,2009-03-31,0,-137297079,1,Accumulated deficit,column headed March 31 2008 (misprint)
+shares,2009-03-31,0,,,,not printed: the balance sheet prints no share counts

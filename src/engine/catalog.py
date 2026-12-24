@@ -52,6 +52,10 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "raw.sec_file_facts": "The figures of a report's own data file, one row per figure: only for reports whose "
     "figures the SEC's tables hold none of, and only figures with no dimension, in dollars, shares or dollars per share. "
     "A row with no tag says the report was read, and names its data file. The files stay whole on disk.",
+    "raw.sec_old_page_figures": "The core figures an old report's printed page gives, one row per figure: revenue, "
+    "net income, total assets and the rest, for the period the report covers. For 10-Ks and 10-Qs filed before the "
+    "company's first report with figures in the SEC's tables. A row with no figure says the page was read. The pages "
+    "stay on disk.",
     "raw.price_index": "The US consumer price index each month, from FRED: what the same basket of everyday goods "
     "costs, with 1982 to 1984 at 100. A month is added again only when its value changes.",
     "raw.massive_daily": "Every US stock's open, high, low, close and volume for each session, from Massive: prices "
@@ -114,6 +118,7 @@ BUILT_FROM = {
     "raw.sec_daily": [],
     "raw.sec_page_lines": [],
     "raw.sec_file_facts": [],
+    "raw.sec_old_page_figures": [],
     "raw.price_index": [],
     "raw.massive_daily": [],
     "raw.massive_splits": [],
@@ -186,6 +191,8 @@ KEYS = {
     "raw.sec_page_lines": ["accession_number", "line"],
     # a figure once per report, and one row with no tag per company that read the report
     "raw.sec_file_facts": ["cik", "accession_number", "taxonomy", "tag", "unit", "period_start", "period_end"],
+    # a figure once per page and period, and one row with no figure per company the page was read for
+    "raw.sec_old_page_figures": ["cik", "accession_number", "figure", "period_end", "days"],
     "raw.price_index": ["month", "fetched_at"],  # a month again only when its value changed
     "raw.massive_daily": ["ticker", "day", "fetched_at"],  # a session fetched again adds only bars new or changed
     "raw.massive_splits": ["id", "fetched_at"],  # Massive's own id for each event
@@ -211,6 +218,7 @@ LINKS = [
     ("raw.sec_tickers", ["cik"], "raw.sec_companies", ["cik"]),
     ("raw.sec_page_lines", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("raw.sec_file_facts", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
+    ("raw.sec_old_page_figures", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.pool", ["cik"], "raw.sec_companies", ["cik"]),
     ("clean.subsidiaries", ["cik"], "clean.pool", ["cik"]),
     ("clean.subsidiaries", ["parent_cik"], "clean.pool", ["cik"]),
@@ -294,6 +302,7 @@ LOADED = (
     "raw.sec_tickers",
     "raw.sec_page_lines",
     "raw.sec_file_facts",
+    "raw.sec_old_page_figures",
 )  # held for the chosen companies only
 BARS = ("raw.massive_daily", "raw.massive_splits", "raw.massive_dividends")  # every US stock, by ticker alone
 # a statement that makes or fills a table or view: its name, then what it is made from

@@ -4,6 +4,7 @@ import gzip
 import json
 import zipfile
 from datetime import UTC, date, datetime
+from unittest.mock import ANY
 
 import duckdb
 import pytest
@@ -503,3 +504,51 @@ def test_a_data_file_the_sec_is_too_busy_to_send_waits_for_the_next_run(tmp_path
     assert sec.pull_files(con) == 0
     assert con.execute("select count(*) from raw.sec_file_facts").fetchone() == (0,)  # nothing noted as read
     assert [accn for _, accn, _, _ in sec.files_to_read(con)] == ["B", "C"]  # so both are asked for again
+
+
+OLD_PAGE = (
+    "<p>ACME CORP</p><p>CONSOLIDATED STATEMENTS OF OPERATIONS</p><p>(In thousands)</p><table>"
+    "<tr><td></td><td>Three Months Ended</td><td></td></tr><tr><td></td><td>September 30,</td><td></td></tr>"
+    "<tr><td></td><td>2008</td><td>2007</td></tr><tr><td>Total revenue</td><td>$ 15,061</td><td>$ 13,762</td></tr>"
+    "<tr><td>Net income</td><td>$ 4,373</td><td>$ 4,289</td></tr></table>"
+)
+
+
+def _old_page(accn, document: bytes, note=True):
+    """Acme's report accn as fetched into its folder: its main document, then its note, unless the fetch stopped."""
+    folder = config.old_pages_dir() / "1" / accn
+    folder.mkdir(parents=True)
+    (folder / "acme10q.htm.gz").write_bytes(document)
+    kept = [{"type": "10-Q", "sequence": "1", "filename": "acme10q.htm", "file": "acme10q.htm.gz"}]
+    if note:
+        (folder / "note.json").write_text(json.dumps({"fetched_at": "2026-12-24T00:07:57+00:00", "kept": kept}))
+
+
+def test_each_old_report_page_on_disk_is_read_once_and_its_core_figures_kept(tmp_path, con, monkeypatch):
+    reports = [("P", "2008-09-30"), ("Q", "2008-06-30"), ("S", "2008-03-31")]
+    recent = {
+        "accessionNumber": [accn for accn, _ in reports],
+        "form": ["10-Q"] * 3,
+        "reportDate": [day for _, day in reports],
+        "filingDate": ["2008-11-05"] * 3,
+        "acceptanceDateTime": ["2008-11-05T20:00:00.000Z"] * 3,
+    }
+    company = {"cik": "1", "name": "Acme", "filings": {"recent": recent, "files": []}}
+    sec.load_submissions(con, _zip(tmp_path / "submissions.zip", {"CIK0000000001.json": company}), FETCHED, {1})
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path / "data")
+    _old_page("P", gzip.compress(OLD_PAGE.encode()))
+    _old_page("Q", gzip.compress(OLD_PAGE.encode()), note=False)  # its fetch stopped before the note
+    _old_page("R", gzip.compress(OLD_PAGE.encode()))  # a filing the SEC's list does not hold
+    _old_page("S", b"not a page")
+    assert sec.load_old_pages(con, workers=2) == 2
+    assert con.execute(
+        "select accession_number, document, figure, val, period_end::varchar, days, unit, how, fetched_at "
+        "from raw.sec_old_page_figures order by 1, figure nulls first"
+    ).fetchall() == [
+        ("P", "acme10q.htm", None, None, None, None, None, None, datetime(2026, 12, 24, 0, 7, 57, tzinfo=UTC)),
+        ("P", "acme10q.htm", "net_income", 4_373_000.0, "2008-09-30", 91, 1000.0, "net", ANY),
+        ("P", "acme10q.htm", "revenue", 15_061_000.0, "2008-09-30", 91, 1000.0, "total", ANY),
+        ("S", "acme10q.htm", None, None, None, None, None, None, ANY),  # it could not be read: noted, with no figures
+    ]
+    assert sec.load_old_pages(con, workers=1) == 0  # a report never changes: each page is read once
+    assert sec.old_pages_to_load(con) == []

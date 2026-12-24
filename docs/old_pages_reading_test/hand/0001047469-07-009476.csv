@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2007-09-30,12,710105,1000,Total revenues,
+pretax_income,2007-09-30,12,27090,1000,Income before taxes,
+net_income,2007-09-30,12,16875,1000,Net income,
+eps_basic,2007-09-30,12,1.43,1,Earnings per common share: Basic,
+eps_diluted,2007-09-30,12,1.40,1,Earnings per common share: Diluted,
+shares_basic_average,2007-09-30,12,11764,1000,Weighted average common shares outstanding: Basic,dollars and shares in thousands
+shares_diluted_average,2007-09-30,12,12044,1000,Weighted average common shares outstanding: Diluted,
+operating_cash_flow,2007-09-30,12,15379,1000,Net cash provided by/(used in) operating activities,
+cash,2007-09-30,0,8599,1000,Cash and cash equivalents,
+total_assets,2007-09-30,0,267194,1000,Total assets,
+total_liabilities,2007-09-30,0,107183,1000,"worked out: Total liabilities and stockholders' equity 267,194 less Total stockholders' equity 160,011",no total line
+equity,2007-09-30,0,160011,1000,Total stockholders' equity,
+retained_earnings,2007-09-30,0,38903,1000,Retained earnings,
+shares,2007-09-30,0,12024,1000,"Common stock ... 12,024 and 11,549 shares issued and outstanding, respectively",shares in thousands per heading

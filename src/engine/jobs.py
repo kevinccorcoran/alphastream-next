@@ -134,6 +134,13 @@ def sec_fetch_files() -> None:
     run(sec.pull_files)
 
 
+def sec_load_old_pages() -> None:
+    """Read each old report page on disk not read yet, and keep the core figures it prints. The pages of 10-Ks and
+    10-Qs filed before each company's first report with figures in the SEC's tables were fetched once into their own
+    folder. Nothing is fetched: run it again once more pages are there. About a tenth of a second a page, four at once."""
+    run(sec.load_old_pages)
+
+
 def clean_build() -> None:
     """Rebuild the clean layer from the raw SEC tables: each company's quarters, every version as it went public.
     Then the report views that show it."""
@@ -242,6 +249,7 @@ JOBS = {
     "sec-fetch-daily": sec_fetch_daily,
     "sec-fetch-pages": sec_fetch_pages,
     "sec-fetch-files": sec_fetch_files,
+    "sec-load-old-pages": sec_load_old_pages,
     "clean-build": clean_build,
     "features-build": features_build,
     "models-build": models_build,
