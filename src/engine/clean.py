@@ -294,12 +294,14 @@ EQUITY_LINES = [
 # report gives for the same day. Equity is its own total, else the total with minority interests less them. Paid-in
 # capital is common stock and paid-in capital as one line, else common stock and additional paid-in capital, each as
 # given. Treasury stock and the amounts owed for shares count back in, whatever their sign. Only from a report that
-# gives a line of paid-in capital. Graded 2026-12-24 on the copy, on each day a report gave retained earnings too: it
-# matched within 0.5% on 91.5% of 226,502 days, but on 86.9% of 14,198 at the 454 companies whose statement left the
-# line out elsewhere, as Microsoft's report for its quarter to September 2011. So a company keeps it only where it
-# agreed with its own retained earnings within 1% on 90% of the days a report gave both (STAND_IN_AGREEMENT). So kept,
-# it matched 98.3% of 190,550 days, each judged only by the company's other days, and 97.1% of 10,427 at those
-# companies. One that never gave both keeps the blank: nothing shows its lines are whole
+# gives a line of paid-in capital. A version shows it only while the company's days public by then agreed with its own
+# retained earnings within 1% on 90% of the days a report gave both (STAND_IN_AGREEMENT), one day at least: never by
+# agreement seen later, and a later drop below takes it away again. Graded 2026-12-24 on the copy, on each day a report
+# gave retained earnings too, from the first report giving it. Plain, it matched within 0.5% on 91.5% of 226,500 days,
+# but on 86.9% of 14,198 at the 454 companies whose statement left the line out elsewhere, as Microsoft's report for its
+# quarter to September 2011. Kept as above, each day judged only by the company's other days public by then, it matched
+# 98.4% of 186,797 days, and 96.9% of 10,303 at those companies. One that never gave both keeps the blank: nothing shows
+# its lines are whole
 RETAINED_LINES = {
     "retained": "RetainedEarningsAccumulatedDeficit",
     "equity": "StockholdersEquity",
@@ -564,7 +566,7 @@ DERIVED = {
         "coalesce(total_liabilities.val, worked_liabilities.val)",
         "Works out total liabilities when not filed: the balance sheet's bottom line less equity",
     ),
-    # only at a company whose own retained earnings agreed with it (worked_retained)
+    # only while the company's own retained earnings had agreed with it by then (worked_retained)
     "retained_earnings": (
         "coalesce(retained_earnings.val, worked_retained.val)",
         "Works out retained earnings when not filed: equity less its other lines",
@@ -1930,12 +1932,14 @@ def _worked_liabilities(con) -> None:
         qualify val is distinct from lag(val) over (partition by cik, q_end order by public_at)""")
 
 
-def worked_retained(facts: str) -> str:
+def worked_retained(facts: str, filings: str) -> str:
     """Retained earnings worked out from each report's lines of equity (RETAINED_LINES, WORKED_RETAINED), as SQL: cik,
-    accn, period_end, val, one row per company, report and day the report gives a balance for. Only from a report that
-    gives a line of paid-in capital, and only at a company whose worked figure agreed with the retained earnings it
-    gave beside it, within STAND_IN_TOLERANCE, on STAND_IN_AGREEMENT of the days a report gave both. One that never
-    gave both is left out: nothing shows its lines are whole. facts: where the figures are read."""
+    q_end, public_at, next_at, val, one row each time the figure shown for a quarter's last day came, changed or went.
+    Only from a report that gives a line of paid-in capital. A figure shows only while the company's days public by
+    then agreed with the retained earnings it gave beside them, within STAND_IN_TOLERANCE, on STAND_IN_AGREEMENT of
+    them, with one day beside at least. Before that it is blank, and a later drop below takes it away again (val
+    empty). next_at: when the next change came, empty for the last. facts: where the figures are read. filings: each
+    report's form and when it went public."""
     lines = ",\n                   ".join(
         f"min(val) filter (where tag = '{t}') as {k}" for k, t in RETAINED_LINES.items()
     )
@@ -1958,39 +1962,67 @@ def worked_retained(facts: str) -> str:
             -- rule: Only from a report that gives a line of paid-in capital
             where {paid_in}
         ),
-        trust as (   -- how often each company's worked figure agreed with the one it filed beside it
-            select cik, count(filed) as beside,
-                   count(*) filter (where abs(val - filed) <= {STAND_IN_TOLERANCE} * abs(filed)) as agreed
-            from figures
-            where val is not null
-            group by cik
+        dated as (   -- each report's figure for each day, with the retained earnings it gave, and when it went public
+            select f.cik, f.period_end as q_end, s.acceptance_datetime::timestamptz as public_at, f.filed, f.val
+            from figures f
+            join {filings} s on s.cik = f.cik and s.accession_number = f.accn
+            -- rule: Reads it from annual and quarterly reports, never for a later day
+            where s.form in {forms(amended=True)}
+              and f.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
+              and f.val is not null
+        ),
+        trust as (   -- each moment a company's days public by then came to agree, or stopped
+            select cik, public_at, trusted
+            from (
+                select cik, public_at, sum(agreed) over w >= {STAND_IN_AGREEMENT} * sum(beside) over w as trusted
+                from (
+                    select cik, public_at, count(*) as beside,
+                           count(*) filter (where abs(val - filed) <= {STAND_IN_TOLERANCE} * abs(filed)) as agreed
+                    from dated
+                    where filed is not null
+                    group by cik, public_at
+                )
+                -- rule: Counts each company's days giving both, public by each moment
+                window w as (partition by cik order by public_at)
+            )
+            qualify trusted is distinct from lag(trusted) over (partition by cik order by public_at)
+        ),
+        worked as (
+            select cik, q_end, public_at, min(val) as val
+            from dated
+            -- rule: Keeps one figure when two filings went public at once, the same on every rebuild
+            group by cik, q_end, public_at
+        ),
+        moments as (   -- each moment a quarter's figure or its company's agreement changed, from its first report on
+            select cik, q_end, public_at from worked
+            union
+            select w.cik, w.q_end, t.public_at
+            from (select cik, q_end, min(public_at) as first from worked group by cik, q_end) w
+            join trust t on t.cik = w.cik and t.public_at > w.first
+        ),
+        shown as (
+            select m.cik, m.q_end, m.public_at,
+                   -- rule: Shows it only while the company's days public by then agree
+                   case when t.trusted then w.val end as shown
+            from moments m
+            asof left join worked w on w.cik = m.cik and w.q_end = m.q_end and w.public_at <= m.public_at
+            asof left join trust t on t.cik = m.cik and t.public_at <= m.public_at
+        ),
+        changes as (
+            select cik, q_end, public_at, shown as val
+            from shown
+            -- rule: Keeps a figure only when it came, changed or went
+            qualify shown is distinct from lag(shown) over (partition by cik, q_end order by public_at)
         )
-        select f.cik, f.accn, f.period_end, f.val
-        from figures f
-        join trust t on t.cik = f.cik
-        -- rule: Keeps it at a company whose own retained earnings agreed with it, as a stand-in
-        where f.val is not null and t.beside > 0 and t.agreed >= {STAND_IN_AGREEMENT} * t.beside"""
+        select cik, q_end, public_at, lead(public_at) over (partition by cik, q_end order by public_at) as next_at, val
+        from changes"""
 
 
 def _worked_retained(con) -> None:
-    """The temp table worked_retained: retained earnings worked out from each report's lines of equity
-    (worked_retained), one row per company, quarter end and change, like clean.quarter_values. clean.fundamentals
-    reads it only where the company gave none."""
-    con.execute(f"""
-        create or replace temp table worked_retained as
-        with dated as (
-            select w.cik, w.period_end as q_end, w.val, s.acceptance_datetime::timestamptz as public_at
-            from ({worked_retained(FACTS)}) w
-            join report_dates s on s.cik = w.cik and s.accession_number = w.accn
-            -- rule: Reads it from annual and quarterly reports, never for a later day
-            where s.form in {forms(amended=True)}
-              and w.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
-            -- rule: Keeps one figure when two filings went public at once, the same on every rebuild
-            qualify row_number() over (partition by w.cik, w.period_end, public_at order by w.val) = 1
-        )
-        select * from dated
-        -- rule: Keeps a figure only when it changed
-        qualify val is distinct from lag(val) over (partition by cik, q_end order by public_at)""")
+    """The temp table worked_retained: retained earnings worked out from each report's lines of equity, one row each
+    time the figure shown for a quarter came, changed or went (worked_retained). clean.fundamentals reads it only where
+    the company gave none."""
+    con.execute(f"create or replace temp table worked_retained as {worked_retained(FACTS, 'report_dates')}")
 
 
 def cost_agrees() -> str:

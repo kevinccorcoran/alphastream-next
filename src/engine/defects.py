@@ -559,17 +559,16 @@ PROBLEMS = {
     ),
     226: Problem(
         "A quarter's retained earnings blank though a report public by then gave its equity and the other lines of "
-        "equity for that day, at a company whose own retained earnings agreed with equity less those lines.",
+        "equity for that day, at a company whose own retained earnings had agreed with equity less those lines by then.",
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         f"""retained_earnings is null and exists (
             select 1
-            from ({worked_retained("raw.sec_facts")}) w
-            join raw.sec_filings s on s.cik = w.cik and s.accession_number = w.accn
-            -- worked out for the quarter's last day, in a report public by the row's version
-            where w.cik = fundamentals.cik and w.period_end = fundamentals.quarter_end
-              and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
-              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+            from ({worked_retained("raw.sec_facts", "raw.sec_filings")}) w
+            -- the figure the rule shows for the quarter at the row's version
+            where w.cik = fundamentals.cik and w.q_end = fundamentals.quarter_end and w.val is not null
+              and w.public_at <= fundamentals.public_at
+              and (w.next_at is null or w.next_at > fundamentals.public_at)
         )""",
         reads=("raw.sec_facts", "raw.sec_filings"),
     ),

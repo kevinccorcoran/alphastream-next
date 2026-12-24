@@ -1172,6 +1172,34 @@ def test_retained_earnings_stay_blank_at_a_company_that_never_gave_them(tmp_path
     assert found == {Q1_END: [None], Q2_END: [None]}
 
 
+def test_retained_earnings_stay_blank_in_a_version_public_before_the_company_s_own_agreed(tmp_path):
+    # the first quarter's report left them out, and only the second gave them beside its other lines, agreeing. The
+    # first quarter's only version went public before that, so it stays blank. The third quarter's is filled
+    found = _retained(
+        tmp_path,
+        StockholdersEquity=[*EQUITY, ("A3", None, "2024-09-30", 1200)],
+        CommonStockIncludingAdditionalPaidInCapital=[*PAID_IN, ("A3", None, "2024-09-30", 620)],
+        RetainedEarningsAccumulatedDeficit=[("A2", None, "2024-06-30", 490)],
+    )
+    assert found == {Q1_END: [None], Q2_END: [490], Q3_END: [580]}
+
+
+def test_retained_earnings_worked_out_go_blank_in_a_later_version_once_the_company_s_own_stop_agreeing(tmp_path):
+    # the first quarter's report agreed, so the second quarter is filled. The third quarter's report disagreed: half
+    # its days agree now. The second quarter's amended report, public after it, gives a version left blank
+    found = _retained(
+        tmp_path,
+        StockholdersEquity=[*EQUITY, ("A3", None, "2024-09-30", 1200), ("A5", None, "2024-06-30", 1105)],
+        CommonStockIncludingAdditionalPaidInCapital=[
+            *PAID_IN,
+            ("A3", None, "2024-09-30", 620),
+            ("A5", None, "2024-06-30", 610),
+        ],
+        RetainedEarningsAccumulatedDeficit=[("A1", None, "2024-03-31", 400), ("A3", None, "2024-09-30", 300)],
+    )
+    assert found[Q2_END] == [490, None]
+
+
 def test_total_liabilities_a_company_gives_no_total_for_are_its_bottom_line_less_its_equity(tmp_path):
     bottom = [("A1", None, "2024-03-31", 1000)]
     plain = _liabilities(
