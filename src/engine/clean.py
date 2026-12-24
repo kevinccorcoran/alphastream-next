@@ -7,6 +7,15 @@ version that was public on its decision date. Rules built in:
     (raw.sec_file_facts): Clorox's annual report of August 2026 is one. Only the period the report covers is read,
     ending on its own date: its earlier years stay as the reports that gave them before. A report the tables hold any
     figure of is read from the tables alone
+  - a 10-K or 10-Q from before a company's first report with figures in the SEC's tables is read from its printed
+    page (raw.sec_old_page_figures, src/engine/old_pages.py): fourteen core figures, such as revenue, net income and
+    total assets, for the period it covers. It counts as a filing from its acceptance time, so a later report's figure
+    for the same period takes over from that report's own time, as any restatement does. A flow's period starts the day
+    after the company's period end nearest its length before its end, so a fourth quarter is the year less the nine
+    months of the third quarter's page. A page counts as no filed statement: it is read for a few lines only. Not read:
+    a page filed under two companies, whose first statements are one company's, and a page from before the company
+    changed its name or stopped being a shell, by its first data file: its later reports may give another company's
+    history
   - a report filed by a parent together with its subsidiaries is read under the company that holds the figures of
     most of the reports they file together (JOINT_USUAL): from July 2026 the SEC put several parents' figures under
     a subsidiary, so Duke Energy's quarters to June and September 2026 sat under Duke Energy Progress. A co-filer
@@ -121,7 +130,7 @@ version that was public on its decision date. Rules built in:
 
 import duckdb
 
-from . import checks, faulty, pool, price_index, targets
+from . import checks, faulty, old_pages, pool, price_index, targets
 
 
 def _gaap(*tags):
@@ -685,6 +694,8 @@ FACTS = "facts"
 # 2 GB on 2026-12-23, once #250 read more names. A company's numbers are read on their own, so the rows are the same
 PASSES = 4
 FILE_FACTS = "raw.sec_file_facts"  # each data file's figures, held once the first one is fetched (src/engine/sec.py)
+# each old report page's core figures, held once the first page is read (sec-load-old-pages, src/engine/sec.py)
+PAGE_FIGURES = "raw.sec_old_page_figures"
 
 
 def forms(amended: bool = False) -> str:
@@ -1025,21 +1036,140 @@ def file_facts() -> str:
           and (f.period_end = o.day or f.taxonomy = 'dei')"""
 
 
+def pages_held(con: duckdb.DuckDBPyConnection) -> bool:
+    """Whether the warehouse holds the old report pages' figures: from the first load of one on (sec-load-old-pages)."""
+    return bool(
+        con.execute(
+            "select count(*) from duckdb_tables() where database_name = current_database() "
+            f"and schema_name = 'raw' and table_name = '{PAGE_FIGURES.split('.')[1]}'"
+        ).fetchone()[0]
+    )
+
+
+def _page_names() -> str:
+    """Each figure an old report's page gives (old_pages.FIGURES) with the best name of the number it stands for
+    (CONCEPTS), as SQL rows: figure, taxonomy, tag and unit."""
+    return ", ".join(
+        f"('{figure}', '{CONCEPTS[figure][2][0].split(':')[0]}', '{CONCEPTS[figure][2][0].split(':')[1]}', "
+        f"'{CONCEPTS[figure][1]}')"
+        for figure in old_pages.FIGURES
+    )
+
+
+def page_facts(files: bool = True) -> str:
+    """The figures each old report's printed page gives, as SQL, in raw.sec_facts' columns: each under the best name
+    of the number it stands for, filed when its report was, with the period's start the page leaves unsaid. Only a page
+    of a report the SEC's tables hold none of the figures of, nor its own data file, of a 10-K or 10-Q, filed under one
+    company alone. And not a page from before the company changed its name, or reported it was no longer a shell,
+    by its first report with figures in the tables: after a reverse merger its later reports give the history of the
+    company that merged in, not the shell's. files: whether the warehouse holds the data files' figures (files_held)."""
+    data_files = (
+        f"""
+          -- rule: Nor one whose own data file is read
+          and p.accession_number not in (select accession_number from {FILE_FACTS} where tag is not null)"""
+        if files
+        else ""
+    )
+    read_from = f"select accn from raw.sec_facts union select accession_number from {FILE_FACTS} where tag is not null"
+    return f"""
+        with names (figure, taxonomy, tag, unit) as (values {_page_names()}),
+        filings as (   -- each 10-K and 10-Q: its form, its date and the day it was filed
+            select distinct cik, accession_number, form, report_date, filing_date
+            from raw.sec_filings
+            where form in {forms()}
+        ),
+        first_filed as (   -- the day each company's first report the clean layer reads figures of went public
+            select cik, min(timezone('{ZONE}', acceptance_datetime::timestamptz)::date) as day
+            from raw.sec_filings
+            where form in {forms(amended=True)}
+              and accession_number in ({read_from if files else "select accn from raw.sec_facts"})
+            group by all
+        ),
+        changed as (   -- each day a company's former name ended, or it reported it was no longer a shell (8-K 5.06)
+            select distinct cik, try_cast(left(n."to", 10) as date) as day
+            from (select cik, unnest(from_json(header->'formerNames',
+                                               '[{{"name": "VARCHAR", "from": "VARCHAR", "to": "VARCHAR"}}]')) as n
+                  from raw.sec_companies)
+            union
+            select distinct cik, filing_date from raw.sec_filings where form like '8-K%' and items like '%5.06%'
+        ),
+        pages as (   -- each page read, with its filing
+            select f.*
+            from (select distinct cik, accession_number from {PAGE_FIGURES} where figure is not null) p
+            join filings f on f.cik = p.cik and f.accession_number = p.accession_number
+            -- rule: Reads a report's printed page only when the SEC's tables hold none of its figures
+            where p.accession_number not in (select distinct accn from raw.sec_facts){data_files}
+              -- rule: Reads no page filed under two companies or more: its first statements are one company's
+              and p.accession_number not in (select accession_number from raw.sec_filings
+                                             group by all having count(distinct cik) > 1)
+              -- rule: Reads no page from before the company changed its name or ended as a shell
+              and not exists (select 1 from changed c join first_filed m on m.cik = c.cik
+                              where c.cik = p.cik and c.day > f.report_date and c.day <= m.day)
+        ),
+        figures as (
+            -- rule: Dates each figure the report's own date: a page gives only the period its report covers
+            select g.cik, g.accession_number, g.figure, g.val, p.report_date as period_end, g.days, g.fetched_at,
+                   n.taxonomy, n.tag, n.unit, p.form, p.filing_date
+            from {PAGE_FIGURES} g
+            join pages p on p.cik = g.cik and p.accession_number = g.accession_number
+            -- rule: Reads each figure under the best name of the number it stands for
+            join names n on n.figure = g.figure
+        ),
+        ends as (   -- each day one of a company's periods ends: its reports' dates
+            select cik, report_date as day from raw.sec_filings
+            where regexp_matches(form, '^10-?[KQ]') and report_date is not null
+        ),
+        starts as (   -- each flow's start: the day after the period end nearest its length before its end
+            select f.cik, f.accession_number, f.figure, f.period_end, f.days, e.day + 1 as period_start
+            from (select distinct cik, accession_number, figure, period_end, days from figures where days > 0) f
+            join ends e on e.cik = f.cik and e.day < f.period_end
+                       and abs(date_diff('day', e.day, f.period_end) - f.days) <= {NEAR_DAYS}
+            -- rule: Starts a flow the day after the company's period end nearest its length before its end
+            qualify row_number() over (partition by f.cik, f.accession_number, f.figure, f.period_end, f.days
+                                       order by abs(date_diff('day', e.day, f.period_end) - f.days), e.day desc) = 1
+        )
+        select f.cik, f.taxonomy, f.tag, f.unit,
+               case when f.days > 0 then coalesce(
+                   s.period_start,
+                   -- rule: With no such end, counts its months back from a month's end, else its days
+                   case when last_day(f.period_end) = f.period_end
+                        then last_day(f.period_end - to_months(round(f.days / 30.44)::integer)) + 1
+                        else f.period_end - f.days + 1 end) end as period_start,
+               f.period_end, f.val, f.accession_number as accn, null::integer as fy, null::varchar as fp, f.form,
+               f.filing_date as filed, null::varchar as frame, f.fetched_at
+        from figures f
+        left join starts s on s.cik = f.cik and s.accession_number = f.accession_number and s.figure = f.figure
+                          and s.period_end = f.period_end and s.days = f.days"""
+
+
 def read_facts(
-    moved: str = "moved", files: str | None = "file_figures", facts: str = "raw.sec_facts", outside: str = NONE_LEFT_OUT
+    moved: str = "moved",
+    files: str | None = "file_figures",
+    facts: str = "raw.sec_facts",
+    outside: str = NONE_LEFT_OUT,
+    pages: str | None = None,
 ) -> str:
     """The SEC's numbers as the clean layer reads them, as SQL: raw.sec_facts with each joint report's figures under
-    their owner, and the figures of each report's own data file whose figures the tables hold none of. moved: the joint
-    reports, a table or a query in brackets. files: the data files' figures, a table or a query in brackets, or None
-    while the warehouse holds none. facts: raw.sec_facts, or some of its rows as a query in brackets. outside: the
-    companies the pool leaves out (left_out), as SQL: none of the figures under one is read, a data file's either."""
-    if files is None:
-        return owned_facts(moved, facts, outside)
-    return f"""{owned_facts(moved, facts, outside)}
+    their owner, the figures of each report's own data file whose figures the tables hold none of, and those of each
+    old report's printed page. moved: the joint reports, a table or a query in brackets. files: the data files'
+    figures, a table or a query in brackets, or None while the warehouse holds none. facts: raw.sec_facts, or some of
+    its rows as a query in brackets. outside: the companies the pool leaves out (left_out), as SQL: none of the figures
+    under one is read, a data file's or a page's either. pages: the old report pages' figures (page_facts), a table or a
+    query in brackets, or None while the warehouse holds none."""
+    read = owned_facts(moved, facts, outside)
+    if files is not None:
+        read += f"""
         union all
         select * from {files}
         -- rule: Reads no data file's figures under a company the pool leaves out
         where cik not in ({outside})"""
+    if pages is not None:
+        read += f"""
+        union all
+        select * from {pages}
+        -- rule: Reads no printed page's figures under a company the pool leaves out
+        where cik not in ({outside})"""
+    return read
 
 
 def _joint_reports(con) -> None:
@@ -1047,13 +1177,16 @@ def _joint_reports(con) -> None:
     temp table file_figures: the figures of each report's own data file whose figures the SEC's tables hold none of.
     And the temp view facts, raw.sec_facts with each joint report's figures under their owner and none left under a
     company the pool leaves out, and those figures beside them, also none under such a company. Raw itself stays as
-    received."""
+    received. The temp table page_figures: the figures of each old report's printed page, read in their place."""
     outside = left_out(con)
     con.execute(f"create or replace temp table moved as {joint_reports(outside)}")
     if files_held(con):
         con.execute(f"create or replace temp table file_figures as {file_facts()}")
+    if pages_held(con):
+        con.execute(f"create or replace temp table page_figures as {page_facts(files_held(con))}")
     files = "file_figures" if files_held(con) else None
-    con.execute(f"create or replace temp view {FACTS} as {read_facts(files=files, outside=outside)}")
+    pages = "page_figures" if pages_held(con) else None
+    con.execute(f"create or replace temp view {FACTS} as {read_facts(files=files, outside=outside, pages=pages)}")
 
 
 def _accepted(con) -> None:
@@ -1061,6 +1194,7 @@ def _accepted(con) -> None:
     moment it counts from in any judgement of a figure by the company's other figures (#120). Any form counts: a
     current report's figures are evidence too."""
     files = " union select accn from file_figures" if files_held(con) else ""
+    files += " union select accn from page_figures" if pages_held(con) else ""
     con.execute(f"""
         create or replace temp table accepted as   -- when each filing went public
         -- rule: Notes when each filing went public, for every filing the numbers are read from
@@ -1771,6 +1905,12 @@ def _leave_out(con) -> None:
     con.execute("drop table turned")
 
 
+def not_a_page(con: duckdb.DuckDBPyConnection, row: str) -> str:
+    """SQL: the row's figure came from a filing other than an old report's printed page, which is read for a few lines
+    only and so shows no statement filed whole. True while the warehouse holds no page."""
+    return f"{row}.accn not in (select accn from page_figures)" if pages_held(con) else "true"
+
+
 def _quarter_values(con) -> None:
     """Every version of every single quarter number: cik, concept, quarter end, value, public_at. Reads report_dates."""
     con.execute(f"""
@@ -1852,6 +1992,8 @@ def _quarter_values(con) -> None:
             from clean.reported r
             join report_dates p on p.cik = r.cik and p.accession_number = r.accn
             where r.kind = 'flow' and r.concept in (select anchor from anchors)
+              -- rule: Counts no printed page as a filed statement: it is read for a few lines only
+              and {not_a_page(con, "r")}
         ),
         alone as (   -- a six or nine months with no months before it filed, the quarters before it ending e1 and e2,
                      -- and when each one's own report first gave the statement's anchor

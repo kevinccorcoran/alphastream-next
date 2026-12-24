@@ -128,10 +128,13 @@ BUILT_FROM = {
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
     # the members' reports filed together with another company, and who the SEC's tables put their figures under
     "clean.subsidiaries": ["raw.sec_filings", "raw.sec_facts", "clean.pool"],
-    # each reads the SEC's numbers with a co-filer's under its member, and none of a company the pool leaves out
+    # each reads the SEC's numbers with a co-filer's under its member, and none of a company the pool leaves out. And
+    # the old report pages' figures, each company's former names telling a page that may be another company's
     "clean.bad_figures": [
         "raw.sec_facts",
         "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
         "clean.concepts",
@@ -140,6 +143,8 @@ BUILT_FROM = {
     "clean.reported": [
         "raw.sec_facts",
         "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_companies",
         "raw.sec_filings",
         "clean.concepts",
         "clean.bad_figures",
@@ -150,6 +155,8 @@ BUILT_FROM = {
         "clean.reported",
         "raw.sec_facts",
         "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_companies",
         "raw.sec_filings",
         "clean.concepts",
         "clean.bad_figures",
@@ -163,6 +170,7 @@ BUILT_FROM = {
         "raw.sec_filings",
         "raw.sec_facts",
         "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
     ],
     "clean.faulty_records": [
         "clean.fundamentals",
@@ -171,6 +179,8 @@ BUILT_FROM = {
         "clean.concepts",
         "raw.sec_facts",
         "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_companies",
         "raw.sec_filings",
         "clean.pool",
     ],
@@ -453,10 +463,13 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
     duplicates = list(targets.POOL_DUPLICATES)
     taken_out = list(targets.RANKS_TAKEN_OUT)
-    # the numbers as the clean build reads them, the data files' figures too once the warehouse holds them
+    # the numbers as the clean build reads them, the data files' and old pages' figures too once the warehouse holds them
     outside = clean.left_out(con)  # the companies the pool leaves out: none of their figures is read
     read = clean.read_facts(
-        "joint_moved", f"({clean.file_facts()})" if clean.files_held(con) else None, outside=outside
+        "joint_moved",
+        f"({clean.file_facts()})" if clean.files_held(con) else None,
+        outside=outside,
+        pages=f"({clean.page_facts(clean.files_held(con))})" if clean.pages_held(con) else None,
     )
     found += [
         {

@@ -574,13 +574,15 @@ def _fixes(con: duckdb.DuckDBPyConnection) -> None:
     # each sum with its statement's anchor, the line that shows its quarter's statement was filed
     anchors = ", ".join(f"('{f}', '{_given(f)}')" for f in SUMS if f not in ("net_income", "operating_cash_flow"))
     own = clean.OWN_REPORT_DAYS
-    con.execute("""
+    con.execute(f"""
         create or replace temp table own_statements as   -- each statement's anchor as each report gave it, with the
                                                          -- report's own date
         select r.cik, r.concept, r.period_end, s.report_date
         from clean.reported r
         join report_dates s on s.cik = r.cik and s.accession_number = r.accn
-        where r.kind = 'flow' and r.concept in ('net_income', 'operating_cash_flow')""")
+        where r.kind = 'flow' and r.concept in ('net_income', 'operating_cash_flow')
+          -- rule: Counts no printed page as a filed statement, as the clean build does
+          and {clean.not_a_page(con, "r")}""")
     con.execute(f"""
         create or replace temp table year_so_far as   -- each sum's second or third quarter with no figure of its own,
                                                       -- whose six or nine months is filed and no filing gives the
