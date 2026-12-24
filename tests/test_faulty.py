@@ -358,3 +358,100 @@ def test_a_share_count_at_or_below_zero_is_emptied():
         (2, "shares_basic_average", 100.0),
     ]
     assert faulty.ticket("not above zero", "shares_diluted_average") == 251
+
+
+def _too_small(values, eps=()):
+    """The too small rows of wrong_figures (cik, figure, quarter end, public_at, factor), and the share counts and EPS
+    kept_values holds, from these clean.quarter_values rows and these EPS a filing gives for their quarter (cik,
+    figure, quarter end, val), each filed in its quarter's own report."""
+    values = [*values, *((cik, figure, end, _public(end), val) for cik, figure, end, val in eps)]
+    reported = [(cik, figure, end - timedelta(days=90), end, val) for cik, figure, end, val in eps]
+    con = _con(values, reported=reported)
+    faulty.leave_out_wrong(con)
+    wrong = con.execute(
+        "select cik, concept, q_end, public_at::date, factor from wrong_figures where found_by = 'too small' "
+        "order by all"
+    ).fetchall()
+    kept = con.execute(
+        "select cik, concept, q_end, public_at::date, val from kept_values where concept like 'shares%' "
+        "or concept like 'eps%' order by all"
+    ).fetchall()
+    return wrong, kept
+
+
+def test_a_share_count_its_eps_shows_in_thousands_or_millions_is_corrected_by_that_factor():
+    # Hub Group's report for its third quarter of 2010 gave its average counts in thousands, Dollar Tree's reports
+    # for 2010 in millions: their net income over their EPS is a thousand or a million times the count. LogicMark's
+    # counts after its reverse split of 1 for 750 are far below its quarter before, but its EPS bears them out
+    q3, q4 = ENDS[2:]
+    at = _public(q4)
+    values = [
+        (1, "net_income", q4, at, 12.617e6),
+        (1, "shares_basic_average", q4, at, 37_118.0),
+        (1, "shares_diluted_average", q4, at, 37_288.0),
+        (2, "net_income", q4, at, 1.2e8),
+        (2, "shares_basic_average", q4, at, 127.5),
+        (2, "shares_diluted_average", q4, at, 128.25),
+        (3, "shares_basic_average", q3, _public(q3), 7_995_555.0),
+        (3, "net_income", q4, at, -1_518_805.0),
+        (3, "shares_basic_average", q4, at, 427.0),
+        (3, "shares_diluted_average", q4, at, 427.0),
+    ]
+    eps = [(1, "eps_basic", q4, 0.34), (1, "eps_diluted", q4, 0.34), (2, "eps_basic", q4, 0.95)]
+    eps += [(2, "eps_diluted", q4, 0.94), (3, "eps_basic", q4, -3_732.56), (3, "eps_diluted", q4, -3_732.56)]
+    wrong, kept = _too_small(values, eps)
+    assert wrong == [
+        (1, "shares_basic_average", q4, at.date(), 1e3),
+        (1, "shares_diluted_average", q4, at.date(), 1e3),
+        (2, "shares_basic_average", q4, at.date(), 1e6),
+        (2, "shares_diluted_average", q4, at.date(), 1e6),
+    ]
+    counts = [(cik, figure, end, val) for cik, figure, end, _, val in kept if figure.startswith("shares")]
+    assert counts == [
+        (1, "shares_basic_average", q4, 37_118_000.0),
+        (1, "shares_diluted_average", q4, 37_288_000.0),
+        (2, "shares_basic_average", q4, 127_500_000.0),
+        (2, "shares_diluted_average", q4, 128_250_000.0),
+        (3, "shares_basic_average", q3, 7_995_555.0),
+        (3, "shares_basic_average", q4, 427.0),
+        (3, "shares_diluted_average", q4, 427.0),
+    ]
+    assert faulty.ticket("too small", "shares") == faulty.ticket("too small", "eps_basic") == 260
+
+
+def test_a_share_count_with_no_eps_far_below_its_quarter_before_is_emptied_with_the_eps_worked_out_over_it():
+    # Hub Group's fourth quarter of 2021: no filing gives its own EPS, and its count worked out from its year in
+    # thousands is a thousand times below its third quarter's, as that quarter's EPS corrects it. The count and the EPS
+    # over it are emptied, until a later version of the count is whole again
+    q3, q4 = ENDS[2:]
+    first, later = _public(q4), _public(q4) + timedelta(days=365)
+    values = [
+        (1, "net_income", q3, _public(q3), 12.617e6),
+        (1, "shares_basic_average", q3, _public(q3), 37_118.0),
+        (1, "net_income", q4, first, 12.552e6),
+        (1, "shares_basic_average", q4, first, 37_208.25),
+        (1, "eps_basic", q4, first, 12.552e6 / 37_208.25),
+        (1, "shares_basic_average", q4, later, 37_208_250.0),
+        (1, "eps_basic", q4, later, 12.552e6 / 37_208_250),
+        # a subsidiary's 1,000 shares, the same as its quarter before
+        (2, "shares_basic_average", q3, _public(q3), 1_000.0),
+        (2, "shares_basic_average", q4, first, 1_000.0),
+        # a count a thousand times below its quarter before, beside shares outstanding near it: a reverse split
+        (3, "shares_basic_average", q3, _public(q3), 5e7),
+        (3, "shares_basic_average", q4, first, 5e4),
+        (3, "shares", q4, first, 5.01e4),
+    ]
+    wrong, kept = _too_small(values, [(1, "eps_basic", q3, 0.34)])
+    assert wrong == [
+        (1, "eps_basic", q4, first.date(), None),
+        (1, "shares_basic_average", q3, _public(q3).date(), 1e3),
+        (1, "shares_basic_average", q4, first.date(), None),
+    ]
+    fourth = [(figure, day, val) for cik, figure, end, day, val in kept if cik == 1 and end == q4]
+    assert fourth == [
+        ("eps_basic", first.date(), None),
+        ("eps_basic", later.date(), 12.552e6 / 37_208_250),
+        ("shares_basic_average", first.date(), None),
+        ("shares_basic_average", later.date(), 37_208_250.0),
+    ]
+    assert [val for cik, *_, val in kept if cik != 1] == [1_000.0, 1_000.0, 5.01e4, 5e7, 5e4]

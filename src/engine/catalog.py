@@ -162,7 +162,8 @@ BUILT_FROM = {
         "clean.bad_figures",
         "clean.pool",
     ],
-    # and which of its figures came from an old report's printed page, held apart from the filings' own
+    # and which of its figures came from an old report's printed page, held apart from the filings' own, and the
+    # quarters a filing gives its own EPS for, which judge a share count far too small (#260)
     "clean.fundamentals": [
         "clean.quarter_values",
         "clean.reported",

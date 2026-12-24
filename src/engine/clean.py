@@ -104,7 +104,8 @@ version that was public on its decision date. Rules built in:
     quarter filed again with its sign turned is worked out from the year so far, as Interpublic's fourth quarter
     of 2016 comes to 317.6 million: its report for 2016 gave it as -336.9 million, the next year's as 336.9 million
   - once the quarters are built, the checks on the numbers (src/engine/faulty.py) empty each figure they find wrong
-    from the version it went public in, and keep every faulty figure in clean.faulty_records
+    from the version it went public in, or correct it where the company's own figures show how far off it is, as a
+    share count in thousands read as shares, and keep every faulty figure in clean.faulty_records
   - an average share count does not add up across quarters, but the count times the days it spans does. A quarter no
     filing gives its own count for, as a fourth quarter after an annual report, takes its year so far's count times
     its days, less the months before's, over its own days: Apple's annual reports give no quarter to September. Its
