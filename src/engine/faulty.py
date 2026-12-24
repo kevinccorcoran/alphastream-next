@@ -265,8 +265,8 @@ EPS = ("eps_basic", "eps_diluted")
 EPS_BESIDE = {"shares_basic_average": "eps_basic", "shares_diluted_average": "eps_diluted", "shares": "eps_basic"}
 # The count beside each count, which judges one with no such EPS: the shares outstanding beside an average count, the
 # basic count beside the shares outstanding. A count they find is emptied, never corrected. Tested 2026-12-24 on
-# production's copy, on the 378 they find that another filing gives for the quarter: corrected by the factor they show,
-# 84.4% would have come within 1% of the company's own count, and 89.5% of the 210 where both show it. Under 90%. Yet
+# production's copy, on the 379 they find that another filing gives for the quarter: corrected by the factor they show,
+# 84.4% would have come within 1% of the company's own count, and 89.6% of the 211 where both show it. Under 90%. Yet
 # 92.6% are a slip: another filing gives 300 times the count or more
 COUNT_BESIDE = {"shares_basic_average": "shares", "shares_diluted_average": "shares", "shares": "shares_basic_average"}
 # Taking a company out is proposed when, for this many core figures, its quarters faulty with no fix are this share
