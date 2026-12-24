@@ -2086,6 +2086,11 @@ def _quarter_values(con) -> None:
         from below b
         left join own_quarters o on o.cik = b.cik and o.q_end = b.q_end and o.public_at = b.public_at""")
     never_negative = _never_negative()
+    # DuckDB guesses from the conditions in tiled that the share count steps after it hold a few rows. So it would
+    # match each of their moments to the figure read then by trying every pair of rows, a nested loop: 48 minutes on
+    # production's copy of 2026-12-24, where its ASOF join takes seconds. There each figure it matches has one row a
+    # moment, so both find the same row.
+    con.execute("set asof_loop_join_threshold = 0")
     con.execute(f"""
         create or replace table clean.quarter_values as
         with flows as (
@@ -2438,6 +2443,7 @@ def _quarter_values(con) -> None:
         -- rule: Keeps one value when two filings went public at once, the same on every rebuild
         select * from everything
         qualify row_number() over (partition by cik, concept, q_end, public_at order by val) = 1""")
+    con.execute("reset asof_loop_join_threshold")  # every other statement as DuckDB plans it
 
 
 def _worked_liabilities(con) -> None:
