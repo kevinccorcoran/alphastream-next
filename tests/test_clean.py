@@ -2259,12 +2259,35 @@ def test_a_third_quarter_is_its_nine_months_less_the_quarters_before_that_gave_t
 
 
 def test_another_line_a_quarter_s_statement_left_out_stays_blank_after_it(tmp_path):
-    # capex left out of the first quarter's cash flow was mostly there under a name the build does not read
+    # counting capex a quarter left out as nothing matched only 40 of 46 quarters companies gave themselves: under 90%
     facts = _us_gaap(
         NetCashProvidedByUsedInOperatingActivities=CASH_FLOW,
         PaymentsToAcquirePropertyPlantAndEquipment=[("A2", "2024-01-01", "2024-06-30", 200)],
     )
     rows = _quarters(_warehouse(tmp_path, facts), "capex")
+    assert {q: v for q, _, v in rows}[date(2024, 6, 30)] is None
+
+
+FIRST_HALF_INCOME = [("A1", "2024-01-01", "2024-03-31", 40), ("A2", "2024-04-01", "2024-06-30", 50)]
+
+
+def test_income_tax_after_a_quarter_whose_income_statement_left_it_out_takes_its_year_so_far(tmp_path):
+    # the first quarter's report gave net income and no income tax: a company with no tax that quarter. Its six
+    # months' tax of 12 is all the second quarter's
+    facts = _us_gaap(NetIncomeLoss=FIRST_HALF_INCOME, IncomeTaxExpenseBenefit=[("A2", "2024-01-01", "2024-06-30", 12)])
+    rows = _quarters(_warehouse(tmp_path, facts), "income_tax")
+    assert {q: v for q, _, v in rows}[date(2024, 6, 30)] == 12
+
+
+def test_income_tax_stays_blank_after_a_quarter_that_filed_only_its_cash_flow(tmp_path):
+    # the first quarter's report gave its cash flow but no net income: whether its income statement left the tax out
+    # cannot be told, so neither can the second quarter's tax
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=CASH_FLOW,
+        NetIncomeLoss=FIRST_HALF_INCOME[1:],
+        IncomeTaxExpenseBenefit=[("A2", "2024-01-01", "2024-06-30", 12)],
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "income_tax")
     assert {q: v for q, _, v in rows}[date(2024, 6, 30)] is None
 
 

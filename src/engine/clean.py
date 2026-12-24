@@ -52,9 +52,10 @@ version that was public on its decision date. Rules built in:
     where its reports imply 154.9 million. A figure restated in a later year's report, paired with one
     as first filed, never makes a cost negative (NEVER_NEGATIVE): HP's fiscal 2014 year, restated two years on after
     the split, minus its nine months as first filed gave -26.4 billion. Such a quarter keeps the value it had
-  - six or nine months of buybacks or dividends whose months before no filing gives take the quarters before them, as
-    each was known then. A quarter before whose own report filed its cash flow, with cash from operations (ANCHORS),
-    but left the payment out counts as nothing: Boston Scientific's report for its first quarter of 2026 filed its
+  - six or nine months of buybacks, dividends or income tax whose months before no filing gives take the quarters
+    before them, as each was known then. A quarter before whose own report filed the line's
+    statement, with its anchor (ANCHORS), but left the line out counts as nothing: cash from operations for the cash
+    flow, net income for the income statement. Boston Scientific's report for its first quarter of 2026 filed its
     cash flow with no buybacks, so its second quarter is its six months' 2.0 billion. A later report's columns for
     that quarter never stand in for its own (OWN_REPORT_DAYS): CBIZ's own report for its first quarter of 2026 is
     blank in the SEC's tables, and counts once its own data file is read. The quarter stays blank while a report before
@@ -621,13 +622,17 @@ NEAR_START = 10
 # 89.2% of the 83 fourth quarters within 1%. Of those not between, 62.4% came within 1%. Again no EPS: 86.3% within a
 # cent, and no diluted count: 88.4% within 1%
 OUTSTANDING_MARGIN = 0.02
-# A quarter's report filed its cash flow statement when it gave cash from operations, the statement's anchor. Buybacks
-# or dividends that statement left out count as nothing in the year so far after it: Boston Scientific's report for
-# its first quarter of 2026 filed its cash flow with no buybacks. Tested 2026-12-22 on the quarters companies gave
-# themselves beside such a year so far: it matched 90% of 145 buybacks and 89% of 107 dividends within 0.5%. Every
-# other line matched less, down to 2% for pretax income: it was mostly there under a name the build does not read.
-# Those stay blank until their other names are read
-ANCHORS = {"operating_cash_flow": ("dividends_paid", "buybacks")}
+# A quarter's report filed a statement when it gave the statement's anchor: cash from operations for the cash flow,
+# net income for the income statement. A line that statement left out counts as nothing in the year so far after it:
+# Boston Scientific's report for its first quarter of 2026 filed its cash flow with no buybacks. Graded 2026-12-23 on
+# the copy, on the quarters companies gave themselves beside such a year so far, a quarter before counting as nothing
+# only where its own report filed the statement (OWN_REPORT_DAYS). Within 0.5%: 118 of 130 buybacks (91%), 97 of 106
+# dividends (92%) and 1,274 of 1,390 income tax (92%). Cash from financing matched 14 of 15, but 139 of the 1,217
+# newest quarters it would fill rest on a quarter whose own months' financing, such as a share issue or a loan repaid,
+# its reports gave: that quarter's total was not nothing. Every other line matched less: capex 40 of 46 (87%), revenue
+# 75%, cash from investing 4 of 6, stock compensation 50%, depreciation 30%, and down to 3% for pretax income. So those
+# stay blank, and the checks keep each as a year to date (faulty.py)
+ANCHORS = {"operating_cash_flow": ("dividends_paid", "buybacks"), "net_income": ("income_tax",)}
 # A quarter before counts as nothing only when its own report filed the statement: a report the build dates within
 # this many days of the quarter's end gave the anchor up to a day as near it, in the SEC's tables or its own data file.
 # A later report's columns for that quarter never stand in for it: CBIZ's report for its first quarter of 2026 holds

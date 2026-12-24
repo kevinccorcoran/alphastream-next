@@ -1,12 +1,14 @@
 """Each data problem's rows are kept once, as they were before its fix, and its ticket gets the before and after."""
 
 import re
+from datetime import date
 from pathlib import Path
 
 import duckdb
 import pytest
+from test_clean import _us_gaap, _warehouse
 
-from engine import catalog, clean, config, defects, features, jobs
+from engine import catalog, clean, config, defects, features, jobs, sec
 
 SQL = re.compile(r"```sql\n(.*?)\n```", re.S)  # each query a ticket's comment gives
 
@@ -129,3 +131,17 @@ def test_each_problem_is_written_the_way_the_merge_and_deploy_looks_for_it():
     source = Path(defects.__file__).read_text()
     for ticket in defects.PROBLEMS:
         assert re.search(rf"^    {ticket}: Problem\(", source, re.M), f"#{ticket}: tools/merge_deploy.sh greps for it"
+
+
+def test_a_line_left_out_before_its_year_so_far_is_its_problem_until_the_build_works_the_quarter_out(tmp_path):
+    # #198: the first quarter's report gave net income and no income tax, the second gave its six months' tax. Built
+    # with the fix, no quarter has the problem. Without the quarter the fix works out, the second quarter has it
+    income = [("A1", "2024-01-01", "2024-03-31", 40), ("A2", "2024-04-01", "2024-06-30", 50)]
+    tax = [("A2", "2024-01-01", "2024-06-30", 12)]
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=income, IncomeTaxExpenseBenefit=tax))
+    con.execute("create table clean.pool as select 1 as cik, true as in_pool")  # the company is in the pool
+    con.execute(f"create table raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")  # and no data file read
+    found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[198].where}"
+    assert con.execute(found).fetchall() == []
+    con.execute("delete from clean.quarter_values where concept = 'income_tax'")
+    assert con.execute(found).fetchall() == [(date(2024, 6, 30),)]
