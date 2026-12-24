@@ -1,0 +1,1395 @@
+"""Old report pages: the core figures a 10-K or 10-Q printed, read from the page people read.
+
+A company's quarters before its first report with a data file have no figures in the SEC's tables. Its 10-K and 10-Q
+pages from then print them. This reads one such page (HTML, with any EX-13 annual report exhibit) and gives each
+core figure for each period column of its three statements: the three months and the year to date in a 10-Q, the
+year in a 10-K, and the balance sheet date. Only the statements are read, never selected data, the discussion of
+results or a table of quarters.
+
+A figure is left blank rather than guessed: a column whose period the page does not say, a line the page names two
+ways, a balance sheet whose total assets differ from its bottom line. The one figure worked out is total liabilities
+where the balance sheet prints no total: its bottom line less equity and the lines between them, as the clean layer
+works it out from a data file (clean.EQUITY_LINES).
+"""
+
+from __future__ import annotations
+
+import html
+import re
+from dataclasses import dataclass, replace
+from datetime import date
+
+FIGURES = (
+    "revenue",
+    "net_income",
+    "pretax_income",
+    "eps_basic",
+    "eps_diluted",
+    "shares_basic_average",
+    "shares_diluted_average",
+    "operating_cash_flow",
+    "cash",
+    "total_assets",
+    "total_liabilities",
+    "equity",
+    "retained_earnings",
+    "shares",
+)
+PER_SHARE = ("eps_basic", "eps_diluted")
+SHARE_COUNTS = ("shares_basic_average", "shares_diluted_average", "shares")
+SIGNED = ("net_income", "pretax_income", "retained_earnings", "equity", "eps_basic", "eps_diluted", "_net_income")
+
+# ---- Dates and periods in headings ----
+
+MONTHS = {}
+for _i, _names in enumerate(
+    [
+        "january jan",
+        "february feb",
+        "march mar",
+        "april apr",
+        "may",
+        "june jun",
+        "july jul",
+        "august aug",
+        "september sept sep",
+        "october oct",
+        "november nov",
+        "december dec",
+    ]
+):
+    for _n in _names.split():
+        MONTHS[_n] = _i + 1
+MONTH = r"(" + "|".join(sorted(MONTHS, key=len, reverse=True)) + r")\.?"
+DATE = re.compile(r"\b" + MONTH + r"\s*(\d{1,2})\s*,?\s*((?:19|20)\d\d)?", re.I)
+YEAR = re.compile(r"(?<![\d,.$])((?:19|20)\d\d)(?!\d|,\d)")
+NUMBER_WORDS = {
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "twenty-four": 24,
+    "twenty four": 24,
+    "twenty-six": 26,
+    "twenty six": 26,
+    "twenty-eight": 28,
+    "twenty eight": 28,
+    "thirty-six": 36,
+    "thirty six": 36,
+    "thirty-nine": 39,
+    "thirty nine": 39,
+    "forty": 40,
+    "fifty-two": 52,
+    "fifty two": 52,
+    "fifty-three": 53,
+    "fifty three": 53,
+}
+SPAN = re.compile(
+    r"\b(\d{1,2}|" + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)) + r")[\s-]*(months?|weeks?|mos\.?|wks\.?)",
+    re.I,
+)
+YEARLY = re.compile(r"\b(years?|fiscal|annual|twelve[\s-]+months|12[\s-]+months)\b", re.I)
+QUARTERLY = re.compile(r"\b(quarters?|qtr\.?)\s+ended\b", re.I)
+
+
+def _days(text: str, statement: str) -> int | None:
+    """How many days a heading's period runs: "Three Months Ended" 91, "39 weeks" 273, "Year Ended" 365. A balance
+    sheet's date runs none. None when the heading does not say."""
+    if statement == "balance":
+        return 0
+    m = SPAN.search(text)
+    if m:
+        n = m.group(1).lower()
+        n = int(n) if n.isdigit() else NUMBER_WORDS.get(n)
+        if not n:
+            return None
+        return round(n * 30.44) if m.group(2).lower().startswith("mo") else n * 7
+    if QUARTERLY.search(text):
+        return 91
+    if YEARLY.search(text):
+        return 365
+    return None
+
+
+def _date_in(text: str) -> tuple[date | None, int | None]:
+    """The last full date a heading gives, and its year, or the latest year it names."""
+    found = None
+    for m in DATE.finditer(text):
+        if m.group(3):
+            try:
+                found = date(int(m.group(3)), MONTHS[m.group(1).lower()], int(m.group(2)))
+            except ValueError:
+                continue
+    years = [int(y) for y in YEAR.findall(text)]
+    return found, (found.year if found else (max(years) if years else None))
+
+
+# ---- The page as lines and tables ----
+
+
+@dataclass
+class Cell:
+    text: str
+    col: int
+    span: int
+
+    @property
+    def end(self) -> int:
+        return self.col + self.span - 1
+
+
+@dataclass
+class Table:
+    rows: list[list[Cell]]
+
+
+TAGS = re.compile(r"<[^>]*>")
+SPACES = re.compile(r"\s+")
+ODD = str.maketrans({"\xa0": " ", "\u200b": "", "\x97": "—", "\x96": "–", "\x92": "'", "\u2019": "'"})
+
+
+def _text(fragment: str) -> str:
+    """A piece of a page as plain words: tags gone, entities read, spaces made one."""
+    if "<" in fragment:
+        fragment = TAGS.sub(" ", fragment)
+    if "&" in fragment:
+        fragment = html.unescape(fragment)
+    return SPACES.sub(" ", fragment.translate(ODD)).strip()
+
+
+BREAKS = re.compile(r"<\s*/?\s*(?:br|p|div|tr|td|th|h[1-6]|li|center|title|caption|table)\b[^>]*>", re.I)
+PRE = re.compile(r"<pre\b[^>]*>(.*?)</pre>", re.I | re.S)
+TABLE_TAG = re.compile(r"<(/?)table\b[^>]*>", re.I)
+TR = re.compile(r"<tr\b[^>]*>", re.I)
+END_TR = re.compile(r"</tr\b", re.I)
+TD = re.compile(r"<t[dh]\b([^>]*)>", re.I)
+COLSPAN = re.compile(r"colspan\s*=\s*[\"']?\s*(\d+)", re.I)
+
+
+def _lines(fragment: str) -> list[str]:
+    """The text outside tables, one line per paragraph or break. Text set as printed (<pre>) keeps its lines."""
+    out, pos = [], 0
+    for m in PRE.finditer(fragment):
+        out += _plain_lines(fragment[pos : m.start()])
+        out += [ln.rstrip() for ln in html.unescape(re.sub(r"<[^>]*>", "", m.group(1))).splitlines() if ln.strip()]
+        pos = m.end()
+    return out + _plain_lines(fragment[pos:])
+
+
+def _plain_lines(fragment: str) -> list[str]:
+    return [t for t in (_text(p) for p in BREAKS.sub("\n", fragment).split("\n")) if t]
+
+
+def blocks(page: str) -> list[str | Table]:
+    """The page in order: each line of text, and each table that holds no other table. A table holding others is
+    only a frame: its own words are read as lines."""
+    page = re.sub(r"<!--.*?-->|<(script|style)\b.*?</\1\s*>", " ", page, flags=re.I | re.S)
+    stack, spans = [], []
+    for m in TABLE_TAG.finditer(page):
+        if not m.group(1):
+            stack.append([m.start(), m.end(), None, None, False])
+        elif stack:
+            t = stack.pop()
+            t[2], t[3] = m.start(), m.end()
+            if stack:
+                stack[-1][4] = True
+            spans.append(t)
+    out: list[str | Table] = []
+    pos = 0
+    for start, inner, close, end, framed in sorted(spans):
+        if framed or start < pos:
+            continue
+        out += _lines(page[pos:start])
+        table = _table(page[inner:close])
+        if table.rows:
+            out.append(table)
+        pos = end
+    return out + _lines(page[pos:])
+
+
+def _table(fragment: str) -> Table:
+    rows = []
+    for part in TR.split(fragment)[1:]:
+        pieces = TD.split(END_TR.split(part, 1)[0])
+        cells, col = [], 0
+        for i in range(1, len(pieces) - 1, 2):
+            span = COLSPAN.search(pieces[i])
+            n = max(1, min(int(span.group(1)), 50)) if span else 1
+            cells.append(Cell(_text(pieces[i + 1]), col, n))
+            col += n
+        if any(c.text for c in cells):
+            rows.append(cells)
+    return Table(rows)
+
+
+# ---- Numbers ----
+
+DASH = re.compile(r"^[-–—‒―_]+$|^nil$|^none$", re.I)
+NUMBER = re.compile(r"^(\(?)-?(\d{1,3}(?:,\d{3})+|\d+)?(\.\d+)?(\)?)$")
+FOOTNOTE = re.compile(r"(\(\s*[a-z]\s*\)|\*+|†+|‡+)$", re.I)
+
+
+@dataclass
+class Value:
+    val: float
+    decimals: int
+    col: int  # the grid column the number ends in
+    bracketed: bool
+
+
+def value(text: str) -> tuple[float, int, bool] | None:
+    """A cell's number: its value, its decimals and whether it is in brackets or has a minus. "(8,257)" is -8,257
+    and "—" is 0. A bracket may sit in the next cell: "(8" is -8. None when the cell holds no number."""
+    t = text.replace("$", "").replace(" ", "").replace("\u2009", "")
+    t = FOOTNOTE.sub("", t)
+    if not t or "%" in t:
+        return None
+    if DASH.match(t):
+        return 0.0, 0, False
+    t = t.replace("−", "-").replace("–", "-").replace("—", "-")
+    m = NUMBER.match(t)
+    if not m or not (m.group(2) or m.group(3)):
+        return None
+    num = float((m.group(2) or "0").replace(",", "") + (m.group(3) or ""))
+    neg = bool(m.group(1)) or bool(m.group(4)) or t.startswith("-") or t.startswith("(-")
+    dec = len(m.group(3)) - 1 if m.group(3) else 0
+    return (-num if neg else num), dec, neg
+
+
+def _is_year(text: str) -> bool:
+    return bool(re.fullmatch(r"\$?\s*(19|20)\d\d", text.strip()))
+
+
+@dataclass
+class Row:
+    label: str
+    values: list[Value]
+    table: int  # which table of its statement
+    index: int  # its place among the statement's rows
+    heading: str = ""  # the nearest line above with a name and no numbers, such as "Earnings per share:"
+
+
+GOES_ON = re.compile(
+    r"^(of|and|in|by|for|from|to|before|after|attributable|applicable|available|per|activities|"
+    r"operating|operations|outstanding|\(?used|provided|\(loss\)|\(deficit\)|net\s+of)\b",
+    re.I,
+)
+
+
+def _goes_on(label: str, above: str = "") -> bool:
+    """Whether a line's name goes on from the line above: it starts with a small letter or a small word, as in
+    "Net cash provided by" over "operating activities", or "WEIGHTED AVERAGE NUMBER" over "OF SHARES", or the line
+    above ends with one: "Net loss attributable to" over "Capstone Therapeutic Corp. stockholders"."""
+    if re.search(r"\b(to|by|of|in|for|from|and|before|after|per)\s*$", above, re.I):
+        return True
+    return label[:1].islower() or bool(GOES_ON.match(label))
+
+
+def rows_of(table: Table, which: int, first_index: int = 0) -> tuple[list[Row], list[list[Cell]]]:
+    """The table's lines with numbers, and its heading rows: those above its first line with numbers. A name that
+    runs over two lines is joined: "Net cash provided by" and "operating activities"."""
+    out, heads, seen_data = [], [], False
+    pending, heading = "", ""
+    for cells in table.rows:
+        label_parts, vals, opened = [], [], False
+        for c in cells:
+            t = c.text
+            if not t:
+                continue
+            if t in ("$", "(", "$(", "($", ")", "%", ")%", "$ (", "( $"):
+                opened = opened or "(" in t
+                continue
+            v = value(t)
+            if v is None:
+                if not vals:
+                    label_parts.append(t)
+                continue
+            num, dec, neg = v
+            if opened and num > 0:
+                num, neg = -num, True
+            opened = False
+            vals.append(Value(num, dec, c.end, neg))
+        label = " ".join(label_parts).strip()
+        if not seen_data and (not vals or all(_is_year(c.text) for c in cells if c.text and value(c.text))):
+            heads.append(cells)
+            continue
+        if not vals:
+            if label:
+                if pending and _goes_on(label, pending):
+                    pending = f"{pending} {label}"
+                else:
+                    heading, pending = (pending or heading), label
+            continue
+        seen_data = True
+        if label and pending and _goes_on(label, pending):
+            label = f"{pending} {label}"
+        elif not label and pending:
+            label = pending
+        elif pending:
+            heading = pending
+        pending = ""
+        out.append(Row(label, vals, which, first_index + len(out), heading))
+        if not label or label.lower().startswith("total"):
+            heading = ""  # a total closes the heading's block
+    return out, heads
+
+
+# ---- Statements ----
+
+LEAD = r"^(?:(?:unaudited|condensed|consolidated|combined|interim|restated|company|corporation|and)\s+)*"
+TITLES = {
+    "balance": re.compile(
+        LEAD + r"(?:balance\s+sheets?|statements?\s+of\s+(?:consolidated\s+)?(?:financial\s+(?:condition|position)|"
+        r"condition))\b",
+        re.I,
+    ),
+    "income": re.compile(
+        LEAD + r"(?:statements?\s+of\s+(?:consolidated\s+)?(?:operations|(?:net\s+)?income|earnings|"
+        r"(?:net\s+)?loss(?:es)?|(?:net\s+)?\(?loss\)?\s*(?:income|earnings)|(?:income|earnings)\s*\(?loss\)?|"
+        r"revenues?\s+and\s+expenses|comprehensive\s+(?:income|loss))|income\s+statements?)\b",
+        re.I,
+    ),
+    "cash": re.compile(
+        LEAD + r"(?:statements?\s+of\s+(?:consolidated\s+)?cash\s+flows?|cash\s+flows?\s+statements?)\b", re.I
+    ),
+}
+# A title of something else: the parent alone, the parts of the company, figures as if
+OTHER_TITLE = re.compile(
+    r"consolidating|guarantor|parent\s+company|registrant|pro\s*forma|unconsolidated|"
+    r"selected|quarterly|summar|segment|\bonly\b|parenthetical|predecessor|successor",
+    re.I,
+)
+ANYWHERE = {k: re.compile(p.pattern.replace(LEAD, r"\b"), re.I) for k, p in TITLES.items()}
+CONTENT = {
+    "balance": (re.compile(r"total\s+assets", re.I), re.compile(r"liabilit", re.I)),
+    "income": (re.compile(r"\bnet\s*\(?\s*(income|loss|earnings|profit)", re.I),),
+    "cash": (re.compile(r"operat", re.I), re.compile(r"investing|financing", re.I)),
+}
+
+
+PROSE = re.compile(
+    r"\b(were|was|are|is|has|have|had|be|been|includes?|included|reflects?|reflected|see|refer|"
+    r"within|which|that|our|its|their)\b",
+    re.I,
+)
+
+
+def _titled(line: str) -> bool:
+    """Whether a line reads as a title, not a piece of a sentence: it starts with a capital or a number, ends with
+    no full stop after a word, and has no verb."""
+    t = line.strip(" -–—*")
+    if not t or t[0].islower() or PROSE.search(t) or re.search(r"\$\s*\d|\bfollows\b", t, re.I):
+        return False
+    return not (t.endswith(".") and not re.search(r"\b(inc|corp|co|ltd|l\.?p|llc|n\.?a|s\.?a|plc)\.$", t, re.I))
+
+
+def _title_of(line: str) -> str | None:
+    """Which statement a line is the title of: balance, income or cash; other for a statement of something else;
+    None for no title. What the title says in brackets (the unit, unaudited) is left aside. A short line may carry
+    the company's name before the title."""
+    if len(line) > 250 or not _titled(line):
+        return None
+    s = re.sub(r"\((?!\s*(loss|deficit|income)\b)[^()]*\)", " ", line, flags=re.I)
+    s = re.sub(r"\s+", " ", re.sub(r"[^\w\s()'’]", " ", s)).strip()
+    if re.search(r"\boff\s+balance|\bdata\b|arrangements|\binformation\b|highlights|discussion|analysis", s, re.I):
+        return None
+    for kind, pattern in TITLES.items():
+        if pattern.search(s) or (len(s) <= 90 and ANYWHERE[kind].search(s)):
+            if OTHER_TITLE.search(s):
+                return "other"
+            if (
+                kind == "income"
+                and re.search(r"comprehensive", s, re.I)
+                and not re.search(r"operations|income\s+and|earnings\s+and|loss\s+and", s, re.I)
+            ):
+                return "other"
+            return kind
+    if re.match(
+        r"^(?:consolidated\s+)?statements?\s+of\s+(?:changes\s+in\s+)?(?:stockholders|shareholders|"
+        r"partners|members|owners)|^notes\s+to\s",
+        s,
+        re.I,
+    ):
+        return "other"
+    return None
+
+
+# Words in the lines just above a title that make its statement one of something else: the parent alone, the parts
+# of a group
+NOT_GROUP = re.compile(
+    r"parent\s+only|parent\s+company|schedule\s+i\b|registrant|guarantor|consolidating|"
+    r"condensed\s+financial\s+information|summarized|significant\s+subsidiar|investee|"
+    r"equity\s+method",
+    re.I,
+)
+
+
+SELECTED = re.compile(r"selected\s+(consolidated\s+)?financial\s+data|quarterly\s+(financial\s+)?(data|results)", re.I)
+
+
+@dataclass
+class Statement:
+    kind: str
+    tables: list[Table]
+    context: list[str]  # the lines above its first table: title, units, the period
+    title_at: int = 0  # where the title is in context: the lines before it belong to what came before
+
+
+def statements(page_blocks: list[str | Table]) -> list[Statement]:
+    """Each run of tables under a statement's title, in page order. A run ends at another title, the notes, or a
+    paragraph of prose. A title repeated with "continued" goes on with the same run."""
+    out: list[Statement] = []
+    current: Statement | None = None
+    since: list[str] = []
+    prev = ""
+    for b in page_blocks:
+        if isinstance(b, str):
+            kind = _title_of(b)
+            if not kind and prev and len(prev) <= 60 and len(b) <= 60:
+                kind = _title_of(f"{prev} {b}")  # a title set over two lines
+            prev = b
+            if kind:
+                if current and kind == current.kind and (re.search(r"continued", b, re.I) or not current.tables):
+                    current.context.append(b)
+                    continue
+                if kind != "other" and (
+                    any(NOT_GROUP.search(x) for x in since[-3:]) or any(SELECTED.search(x) for x in since[-8:])
+                ):
+                    kind = "other"
+                current = Statement(kind, [], since[-6:] + [b], len(since[-6:])) if kind != "other" else None
+                if current:
+                    out.append(current)
+                since = [b]
+                continue
+            since.append(b)
+            prose = len(b) > 300 or (len(b.split()) >= 8 and PROSE.search(b))
+            if current and current.tables:
+                if prose or re.match(r"^(see\s+)?(the\s+)?accompanying\s+notes|^notes\s+to\b", b, re.I):
+                    current = None
+            elif current and len(current.context) < 15:
+                current.context.append(b)  # between the title and the table: "amounts are in thousands"
+            continue
+        prev = ""
+        head_text = [" ".join(c.text for c in row if c.text) for row in b.rows[:6]]
+        kind = None
+        for t in head_text:
+            kind = _title_of(t)
+            if kind:
+                if current and kind == current.kind and re.search(r"continued", t, re.I):
+                    kind = None
+                break
+        if (
+            kind
+            and kind != "other"
+            and (
+                any(NOT_GROUP.search(x) for x in since[-3:] + head_text[:3])
+                or any(SELECTED.search(x) for x in since[-8:])
+            )
+        ):
+            kind = "other"
+        if kind == "other":
+            current = None
+        elif kind and (current is None or current.kind != kind or current.tables):
+            current = Statement(kind, [], since[-6:] + head_text, len(since[-6:]))
+            out.append(current)
+        elif current is not None and not current.tables:
+            current.context += head_text
+        if current is not None:
+            current.tables.append(b)
+        since = []
+    return out
+
+
+# ---- Units ----
+
+UNIT = re.compile(
+    r"\bin\s+(thousands|millions|billions)\b|\b(thousands|millions|billions)\s+of\s+(?:u\.?\s?s\.?\s+)?dollars|"
+    r"\(\s*\$?\s*(000)['’]?s?\s*(?:omitted)?\s*\)|\$\s*(000)['’]?s?\s+omitted|\b(000)['’]?s\s+omitted|"
+    r"\(\s*(thousands|millions|billions)\b|\bin\s+\$\s*(thousands|millions)|\$\s*in\s+(thousands|millions)|"
+    r"\bin\s+(000)['’]?s\b|\b(thousands|millions)\s*,?\s+except\b|\(\s*(?:in\s+)?\$\s*(000)['’]?s?\b|"
+    r"\bin\s+\$\s*(000)['’]?s?\b|\$\s*['’]?\s*(000)['’]?s?\b|\$\s*(thousand|million)s?\b",
+    re.I,
+)
+SCALE = {"thousands": 1e3, "000": 1e3, "millions": 1e6, "billions": 1e9, "thousand": 1e3, "million": 1e6}
+EXCEPT_SHARES = re.compile(
+    r"except\s+(?:for\s+)?(?:the\s+)?(?:number\s+of\s+)?(?:shares?|share\s+data|share\s+amounts|share\s+and|"
+    r"per\s+share\s+and\s+share|per[\s-]+share\s+(?:amounts|data|information)\s+and\s+(?:number\s+of\s+)?shares|"
+    r"share,|number\s+of\s+shares|units?|per\s+share\s+and\s+(?:number\s+of\s+)?shares?)",
+    re.I,
+)
+
+
+def units(lines: list[str]) -> tuple[float | None, bool]:
+    """The scale a statement's dollars are printed in, and whether its share counts are printed whole. None when no
+    line says. A unit may run over two lines: "(In" and "thousands, except share data)"."""
+    text = " ".join(lines)
+    m = UNIT.search(text)
+    if not m:
+        return None, False
+    word = next(g for g in m.groups() if g).lower()
+    return SCALE[word], bool(EXCEPT_SHARES.search(text[m.start() : m.end() + 120]))
+
+
+SHARE_UNIT = re.compile(r"\(\s*(?:in\s+)?(thousands|millions|000['’]?s)\s*\)|\bin\s+(thousands|millions)\b", re.I)
+
+
+def _share_unit(row: Row) -> float | None:
+    """The scale a line of share counts names for itself: "Average shares outstanding (thousands)"."""
+    m = SHARE_UNIT.search(f"{row.heading} {row.label}")
+    if not m:
+        return None
+    word = (m.group(1) or m.group(2)).lower()
+    return 1e6 if word.startswith("million") else 1e3
+
+
+# ---- Columns ----
+
+
+@dataclass
+class Column:
+    col: int
+    end: date | None
+    days: int | None  # 0 for a balance sheet date
+    year: int | None
+    text: str
+    since_start: bool = False  # the time since the company began, as a development stage company prints
+
+
+SINCE_START = re.compile(
+    r"inception|cumulative|since|period\s+from|from\s+\w+\.?\s+\d{1,2},?\s+(19|20)\d\d\s+(to|through)", re.I
+)
+
+
+def _heading_cell(cells: list[Cell], c: int, cols: list[int]) -> Cell | None:
+    """The heading cell over a column: the one whose span covers it, else the nearest within two cells that is no
+    nearer another column."""
+    for h in cells:
+        if h.text and h.col <= c <= h.end:
+            return h
+    best, best_d = None, 3
+    for h in cells:
+        if not h.text:
+            continue
+        d = min(abs(c - h.col), abs(c - h.end))
+        others = min((min(abs(o - h.col), abs(o - h.end)) for o in cols if o != c), default=99)
+        if d < best_d and d < others:
+            best, best_d = h, d
+    return best
+
+
+def columns(heads: list[list[Cell]], rows: list[Row], context: list[str], statement: str) -> list[Column]:
+    """Each column of numbers and the period its heading gives it."""
+    counts: dict[int, int] = {}
+    for r in rows:
+        for v in r.values:
+            counts[v.col] = counts.get(v.col, 0) + 1
+    if not counts:
+        return []
+    need = 1 if len(rows) <= 2 else max(2, len(rows) // 5)
+    cols = sorted(c for c, n in counts.items() if n >= need)
+    out = []
+    for c in cols:
+        parts = []
+        for cells in heads:
+            h = _heading_cell(cells, c, cols)
+            if h is not None:
+                parts.append(h.text)
+        text = " ".join(parts)
+        end, year = _date_in(text)
+        if SINCE_START.search(text):
+            out.append(Column(c, end, None, year, text, since_start=True))
+            continue
+        out.append(Column(c, end, _days(text, statement), year, text))
+    # headings that sit apart from their columns: years read left to right when the counts agree
+    if any(c.year is None for c in out):
+        for cells in heads:
+            ys = [int(m) for h in cells if h.text for m in YEAR.findall(h.text)]
+            if len(ys) == len(out):
+                for c, y in zip(out, ys, strict=True):
+                    c.year = c.year or y
+    open_cols = [c for c in out if not c.since_start]
+    if any(c.days is None for c in open_cols):
+        groups = [d for d in (_days(t, statement) for t in _spans_in(" ".join(context))) if d is not None]
+        if len(groups) == 1:
+            for c in open_cols:
+                c.days = groups[0] if c.days is None else c.days
+        elif groups and len(open_cols) % len(groups) == 0 and all(c.days is None for c in open_cols):
+            size = len(open_cols) // len(groups)
+            for i, c in enumerate(open_cols):
+                c.days = groups[i // size]
+    return out
+
+
+def _spans_in(text: str) -> list[str]:
+    """The periods a title names, in order: "three and nine months ended" gives three months, then nine."""
+    words = "|".join(sorted(list(NUMBER_WORDS) + [str(i) for i in range(1, 54)], key=len, reverse=True))
+    m = re.search(rf"\b({words})\s*(?:months?|weeks?)?\s+and\s+({words})\s+(months|weeks)\b", text, re.I)
+    if m:
+        return [f"{m.group(1)} {m.group(3)}", f"{m.group(2)} {m.group(3)}"]
+    found = [x.group(0) for x in SPAN.finditer(text)]
+    if not found and (YEARLY.search(text) or QUARTERLY.search(text)):
+        found = ["quarter ended" if QUARTERLY.search(text) else "year"]
+    return found[:1] if len(set(f.lower() for f in found)) == 1 else found
+
+
+def _is_annual(form: str) -> bool:
+    return form.upper().replace("-", "").startswith("10K")
+
+
+def _report_years(report_date: date) -> set[int]:
+    years = {report_date.year}
+    if report_date.month <= 3:
+        years.add(report_date.year - 1)  # a year ending in January to March may go by the year it began
+    return years
+
+
+def current(cols: list[Column], form: str, statement: str, report_date: date) -> dict[int, Column]:
+    """The columns of the period the report covers: their end within 10 days of its date, or, where the heading
+    gives only years, the latest year when it is the report's. A 10-K's flows run a year, a 10-Q's three to nine
+    months. Two columns for one period, such as restated and as first reported, give neither."""
+    out = {}
+    years = [x.year for x in cols if x.year is not None and not x.since_start]
+    if statement != "balance" and _is_annual(form) and all(c.days is None for c in cols):
+        # an annual report's statement headed by years alone: each column is a year
+        cols = [replace(c, days=365) if c.year is not None else c for c in cols]
+    for c in cols:
+        if c.days is None or c.since_start:
+            continue
+        if c.end is not None:
+            if abs((c.end - report_date).days) <= 10:
+                out[c.col] = c
+        elif c.year is not None and c.year == max(years) and c.year in _report_years(report_date):
+            out[c.col] = c
+    if statement != "balance":
+        lo, hi = (330, 390) if _is_annual(form) else (75, 300)
+        out = {k: c for k, c in out.items() if lo <= c.days <= hi}
+    by_len: dict[int, list[int]] = {}
+    for k, c in out.items():
+        by_len.setdefault(round(c.days / 30.44), []).append(k)
+    return {k: out[k] for ks in by_len.values() if len(ks) == 1 for k in ks}
+
+
+# ---- Lines ----
+
+
+def _norm(label: str) -> str:
+    s = label.lower().replace("’", "'").replace("`", "'").replace("–", "-").replace("—", "-")
+    s = re.sub(r"\(\s*notes?\s*[\w,\s&-]*\)|\bnotes?\s+\d+[\w,\s&-]*$|\(\s*[a-z1-9]\s*\)$", " ", s)
+    s = re.sub(r"[:.$*]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip(" -,")
+
+
+REVENUE_TOTAL = re.compile(
+    r"^total\s+(net\s+)?(operating\s+)?(revenues?|sales|net\s+sales|sales\s+and\s+(other\s+)?(operating\s+)?revenues?|"
+    r"revenues?\s+and\s+sales)(\s*,?\s*net)?$"
+)
+REVENUE_ONE = re.compile(
+    r"^(net\s+|gross\s+)?(operating\s+)?(revenues?|sales)(\s*,?\s*net)?$|^(net\s+)?sales\s+and\s+(other\s+)?(operating\s+)?"
+    r"revenues?$|^revenues?\s*,?\s*net$|^sales\s*,?\s*net$"
+)
+NET_INCOME = re.compile(
+    r"^net\s*\(?\s*(income|loss|earnings|profit)\s*\)?(\s*(and|/)?\s*\(?\s*(income|loss|earnings|profit)\s*\)?)?"
+    r"(\s+for\s+the\s+(period|year|quarter))?$"
+)
+NET_ATTRIB = re.compile(
+    r"^net\s*\(?\s*(income|loss|earnings|profit)\s*\)?(\s*\(?\s*(income|loss|earnings|profit)\s*\)?)?\s+"
+    r"(attributable|applicable)\s+to\s+(?!non[\s-]?controlling|minority|participating|preferred|common)"
+)
+# The minority's share of net income, and the owners' share printed after it
+MINORITY = re.compile(r"non[\s-]?controlling|minority|non[\s-]?redeemable\s+interest|redeemable\s+interest")
+NET_OWNERS = re.compile(
+    r"^net\s*\(?\s*(income|loss|earnings|profit)\s*\)?(\s*\(?\s*(income|loss|earnings|profit)\s*\)?)?\s+"
+    r"(attributable|applicable|available)\s+to\s+(?!.*(non[\s-]?controlling|minority|participating|preferred))"
+)
+NOT_ATTRIB = re.compile(
+    r"per\s+share|per\s+common|non[\s-]?controlling|minority|preferred|participating|continuing|"
+    r"discontinued"
+)
+PRETAX = re.compile(
+    r"before\s+(\(?(provision|benefit)\)?\s*(\(?(provision|benefit)\)?\s*)?(for|from)\s+)?"
+    r"(federal\s+)?(income\s+)?tax"
+)
+NOT_PRETAX = re.compile(
+    r"per\s+share|discontinued|cumulative|change\s+in\s+accounting|^(provision|benefit|income\s+tax)|"
+    r"comprehensive|^portion"
+)
+OCF = re.compile(
+    r"^net\s+cash\b.*\boperat|^cash\s+(provided|used|generated|flows?)\b.*\boperat|"
+    r"^net\s+cash\s+(provided\s+by|from|used\s+in)\s+operations"
+)
+NOT_OCF = re.compile(r"disc\w*inued|continuing|investing|financing|before\s+changes|before\s+working")
+CASH = re.compile(r"^(total\s+)?cash\s+and\s+(cash\s+)?equivalents$|^cash$")
+TOTAL_ASSETS = re.compile(r"^total\s+assets$")
+TOTAL_LIAB = re.compile(r"^total\s+liabilities$")
+BOTTOM = re.compile(r"^total\s+liabilities\s*(,|and|&)\s*.*(equity|deficit|deficiency|capital|net\s+assets)")
+EQUITY_PARENT = re.compile(
+    r"^total\s+[\w.,&'\- ]*?(stockholders|shareholders|shareowners|share\s+owners|members|"
+    r"partners|owners)'?\s*"
+    r"\(?(equity|deficit|deficiency|investment)"
+)
+EQUITY_OWNERS = re.compile(
+    r"^total\s+(equity|deficit|\(deficit\)\s+equity|equity\s+\(deficit\)|capital|deficiency)\s+"
+    r"(attributable|applicable)\s+to\s+(?!.*(non[\s-]?controlling|minority))"
+)
+EQUITY_NAMED = re.compile(
+    r"^total\s+(?!(stockholders|shareholders)\b)[\w.,&'\- ]+?\s+(equity|deficit|deficiency)"
+    r"(\s*\(deficit\))?$"
+)
+EQUITY_ALL = re.compile(r"^total\s+(equity|\(deficit\)\s+equity|equity\s+\(deficit\)|deficit|capital\s+deficit)$")
+NOT_EQUITY = re.compile(r"liabilities|non[\s-]?controlling|minority")
+RETAINED = re.compile(
+    r"^(retained\s+earnings|accumulated\s+deficit|deficit|retained\s+deficit|(accumulated\s+)?earnings\s+retained|"
+    r"reinvested\s+earnings|accumulated\s+earnings|earnings\s+reinvested|accumulated\s+\(deficit\)\s+earnings|"
+    r"\(accumulated\s+deficit\)\s+retained\s+earnings|deficit\s+accumulated\s+during\s+(the\s+)?development\s+stage|"
+    r"accumulated\s+deficit\s+during\s+(the\s+)?development\s+stage)(\s*\(\s*(accumulated\s+)?deficit\s*\))?"
+    r"(\s*\(\s*retained\s+earnings\s*\))?$"
+)
+MEZZANINE = re.compile(r"minority\s+interest|non[\s-]?controlling\s+interest|redeemable|temporary\s+equity")
+EQUITY_START = re.compile(
+    r"^(stockholders|shareholders|shareowners)'?\s*(equity|deficit)|^common\s+stock|"
+    r"^preferred\s+stock|^(series|class)\s+\w+|^additional\s+paid|^capital\s+stock|^equity$|"
+    r"^stockholders|^shareholders"
+)
+EPS_WORDS = re.compile(r"per\s+(common\s+|ordinary\s+)?share|per\s+unit|\beps\b|earnings\s+\(loss\)\s+per|loss\s+per")
+BASIC = re.compile(r"\bbasic\b|\bprimary\b")
+DILUTED = re.compile(r"\bdiluted?\b|assuming\s+dilution|fully\s+diluted")
+WEIGHTED = re.compile(
+    r"weighted|average\s+(number\s+of\s+)?(common\s+|ordinary\s+)?shares|shares\s+used|"
+    r"average\s+shares|shares\s+outstanding"
+)
+NOT_EPS = re.compile(
+    r"continuing|discontinued|extraordinary|cumulative|accounting\s+change|before|pro\s*forma|"
+    r"dividend|class\s+[b-z]\b|preferred|operations$|participating"
+)
+
+
+@dataclass
+class Pick:
+    row: Row
+    how: str
+    name: str  # the words that say how to read its sign: the line's name with its heading
+
+
+def _first(rows: list[Row], pattern: re.Pattern, exclude: re.Pattern | None = None) -> Row | None:
+    for r in rows:
+        s = _norm(r.label)
+        if pattern.search(s) and not (exclude and exclude.search(s)):
+            return r
+    return None
+
+
+def _all(rows: list[Row], pattern: re.Pattern, exclude: re.Pattern | None = None) -> list[Row]:
+    return [r for r in rows if pattern.search(_norm(r.label)) and not (exclude and exclude.search(_norm(r.label)))]
+
+
+def pick_income(rows: list[Row]) -> dict[str, Pick]:
+    out: dict[str, Pick] = {}
+    totals = _all(rows, REVENUE_TOTAL)
+    ones = _all(rows, REVENUE_ONE)
+    if totals:
+        out["revenue"] = Pick(totals[0], "total", totals[0].label)
+    elif len(ones) == 1:
+        nxt = next((r for r in rows if r.index > ones[0].index), None)
+        if not (nxt and not _norm(nxt.label) and nxt.values):  # a nameless total below it: the line is a part
+            out["revenue"] = Pick(ones[0], "one", ones[0].label)
+    ni = _first(rows, NET_INCOME)
+    if ni:
+        out["net_income"] = Pick(ni, "net", ni.label)
+        after = [r for r in rows if r.index > ni.index][:6]
+        minority = next((r for r in after if MINORITY.search(_norm(r.label))), None)
+        if minority:
+            owners = next((r for r in after if r.index > minority.index and NET_OWNERS.search(_norm(r.label))), None)
+            between = [r for r in after if ni.index < r.index < (owners.index if owners else 0)]
+            if owners and not any(re.search(r"preferred|dividend", _norm(r.label)) for r in between):
+                out["net_income"] = Pick(owners, "owners' share", owners.label)
+            else:
+                del out["net_income"]  # the owners' share is not printed plainly: no figure
+        else:
+            # "Net (loss) income attributable to Books-A-Million, Inc." a line or two below: the owners' share
+            owners = next(
+                (
+                    r
+                    for r in after[:3]
+                    if NET_OWNERS.search(_norm(r.label))
+                    and re.search(r"attributable", _norm(r.label))
+                    and not re.search(r"\bcommon\b|preferred|available|per\s+share", _norm(r.label))
+                ),
+                None,
+            )
+            between = [r for r in after if ni.index < r.index < (owners.index if owners else 0)]
+            if owners and not any(re.search(r"preferred|dividend", _norm(r.label)) for r in between):
+                out["net_income"] = Pick(owners, "owners' share", owners.label)
+    else:
+        owners = _first(rows, NET_OWNERS, NOT_ATTRIB)
+        if owners and re.search(r"attributable", _norm(owners.label)):
+            out["net_income"] = Pick(owners, "owners' share", owners.label)
+    pts = _all(rows, PRETAX, NOT_PRETAX)
+    totals = [r for r in pts if re.match(r"(total|consolidated)\b", _norm(r.label))]
+    pt = totals[0] if len(totals) == 1 else (pts[0] if pts else None)
+    if pt:
+        out["pretax_income"] = Pick(pt, "pretax", pt.label)
+    out.update(_pick_per_share(rows))
+    return out
+
+
+def _pick_per_share(rows: list[Row]) -> dict[str, Pick]:
+    """Earnings per share and average shares, basic and diluted. A line's name is read with the heading above it:
+    "Basic" under "Net income per share", "Net income" under "Basic earnings per share"."""
+    eps_rows, share_rows = [], []
+    for r in rows:
+        s = _norm(r.label)
+        head = _norm(r.heading)
+        if BASIC.search(s) or DILUTED.search(s):  # the line's own name says which: "Basic" under "Basic and diluted"
+            head = DILUTED.sub(" ", BASIC.sub(" ", head))
+        full = f"{head} {s}".strip()
+        small = all(abs(v.val) < 1000 for v in r.values) and any(v.decimals >= 2 for v in r.values)
+        if small and not WEIGHTED.search(s) and (EPS_WORDS.search(full) or BASIC.search(s) or DILUTED.search(s)):
+            eps_rows.append((r, full))
+        elif (
+            not small
+            and not EPS_WORDS.search(s)
+            and (WEIGHTED.search(full))
+            and (WEIGHTED.search(s) or BASIC.search(s) or DILUTED.search(s))
+        ):
+            share_rows.append((r, full))
+    out = {}
+    out.update(_choose(eps_rows, ("eps_basic", "eps_diluted"), NOT_EPS, plain_ok=True))
+    plain = [(r, s) for r, s in share_rows if not BASIC.search(s) and not DILUTED.search(s)]
+    if (
+        len(plain) == 1
+        and len(share_rows) == 1
+        and out.get("eps_basic")
+        and out["eps_basic"].how
+        in (
+            "basic and diluted",
+            "per share",
+        )
+    ):
+        # one average count beside one earnings per share for basic and diluted: the count is both
+        r, words = plain[0]
+        share_rows = [(r, f"{words} basic and diluted")]
+    out.update(
+        _choose(
+            share_rows,
+            ("shares_basic_average", "shares_diluted_average"),
+            re.compile(r"pro\s*forma|class\s+[b-z]\b|preferred|participating"),
+            plain_ok=False,
+        )
+    )
+    return out
+
+
+def _choose(found: list[tuple[Row, str]], names: tuple[str, str], exclude: re.Pattern, plain_ok: bool) -> dict:
+    out = {}
+    ok = [(r, s) for r, s in found if not exclude.search(s)]
+    basic = [(r, s) for r, s in ok if BASIC.search(s) and not DILUTED.search(s)]
+    diluted = [(r, s) for r, s in ok if DILUTED.search(s) and not BASIC.search(s)]
+    both = [(r, s) for r, s in ok if BASIC.search(s) and DILUTED.search(s)]
+    plain = [(r, s) for r, s in ok if not BASIC.search(s) and not DILUTED.search(s)]
+    if len(basic) == 1:
+        out[names[0]] = Pick(basic[0][0], "basic", basic[0][1])
+    if len(diluted) == 1:
+        out[names[1]] = Pick(diluted[0][0], "diluted", diluted[0][1])
+    if len(both) == 1 and not basic and not diluted:
+        out[names[0]] = out[names[1]] = Pick(both[0][0], "basic and diluted", both[0][1])
+    if plain_ok and not basic and not diluted and not both and len(plain) == 1:
+        out[names[0]] = Pick(plain[0][0], "per share", plain[0][1])
+    return out
+
+
+def pick_balance(rows: list[Row]) -> dict[str, Pick]:
+    out: dict[str, Pick] = {}
+    for name, pattern, exclude in (
+        ("cash", CASH, None),
+        ("total_assets", TOTAL_ASSETS, None),
+        ("total_liabilities", TOTAL_LIAB, None),
+        ("retained_earnings", RETAINED, None),
+    ):
+        found = _all(rows, pattern, exclude)
+        if found:
+            out[name] = Pick(found[0], name, found[0].label)
+    parent = (
+        _first(rows, EQUITY_PARENT, NOT_EQUITY) or _first(rows, EQUITY_OWNERS) or _first(rows, EQUITY_NAMED, NOT_EQUITY)
+    )
+    whole = _first(rows, EQUITY_ALL, NOT_EQUITY)
+    if parent and not EQUITY_OWNERS.search(_norm(parent.label)):
+        # "Total shareowners' equity" just below the noncontrolling interests holds them: it is the whole
+        above = [r for r in rows if r.index < parent.index][-1:]
+        if above and MINORITY.search(_norm(above[0].label)):
+            whole, parent = parent, None
+    if whole and not parent:
+        # "Baker Hughes members' equity", "Noncontrolling interests", "Total equity": the line above the minority's
+        # is the owners' total
+        above = [r for r in rows if r.index < whole.index][-2:]
+        if (
+            len(above) == 2
+            and MINORITY.search(_norm(above[1].label))
+            and re.search(r"(equity|deficit|deficiency|capital)(\s*\(deficit\))?$", _norm(above[0].label))
+        ):
+            parent = above[0]
+    minority_in_equity = whole is not None and any(
+        MINORITY.search(_norm(r.label)) and r.index < whole.index and (not parent or r.index > parent.index)
+        for r in rows[-12:]
+    )
+    if parent:
+        out["equity"] = Pick(parent, "equity", parent.label)
+    elif whole and not minority_in_equity:
+        out["equity"] = Pick(whole, "equity", whole.label)
+    common = _all(rows, COMMON)
+    if len(common) == 1:
+        out["_common"] = Pick(common[0], "common", common[0].label)
+    bottom = _first(rows, BOTTOM)
+    if not bottom and "total_assets" not in out and (pair := _unlabeled_totals(rows)):
+        out["total_assets"] = Pick(pair[0], "total_assets", "total assets, unlabeled")
+        bottom = pair[1]
+    if bottom:
+        out["_bottom"] = Pick(bottom, "bottom", bottom.label)
+        # what the bottom line holds besides liabilities: all of equity, and the lines between the two
+        if whole and whole.index < bottom.index:
+            out["_equity_all"] = Pick(whole, "equity", whole.label)
+        elif parent and parent.index < bottom.index:
+            out["_equity_all"] = Pick(parent, "equity", parent.label)
+            for r in rows:
+                if parent.index < r.index < bottom.index and MEZZANINE.search(_norm(r.label)):
+                    out[f"_between_{r.index}"] = Pick(r, "after equity", r.label)
+        start = next((r.index for r in rows if EQUITY_START.search(_norm(r.label))), None)
+        liab = [r.index for r in rows if "liabilit" in _norm(r.label) and r.index < bottom.index]
+        if start is not None and liab:
+            for r in rows:
+                if (
+                    max(liab) < r.index < start
+                    and MEZZANINE.search(_norm(r.label))
+                    and "liabilit" not in _norm(r.label)
+                ):
+                    out[f"_between_{r.index}"] = Pick(r, "between", r.label)
+    return out
+
+
+def _unlabeled_totals(rows: list[Row]) -> tuple[Row, Row] | None:
+    """Total assets and the bottom line when a balance sheet prints them with no name: the last nameless line
+    before the liabilities, and the last line, nameless too, with the same figures."""
+    blank = [r for r in rows if not _norm(r.label) and r.values]
+    liab = next((r.index for r in rows if "liabilit" in _norm(f"{r.heading} {r.label}")), None)
+    if len(blank) < 2 or blank[-1] is not rows[-1] or liab is None or blank[0].index > liab:
+        return None
+    first, last = [r for r in blank if r.index < liab][-1], blank[-1]
+    if [(v.col, v.val) for v in first.values] != [(v.col, v.val) for v in last.values]:
+        return None
+    return first, last
+
+
+COMMON = re.compile(r"^(class\s+a\s+)?common\s+(stock|shares)|^capital\s+stock|^common\s+units|^ordinary\s+shares")
+COUNT = r"(\d{1,3}(?:,\d{3})+|\d{4,})"
+
+
+def outstanding_counts(label: str) -> list[tuple[int, date | None, int | None]]:
+    """The share counts a common stock line says are outstanding, as printed, in order, each with the date or year
+    the line ties it to: "issued and outstanding 3,978,348 and 3,620,000 shares at June 30, 2010 and December 31,
+    2009, respectively" gives both with their dates; "14,373,185 issued and 14,349,635 outstanding at September 30,
+    2016 and 13,572,989 issued and 13,566,050 outstanding at December 31, 2015" gives the two outstanding. Issued and
+    authorized counts, par values and years are not counts. One class of several is not read."""
+    text = label.lower().replace("’", "'")
+    if re.search(r"\bclass\b|\bseries\b", text):
+        return []
+    text = re.sub(r"\$\s*[\d.,]+|\b\d+(\.\d+)?\s*(cents?|par)\b", " ", text)
+    pair = COUNT + r"(?:\s+(?:and|&)\s+" + COUNT + r")?"
+    found: list[tuple[int, list[int]]] = []
+    for m in re.finditer(r"outstanding", text):
+        before = re.search(
+            pair + r"\s+(?:shares?\s+)?(?:of\s+common\s+stock\s+)?(?:issued\s+and\s+)?$",
+            text[max(0, m.start() - 60) : m.start()],
+        )
+        after = re.match(r"\s*(?:shares?\s*)?[:,–—-]?\s*" + pair, text[m.end() : m.end() + 60])
+        hit = before or after
+        if hit:
+            counts = [int(g.replace(",", "")) for g in hit.groups() if g]
+            found.append((m.end(), [c for c in counts if not 1900 <= c <= 2100]))
+    found = [(at, cs) for at, cs in found if cs]
+    if not found:
+        return []
+
+    def dates_after(at: int, n: int) -> list[date]:
+        out = []
+        for d in DATE.finditer(text[at : at + 120]):
+            if d.group(3):
+                try:
+                    out.append(date(int(d.group(3)), MONTHS[d.group(1).lower()], int(d.group(2))))
+                except ValueError:
+                    pass
+        return out[:n]
+
+    if len(found) == 1 and len(found[0][1]) == 2:
+        at, counts = found[0]
+        days = dates_after(at, 2)
+        if len(days) == 2:
+            return [(counts[0], days[0], None), (counts[1], days[1], None)]
+        years = [int(y) for y in YEAR.findall(text[at : at + 120])]
+        if "respectively" in text and len(years) >= 2 and years[0] != years[1]:
+            return [(counts[0], None, years[0]), (counts[1], None, years[1])]
+        return [(counts[0], None, None), (counts[1], None, None)]
+    if all(len(cs) == 1 for _, cs in found) and len(found) <= 2:
+        out = []
+        for at, cs in found:
+            days = dates_after(at, 1)
+            out.append((cs[0], days[0] if days else None, None))
+        return out
+    return []
+
+
+def pick_cash(rows: list[Row]) -> dict[str, Pick]:
+    out: dict[str, Pick] = {}
+    # "Cash flows from operating activities:" heads the section; a number on it is the first line's, not the total
+    totals = [
+        r
+        for r in _all(rows, OCF, NOT_OCF)
+        if not re.match(r"^cash\s+flows?\s+(from|provided)", _norm(r.label)) or not r.label.rstrip().endswith(":")
+    ]
+    totals = [r for r in totals if not re.search(r"disc\w*inued", _norm(r.heading))]  # under "discontinued operations"
+    nets = [r for r in totals if _norm(r.label).startswith("net")]
+    totals = nets or totals
+    if totals:
+        out["operating_cash_flow"] = Pick(totals[0], "total", totals[0].label)
+    else:
+        cont = [
+            r
+            for r in _all(rows, OCF, re.compile(r"discontinued|investing|financing"))
+            if "continuing" in _norm(r.label)
+        ]
+        if len(cont) == 1:
+            out["operating_cash_flow"] = Pick(cont[0], "continuing", cont[0].label)
+    ni = _first(rows, NET_INCOME)
+    if ni:
+        out["_net_income"] = Pick(ni, "net", ni.label)
+    return out
+
+
+# A line named for a loss with its profit in brackets: "Net loss (income)", "Net (income) loss", "Deficit (retained
+# earnings)"
+INVERTED = re.compile(
+    r"\bloss(?:es)?\s*\(\s*(?:income|gain|earnings|profit)\s*\)|\bnet\s*\(\s*(?:income|gain|earnings|profit)\s*\)\s*"
+    r"loss|\bdeficit\s*\(\s*(?:retained|surplus)"
+)
+LOSS_WORDS = re.compile(r"\b(loss(es)?|deficit|deficiency)\b")
+GAIN_WORDS = re.compile(r"\b(income|earnings|profit|gain|retained|surplus|equity)\b")
+
+
+def _signed(name: str, words: str, val: float, bracketed: bool) -> float:
+    """What a line's name says its number is. "Net loss 1,234" is a loss, "Net income (loss) (1,234)" too, and "Net
+    loss (income) 1,234" a loss. "Net cash used in operating activities 1,234" is cash out."""
+    s = _norm(words)
+    if name == "operating_cash_flow":
+        if re.search(r"\bused\b", s) and not re.search(r"provided|generated|\bfrom\b", s) and not bracketed:
+            return -abs(val)
+        return val
+    if name not in SIGNED:
+        return val
+    if INVERTED.search(s):
+        return -val
+    s = re.sub(r"\bincome\s+tax(es)?\b", "tax", s)  # "Loss before income taxes" names a loss
+    if LOSS_WORDS.search(s) and not GAIN_WORDS.search(s) and not bracketed:
+        return -abs(val)
+    return val
+
+
+# ---- Reading a page ----
+
+
+@dataclass
+class Figure:
+    figure: str
+    val: float
+    end: date
+    days: int  # 0 for a balance sheet date
+    unit: float  # what one printed unit is worth: 1, 1,000 or 1,000,000 dollars or shares; 1 for per share figures
+    decimals: int
+    label: str
+    statement: str
+    how: str = ""
+    known: bool = True  # whether the page names the unit; a share count's unit may be settled by its EPS instead
+
+
+def read(documents: list[str], form: str, report_date: date) -> list[Figure]:
+    """The core figures one report page prints for the period it covers. documents: the main document first, then
+    any EX-13. Each figure with its period end, length in days (0 for a balance sheet date), printed unit and
+    decimals."""
+    found: dict[str, Statement] = {}
+    for doc in documents:
+        sts = statements(blocks(doc))
+        i = 0
+        while i < len(sts):
+            st = sts[i]
+            i += 1
+            if st.kind in found:
+                continue
+            if _usable(st, form, report_date):
+                found[st.kind] = st
+            elif i < len(sts) and sts[i].kind == st.kind and not _usable(sts[i], form, report_date):
+                # a statement set over two pages: the part with the title, then the rest
+                merged = Statement(st.kind, st.tables + sts[i].tables, st.context + sts[i].context, st.title_at)
+                if _usable(merged, form, report_date):
+                    found[st.kind] = merged
+                    i += 1
+        if len(found) == 3:
+            break
+    named = {kind: _units_of(st) for kind, st in found.items()}
+    scales = {u[0] for u in named.values() if u[0] is not None}
+    got: dict[str, list[Figure]] = {}
+    borrowed = []
+    for kind, st in found.items():
+        scale, whole = named[kind]
+        known = scale is not None
+        if not known and len(scales) == 1:  # the page's other statements name one unit: this one shares it
+            scale, whole = next(u for u in named.values() if u[0] is not None)
+            known = True
+            borrowed.append(kind)
+        got[kind] = figures(st, form, report_date, scale or 1.0, whole, known)
+    for kind in borrowed:
+        # net income on the income statement and atop the cash flow statement: a thousand times apart, the borrowed
+        # unit is wrong, and the statement printed whole dollars
+        other = {"income": "cash", "cash": "income"}.get(kind)
+        mine = [f for f in got[kind] if f.figure in ("net_income", "_net_income")]
+        theirs = [f for f in got.get(other, []) if f.figure in ("net_income", "_net_income")]
+        pairs = [(a, b) for a in mine for b in theirs if a.end == b.end and a.days == b.days and b.val]
+        if pairs and all(990 <= a.val / b.val <= 1010 for a, b in pairs):
+            got[kind] = figures(found[kind], form, report_date, 1.0, True, True)
+    return checked([f for figs in got.values() for f in figs])
+
+
+def _units_of(st: Statement) -> tuple[float | None, bool]:
+    """The unit a statement names: below its title first, then in the lines just above it."""
+    below = units(st.context[st.title_at :] + _heading_lines(st))
+    return below if below[0] is not None else units(st.context[: st.title_at])
+
+
+def _heading_lines(st: Statement) -> list[str]:
+    return [" ".join(c.text for c in h if c.text) for i, t in enumerate(st.tables) for h in rows_of(t, i)[1]]
+
+
+def another_company(report_date: date, first_filed: date, renamed: list[date], shell_ended: list[date]) -> bool:
+    """Whether a page may hold another company's figures than the later reports under its company number: the
+    company changed its name, or stopped being a shell, after the page's period and by its first data file. After a
+    reverse merger the later reports give the history of the company that merged in, not the shell's. renamed: the
+    days its former names ended; shell_ended: the days it reported it was no longer a shell."""
+    return any(report_date < d <= first_filed for d in [*renamed, *shell_ended])
+
+
+def _usable(st: Statement, form: str, report_date: date) -> bool:
+    """Whether a statement holds what its title says and prints a figure for the report's own period. A table of
+    four years or more is selected data, not a statement."""
+    for i, t in enumerate(st.tables):
+        rows, heads = rows_of(t, i)
+        if len({c.year for c in columns(heads, rows, st.context, st.kind) if c.year and not c.since_start}) >= 4:
+            return False
+        # revenue at 100 in every column: a table of percentages of revenue
+        if any(REVENUE_TOTAL.search(_norm(r.label)) and r.values and all(v.val == 100 for v in r.values) for r in rows):
+            return False
+    return _holds(st) and any(not f.figure.startswith("_") for f in figures(st, form, report_date, 1.0, False, False))
+
+
+def _holds(st: Statement) -> bool:
+    """Whether a statement's lines are what its title says: a balance sheet's total assets and liabilities, an
+    income statement's net income, a cash flow statement's operating and investing or financing lines."""
+    rows = statement_rows(st)
+    labels = " | ".join(r.label for r in rows)
+    if st.kind == "balance" and rows and not CONTENT["balance"][0].search(labels) and _unlabeled_totals(rows):
+        labels += " | total assets"
+    return bool(rows) and all(p.search(labels) for p in CONTENT[st.kind])
+
+
+def statement_rows(st: Statement) -> list[Row]:
+    rows: list[Row] = []
+    for i, t in enumerate(st.tables):
+        rows += rows_of(t, i, len(rows))[0]
+    return rows
+
+
+def figures(st: Statement, form: str, report_date: date, scale: float, shares_whole: bool, known: bool) -> list[Figure]:
+    """Each figure the statement prints for the report's own period, scaled to whole dollars and shares. known:
+    whether the page names the unit its dollars are printed in."""
+    all_rows: list[Row] = []
+    current_cols: list[dict[int, Column]] = []
+    carried: list[list[Cell]] = []
+    for i, t in enumerate(st.tables):
+        rows, heads = rows_of(t, i, len(all_rows))
+        all_rows += rows
+        if not rows:  # a table of headings alone, set above the numbers
+            carried, heads = heads, []
+            current_cols.append({})
+            continue
+        heads = carried + heads if not any(YEAR.search(c.text) for h in heads for c in h) else heads
+        carried = []
+        current_cols.append(current(columns(heads, rows, st.context, st.kind), form, st.kind, report_date))
+    picks = {"balance": pick_balance, "income": pick_income, "cash": pick_cash}[st.kind](all_rows)
+    out = []
+    if "_common" in picks:
+        out += _printed_count(picks.pop("_common"), st, form, report_date)
+    for name, pick in picks.items():
+        cur = current_cols[pick.row.table]
+        for v in pick.row.values:
+            c = cur.get(v.col)
+            if c is None:
+                continue
+            if name in PER_SHARE:
+                unit = 1.0
+            elif name in SHARE_COUNTS:
+                unit = _share_unit(pick.row) or (1.0 if shares_whole else scale)
+            else:
+                unit = scale
+            val = _signed(name, pick.name, v.val * unit, v.bracketed)
+            out.append(
+                Figure(
+                    name,
+                    val,
+                    c.end or report_date,
+                    c.days,
+                    unit,
+                    v.decimals,
+                    pick.row.label,
+                    st.kind,
+                    pick.how,
+                    known or name in PER_SHARE,
+                )
+            )
+    return out
+
+
+def _shares_by_eps(figs: list[Figure]) -> list[Figure]:
+    """Settles the scale of the average share counts by net income over earnings per share, which must come within a
+    factor of two of the count: a page in thousands may print its shares whole or in thousands, and a page that names
+    no unit prints its dollars and shares alike only if the two agree. Where no scale fits, the counts go, and a page
+    that names no unit loses its dollars too."""
+    by = {(f.figure, f.days, f.end): f for f in figs if f.statement == "income"}
+    votes = set()
+    for (name, days, end), eps in by.items():
+        if name != "eps_basic" or abs(eps.val) < 0.05:
+            continue
+        ni, sh = by.get(("net_income", days, end)), by.get(("shares_basic_average", days, end))
+        if not ni or not sh or not ni.val or not sh.val:
+            continue
+        implied = abs(ni.val / eps.val)
+        printed = sh.val / sh.unit
+        fits = [s for s in (1.0, 1e3, 1e6) if 0.5 <= printed * s / implied <= 2]
+        votes.add(fits[0] if len(fits) == 1 else None)
+    if not votes:
+        return figs
+    if len(votes) == 1 and None not in votes:
+        s = votes.pop()
+        out = []
+        for f in figs:
+            if f.statement == "income" and f.figure in SHARE_COUNTS:
+                f = Figure(
+                    f.figure, f.val / f.unit * s, f.end, f.days, s, f.decimals, f.label, f.statement, f.how, True
+                )
+            elif f.statement == "income" and not f.known and s == 1.0:
+                f = Figure(f.figure, f.val, f.end, f.days, f.unit, f.decimals, f.label, f.statement, f.how, True)
+            out.append(f)
+        return out
+    return [f for f in figs if not (f.statement == "income" and f.figure in SHARE_COUNTS)]
+
+
+def _printed_count(pick: Pick, st: Statement, form: str, report_date: date) -> list[Figure]:
+    """The shares outstanding at the balance sheet date, as the common stock line prints them. Its scale is settled
+    later, by the average count (checked)."""
+    found = outstanding_counts(pick.row.label)
+    t = st.tables[pick.row.table]
+    rows, heads = rows_of(t, pick.row.table)
+    cols = [c for c in columns(heads, rows, st.context, st.kind) if not c.since_start]
+    cur = current(cols, form, st.kind, report_date)
+    if len(cur) != 1 or not found:
+        return []
+    c = next(iter(cur.values()))
+    end = c.end or report_date
+    count = None
+    dated = [n for n, d, _ in found if d is not None and abs((d - end).days) <= 10]
+    yeared = [n for n, _, y in found if y is not None and y == end.year]
+    if dated:
+        count = dated[0] if len(dated) == 1 else None
+    elif any(d is not None for _, d, _ in found):
+        count = None  # the line dates its counts, and none at the balance sheet's date
+    elif yeared:
+        count = yeared[0] if len(yeared) == 1 else None
+    elif len(found) == len(cols) and all(y is None for _, _, y in found):
+        count = found[cols.index(c)][0]
+    if not count:
+        return []
+    return [Figure("_count", float(count), c.end or report_date, 0, 1.0, 0, pick.row.label, "balance", "printed count")]
+
+
+def _settle_counts(figs: list[Figure]) -> list[Figure]:
+    """Shares outstanding take the scale that brings them within a factor of two of the period's average count:
+    a page may print 8,903 for 8,903 million. With no average count, or none or two scales fitting, no figure."""
+    averages = [f for f in figs if f.figure == "shares_basic_average" and f.val > 0]
+    out = []
+    for f in figs:
+        if f.figure != "_count":
+            out.append(f)
+            continue
+        near = [a for a in averages if abs((a.end - f.end).days) <= 10]
+        if not near:
+            continue
+        a = max(near, key=lambda x: x.days)
+        fits = [s for s in (1.0, 1e3, 1e6) if 0.5 <= f.val * s / a.val <= 2]
+        if len(fits) == 1:
+            out.append(Figure("shares", f.val * fits[0], f.end, 0, fits[0], 0, f.label, f.statement, f.how))
+    return out
+
+
+def checked(figs: list[Figure]) -> list[Figure]:
+    """Works out total liabilities where the balance sheet prints no total, and drops a balance sheet whose total
+    assets differ from its bottom line. Helper lines go."""
+    figs = _settle_counts(_shares_by_eps(figs))
+    by: dict[tuple, Figure] = {}
+    for f in figs:
+        by.setdefault((f.figure, f.days, f.end), f)
+    out = [f for f in figs if not f.figure.startswith("_")]
+    for b in [f for f in figs if f.figure == "_bottom"]:
+        assets = by.get(("total_assets", 0, b.end))
+        if assets is None or abs(assets.val - b.val) > 0.5 * b.unit:
+            out = [f for f in out if not (f.statement == "balance" and f.end == b.end)]
+            continue
+        if ("total_liabilities", 0, b.end) in by:
+            continue
+        whole = by.get(("_equity_all", 0, b.end))
+        if whole is None:
+            continue
+        between = sum(f.val for f in figs if f.figure.startswith("_between_") and f.end == b.end)
+        val = b.val - whole.val - between
+        if val > 0:
+            out.append(
+                Figure(
+                    "total_liabilities",
+                    val,
+                    b.end,
+                    0,
+                    b.unit,
+                    b.decimals,
+                    f"{b.label} less equity",
+                    "balance",
+                    "worked out",
+                )
+            )
+    return out
+
+
+if __name__ == "__main__":  # a page by hand: python old_pages.py 10-Q 2008-09-30 page.htm [ex13.htm]
+    import sys
+
+    form, day, *paths = sys.argv[1:]
+    docs = [open(p, encoding="latin-1").read() for p in paths]
+    for f in read(docs, form, date.fromisoformat(day)):
+        print(
+            f"{f.figure:24} {f.val:>20,.2f} {f.end} {f.days:>4} unit={f.unit:g} dec={f.decimals} [{f.statement}/{f.how}] {f.label[:60]}"
+        )
