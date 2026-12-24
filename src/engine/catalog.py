@@ -140,7 +140,16 @@ BUILT_FROM = {
         "clean.bad_figures",
         "clean.pool",
     ],
-    "clean.quarter_values": ["clean.reported", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings", "clean.pool"],
+    # and each average share count as its own year's reports gave it, read from each filing's readings (#120)
+    "clean.quarter_values": [
+        "clean.reported",
+        "raw.sec_facts",
+        "raw.sec_file_facts",
+        "raw.sec_filings",
+        "clean.concepts",
+        "clean.bad_figures",
+        "clean.pool",
+    ],
     "clean.fundamentals": [
         "clean.quarter_values",
         "clean.pool",
@@ -182,7 +191,8 @@ KEYS = {
     "clean.pool": ["cik"],
     "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
-    "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
+    # a period's figure again from each moment a judgement behind it changed, under the filing it came from (#120)
+    "clean.reported": ["cik", "concept", "accn", "period_start", "period_end", "public_at"],
     "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "version"],
