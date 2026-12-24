@@ -1,0 +1,14 @@
+figure,end,months,printed,unit,line,note,open_values
+revenue,2007-03-31,3,18750,1,Revenues: Research,the one revenue line,
+net_income,2007-03-31,3,-1184327,1,Net Loss,no line before income taxes,
+eps_basic,2007-03-31,3,-0.02,1,"Loss per weighted average number of shares outstanding, basic and diluted",,
+eps_diluted,2007-03-31,3,-0.02,1,"Loss per weighted average number of shares outstanding, basic and diluted",,
+shares_basic_average,2007-03-31,3,50308132,1,"Weighted average number of shares outstanding, basic and diluted",,
+shares_diluted_average,2007-03-31,3,50308132,1,"Weighted average number of shares outstanding, basic and diluted",,
+operating_cash_flow,2007-03-31,3,-837952,1,Net Cash (Used in) Operating Activities,,
+cash,2007-03-31,0,3196108,1,Cash and cash equivalents,,
+total_assets,2007-03-31,0,4097662,1,Total Assets,,
+total_liabilities,2007-03-31,0,1779222,1,Total Liabilities,,
+equity,2007-03-31,0,2318440,1,Total Stockholders' Equity,,
+retained_earnings,2007-03-31,0,,1,Accumulated deficit during the development stage,open: a development stage company's deficit,-21874653
+shares,2007-03-31,0,50308132,1,"Common stock, 50,322,337 issued and 50,308,132 outstanding",,
