@@ -1064,14 +1064,19 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
     """The figures each old report's printed page gives, as SQL, in raw.sec_facts' columns: each under the best name
     of the number it stands for, filed when its report was, with the period's start the page leaves unsaid. Only a page
     of a report the SEC's tables hold none of the figures of, nor its own data file, of a 10-K or 10-Q filed before
-    PAGES_BEFORE, filed under one company alone. Not a page of a company another usually holds the joint reports of
-    (joint_holders): its own report may print the other's statements first, as Spire Missouri's of 2010 printed its
-    parent's. And not a page from before the company changed its name, or reported it was no longer a shell, by its
+    PAGES_BEFORE, filed under one company alone. Not a page whose total assets are those another company gave for the
+    same day, one it files joint reports with (joint_holders), unless it usually holds their figures: the page printed
+    that company's statements first, as Spire Missouri's report of 2010 printed its parent's. And not a page from before the company changed its name, or
+    reported it was no longer a shell, by its
     first report with figures in the tables: after a reverse merger its later reports give the history of the company
-    that merged in, not the shell's. files: whether the warehouse holds the data files' figures (files_held). worked:
-    instead, the total liabilities a page worked out where it printed none, its bottom line less equity, one row each:
-    cik, accn, period_end and val. They are no total the company gave, so they only fill, as the clean layer's own
-    (_worked_liabilities)."""
+    that merged in, not the shell's. A 10-Q's cash from operations is read only over its year so far, all a 10-Q's
+    cash flow statement gives: the reader took Domino's two fiscal quarters to June 2010 for three months, and that
+    figure would stand as the quarter's own over every later report's year so far. files: whether the warehouse holds the
+    data files' figures (files_held). worked: instead, each page's total liabilities, printed or worked out from its
+    bottom line less equity, one row each: cik, accn, period_end and val. They only fill, as the clean layer's own
+    worked-out ones (_worked_liabilities): later reports seldom print the total again, so a page's would stand over
+    each later balance sheet. The figure read from Abbott's page for 2007, 1.0 billion, stood over the 21.9 billion
+    its later reports work out."""
     data_files = (
         f"""
           -- rule: Nor one whose own data file is read
@@ -1103,6 +1108,11 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
             union
             select distinct cik, filing_date from raw.sec_filings where form like '8-K%' and items like '%5.06%'
         ),
+        assets as (   -- each company's total assets for each day, as the SEC's tables or a page gave them
+            select cik, period_end, val from raw.sec_facts where tag = 'Assets' and taxonomy = 'us-gaap'
+            union
+            select cik, period_end, val from {PAGE_FIGURES} where figure = 'total_assets'
+        ),
         pages as (   -- each page read, with its filing
             select f.*
             from (select distinct cik, accession_number from {PAGE_FIGURES} where figure is not null) p
@@ -1114,11 +1124,21 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
               -- rule: Reads no page filed under two companies or more: its first statements are one company's
               and p.accession_number not in (select accession_number from raw.sec_filings
                                              group by all having count(distinct cik) > 1)
-              -- rule: Nor one of a company another holds the joint reports of: it may print theirs first
-              and p.cik not in (select one from usual)
+              -- rule: Nor one whose total assets a company it files with gave for that day: it printed theirs
+              and not exists (select 1 from {PAGE_FIGURES} a
+                               join (select distinct one, other from pairs) j on j.one = a.cik
+                               join assets o on o.cik = j.other and o.period_end = a.period_end and o.val = a.val
+                               where a.cik = p.cik and a.accession_number = p.accession_number
+                                 and a.figure = 'total_assets'
+                                 -- rule: Unless it usually holds the figures of the reports the two file together
+                                 and not exists (select 1 from usual u where u.one = j.other and u.other = j.one))
               -- rule: Reads no page from before the company changed its name or ended as a shell
               and not exists (select 1 from changed c join first_filed m on m.cik = c.cik
                               where c.cik = p.cik and c.day > f.report_date and c.day <= m.day)
+        ),
+        years as (   -- each day a company's fiscal year ended: its annual reports' dates
+            select cik, report_date as day from raw.sec_filings
+            where regexp_matches(form, '^10-?K') and report_date is not null
         ),
         figures as (
             -- rule: Dates each figure the report's own date: a page gives only the period its report covers
@@ -1128,6 +1148,10 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
             join pages p on p.cik = g.cik and p.accession_number = g.accession_number
             -- rule: Reads each figure under the best name of the number it stands for
             join names n on n.figure = g.figure
+            -- rule: Reads a 10-Q's cash from operations only over its year so far, all its statement gives
+            where p.form <> '10-Q' or g.figure <> 'operating_cash_flow'
+               or exists (select 1 from years y where y.cik = g.cik and y.day < p.report_date
+                            and abs(date_diff('day', y.day, p.report_date) - g.days) <= {NEAR_DAYS})
         ),
         ends as (   -- each day one of a company's periods ends: its reports' dates
             select cik, report_date as day from raw.sec_filings
@@ -1145,8 +1169,8 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
     if worked:
         return f"""{ctes}
         select cik, accession_number as accn, period_end, val from figures
-        -- rule: Takes the total liabilities each page worked out, where it printed none
-        where figure = 'total_liabilities' and how = 'worked out'"""
+        -- rule: Takes each page's total liabilities, printed or worked out
+        where figure = 'total_liabilities'"""
     return f"""{ctes}
         select f.cik, f.taxonomy, f.tag, f.unit,
                case when f.days > 0 then coalesce(
@@ -1160,8 +1184,8 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
         from figures f
         left join starts s on s.cik = f.cik and s.accession_number = f.accession_number and s.figure = f.figure
                           and s.period_end = f.period_end and s.days = f.days
-        -- rule: Reads no total liabilities a page worked out as one it printed: they only fill
-        where f.how is distinct from 'worked out'"""
+        -- rule: Reads a page's total liabilities only to fill: a later report's balance sheet takes over
+        where f.figure <> 'total_liabilities'"""
 
 
 def read_facts(
@@ -1200,7 +1224,7 @@ def _joint_reports(con) -> None:
     And the temp view facts, raw.sec_facts with each joint report's figures under their owner and none left under a
     company the pool leaves out, and those figures beside them, also none under such a company. Raw itself stays as
     received. The temp table page_figures: the figures of each old report's printed page, read in their place. And
-    page_liabilities: the total liabilities each page worked out, which only fill (_worked_liabilities)."""
+    page_liabilities: each page's total liabilities, which only fill (_worked_liabilities)."""
     outside = left_out(con)
     con.execute(f"create or replace temp table moved as {joint_reports(outside)}")
     if files_held(con):
@@ -2612,16 +2636,16 @@ def _quarter_values(con) -> None:
 def _worked_liabilities(con) -> None:
     """The temp table worked_liabilities: total liabilities worked out from each balance sheet (EQUITY_LINES), one row
     per company, quarter end and change, like clean.quarter_values. clean.fundamentals reads it only where the
-    company gave no total. Its own small step, beside the quarters: the build's largest query never reads it. With the
-    total liabilities old report pages worked out the same way (page_liabilities): no filed total stands beside them,
-    so they never count in the company's test."""
+    company gave no total. Its own small step, beside the quarters: the build's largest query never reads it. With
+    each old report page's total liabilities (page_liabilities): no filed total stands beside them, so they never
+    count in the company's test."""
     tags = sorted({"Liabilities", LIABILITIES_AND_EQUITY, *(t for lines in EQUITY_LINES for t in lines)})
     lines = ",\n                   ".join(f"min(val) filter (where tag = '{t}') as {t}" for t in tags)
     sets = ",\n                            ".join(" - ".join([LIABILITIES_AND_EQUITY, *ls]) for ls in EQUITY_LINES)
     pages = (
         """
             union all
-            -- rule: And each one a printed page worked out the same way, where it printed none
+            -- rule: And each printed page's, which only fills as these do
             select cik, accn, period_end, null, val from page_liabilities"""
         if pages_held(con)
         else ""
