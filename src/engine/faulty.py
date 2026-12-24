@@ -20,8 +20,9 @@ profit equals revenue, which leaves no cost, and outside the core figures a line
 bank's inventory, one its filed statement leaves out because it held nothing, or one blank before the company first
 gives it, beside its filed statement.
 
-A wrong figure is judged only by what was public when it went public, and is emptied from that version on. Three checks
-find the wrong figures the checks on the filings (checks.py) let through:
+A wrong figure is judged only by what was public when it went public, and is emptied from that version on, unless the
+company's own figures show how far off it is: then it is corrected. Four checks find the wrong figures the checks on the
+filings (checks.py) let through:
   - too big: a figure over a million dollars, over ten times the total assets known for its quarter, and over 500 times
     each of the company's two quarters before it, as filed by then, each at least 100,000 dollars: a slip of a
     thousand. Day One Biopharmaceuticals' annual reports give a year's loss of 72.7 billion dollars beside assets of
@@ -33,6 +34,18 @@ find the wrong figures the checks on the filings (checks.py) let through:
   - not above zero: a share count at or below zero, an average one or the shares outstanding. No company that files
     its numbers has none. A subsidiary's cover page gives 0 for the shares its parent holds, and Paysign's annual
     report for 2015 gives its diluted count for the year as 0. EPS is never worked out over such a count
+  - too small: a share count a thousand or a million times too small, a count in thousands or millions read as shares.
+    Hub Group's report for its third quarter of 2010 gave its average basic count in thousands: 37,118 where its next
+    year's report gave 37,118,000. The quarter's own figures, as known then, show how far off it is. Where its net
+    income over its own EPS comes to a thousand or a million times the count, within half to twice (SCALE_SPAN), the
+    count is corrected by that factor. A quarter with no such EPS, as a fourth quarter worked out from its year, is
+    judged by the company's count for its quarter before and by its other count: the shares outstanding beside an
+    average count, the basic count beside the shares outstanding. Where one of them, as known then and as corrected,
+    comes to a thousand or a million times the count, within clean.AVERAGE_STEP, and neither comes near the count
+    itself, the count is emptied: corrected by that factor too, it matched the company's own figures too rarely. A
+    count its EPS beside its net income bears out stays, however far below the company's other quarters: a reverse
+    split, as LogicMark's of 1 for 750 in October 2025. EPS worked out over a count found too small is corrected or
+    emptied with it
 
 Each blank figure of a quarter's newest version is put down to one cause, the first that fits (found_by):
   - emptied: a figure the checks on the filings emptied, a sign nothing settles
@@ -239,6 +252,23 @@ BEFORE_FLOOR = 1e5
 # Sign turned: a figure over this many dollars and the next version this close in size, opposite in sign
 TURNED_FLOOR = 1e6
 SAME_SIZE = 0.02
+# Too small: how far off a count in thousands or in millions read as shares is
+SCALES = (1e3, 1e6)
+# A quarter's net income over its own EPS shows a count's scale when it comes within this factor of the count times a
+# scale, either way. Tested 2026-12-24 on production's copy, on the 5,993 counts it corrects that another filing gives
+# for the quarter on the same share basis (its EPS within a cent): 5,725, 95.5%, came within 1% of the company's own
+# count. By a thousand 95.4% of 5,641, by a million 98.0% of 352, and of the shares outstanding 92.5% of 268. Most
+# misses, 154 of 268, are a count another filing gave in thousands too
+SCALE_SPAN = 2
+# The EPS whose net income over it gives each count: diluted beside a diluted count, basic beside the others
+EPS = ("eps_basic", "eps_diluted")
+EPS_BESIDE = {"shares_basic_average": "eps_basic", "shares_diluted_average": "eps_diluted", "shares": "eps_basic"}
+# The count beside each count, which judges one with no such EPS: the shares outstanding beside an average count, the
+# basic count beside the shares outstanding. A count they find is emptied, never corrected. Tested 2026-12-24 on
+# production's copy, on the 378 they find that another filing gives for the quarter: corrected by the factor they show,
+# 84.4% would have come within 1% of the company's own count, and 89.5% of the 210 where both show it. Under 90%. Yet
+# 92.6% are a slip: another filing gives 300 times the count or more
+COUNT_BESIDE = {"shares_basic_average": "shares", "shares_diluted_average": "shares", "shares": "shares_basic_average"}
 # Taking a company out is proposed when, for this many core figures, its quarters faulty with no fix are this share
 TICKER_SHARE = 0.5
 TICKER_FIGURES = len(CORE) // 2
@@ -264,6 +294,11 @@ CHECKS = {
     ),
     "not above zero": Check(
         "A share count at or below zero: no company that files its numbers has none.",
+        ("shares_basic_average", "shares_diluted_average", "shares"),
+        wrong=True,
+    ),
+    "too small": Check(
+        "A share count a thousand or a million times too small, a count in thousands or millions read as shares.",
         ("shares_basic_average", "shares_diluted_average", "shares"),
         wrong=True,
     ),
@@ -321,6 +356,7 @@ TICKETS: dict[str | tuple[str, str], int] = {
     ("missing between", "operating_cash_flow"): 72,
     "fourth quarter": 111,
     "not above zero": 251,
+    "too small": 260,
     "gross profit equals revenue": 174,
     "gross profit tops revenue": 174,
     "cost disagreed": 174,
@@ -401,10 +437,27 @@ def _days(low_high: tuple[int, int]) -> str:
     return f"date_diff('day', f.period_start, f.period_end) between {low_high[0]} and {low_high[1]}"
 
 
+def _scale(ratio: str, span: float) -> str:
+    """SQL: the scale (SCALES) a figure's ratio to a count comes to, within span either way, else null."""
+    whens = " ".join(f"when {ratio} between {scale / span} and {scale * span} then {scale}" for scale in SCALES)
+    return f"case {whens} end"
+
+
+def _beside(column: str, pairs: dict[str, str]) -> str:
+    """SQL: the figure each pair names beside the one the column holds."""
+    whens = " ".join(f"when '{figure}' then '{other}'" for figure, other in pairs.items())
+    return f"case {column} {whens} end"
+
+
 def _wrong_figures() -> str:
-    """SQL: each figure of clean.quarter_values a check finds wrong, with the check that found it (found_by)."""
+    """SQL: each figure of clean.quarter_values a check finds wrong, with the check that found it (found_by), and what
+    it is multiplied by to correct it (factor): none where it is emptied."""
+    from . import clean  # loaded by the time anything asks for the SQL
+
     big, turned = CHECKS["too big"].figures, CHECKS["sign turned"].figures
-    counts = CHECKS["not above zero"].figures
+    counts, small = CHECKS["not above zero"].figures, CHECKS["too small"].figures
+    step = clean.AVERAGE_STEP
+    worked_over = _beside("e.concept", {eps: count for count, eps in clean.SHARES_EPS.items()})
     return f"""
         with checked as (
             select cik, concept, q_end, public_at, val
@@ -458,12 +511,128 @@ def _wrong_figures() -> str:
             from clean.quarter_values
             -- rule: Finds a share count at or below zero, each version of it
             where concept in {_listed(counts)} and val <= 0
+        ),
+        counts as (
+            select cik, concept, q_end, public_at, val
+            from clean.quarter_values
+            -- rule: Checks each version of a share count above zero for a slip of a thousand or more
+            where concept in {_listed(small)} and val > 0
+        ),
+        incomes as (
+            select v.cik, v.q_end, v.public_at,
+                   -- rule: Reads no net income another check found wrong
+                   case when w.cik is null then v.val end as val
+            from clean.quarter_values v
+            left join (select cik, q_end, public_at from too_big where concept = 'net_income'
+                       union
+                       select cik, q_end, public_at from turned where concept = 'net_income') w
+                   on w.cik = v.cik and w.q_end = v.q_end and w.public_at = v.public_at
+            where v.concept = 'net_income'
+        ),
+        filed_eps as (   -- each quarter's EPS as each filing gave it, when it went public
+            select cik, concept, period_end as q_end, public_at, val
+            from clean.reported
+            where concept in {_listed(EPS)} and nq = 1
+        ),
+        own_eps as (
+            select v.cik, v.concept, v.q_end, v.public_at, v.val
+            from clean.quarter_values v
+            -- rule: Reads a quarter's EPS only as a filing gave it, never one worked out
+            semi join filed_eps r on r.cik = v.cik and r.concept = v.concept and r.q_end = v.q_end
+                                 and r.public_at = v.public_at and r.val is not distinct from v.val
+            where v.concept in {_listed(EPS)}
+        ),
+        witnessed as (
+            select c.*, n.val / e.val / c.val as ratio
+            from counts c
+            -- rule: Reads the quarter's net income and its own EPS beside the count, each as known then
+            asof join incomes n on n.cik = c.cik and n.q_end = c.q_end and n.public_at <= c.public_at
+            asof join own_eps e on e.cik = c.cik and e.q_end = c.q_end and e.public_at <= c.public_at
+                               and e.concept = {_beside("c.concept", EPS_BESIDE)}
+            where n.val <> 0 and e.val <> 0
+        ),
+        by_eps as (
+            select cik, concept, q_end, public_at, val, 'too small' as found_by,
+                   -- rule: Corrects a count net income over EPS puts a thousand or a million times higher
+                   {_scale("ratio", SCALE_SPAN)} as factor
+            from witnessed
+            where {_scale("ratio", SCALE_SPAN)} is not null
+        ),
+        leveled as (   -- each count as its EPS corrects it
+            select c.cik, c.concept, c.q_end, c.public_at, c.val * coalesce(b.factor, 1) as val
+            from counts c
+            left join by_eps b on b.cik = c.cik and b.concept = c.concept and b.q_end = c.q_end
+                              and b.public_at = c.public_at
+        ),
+        unwitnessed as (
+            select c.*
+            from counts c
+            -- rule: Judges a count with no EPS beside net income by the company's other counts
+            anti join witnessed w on w.cik = c.cik and w.concept = c.concept and w.q_end = c.q_end
+                                 and w.public_at = c.public_at
+        ),
+        before_counts as (
+            select u.cik, u.concept, u.q_end, u.public_at, p.val
+            from unwitnessed u
+            -- rule: Reads the company's count for its nearest quarter before, as last known by then
+            join leveled p on p.cik = u.cik and p.concept = u.concept and p.q_end < u.q_end
+                          and p.q_end >= u.q_end - interval {DAYS_BEFORE} day and p.public_at <= u.public_at
+            qualify row_number() over (partition by u.cik, u.concept, u.q_end, u.public_at
+                                       order by p.q_end desc, p.public_at desc) = 1
+        ),
+        beside_counts as (
+            select u.cik, u.concept, u.q_end, u.public_at, o.val
+            from unwitnessed u
+            -- rule: Reads the quarter's other count as known then, as its EPS corrects it
+            asof join leveled o on o.cik = u.cik and o.q_end = u.q_end and o.public_at <= u.public_at
+                               and o.concept = {_beside("u.concept", COUNT_BESIDE)}
+        ),
+        by_counts as (
+            select u.cik, u.concept, u.q_end, u.public_at, u.val, 'too small' as found_by, null::double as factor
+            from unwitnessed u
+            left join before_counts b on b.cik = u.cik and b.concept = u.concept and b.q_end = u.q_end
+                                     and b.public_at = u.public_at
+            left join beside_counts o on o.cik = u.cik and o.concept = u.concept and o.q_end = u.q_end
+                                     and o.public_at = u.public_at
+            -- rule: Empties a count the quarter before or its other count shows in thousands or millions
+            where coalesce({_scale("b.val / u.val", step)}, {_scale("o.val / u.val", step)}) is not null
+              -- rule: Unless the quarter before or its other count comes near the count itself
+              and not coalesce(b.val / u.val between {1 / step} and {step}, false)
+              and not coalesce(o.val / u.val between {1 / step} and {step}, false)
+        ),
+        too_small as (select * from by_eps union all select * from by_counts),
+        worked_eps as (
+            select v.cik, v.concept, v.q_end, v.public_at, v.val
+            from clean.quarter_values v
+            -- rule: Takes each EPS worked out over a count: no filing gave it then
+            anti join filed_eps r on r.cik = v.cik and r.concept = v.concept and r.q_end = v.q_end
+                                 and r.public_at = v.public_at and r.val = v.val
+            where v.concept in {_listed(EPS)} and v.val is not null
+        ),
+        count_versions as (
+            select v.cik, v.concept, v.q_end, v.public_at, s.found_by, s.factor
+            from clean.quarter_values v
+            left join too_small s on s.cik = v.cik and s.concept = v.concept and s.q_end = v.q_end
+                                 and s.public_at = v.public_at
+            where v.concept in {_listed(clean.SHARES_EPS)}
+        ),
+        followed as (
+            select e.cik, e.concept, e.q_end, e.public_at, e.val, k.found_by, 1 / k.factor as factor
+            from worked_eps e
+            -- rule: Corrects or empties an EPS with the count it was worked out over, as it stood then
+            asof join count_versions k on k.cik = e.cik and k.q_end = e.q_end and k.public_at <= e.public_at
+                                      and k.concept = {worked_over}
+            where k.found_by is not null
         )
-        select * from too_big
+        select *, null::double as factor from too_big
         union all
-        select * from turned
+        select *, null::double from turned
         union all
-        select * from not_above_zero"""
+        select *, null::double from not_above_zero
+        union all
+        select * from too_small
+        union all
+        select * from followed"""
 
 
 def wrong(found_by: str, figure: str) -> str:
@@ -476,16 +645,32 @@ def wrong(found_by: str, figure: str) -> str:
               and w.q_end = fundamentals.quarter_end and w.public_at = fundamentals.public_at)"""
 
 
+def still_wrong(found_by: str, figures: tuple[str, ...]) -> str:
+    """SQL for a fix's problem in defects.py: the rows of clean.fundamentals that hold one of these figures as the check
+    found it wrong, in the version it went public in. None once it is emptied or corrected."""
+    held = " or ".join(f"(w.concept = '{figure}' and fundamentals.{figure} = w.val)" for figure in figures)
+    return f"""exists (
+            select 1
+            from ({_wrong_figures()}) w
+            where w.found_by = '{found_by}' and w.cik = fundamentals.cik and w.q_end = fundamentals.quarter_end
+              and w.public_at = fundamentals.public_at and ({held}))"""
+
+
 def leave_out_wrong(con: duckdb.DuckDBPyConnection) -> None:
     """Before clean.fundamentals: the temp table wrong_figures, each figure of clean.quarter_values a check finds wrong,
-    and kept_values, clean.quarter_values with them emptied, which clean.fundamentals reads."""
+    and kept_values, clean.quarter_values with them emptied or corrected, which clean.fundamentals reads."""
     con.execute(f"create or replace temp table wrong_figures as {_wrong_figures()}")
     con.execute("""
         create or replace temp table kept_values as
-        select v.* replace (case when w.cik is null then v.val end as val)
+        select v.* replace (case when w.cik is null then v.val else v.val * w.factor end as val)
         from clean.quarter_values v
-        -- rule: Empties each figure found wrong, from the version it went public in
-        left join (select distinct cik, concept, q_end, public_at from wrong_figures) w
+        -- rule: Empties each figure found wrong from the version it went public in, or corrects it
+        left join (select cik, concept, q_end, public_at,
+                          -- rule: Corrects a figure only where each check that found it gives one factor
+                          case when count(factor) = count(*) and min(factor) = max(factor) then min(factor) end
+                              as factor
+                   from wrong_figures
+                   group by all) w
                on w.cik = v.cik and w.concept = v.concept and w.q_end = v.q_end and w.public_at = v.public_at""")
 
 
@@ -850,8 +1035,9 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                    on ys.cik = p.cik and ys.quarter_end = p.quarter_end and ys.figure = p.figure
             left join fourth_quarters q on q.cik = p.cik and q.quarter_end = p.quarter_end and q.figure = p.figure
             left join cost_blanks b on p.figure = 'cost_of_revenue' and b.cik = p.cik and b.quarter_end = p.quarter_end
-            -- rule: Checks each blank, but a figure found wrong only by its own check
+            -- rule: Checks each blank, but a figure found wrong and emptied only by its own check
             anti join wrong_figures w on w.cik = p.cik and w.q_end = p.quarter_end and w.concept = p.figure
+                                     and w.factor is null
             where p.val is null
         ),
         mended as (
@@ -918,6 +1104,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             from wrong_figures w
             -- rule: Keeps a wrong figure in the version it went public in
             join clean.fundamentals f on f.cik = w.cik and f.quarter_end = w.q_end and f.public_at = w.public_at
+            -- rule: Keeps none a check corrected: it is no longer wrong
+            where w.factor is null
         ),
         core as (
             select f.cik, f.figure

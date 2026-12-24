@@ -150,8 +150,10 @@ BUILT_FROM = {
         "clean.bad_figures",
         "clean.pool",
     ],
+    # and the quarters a filing gives its own EPS for, which judge a share count far too small (#260)
     "clean.fundamentals": [
         "clean.quarter_values",
+        "clean.reported",
         "clean.pool",
         "raw.price_index",
         "raw.sec_companies",
