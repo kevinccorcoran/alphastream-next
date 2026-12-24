@@ -235,3 +235,109 @@ def test_share_counts_with_no_earnings_per_share_to_settle_their_unit_are_left_b
     quarter = (date(2010, 6, 30), 91)
     assert got[("net_income", *quarter)] == 232_000  # a year with a footnote mark still heads its column
     assert ("shares_basic_average", *quarter) not in got
+
+
+def _filed(page, form, report_date, filed):
+    found = old_pages.read([page], form, report_date, filed)
+    return {(f.figure, f.end, f.days): f.val for f in found}
+
+
+UIL_INCOME = _statement(
+    "CONSOLIDATED STATEMENT OF INCOME",
+    "(Thousands except per share amounts)",
+    ["", "For the Years Ended December 31,", "", ""],
+    ["", "2005", "2004", "2003"],
+    ["Total Operating Revenues", "1,213,096", "1,101,332", "1,047,500"],
+    ["Income Before Income Taxes", "63,258", "70,100", "60,000"],
+    ["Net Income", "31,254", "87,000", "23,000"],
+)
+UIL_BALANCE = _statement(
+    "CONSOLIDATED BALANCE SHEET",
+    "(Thousands of Dollars)",
+    ["", "December 31, 2005", "December 31, 2004"],
+    ["Cash", "28,860", "40,000"],
+    ["Total Assets", "1,799,055", "1,700,000"],
+    ["Total Liabilities", "1,254,477", "1,150,000"],
+    ["Net Common Stock Equity", "544,578", "550,000"],
+    ["Total Liabilities and Capitalization", "1,799,055", "1,700,000"],
+)
+# UIL's management discussion compared the years in a column of its own, before its statements
+UIL_CHANGES = _statement(
+    "CONSOLIDATED STATEMENT OF INCOME",
+    "(In Millions) for the years ended December 31",
+    ["", "December 31, 2005", "December 31, 2004", "2005 more (less)"],
+    ["", "", "", "than 2004"],
+    ["Total Operating Revenues", "$ 1,213.1", "$ 1,101.3", "$ 111.8"],
+    ["Net Income", "$ 31.3", "$ 87.0", "$ (55.7)"],
+)
+
+
+def test_a_column_of_changes_is_never_read():
+    # UIL Holdings: the SEC's list dated its 10-K for 2005 at 2006-02-17. No column ends then, and the column of
+    # changes, headed by 2005, is no period: nothing is read from the table
+    assert _figures(UIL_CHANGES, "10-K", date(2006, 2, 17)) == {}
+    # beside an amount, a percentage that names no period of its own leaves the amount to be read
+    sales = _statement(
+        "CONSOLIDATED STATEMENTS OF EARNINGS",
+        "(Dollars in Millions)",
+        ["", "Fiscal Quarters Ended", "", "", ""],
+        ["", "Sept. 28, 2008", "Percent to Sales", "Sept. 30, 2007", "Percent to Sales"],
+        ["Net sales", "$ 15,921", "100.0", "$ 15,037", "100.0"],
+        ["Net earnings", "$ 3,310", "20.8", "$ 2,624", "17.5"],
+    )
+    end = date(2008, 9, 28)
+    assert _figures(sales, "10-Q", end)[("revenue", end, 91)] == 15_921_000_000
+    # UIL's own title for its table of changes: a statement by subsidiary is a breakdown, not the statement
+    assert old_pages._title_of("UIL Holdings' Consolidated Statement of Income by subsidiary, including") == "other"
+
+
+def test_a_report_date_at_the_filing_date_takes_the_period_from_the_pages_headings():
+    # UIL Holdings filed on 2006-02-21, four days after the date the list gives: the balance sheet's latest date,
+    # which the income statement's year ends on too, is the period
+    page = UIL_CHANGES + UIL_INCOME + UIL_BALANCE
+    got = _filed(page, "10-K", date(2006, 2, 17), date(2006, 2, 21))
+    year_end = date(2005, 12, 31)
+    assert got[("revenue", year_end, 365)] == 1_213_096_000  # the statement's, not the discussion's rounder one
+    assert got[("total_liabilities", year_end, 0)] == 1_254_477_000
+    assert not [k for k in got if k[1] != year_end]
+    # headings that disagree settle nothing: nothing is read
+    other = UIL_BALANCE.replace("December 31, 2005", "June 30, 2006")
+    assert _filed(UIL_INCOME + other, "10-K", date(2006, 2, 17), date(2006, 2, 21)) == {}
+    # a report date well before the filing date is the period, as before
+    assert _filed(page, "10-K", date(2005, 12, 31), date(2006, 2, 21))[("revenue", year_end, 365)] == 1_213_096_000
+
+
+def test_a_table_with_a_percentage_beside_each_year_gives_way_to_the_statement():
+    # Texas Roadhouse's discussion printed its results with a percentage beside each year's amount, under a line
+    # naming the income statement. The year heads both, so the year is no single column: the statement after it is
+    # read, with its earnings per share
+    analysis = (
+        "<table><tr><td>Results of Operations</td><td colspan=2>2010</td><td colspan=2>2009</td></tr>"
+        + "<tr><td></td><td>$</td><td>%</td><td>$</td><td>%</td></tr>"
+        + "<tr><td>Consolidated Statements of Income:</td><td></td><td></td><td></td><td></td></tr>"
+        + "".join(
+            f"<tr><td>{a}</td><td>{b}</td><td>{c}</td><td>{d}</td><td>{e}</td></tr>"
+            for a, b, c, d, e in (
+                ("Total revenue", "1,004,993", "100.0", "942,217", "100.0"),
+                ("Income before taxes", "88,372", "8.8", "73,850", "7.8"),
+                ("Net income", "58,289", "5.8", "47,000", "5.0"),
+            )
+        )
+        + "</table>"
+    )
+    statement = _statement(
+        "CONSOLIDATED STATEMENTS OF INCOME",
+        "(in thousands, except per share data)",
+        ["", "Fiscal Year Ended December 28, 2010", "Fiscal Year Ended December 29, 2009"],
+        ["Total revenue", "1,004,993", "942,217"],
+        ["Income before taxes", "88,372", "73,850"],
+        ["Net income", "58,289", "47,000"],
+        ["Net income per common share:", "", ""],
+        ["Basic", "$ 0.82", "$ 0.67"],
+        ["Diluted", "$ 0.80", "$ 0.66"],
+    )
+    end = date(2010, 12, 28)
+    got = _figures(analysis + statement, "10-K", end)
+    assert got[("revenue", end, 365)] == 1_004_993_000
+    assert got[("eps_basic", end, 365)] == 0.82
+    assert got[("eps_diluted", end, 365)] == 0.80

@@ -6,10 +6,11 @@ core figure for each period column of its three statements: the three months and
 year in a 10-K, and the balance sheet date. Only the statements are read, never selected data, the discussion of
 results or a table of quarters.
 
-A figure is left blank rather than guessed: a column whose period the page does not say, a line the page names two
-ways, a balance sheet whose total assets differ from its bottom line. The one figure worked out is total liabilities
-where the balance sheet prints no total: its bottom line less equity and the lines between them, as the clean layer
-works it out from a data file (clean.EQUITY_LINES).
+A figure is left blank rather than guessed: a column whose period the page does not say, a column of changes or
+percentages, a line the page names two ways, a balance sheet whose total assets differ from its bottom line. The one
+figure worked out is total liabilities where the balance sheet prints no total: its bottom line less equity and the
+lines between them, as the clean layer works it out from a data file (clean.EQUITY_LINES). A report date the SEC's
+list gives at the filing date is no period: the page's own headings settle it, or nothing is read.
 """
 
 from __future__ import annotations
@@ -370,7 +371,8 @@ TITLES = {
 # A title of something else: the parent alone, the parts of the company, figures as if
 OTHER_TITLE = re.compile(
     r"consolidating|guarantor|parent\s+company|registrant|pro\s*forma|unconsolidated|"
-    r"selected|quarterly|summar|segment|\bonly\b|parenthetical|predecessor|successor",
+    r"selected|quarterly|summar|segment|\bonly\b|parenthetical|predecessor|successor|"
+    r"\bby\s+(subsidiar|division|business|region)",
     re.I,
 )
 ANYWHERE = {k: re.compile(p.pattern.replace(LEAD, r"\b"), re.I) for k, p in TITLES.items()}
@@ -567,10 +569,17 @@ class Column:
     year: int | None
     text: str
     since_start: bool = False  # the time since the company began, as a development stage company prints
+    change: bool = False  # headed as a change from one period to another, or a percentage: never read
 
 
 SINCE_START = re.compile(
     r"inception|cumulative|since|period\s+from|from\s+\w+\.?\s+\d{1,2},?\s+(19|20)\d\d\s+(to|through)", re.I
+)
+# A column heading that is no period: "2005 more (less) than 2004", "Increase (decrease)", "% change", "Percent"
+CHANGE = re.compile(
+    r"more\s*\(\s*less\s*\)|less\s*\(\s*more\s*\)|\bchanges?\b|\bincrease\b|\bdecrease\b|\bvariance\b|"
+    r"\bdifference\b|%|\bpercent|\bvs\b\.?|\bversus\b|\bcompared\b|\bfavou?rable\b|\bunfavou?rable\b",
+    re.I,
 )
 
 
@@ -603,17 +612,20 @@ def columns(heads: list[list[Cell]], rows: list[Row], context: list[str], statem
     cols = sorted(c for c, n in counts.items() if n >= need)
     out = []
     for c in cols:
-        parts = []
+        parts, own = [], []
         for cells in heads:
             h = _heading_cell(cells, c, cols)
             if h is not None:
                 parts.append(h.text)
+                if h.col > 0 and (len(cols) == 1 or not (h.col <= cols[0] and h.end >= cols[-1])):
+                    own.append(h.text)  # a heading over this column, not one over them all nor the lines' names
         text = " ".join(parts)
+        change = bool(CHANGE.search(" ".join(own)))
         end, year = _date_in(text)
         if SINCE_START.search(text):
-            out.append(Column(c, end, None, year, text, since_start=True))
+            out.append(Column(c, end, None, year, text, since_start=True, change=change))
             continue
-        out.append(Column(c, end, _days(text, statement), year, text))
+        out.append(Column(c, end, _days(text, statement), year, text, change=change))
     # headings that sit apart from their columns: years read left to right when the counts agree
     if any(c.year is None for c in out):
         for cells in heads:
@@ -660,7 +672,8 @@ def _report_years(report_date: date) -> set[int]:
 def current(cols: list[Column], form: str, statement: str, report_date: date) -> dict[int, Column]:
     """The columns of the period the report covers: their end within 10 days of its date, or, where the heading
     gives only years, the latest year when it is the report's. A 10-K's flows run a year, a 10-Q's three to nine
-    months. Two columns for one period, such as restated and as first reported, give neither."""
+    months. Two columns for one period, such as restated and as first reported, give neither, and so do an amount and
+    a change or percentage headed by the same period. A column of changes is never given."""
     out = {}
     years = [x.year for x in cols if x.year is not None and not x.since_start]
     if statement != "balance" and _is_annual(form) and all(c.days is None for c in cols):
@@ -680,7 +693,7 @@ def current(cols: list[Column], form: str, statement: str, report_date: date) ->
     by_len: dict[int, list[int]] = {}
     for k, c in out.items():
         by_len.setdefault(round(c.days / 30.44), []).append(k)
-    return {k: out[k] for ks in by_len.values() if len(ks) == 1 for k in ks}
+    return {k: out[k] for ks in by_len.values() if len(ks) == 1 for k in ks if not out[k].change}
 
 
 # ---- Lines ----
@@ -1123,10 +1136,16 @@ class Figure:
     guessed: bool = False  # a share count read in the dollars' unit: kept only if its EPS settles it
 
 
-def read(documents: list[str], form: str, report_date: date) -> list[Figure]:
+def read(documents: list[str], form: str, report_date: date, filed: date | None = None) -> list[Figure]:
     """The core figures one report page prints for the period it covers. documents: the main document first, then
     any EX-13. Each figure with its period end, length in days (0 for a balance sheet date), printed unit and
-    decimals."""
+    decimals. filed: the filing date. A report date the SEC's list gives within 10 days of it is no period the
+    report could cover: the page's own headings settle the period then, or nothing is read."""
+    if filed is not None and (filed - report_date).days <= 10:
+        settled = page_period(documents)
+        if settled is None:
+            return []
+        report_date = settled
     found: dict[str, Statement] = {}
     for doc in documents:
         sts = statements(blocks(doc))
@@ -1168,6 +1187,39 @@ def read(documents: list[str], form: str, report_date: date) -> list[Figure]:
         if pairs and all(990 <= a.val / b.val <= 1010 for a, b in pairs):
             got[kind] = figures(found[kind], form, report_date, 1.0, True, True)
     return checked([f for figs in got.values() for f in figs])
+
+
+def page_period(documents: list[str]) -> date | None:
+    """The period a page's own statements are headed by: the latest date over its first balance sheet's columns, when
+    its first income statement has a column that ends within 10 days of it. None when the headings cannot settle it."""
+    for doc in documents:
+        sheet = income = None
+        sts = statements(blocks(doc))
+        i = 0
+        while i < len(sts):
+            st = sts[i]
+            i += 1
+            if st.kind == "cash" or (sheet if st.kind == "balance" else income) is not None:
+                continue
+            if not _holds(st) and i < len(sts) and sts[i].kind == st.kind:  # a statement set over two pages
+                st = Statement(st.kind, st.tables + sts[i].tables, st.context + sts[i].context, st.title_at)
+                i += 1
+            if not _holds(st):
+                continue
+            ends = []
+            for k, t in enumerate(st.tables):
+                rows, heads = rows_of(t, k)
+                cols = columns(heads, rows, st.context, st.kind)
+                ends += [c.end for c in cols if c.end is not None and not c.since_start and not c.change]
+            if not ends:
+                continue
+            if st.kind == "balance":
+                sheet = max(ends)
+            else:
+                income = ends
+            if sheet is not None and income is not None:
+                return sheet if any(abs((e - sheet).days) <= 10 for e in income) else None
+    return None
 
 
 def _units_of(st: Statement) -> tuple[float | None, bool]:

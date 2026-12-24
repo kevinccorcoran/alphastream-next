@@ -970,10 +970,10 @@ def load_file(
 OLD_PAGE_BATCH = 500
 
 
-def old_pages_to_load(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, str, date, Path]]:
+def old_pages_to_load(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, str, date, date, Path]]:
     """Each old report page on disk not loaded yet, whose filing the SEC's list holds with a report date: its company,
-    accession number, form, report date and folder. A page is on disk once its note is written, after its documents. A
-    filing listed under two companies sits in the folder of each."""
+    accession number, form, report date, filing date and folder. A page is on disk once its note is written, after its
+    documents. A filing listed under two companies sits in the folder of each."""
     con.execute(f"create table if not exists raw.sec_old_page_figures ({TABLES['sec_old_page_figures']})")
     root = config.old_pages_dir()
     if not root.exists():
@@ -993,16 +993,16 @@ def old_pages_to_load(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, st
         pa.table({"cik": pa.array(ciks, pa.int32()), "accession_number": accns, "folder": folders}),
     )
     todo = con.execute("""
-        select k.cik, k.accession_number, f.form, f.report_date, k.folder
+        select k.cik, k.accession_number, f.form, f.report_date, f.filing_date, k.folder
         from kept_pages k
-        join (select distinct cik, accession_number, form, report_date from raw.sec_filings) f
+        join (select distinct cik, accession_number, form, report_date, filing_date from raw.sec_filings) f
           on f.cik = k.cik and f.accession_number = k.accession_number
         where f.report_date is not null
           and not exists (select 1 from raw.sec_old_page_figures p
                           where p.cik = k.cik and p.accession_number = k.accession_number)
         order by k.cik, k.accession_number""").fetchall()
     con.unregister("kept_pages")
-    return [(cik, accn, form, day, Path(folder)) for cik, accn, form, day, folder in todo]
+    return [(cik, accn, form, day, filed, Path(folder)) for cik, accn, form, day, filed, folder in todo]
 
 
 def _decoded(raw: bytes) -> str:
@@ -1013,11 +1013,11 @@ def _decoded(raw: bytes) -> str:
         return raw.decode("cp1252", errors="replace")
 
 
-def old_page_rows(page: tuple[int, str, str, date, Path]) -> tuple[list[tuple], str | None]:
+def old_page_rows(page: tuple[int, str, str, date, date, Path]) -> tuple[list[tuple], str | None]:
     """The rows one old report page gives raw.sec_old_page_figures: first a row with no figure that says it was read,
     then each core figure the page prints for the period it covers. And why it could not be read, if so: then the
     first row alone."""
-    cik, accn, form, day, folder = page
+    cik, accn, form, day, filed, folder = page
     note = json.loads((folder / "note.json").read_text())
     at = datetime.fromisoformat(note["fetched_at"])
     kept = note.get("kept") or []
@@ -1025,7 +1025,7 @@ def old_page_rows(page: tuple[int, str, str, date, Path]) -> tuple[list[tuple], 
     rows = [(cik, accn, document, *([None] * 9), at)]
     try:
         documents = [_decoded(gzip.decompress((folder / doc["file"]).read_bytes())) for doc in kept]
-        found = old_pages.read(documents, form, day) if documents else []
+        found = old_pages.read(documents, form, day, filed) if documents else []
     except Exception as e:  # noqa: BLE001  a page that cannot be read is noted as read, with no figures
         return rows, f"{type(e).__name__}: {e}"
     for f in found:
