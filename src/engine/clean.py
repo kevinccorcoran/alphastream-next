@@ -36,10 +36,11 @@ version that was public on its decision date. Rules built in:
     year per share and the fourth quarter per unit, and the year leaves the quarter to fill. A stand-in in SHOWN,
     such as debt's other names or revenue's other industry names, is read only at a company that gave it beside its
     own figure and agreed within 1%, and only where its filing gives no other such name with another figure for the
-    period: two lines are two parts, such as notes beside loans. One in EVERYWHERE, the average count for basic and
-    diluted at once, is read at every company, as the EPS for both at once is. It too only fills a date, and is never
-    read from a filing that shows it is no such figure: another figure than the company's own counts for the same
-    quarters, or on another share basis
+    period: two lines are two parts, such as notes beside loans. For current debt only the names the company reads
+    count as a second part (PARTS_READ_ONLY). One in EVERYWHERE, the average count for basic and diluted at once, is
+    read at every company, as the EPS for both at once is. It too only fills a date, and is never read from a filing
+    that shows it is no such figure: another figure than the company's own counts for the same quarters, or on another
+    share basis
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
@@ -99,9 +100,14 @@ version that was public on its decision date. Rules built in:
     is the quarter's basic count: such a quarter counts no options, while its year so far may, so the year less its
     quarters would give it options it never counted. The months before are their own figure, or each quarter
     before's, and the quarter stays blank while one is missing. A count is read only from its own year's reports,
-    since a later year's restate it for a split. One worked out more than AVERAGE_STEP away from the months before's
-    stays blank: a split or a new share basis between them, as Apple's 4 for 1 split of August 2020 put its year on the
-    new basis and its quarters on the old
+    since a later year's restate it for a split. A basic count no report of its own year gives is read from the first
+    later year's that do, and its months before from a start a few days off the year's (NEAR_START). One worked out
+    more than AVERAGE_STEP away from the months before's stays blank: a split or a new share basis between them, as
+    Apple's 4 for 1 split of August 2020 put its year on the new basis and its quarters on the old. A basic count whose
+    year so far is within AVERAGE_STEP is kept, though, when it lies between the shares outstanding at the quarter's
+    start and end (OUTSTANDING_MARGIN): many new shares in the quarter, on one basis. A count read from a later year,
+    from a start off the year's or kept between the shares outstanding gets no EPS and gives no diluted count: they
+    matched the company's own too rarely
   - a re-reported number that did not change is not a new version
   - each figure in dollars has a twin beside it (revenue_real), at the prices of one fixed month, August 2012
     (price_index.BASE_OF), so old dollars and new are the same size and past twins never move. A quarter's
@@ -470,6 +476,14 @@ SHOWN = {
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
 }
+# SHOWN's numbers where only the names a company reads count as a second part: a name it agreed on is read beside one
+# it never tested or that disagreed. Graded 2026-12-23 on the copy, on the filings that gave such a pair. Beside the
+# company's own figure in the same filing, the name it agreed on came within 1% of it on 1,484 of 1,512 for current
+# debt (98%), 771 of 801 for long-term debt (96%) and 47 of 47 for revenue. On the dates it fills, beside the company's
+# own figure for that date in another filing: 411 of 439 for current debt (94%), but 114 of 127 for long-term debt
+# (90% not reached) and 1 of 11 for revenue. So only current debt. Where two names the company agreed on gave
+# different figures, one came within 1% on 3 of 6, so neither is read there
+PARTS_READ_ONLY = ("current_debt",)
 # Stand-ins every company reads, whatever it gave beside them, as eps_basic and eps_diluted read the EPS for basic and
 # diluted at once among their own names. Each only fills a date, as FILLS_ONLY's do, so no figure a company gave
 # changes. And none is read from a filing that shows it is no such figure: one of its figures more than 1% from the
@@ -588,6 +602,26 @@ SHARES_EPS = {"shares_basic_average": "eps_basic", "shares_diluted_average": "ep
 # such guard, 6% came out over twice or under half their own count. Within it 3,794 stay, 97% of them within 5% of
 # their own and 94% within 1%
 AVERAGE_STEP = 1.25
+# A basic count no report of its own year gives is read from the first later year's reports that give it: a company's
+# first annual report gives the year before's count, and next year's quarterly reports give this year's nine months.
+# Tested 2026-12-23 on the copy, on the 12,765 quarters at 6,036 companies that gave their own count, whose year so far
+# or months before came only from a later year's reports: 94.9% came within 1% of the company's own count, 98.2%
+# within 5%, and 91.3% of the 470 fourth quarters within 1%. Its EPS is not worked out: net income over it came within
+# a cent of the company's own EPS only 80.9% of the time. The diluted count read the same way came within 1% of the
+# company's own in 81.7% of fourth quarters, so it is read only from its own year's reports, as before.
+# A basic count's months before may also start up to NEAR_START days off its year so far's start, as some reports date
+# the same months: a figure for the nine months from 30 December beside a year from 1 January. They count from the
+# year's start. Tested the same day on the 209 quarters at 132 companies that gave their own count, whose months
+# before were filed only from such a start: 97.6% came within 1%. Counted from their own start, 7.7%. Again no EPS:
+# 87.6% within a cent, and no diluted count: 83.6% within 1%
+NEAR_START = 10
+# A basic count worked out more than AVERAGE_STEP from the months before's, whose year so far is within it, is kept when
+# it lies between the shares outstanding at the months before's end and at the quarter's, give or take this share: the
+# company issued or bought back many shares in the quarter, on the same basis. Tested 2026-12-23 on the copy, on the
+# 2,100 such quarters at 1,275 companies that gave their own count: 93.0% came within 1% of it, 96.8% within 5%, and
+# 89.2% of the 83 fourth quarters within 1%. Of those not between, 62.4% came within 1%. Again no EPS: 86.3% within a
+# cent, and no diluted count: 88.4% within 1%
+OUTSTANDING_MARGIN = 0.02
 # A quarter's report filed a statement when it gave the statement's anchor: cash from operations for the cash flow,
 # net income for the income statement. A line that statement left out counts as nothing in the year so far after it:
 # Boston Scientific's report for its first quarter of 2026 filed its cash flow with no buybacks. Graded 2026-12-23 on
@@ -766,6 +800,11 @@ def _shown(row: str) -> str:
 def _shown_numbers() -> str:
     """The numbers with a name in SHOWN, as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in SHOWN) + ")"
+
+
+def _parts_read_only() -> str:
+    """PARTS_READ_ONLY as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in PARTS_READ_ONLY) + ")"
 
 
 def _everywhere(row: str, concept: str = "") -> str:
@@ -1194,13 +1233,6 @@ def _reported(con) -> None:
             -- rule: Fails a quarter whose year's four quarters miss the year by more than 1%
             having count(*) = 4 and abs(sum(val) - year_val) > {STAND_IN_TOLERANCE} * abs(year_val)
         ),
-        lines as (   -- each filing's period where two stand-ins of a number with a SHOWN name give different figures
-            select cik, concept, accn, period_start, period_end
-            from candidates
-            where stand_in and concept in {_shown_numbers()}
-            group by all
-            having max(val) - min(val) > {STAND_IN_TOLERANCE} * max(abs(val))
-        ),
         own_newest as (   -- the newest figure a company gave for each period of EVERYWHERE's numbers, other names
             select n.cik, n.concept, n.period_end,
                    round(date_diff('day', n.period_start, n.period_end) / {QUARTER_DAYS}) as nq,
@@ -1243,6 +1275,19 @@ def _reported(con) -> None:
                    and not exists (select 1 from year_off o where o.cik = c.cik and o.concept = c.concept
                                      and o.name = c.name and o.period_start = c.period_start
                                      and o.period_end = c.period_end))
+        ),
+        lines as (   -- each filing's period where two stand-ins of a number with a SHOWN name give different figures
+            select cik, concept, accn, period_start, period_end
+            from (select cik, concept, accn, period_start, period_end, val
+                  from candidates
+                  where stand_in and concept in {_shown_numbers()} and concept not in {_parts_read_only()}
+                  union all
+                  -- rule: Counts for current debt only the names the company reads: one it does not read is no part
+                  select cik, concept, accn, period_start, period_end, val
+                  from kept
+                  where stand_in and concept in {_parts_read_only()})
+            group by all
+            having max(val) - min(val) > {STAND_IN_TOLERANCE} * max(abs(val))
         ),
         given as (
             -- rule: Notes when one of a number's own names first gave each date, in a report we read
@@ -1676,31 +1721,56 @@ def _quarter_values(con) -> None:
             -- rule: Keeps a new version only when the number changed
             qualify val is distinct from lag(val) over (partition by cik, concept, q_end order by public_at)
         ),
-        spans as (   -- each average share count from its own year's reports, and the days it spans
-            select cik, concept, period_start, period_end, nq, val, public_at,
+        spans as (   -- each average share count from the first year's reports that give it, and the days it spans
+            select cik, concept, period_start, period_end, nq, val, public_at, years_later = 0 as own_year,
                    date_diff('day', period_start, period_end) + 1 as days
             from clean.reported
+            where concept in {shares} and years_later >= 0
             -- rule: Reads a count only from its own year's reports: a later year's restate it for splits
-            where concept in {shares} and years_later = 0
+            qualify years_later = case when concept <> 'shares_basic_average' then 0
+                                       -- rule: Or a basic count its own year's never give, from the first later year's
+                                       else min(years_later) over (partition by cik, concept, period_start, period_end)
+                                  end
         ),
-        periods as (select distinct cik, concept, period_start, period_end, nq, days from spans),
+        periods as (select distinct cik, concept, period_start, period_end, nq, days, own_year from spans),
         targets as (
-            select y.cik, y.concept, y.period_start as s, y.period_end as q_end, y.nq
+            select y.cik, y.concept, y.period_start as s, y.period_end as q_end, y.nq, y.own_year
             from periods y
             where y.nq between 2 and 4
               -- rule: Works out a quarter's count only when no filing gives its own
               and not exists (select 1 from clean.reported q where q.cik = y.cik and q.concept = y.concept
                                  and q.nq = 1 and q.period_end = y.period_end)
         ),
-        ways as (   -- the months before each: their own figure (1), or each quarter before, one by one (2)
-            select t.cik, t.concept, t.s, t.q_end, 1 as way, p.period_start as ps, p.period_end as pe, p.days
+        ways as (   -- the months before each, from its own year's reports and start: their own figure (1), or each
+                    -- quarter before, one by one (2); for a basic count, else the same from a later year's reports
+                    -- or a start a few days off the year's (3, 4). Each piece counts from ps, its figure filed from vs
+            select t.cik, t.concept, t.s, t.q_end, 1 as way, p.period_start as ps, p.period_start as vs,
+                   p.period_end as pe, p.days
             from targets t
             join periods p on p.cik = t.cik and p.concept = t.concept and p.period_start = t.s and p.nq = t.nq - 1
+            where t.own_year and p.own_year
             union all
-            select t.cik, t.concept, t.s, t.q_end, 2 as way, q.period_start, q.period_end, q.days
+            select t.cik, t.concept, t.s, t.q_end, 2 as way, q.period_start, q.period_start, q.period_end, q.days
             from targets t
             join periods q on q.cik = t.cik and q.concept = t.concept and q.nq = 1 and q.period_start >= t.s
                           and q.period_end < t.q_end
+            where t.own_year and q.own_year
+            union all
+            select t.cik, t.concept, t.s, t.q_end, 3 as way, t.s, p.period_start, p.period_end,
+                   date_diff('day', t.s, p.period_end) + 1
+            from targets t
+            join periods p on p.cik = t.cik and p.concept = t.concept and p.nq = t.nq - 1
+                          -- rule: Or a basic count's months before from a start a few days off the year's
+                          and abs(date_diff('day', p.period_start, t.s)) <= {NEAR_START}
+            where t.concept = 'shares_basic_average'
+            -- rule: Takes the nearest such start, the year's own first
+            qualify rank() over (partition by t.cik, t.s, t.q_end order by abs(date_diff('day', p.period_start, t.s))) = 1
+            union all
+            select t.cik, t.concept, t.s, t.q_end, 4 as way, q.period_start, q.period_start, q.period_end, q.days
+            from targets t
+            join periods q on q.cik = t.cik and q.concept = t.concept and q.nq = 1 and q.period_start >= t.s
+                          and q.period_end < t.q_end
+            where t.concept = 'shares_basic_average'
         ),
         tiled as (
             select cik, concept, s, q_end, way, max(pe) as prev_e, sum(days) as days
@@ -1709,35 +1779,35 @@ def _quarter_values(con) -> None:
             -- rule: Takes months before that run from the year's start to a quarter before, with no gap
             having min(ps) = s and sum(days) = date_diff('day', s, max(pe)) + 1 and count(*) = count(distinct ps)
                and abs(date_diff('day', max(pe), q_end) - {QUARTER_DAYS}) <= 30
-            -- rule: Takes the months before's own figure over the quarters before
+            -- rule: Takes its own year's reports first, and the months before's own figure over quarters
             qualify row_number() over (partition by cik, concept, q_end order by way, s desc) = 1
         ),
-        pieces as (
-            select w.*, t.prev_e, t.days as before_days
+        pieces as (   -- own: of its own year's reports and start alone
+            select w.*, t.prev_e, t.days as before_days, t.way < 3 as own
             from ways w
             join tiled t using (cik, concept, s, q_end, way)
         ),
         moments as (   -- each moment the year so far or a piece of the months before changed
-            select distinct p.cik, p.concept, p.s, p.q_end, p.prev_e, p.before_days, v.public_at as t
+            select distinct p.cik, p.concept, p.s, p.q_end, p.prev_e, p.before_days, p.own, v.public_at as t
             from pieces p
             join spans v on v.cik = p.cik and v.concept = p.concept
-                        and ((v.period_start = p.ps and v.period_end = p.pe)
+                        and ((v.period_start = p.vs and v.period_end = p.pe)
                              or (v.period_start = p.s and v.period_end = p.q_end))
         ),
         before as (   -- the months before's count times days at each moment, once each piece is known
-            select m.cik, m.concept, m.s, m.q_end, m.prev_e, m.before_days, m.t,
+            select m.cik, m.concept, m.s, m.q_end, m.prev_e, m.before_days, m.own, m.t,
                    case when count(v.val) = count(*) then sum(v.val * p.days) end as share_days
             from moments m
             join pieces p on p.cik = m.cik and p.concept = m.concept and p.s = m.s and p.q_end = m.q_end
-            asof left join spans v on v.cik = p.cik and v.concept = p.concept and v.period_start = p.ps
+            asof left join spans v on v.cik = p.cik and v.concept = p.concept and v.period_start = p.vs
                                   and v.period_end = p.pe and v.public_at <= m.t
-            group by m.cik, m.concept, m.s, m.q_end, m.prev_e, m.before_days, m.t
+            group by m.cik, m.concept, m.s, m.q_end, m.prev_e, m.before_days, m.own, m.t
             -- rule: Waits until each piece of the months before is known
             having count(v.public_at) = count(*)
         ),
         worked as (
             -- rule: Works out the count from the year so far's and the months before's, times their days
-            select b.cik, b.concept, b.q_end, b.t as public_at,
+            select b.cik, b.concept, b.q_end, b.t as public_at, b.prev_e, b.own, y.val as so_far,
                    (y.val * (date_diff('day', b.s, b.q_end) + 1) - b.share_days) / date_diff('day', b.prev_e, b.q_end)
                        as val,
                    b.share_days / b.before_days as before_average
@@ -1745,18 +1815,32 @@ def _quarter_values(con) -> None:
             asof join spans y on y.cik = b.cik and y.concept = b.concept and y.period_start = b.s
                              and y.period_end = b.q_end and y.public_at <= b.t
         ),
-        guarded as (
-            select cik, concept, q_end, public_at,
-                   -- rule: Leaves it blank further than AVERAGE_STEP from the months before's count
-                   case when val between before_average / {AVERAGE_STEP} and before_average * {AVERAGE_STEP}
-                        then val end as val
-            from worked
+        outstanding as (select cik, period_end, public_at, val from clean.reported where concept = 'shares' and val > 0),
+        guarded as (   -- within_step: within AVERAGE_STEP of the months before's count
+            select w.cik, w.concept, w.q_end, w.public_at, w.own,
+                   w.val between w.before_average / {AVERAGE_STEP} and w.before_average * {AVERAGE_STEP} as within_step,
+                   case
+                       -- rule: Leaves it blank further than AVERAGE_STEP from the months before's count
+                       when within_step then w.val
+                       -- rule: Unless a basic count on its year's basis lies between the shares outstanding then
+                       when w.concept = 'shares_basic_average' and w.own
+                            and w.so_far between w.before_average / {AVERAGE_STEP} and w.before_average * {AVERAGE_STEP}
+                            and w.val between least(a.val, z.val) * (1 - {OUTSTANDING_MARGIN})
+                                          and greatest(a.val, z.val) * (1 + {OUTSTANDING_MARGIN})
+                            then w.val
+                   end as val
+            from worked w
+            -- the shares outstanding at the months before's end and at the quarter's, as known then
+            asof left join outstanding a on a.cik = w.cik and a.period_end = w.prev_e and a.public_at <= w.public_at
+            asof left join outstanding z on z.cik = w.cik and z.period_end = w.q_end and z.public_at <= w.public_at
         ),
         basic_counts as (   -- each quarter's basic count: its own, else the one worked out
             select cik, period_end as q_end, public_at, val from clean.reported
             where concept = 'shares_basic_average' and kind = 'average' and nq = 1
             union all
-            select cik, q_end, public_at, val from guarded where concept = 'shares_basic_average'
+            select cik, q_end, public_at, case when within_step then val end from guarded
+            -- rule: Gives a diluted count only a basic count of its own year's reports, within AVERAGE_STEP
+            where concept = 'shares_basic_average' and own
         ),
         diluted_moments as (   -- each moment a diluted count, its quarter's net income or basic count changed
             select cik, q_end, public_at as t from guarded where concept = 'shares_diluted_average'
@@ -1782,11 +1866,13 @@ def _quarter_values(con) -> None:
                                     and n.public_at <= m.t
             asof left join basic_counts b on b.cik = m.cik and b.q_end = m.q_end and b.public_at <= m.t
         ),
-        worked_averages as (   -- each quarter's average share count no filing gives, as it changed
+        worked_averages as (   -- each quarter's average share count no filing gives, as it changed. gives_eps:
+                               -- of its own year's reports and start, within AVERAGE_STEP
             select * from (
-                select * from guarded where concept <> 'shares_diluted_average'
+                select cik, concept, q_end, public_at, val, own and within_step as gives_eps from guarded
+                where concept <> 'shares_diluted_average'
                 union all
-                select * from diluted
+                select *, true from diluted
             )
             -- rule: Keeps a new version only when the number changed
             qualify val is distinct from lag(val) over (partition by cik, concept, q_end order by public_at)
@@ -1804,7 +1890,12 @@ def _quarter_values(con) -> None:
         ),
         eps as (
             -- rule: Works out EPS: the quarter's net income over its worked out count, as known then
-            select m.cik, m.concept, m.q_end, m.t as public_at, n.val / w.val as eps
+            select m.cik, m.concept, m.q_end, m.t as public_at,
+                   -- rule: Never over a count at or below zero, which the checks on the numbers empty
+                   case when w.val > 0
+                             -- rule: Only over a count of its own year's reports and start, within AVERAGE_STEP
+                             and w.gives_eps
+                        then n.val / w.val end as eps
             from eps_moments m
             asof join worked_averages w on w.cik = m.cik and w.concept = m.shares and w.q_end = m.q_end
                                        and w.public_at <= m.t

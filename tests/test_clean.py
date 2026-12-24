@@ -976,16 +976,30 @@ def test_debt_under_another_name_is_never_read_at_a_company_that_never_showed_it
 
 
 def test_two_debt_lines_with_different_figures_are_two_parts_and_neither_is_read(tmp_path):
-    def q2(credit_line):
+    def q2(credit_line, credit_line_in_q1=None):
+        before = [("A1", None, "2024-03-31", credit_line_in_q1)] if credit_line_in_q1 is not None else []
         return _debt(
             tmp_path,
             DebtCurrent=[("A1", None, "2024-03-31", 200)],
             NotesPayableCurrent=[("A1", None, "2024-03-31", 200), ("A2", None, "2024-06-30", 250)],
-            LinesOfCreditCurrent=[("A2", None, "2024-06-30", credit_line)],
+            LinesOfCreditCurrent=[*before, ("A2", None, "2024-06-30", credit_line)],
         )[Q2_END]
 
-    assert q2(credit_line=100) == [(None, None)]  # notes beside a credit line: each only a part
-    assert q2(credit_line=250) == [(250, None)]  # the same figure under two names
+    # the credit line agreed with the company's own figure too: notes beside a credit line, each only a part
+    assert q2(credit_line=100, credit_line_in_q1=200) == [(None, None)]
+    # a credit line the company does not read, never shown to agree or one that disagreed, takes nothing from notes
+    # it agreed on
+    assert q2(credit_line=100) == [(250, None)]
+    assert q2(credit_line=100, credit_line_in_q1=50) == [(250, None)]
+    assert q2(credit_line=250, credit_line_in_q1=200) == [(250, None)]  # the same figure under two names
+    # long-term debt still takes any other name with another figure for a second part
+    long_term = _debt(
+        tmp_path,
+        LongTermDebtNoncurrent=[("A1", None, "2024-03-31", 900)],
+        LongTermNotesPayable=[("A1", None, "2024-03-31", 900), ("A2", None, "2024-06-30", 950)],
+        LongTermLineOfCredit=[("A2", None, "2024-06-30", 100)],
+    )
+    assert long_term[Q2_END] == [(None, None)]
 
 
 def test_debt_under_another_name_never_replaces_a_figure_the_company_s_own_names_gave(tmp_path):
@@ -1563,6 +1577,63 @@ def test_a_worked_out_share_count_stays_blank_after_a_split_or_with_a_quarter_mi
     missing = [r for r in split if r[0] != "A2"][:2] + [("A4", "2024-01-01", "2024-12-31", 100)]  # no second quarter
     (tmp_path / "missing").mkdir()
     assert _shares(tmp_path / "missing", missing)[date(2024, 12, 31)] == (None, None)
+
+
+def _q4_counts(tmp_path, monkeypatch, counts, later_filings=(), outstanding=()):
+    """Q4 2024's versions of the average share counts and EPS, as (basic, diluted, basic EPS, diluted EPS, the day it
+    went public), for a company that files these counts under both names, with these filings added."""
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + list(later_filings))
+    facts = _us_gaap(NetIncomeLoss=INCOME)
+    for tag in ("WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfDilutedSharesOutstanding"):
+        facts["facts"]["us-gaap"][tag] = {"units": {"shares": _entries(counts)}}
+    if outstanding:
+        facts["facts"]["us-gaap"]["CommonStockSharesOutstanding"] = {"units": {"shares": _entries(outstanding)}}
+    columns = "shares_basic_average, shares_diluted_average, eps_basic, eps_diluted, strftime(public_at, '%Y-%m-%d')"
+    return [tuple(rest) for q, _, *rest in _quarters(_warehouse(tmp_path, facts), columns) if q == date(2024, 12, 31)]
+
+
+def test_a_basic_count_its_own_year_never_gives_is_read_from_the_first_later_year_s_reports(tmp_path, monkeypatch):
+    # listed after its third quarter: its own reports give the year, next year's Q3 report its nine months. The fourth
+    # quarter's basic count is worked out once that report is out. Its EPS and diluted count are not: they matched the
+    # company's own too rarely worked out so
+    later = [("E1", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3")]
+    counts = [("A4", "2024-01-01", "2024-12-31", 103), ("E1", "2024-01-01", "2024-09-30", 102)]
+    versions = _q4_counts(tmp_path, monkeypatch, counts, later)
+    assert versions[0] == (None, None, None, None, "2025-02-15")  # the year alone: as main read it
+    assert versions[-1] == pytest.approx(((103 * 366 - 102 * 274) / 92, None, None, None, "2025-11-01"))
+    # its own year's reports come first: the nine months they gave stands beside a later year's other figure
+    (tmp_path / "own").mkdir()
+    own = [("A3", "2024-01-01", "2024-09-30", 101), *counts]
+    worked = (103 * 366 - 101 * 274) / 92
+    assert _q4_counts(tmp_path / "own", monkeypatch, own, later)[-1] == pytest.approx(
+        (worked, worked, 130 / worked, 130 / worked, "2025-02-15")
+    )
+
+
+def test_a_basic_count_s_months_before_may_start_a_few_days_off_its_year_s_start(tmp_path, monkeypatch):
+    # the nine months filed from 30 December, the year from 1 January: they count as from the year's start. Its EPS
+    # and diluted count are not worked out
+    counts = [("A3", "2023-12-30", "2024-09-30", 101), ("A4", "2024-01-01", "2024-12-31", 103)]
+    worked = (103 * 366 - 101 * 274) / 92
+    assert _q4_counts(tmp_path, monkeypatch, counts)[-1] == pytest.approx((worked, None, None, None, "2025-02-15"))
+    # further off is another period
+    (tmp_path / "far").mkdir()
+    far = [("A3", "2023-12-20", "2024-09-30", 101), counts[1]]
+    assert _q4_counts(tmp_path / "far", monkeypatch, far)[-1][:4] == (None, None, None, None)
+
+
+def test_a_basic_count_with_many_new_shares_is_kept_between_the_shares_outstanding_at_both_ends(tmp_path, monkeypatch):
+    # the nine months' count 100, the year's 120: the fourth quarter's, 180, is over AVERAGE_STEP from 100. The shares
+    # outstanding went from 110 to 200 in the quarter, so it stands. Its EPS and diluted count are not worked out
+    counts = [("A3", "2024-01-01", "2024-09-30", 100), ("A4", "2024-01-01", "2024-12-31", 120)]
+    worked = (120 * 366 - 100 * 274) / 92
+    outstanding = [("A3", None, "2024-09-30", 110), ("A4", None, "2024-12-31", 200)]
+    versions = _q4_counts(tmp_path, monkeypatch, counts, outstanding=outstanding)
+    assert versions[-1] == pytest.approx((worked, None, None, None, "2025-02-15"))
+    # not between them, it stays blank
+    (tmp_path / "outside").mkdir()
+    outside = [outstanding[0], ("A4", None, "2024-12-31", 150)]
+    assert _q4_counts(tmp_path / "outside", monkeypatch, counts, outstanding=outside)[-1][:4] == (None,) * 4
 
 
 def test_gross_profit_is_worked_out_when_the_filing_leaves_it_out(con):
@@ -2402,3 +2473,30 @@ def test_a_data_file_gives_only_the_period_its_report_covers(tmp_path):
     assert rows[(date(2024, 3, 31), 1)] == [100, "2024-05-01"]  # as its own report gave it
     assert date(2024, 3, 31) not in {q for (q, v) in rows if v > 1}  # and no version from the data file
     assert rows[(date(2024, 9, 30), 1)] == [120, "2024-11-01"]
+
+
+def test_no_eps_is_worked_out_over_a_share_count_of_zero(tmp_path):
+    # FuboTV's report of February 2026 gives its fourth quarter of 2024's basic count as 0. The quarter has a loss, so
+    # its diluted count is its basic count, 0, and its diluted EPS over it read minus infinity
+    quarters = [
+        ("A1", "2024-01-01", "2024-03-31"),
+        ("A2", "2024-04-01", "2024-06-30"),
+        ("A3", "2024-07-01", "2024-09-30"),
+    ]
+    year = ("A4", "2024-01-01", "2024-12-31")
+    income = [("A3", "2024-01-01", "2024-09-30", 330), (*year, 300)]
+    basic = [(*q, 100) for q in quarters] + [(*year, 100), ("A5", "2024-10-01", "2024-12-31", 0)]
+    diluted = [(*q, 104) for q in quarters] + [(*year, 104.5)]
+    facts = _us_gaap(NetIncomeLoss=income)
+    counts = {
+        "WeightedAverageNumberOfSharesOutstandingBasic": basic,
+        "WeightedAverageNumberOfDilutedSharesOutstanding": diluted,
+    }
+    for tag, rows in counts.items():
+        facts["facts"]["us-gaap"][tag] = {"units": {"shares": _entries(rows)}}
+    con = _warehouse(tmp_path, facts)
+    columns = "shares_basic_average, shares_diluted_average, eps_basic, eps_diluted"
+    fourth = [rest for q, _, *rest in _quarters(con, columns) if q == date(2024, 12, 31)][-1]
+    assert fourth == [None, None, None, None]
+    found = "select figure, ticket, val from clean.faulty_records where found_by = 'not above zero' order by all"
+    assert con.execute(found).fetchall() == [("shares_basic_average", 251, 0.0), ("shares_diluted_average", 251, 0.0)]

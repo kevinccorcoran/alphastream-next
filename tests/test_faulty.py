@@ -221,6 +221,37 @@ def test_each_faulty_blank_is_kept_with_its_cause_ticket_and_action_and_an_expec
     assert rows[(2, "eps_basic", 1)] == ["never filed", 200, "remove record", None, None, True]
 
 
+def test_a_blank_filed_only_under_another_name_the_clean_layer_did_not_read_is_kept_with_that_reason():
+    q1, q2, q3, q4 = ENDS
+    second, year = (q2 - timedelta(days=90), q2), (q1.replace(month=1, day=1), q4)
+    facts = [
+        # notes payable for the first quarter's last day, debt the company never showed agrees with its own figure
+        (1, "us-gaap:NotesPayableCurrent", "USD", None, q1, 5e5),
+        (1, "us-gaap:NotesPayableCurrent", "USD", None, q2, 0),  # a zero under it says nothing
+        # ordinary dividends for the second quarter and the year, a part of the dividends at this company
+        (1, "us-gaap:PaymentsOfOrdinaryDividends", "USD", *second, 2e5),
+        (1, "us-gaap:PaymentsOfOrdinaryDividends", "USD", *year, 8e5),
+        # sales of goods for the second quarter, a part of revenue at this company, and beside it a like name the
+        # clean layer never reads
+        (2, "us-gaap:SalesRevenueGoodsNet", "USD", *second, 4e5),
+        (3, "us-gaap:SalesRevenueGoodsNet", "USD", *second, 4e5),
+        (3, "acme:ProductNetSales", "USD", *second, 4e5),
+        # a year of dividends the clean layer read, as only the annual report gives it
+        (4, "us-gaap:PaymentsOfOrdinaryDividends", "USD", *year, 8e5),
+    ]
+    reported = [(4, "dividends_paid", *year, 8e5)]
+    rows = _blanks({1: {}, 2: {("revenue", 2): None}, 3: {("revenue", 2): None}, 4: {}}, facts, reported)
+    assert rows[(1, "current_debt", 1)] == ["other name", 222, "remove record", None, None, False]
+    assert rows[(1, "dividends_paid", 2)] == ["other name", 210, "remove record", None, None, False]
+    assert rows[(1, "dividends_paid", 4)] == ["other name", 210, "remove record", None, None, False]
+    assert rows[(2, "revenue", 2)] == ["other name", 189, "remove record", None, None, False]
+    # the like name may give it: faulty until looked at
+    assert rows[(3, "revenue", 2)] == ["other name", 189, "look", None, "acme:ProductNetSales", False]
+    # beyond the core, a zero under another name, or none, is expected, and so is a year only the annual report gives
+    assert (1, "current_debt", 2) not in rows and (1, "current_debt", 3) not in rows
+    assert (4, "dividends_paid", 4) not in rows
+
+
 def test_cost_of_revenue_blank_beside_revenue_and_gross_profit_is_kept_with_its_reason_or_expected():
     # revenue less gross profit disagreed with the cost the company filed beside them, so no fix fills its blanks
     disagreed = {
@@ -303,3 +334,27 @@ def test_a_wrong_figure_is_emptied_in_the_numbers_and_kept_with_its_value(tmp_pa
         "where quarter_end = ? and figure = 'net_income'",
         [second],
     ).fetchall() == [(2, "sign turned", 75, "remove record", -1.98e6)]
+
+
+def test_a_share_count_at_or_below_zero_is_emptied():
+    q1 = ENDS[0]
+    values = [
+        (1, "shares_basic_average", q1, _public(q1), 0.0),
+        (1, "shares_diluted_average", q1, _public(q1), -5.0),
+        (1, "shares", q1, _public(q1), 0.0),
+        (2, "shares_basic_average", q1, _public(q1), 100.0),
+    ]
+    con = _con(values)
+    faulty.leave_out_wrong(con)
+    assert con.execute("select cik, concept, found_by from wrong_figures order by all").fetchall() == [
+        (1, "shares", "not above zero"),
+        (1, "shares_basic_average", "not above zero"),
+        (1, "shares_diluted_average", "not above zero"),
+    ]
+    assert con.execute("select cik, concept, val from kept_values order by all").fetchall() == [
+        (1, "shares", None),
+        (1, "shares_basic_average", None),
+        (1, "shares_diluted_average", None),
+        (2, "shares_basic_average", 100.0),
+    ]
+    assert faulty.ticket("not above zero", "shares_diluted_average") == 251
