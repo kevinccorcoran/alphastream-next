@@ -3,7 +3,8 @@
 #   tools/try_fix.sh <pull request> [columns]     for example: tools/try_fix.sh 68 operating_cash_flow,net_income
 #   tools/try_fix.sh --compare-only <pull request> [columns]   compares again, as after a change to the compare. It
 #     stamps the code the full trial built staging with, and refuses when the pull request differs or has new code since
-# The columns are the ones the fix's tickets name: a change anywhere else counts as outside (src/engine/trial.py).
+# The columns are the ones the fix's tickets name, or a list such as clean.subsidiaries: a change anywhere else counts
+# as outside (src/engine/trial.py).
 # Staging becomes a copy of production again, raw files included, and that copy is kept as the before. Staging is then
 # rebuilt with the pull request's code, and the two copies are compared cell by cell. Production is only read.
 # About 15 minutes, and the Mac is slower meanwhile. One trial at a time, and none while staging is in use.
@@ -16,7 +17,8 @@ if [ "${1:-}" = "--compare-only" ]; then compare_only=1; shift; fi
 pr=${1:?usage: tools/try_fix.sh <pull request> [columns]}
 columns=${2:-}
 [[ $pr =~ ^[0-9]+$ ]] || { echo "Not a pull request number: $pr" >&2; exit 2; }
-[[ -z $columns || $columns =~ ^[a-z0-9_,]+$ ]] || { echo "Columns are names like net_income, split by commas" >&2; exit 2; }
+[[ -z $columns || $columns =~ ^[a-z0-9_.,]+$ ]] || {
+  echo "Columns are names like net_income, or a list such as clean.subsidiaries, split by commas" >&2; exit 2; }
 
 code=$(cd "$(dirname "$0")/.." && pwd)  # this script's checkout: the compare's code
 main=$(cd "$(git -C "$code" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)  # the real data folders

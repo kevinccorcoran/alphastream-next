@@ -10,8 +10,9 @@ What is done with a faulty figure (action):
     stays faulty until someone looks at it
   - remove record: the company's quarter is left out of anything that needs the figure. A wrong figure is emptied in
     clean.fundamentals, so every table and view built on the numbers does without it. A blank one is blank already
-Taking a company out altogether is only proposed (remove_ticker): one faulty with no fix in at least half its quarters
-for at least half the core figures (CORE). No company leaves the numbers until Kevin confirms it, one by one.
+Taking a company out of the ranks is only proposed (remove_ticker): one faulty with no fix in at least half its
+quarters for at least half the core figures (CORE). No company leaves the ranks until Kevin confirms it, one by one.
+RANKS_TAKEN_OUT in targets.py lists each he confirmed, and each keeps its figures.
 
 A blank that is the company as it is, is expected, never faulty, and gets no row: a sum the year's annual report gives
 and none of its quarterly reports do, revenue a company with no sales yet never gives, cost of revenue where gross
@@ -43,6 +44,9 @@ Each blank figure of a quarter's newest version is put down to one cause, the fi
     gross profit, put down to what the two show. Gross profit equal to revenue leaves no cost. Above revenue, or at a
     company whose own cost disagreed with revenue less gross profit, they cannot give it, so revenue less gross profit
     (#174) leaves it blank
+  - other name: a figure the company files for the quarter, or for a longer period ending then, only under another
+    name, one the clean layer reads only where it agrees with the company's own figures. Here it does not: the name
+    disagreed with them, was never given beside them, or its filing gives a second part beside it
   - only yearly: a sum the year's annual report gives and none of its quarterly reports do
   - fourth quarter: a sum's fourth quarter blank though its year and three quarters are filed, with no nine months
   - year to date: a sum whose year so far is filed and not its quarter
@@ -273,6 +277,11 @@ CHECKS = {
         "less gross profit.",
         ("cost_of_revenue",),
     ),
+    "other name": Check(
+        "A figure filed for the quarter only under another name, which the clean layer reads only where it agrees "
+        "with the company's own figures.",
+        FIGURES,
+    ),
     "only yearly": Check("A sum the annual report gives and none of the year's quarterly reports do.", SUMS),
     "fourth quarter": Check("A sum's fourth quarter blank though its year and three quarters are filed.", SUMS),
     "year to date": Check("A sum whose year so far is filed, not its quarter.", SUMS),
@@ -290,7 +299,7 @@ COST_BLANKS = ("gross profit equals revenue", "gross profit tops revenue", "cost
 EXPECTED = ("only yearly", "gross profit equals revenue")  # blanks that are the company as it is, whatever the figure
 EXPECTED_BEYOND_CORE = ("never filed", "left out")  # and outside the core figures, with one before first filed
 # Blanks a like name filed for the quarter may explain
-LOOKED_AT = ("never filed", "before first filed", "left out", *COST_BLANKS)
+LOOKED_AT = ("other name", "never filed", "before first filed", "left out", *COST_BLANKS)
 # The ticket each faulty figure counts under: by check and figure, else by check, else by figure. Each figure has a
 # ticket of its own for its blanks
 TICKETS: dict[str | tuple[str, str], int] = {
@@ -646,6 +655,23 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         join (values {_rows(list(OTHER_NAMES.items()))}) n(figure, tag) on n.tag = f.tag
         {quarters}
         where f.taxonomy = 'us-gaap' and f.form in {forms}""")
+    con.execute(f"""
+        create or replace temp table stand_ins_filed as
+        select distinct f.cik, f.period_end, c.concept as figure
+        from {facts} f
+        -- rule: Reads the names the clean layer reads only where they agree, its stand-ins
+        join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit and c.stand_in
+        {quarters}
+        where f.form in {forms}
+          -- rule: For the quarter's last day, or a quarter, a year so far or a year ending then
+          and case when c.kind = 'stock' then f.period_start is null
+                   else f.period_start is not null and date_diff('day', f.period_start, f.period_end)
+                                                       between {QUARTER[0]} and {YEAR[1]} end
+          -- rule: Above zero, or below for a per share figure, as the clean layer reads such a name
+          and (f.val > 0 or (c.concept in {_listed(clean.FILLS_BELOW_ZERO)} and f.val <> 0))
+          -- rule: Only for a date or period the clean layer read no figure for, under any name
+          and not exists (select 1 from clean.reported r where r.cik = f.cik and r.concept = c.concept
+                          and r.period_end = f.period_end and r.period_start is not distinct from f.period_start)""")
     patterns = _rows([(figure, pattern) for figure, names in SIMILAR_NAMES.items() for pattern in names])
     con.execute(f"""
         create or replace temp table similar_names as
@@ -750,6 +776,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                        when p.figure = 'total_assets' and p.given then 'liabilities and equity'
                        -- rule: Cost of revenue blank beside revenue and gross profit, by what the two show
                        when b.cik is not null then b.found_by
+                       -- rule: A figure filed for the quarter only under another name the clean layer did not read
+                       when s.cik is not null then 'other name'
                        -- rule: A sum only the year's annual report gives
                        when y.cik is not null then 'only yearly'
                        -- rule: A sum's fourth quarter blank though its year and three quarters are filed
@@ -773,6 +801,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             left join emptied e on e.cik = p.cik and e.quarter_end = p.quarter_end and e.figure = p.figure
             left join filed_lengths l on l.cik = p.cik and l.period_end = p.quarter_end and l.figure = p.figure
             left join other_names o on o.cik = p.cik and o.period_end = p.quarter_end and o.figure = p.figure
+            left join stand_ins_filed s on s.cik = p.cik and s.period_end = p.quarter_end and s.figure = p.figure
             left join only_yearly y on y.cik = p.cik and y.fiscal_year = p.fiscal_year and y.figure = p.figure
             left join fourth_quarters q on q.cik = p.cik and q.quarter_end = p.quarter_end and q.figure = p.figure
             left join cost_blanks b on p.figure = 'cost_of_revenue' and b.cik = p.cik and b.quarter_end = p.quarter_end

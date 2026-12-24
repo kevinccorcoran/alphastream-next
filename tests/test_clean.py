@@ -976,16 +976,30 @@ def test_debt_under_another_name_is_never_read_at_a_company_that_never_showed_it
 
 
 def test_two_debt_lines_with_different_figures_are_two_parts_and_neither_is_read(tmp_path):
-    def q2(credit_line):
+    def q2(credit_line, credit_line_in_q1=None):
+        before = [("A1", None, "2024-03-31", credit_line_in_q1)] if credit_line_in_q1 is not None else []
         return _debt(
             tmp_path,
             DebtCurrent=[("A1", None, "2024-03-31", 200)],
             NotesPayableCurrent=[("A1", None, "2024-03-31", 200), ("A2", None, "2024-06-30", 250)],
-            LinesOfCreditCurrent=[("A2", None, "2024-06-30", credit_line)],
+            LinesOfCreditCurrent=[*before, ("A2", None, "2024-06-30", credit_line)],
         )[Q2_END]
 
-    assert q2(credit_line=100) == [(None, None)]  # notes beside a credit line: each only a part
-    assert q2(credit_line=250) == [(250, None)]  # the same figure under two names
+    # the credit line agreed with the company's own figure too: notes beside a credit line, each only a part
+    assert q2(credit_line=100, credit_line_in_q1=200) == [(None, None)]
+    # a credit line the company does not read, never shown to agree or one that disagreed, takes nothing from notes
+    # it agreed on
+    assert q2(credit_line=100) == [(250, None)]
+    assert q2(credit_line=100, credit_line_in_q1=50) == [(250, None)]
+    assert q2(credit_line=250, credit_line_in_q1=200) == [(250, None)]  # the same figure under two names
+    # long-term debt still takes any other name with another figure for a second part
+    long_term = _debt(
+        tmp_path,
+        LongTermDebtNoncurrent=[("A1", None, "2024-03-31", 900)],
+        LongTermNotesPayable=[("A1", None, "2024-03-31", 900), ("A2", None, "2024-06-30", 950)],
+        LongTermLineOfCredit=[("A2", None, "2024-06-30", 100)],
+    )
+    assert long_term[Q2_END] == [(None, None)]
 
 
 def test_debt_under_another_name_never_replaces_a_figure_the_company_s_own_names_gave(tmp_path):

@@ -36,10 +36,11 @@ version that was public on its decision date. Rules built in:
     year per share and the fourth quarter per unit, and the year leaves the quarter to fill. A stand-in in SHOWN,
     such as debt's other names or revenue's other industry names, is read only at a company that gave it beside its
     own figure and agreed within 1%, and only where its filing gives no other such name with another figure for the
-    period: two lines are two parts, such as notes beside loans. One in EVERYWHERE, the average count for basic and
-    diluted at once, is read at every company, as the EPS for both at once is. It too only fills a date, and is never
-    read from a filing that shows it is no such figure: another figure than the company's own counts for the same
-    quarters, or on another share basis
+    period: two lines are two parts, such as notes beside loans. For current debt only the names the company reads
+    count as a second part (PARTS_READ_ONLY). One in EVERYWHERE, the average count for basic and diluted at once, is
+    read at every company, as the EPS for both at once is. It too only fills a date, and is never read from a filing
+    that shows it is no such figure: another figure than the company's own counts for the same quarters, or on another
+    share basis
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
@@ -474,6 +475,14 @@ SHOWN = {
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
 }
+# SHOWN's numbers where only the names a company reads count as a second part: a name it agreed on is read beside one
+# it never tested or that disagreed. Graded 2026-12-23 on the copy, on the filings that gave such a pair. Beside the
+# company's own figure in the same filing, the name it agreed on came within 1% of it on 1,484 of 1,512 for current
+# debt (98%), 771 of 801 for long-term debt (96%) and 47 of 47 for revenue. On the dates it fills, beside the company's
+# own figure for that date in another filing: 411 of 439 for current debt (94%), but 114 of 127 for long-term debt
+# (90% not reached) and 1 of 11 for revenue. So only current debt. Where two names the company agreed on gave
+# different figures, one came within 1% on 3 of 6, so neither is read there
+PARTS_READ_ONLY = ("current_debt",)
 # Stand-ins every company reads, whatever it gave beside them, as eps_basic and eps_diluted read the EPS for basic and
 # diluted at once among their own names. Each only fills a date, as FILLS_ONLY's do, so no figure a company gave
 # changes. And none is read from a filing that shows it is no such figure: one of its figures more than 1% from the
@@ -786,6 +795,11 @@ def _shown(row: str) -> str:
 def _shown_numbers() -> str:
     """The numbers with a name in SHOWN, as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in SHOWN) + ")"
+
+
+def _parts_read_only() -> str:
+    """PARTS_READ_ONLY as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in PARTS_READ_ONLY) + ")"
 
 
 def _everywhere(row: str, concept: str = "") -> str:
@@ -1214,13 +1228,6 @@ def _reported(con) -> None:
             -- rule: Fails a quarter whose year's four quarters miss the year by more than 1%
             having count(*) = 4 and abs(sum(val) - year_val) > {STAND_IN_TOLERANCE} * abs(year_val)
         ),
-        lines as (   -- each filing's period where two stand-ins of a number with a SHOWN name give different figures
-            select cik, concept, accn, period_start, period_end
-            from candidates
-            where stand_in and concept in {_shown_numbers()}
-            group by all
-            having max(val) - min(val) > {STAND_IN_TOLERANCE} * max(abs(val))
-        ),
         own_newest as (   -- the newest figure a company gave for each period of EVERYWHERE's numbers, other names
             select n.cik, n.concept, n.period_end,
                    round(date_diff('day', n.period_start, n.period_end) / {QUARTER_DAYS}) as nq,
@@ -1263,6 +1270,19 @@ def _reported(con) -> None:
                    and not exists (select 1 from year_off o where o.cik = c.cik and o.concept = c.concept
                                      and o.name = c.name and o.period_start = c.period_start
                                      and o.period_end = c.period_end))
+        ),
+        lines as (   -- each filing's period where two stand-ins of a number with a SHOWN name give different figures
+            select cik, concept, accn, period_start, period_end
+            from (select cik, concept, accn, period_start, period_end, val
+                  from candidates
+                  where stand_in and concept in {_shown_numbers()} and concept not in {_parts_read_only()}
+                  union all
+                  -- rule: Counts for current debt only the names the company reads: one it does not read is no part
+                  select cik, concept, accn, period_start, period_end, val
+                  from kept
+                  where stand_in and concept in {_parts_read_only()})
+            group by all
+            having max(val) - min(val) > {STAND_IN_TOLERANCE} * max(abs(val))
         ),
         given as (
             -- rule: Notes when one of a number's own names first gave each date, in a report we read
