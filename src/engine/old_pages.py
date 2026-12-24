@@ -8,9 +8,10 @@ results or a table of quarters.
 
 A figure is left blank rather than guessed: a column whose period the page does not say, a column of changes or
 percentages, a line the page names two ways, a balance sheet whose total assets differ from its bottom line. The one
-figure worked out is total liabilities where the balance sheet prints no total: its bottom line less equity and the
-lines between them, as the clean layer works it out from a data file (clean.EQUITY_LINES). A report date the SEC's
-list gives at the filing date is no period: the page's own headings settle it, or nothing is read.
+figure worked out is total liabilities where the balance sheet prints no total: its bottom line less equity, the lines
+between them and any minority interest printed among the liabilities, as the clean layer works it out from a data
+file (clean.EQUITY_LINES). A report date the SEC's list gives at the filing date is no period: the page's own
+headings settle it, or nothing is read.
 """
 
 from __future__ import annotations
@@ -772,6 +773,8 @@ RETAINED = re.compile(
     r"(\s*\(\s*retained\s+earnings\s*\))?$"
 )
 MEZZANINE = re.compile(r"minority\s+interest|non[\s-]?controlling\s+interest|redeemable|temporary\s+equity")
+MINORITY_LINE = re.compile(r"\bminority\b|non[\s-]?controlling")
+WITH_MORE = re.compile(r"liabilit|\band\b|&|deferred|\bother\b|credits?\b|reserves?\b|preferred|debt|payable")
 EQUITY_START = re.compile(
     r"^(stockholders|shareholders|shareowners)'?\s*(equity|deficit)|^common\s+stock|"
     r"^preferred\s+stock|^(series|class)\s+\w+|^additional\s+paid|^capital\s+stock|^equity$|"
@@ -979,7 +982,11 @@ def pick_balance(rows: list[Row]) -> dict[str, Pick]:
             for r in rows:
                 if parent.index < r.index < bottom.index and MEZZANINE.search(_norm(r.label)):
                     out[f"_between_{r.index}"] = Pick(r, "after equity", r.label)
-        start = next((r.index for r in rows if EQUITY_START.search(_norm(r.label))), None)
+        # where equity starts: its first line, or the first under a heading such as "Common stock, $.01 par value:"
+        start = next(
+            (r.index for r in rows if EQUITY_START.search(_norm(r.label)) or EQUITY_START.search(_norm(r.heading))),
+            None,
+        )
         liab = [r.index for r in rows if "liabilit" in _norm(r.label) and r.index < bottom.index]
         if start is not None and liab:
             for r in rows:
@@ -989,6 +996,22 @@ def pick_balance(rows: list[Row]) -> dict[str, Pick]:
                     and "liabilit" not in _norm(r.label)
                 ):
                     out[f"_between_{r.index}"] = Pick(r, "between", r.label)
+        # minority interest printed among the liabilities comes off too, as the clean layer takes the minority's
+        # line off the bottom line wherever it stands. A line there that adds it to something else leaves no total,
+        # unless it is a total over the minority's own line above.
+        assets = out["total_assets"].row.index if "total_assets" in out else -1
+        own = False
+        for r in rows:
+            s = _norm(r.label)
+            if start is None or not assets < r.index < start or not MINORITY_LINE.search(s):
+                continue
+            if not WITH_MORE.search(s):
+                out[f"_between_{r.index}"] = Pick(r, "minority", r.label)
+                own = True
+            elif s.startswith("total") and own:
+                continue
+            elif "liabilit" in s or (liab and r.index < max(liab)):
+                out[f"_mixed_{r.index}"] = Pick(r, "minority with more", r.label)
     return out
 
 
@@ -1422,7 +1445,7 @@ def checked(figs: list[Figure]) -> list[Figure]:
         if ("total_liabilities", 0, b.end) in by:
             continue
         whole = by.get(("_equity_all", 0, b.end))
-        if whole is None:
+        if whole is None or any(f.figure.startswith("_mixed_") and f.end == b.end for f in figs):
             continue
         between = sum(f.val for f in figs if f.figure.startswith("_between_") and f.end == b.end)
         val = b.val - whole.val - between

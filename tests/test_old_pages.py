@@ -341,3 +341,33 @@ def test_a_table_with_a_percentage_beside_each_year_gives_way_to_the_statement()
     assert got[("revenue", end, 365)] == 1_004_993_000
     assert got[("eps_basic", end, 365)] == 0.82
     assert got[("eps_diluted", end, 365)] == 0.80
+
+
+def test_minority_interest_among_the_liabilities_comes_off_the_bottom_line():
+    # OM Group printed its minority interest between two liabilities and no total: 1,326,135 less equity of 611,355
+    # and the minority's 37,630, as the clean layer works it out
+    rows = [
+        ["", "June 30, 2006", "December 31, 2005"],
+        ["Cash and cash equivalents", "168,477", "113,429"],
+        ["Total assets", "1,326,135", "1,220,273"],
+        ["Total current liabilities", "209,337", "168,039"],
+        ["Long-term debt", "403,256", "416,096"],
+        ["Minority interest", "37,630", "36,994"],
+        ["Other non-current liabilities", "44,261", "41,150"],
+        ["Stockholders' equity:", "", ""],
+        ["Common stock, $.01 par value:", "", ""],
+        ["Authorized 60,000,000 shares; issued 29,386,852", "293", "293"],
+        ["Retained earnings", "611,062", "536,240"],
+        ["Total stockholders' equity", "611,355", "536,533"],
+        ["Total liabilities and stockholders' equity", "1,326,135", "1,220,273"],
+    ]
+    page = _statement("CONDENSED CONSOLIDATED BALANCE SHEETS", "(In thousands)", *rows)
+    end = date(2006, 6, 30)
+    assert _figures(page, "10-Q", end)[("total_liabilities", end, 0)] == 677_150_000
+    # a total over the liabilities and the minority's own line takes nothing more off
+    subtotal = [*rows[:7], ["Total liabilities and minority interest", "694,484", "662,279"], *rows[7:]]
+    page_with_total = _statement("CONDENSED CONSOLIDATED BALANCE SHEETS", "(In thousands)", *subtotal)
+    assert _figures(page_with_total, "10-Q", end)[("total_liabilities", end, 0)] == 677_150_000
+    # a line that adds the minority's share to other liabilities cannot be taken apart: no total
+    mixed = page.replace("<td>Minority interest</td>", "<td>Deferred credits and minority interest</td>")
+    assert ("total_liabilities", end, 0) not in _figures(mixed, "10-Q", end)
