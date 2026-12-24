@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2009-09-30,3,127220,1000,Revenues,
+pretax_income,2009-09-30,3,-4359,1000,(Loss) income before income taxes,
+net_income,2009-09-30,3,-2705,1000,Net (loss) income,
+eps_basic,2009-09-30,3,-0.08,1,(Loss) earnings per share Basic,
+eps_diluted,2009-09-30,3,-0.08,1,(Loss) earnings per share Diluted,
+shares_basic_average,2009-09-30,3,33077,1000,Shares used in computing (loss) earnings per share Basic,in thousands per heading
+shares_diluted_average,2009-09-30,3,33077,1000,Shares used in computing (loss) earnings per share Diluted,
+operating_cash_flow,2009-09-30,3,5097,1000,Net cash provided by (used in) operating activities,
+cash,2009-09-30,0,42443,1000,Cash and cash equivalents,
+total_assets,2009-09-30,0,543406,1000,Total assets,
+total_liabilities,2009-09-30,0,287432,1000,worked out: total liabilities and equity 543406 less total stockholders equity 255974,no total printed
+equity,2009-09-30,0,255974,1000,Total stockholders' equity,
+retained_earnings,2009-09-30,0,95907,1000,Retained earnings,
+shares,2009-09-30,0,33474,1000,Common stock 33474 shares issued and outstanding at September 30 2009,in thousands per heading

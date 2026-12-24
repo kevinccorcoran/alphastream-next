@@ -1,0 +1,18 @@
+figure,end,months,printed,unit,line,note,open_values
+net_income,2007-06-30,3,-4906076,1,Net loss,statement of expenses: no revenue line and no line before income taxes,
+net_income,2007-06-30,6,-9288064,1,Net loss,,
+eps_basic,2007-06-30,3,-0.73,1,Basic and diluted loss per share,,
+eps_basic,2007-06-30,6,-1.39,1,Basic and diluted loss per share,,
+eps_diluted,2007-06-30,3,-0.73,1,Basic and diluted loss per share,,
+eps_diluted,2007-06-30,6,-1.39,1,Basic and diluted loss per share,,
+shares_basic_average,2007-06-30,3,6696784,1,Weighted average shares outstanding,the count behind the basic and diluted loss per share,
+shares_basic_average,2007-06-30,6,6696784,1,Weighted average shares outstanding,,
+shares_diluted_average,2007-06-30,3,6696784,1,Weighted average shares outstanding,the count behind the basic and diluted loss per share,
+shares_diluted_average,2007-06-30,6,6696784,1,Weighted average shares outstanding,,
+operating_cash_flow,2007-06-30,6,-3126508,1,Net cash provided by (used in) operating activities,,
+cash,2007-06-30,0,8918101,1,Cash and cash equivalents,,
+total_assets,2007-06-30,0,34906636,1,Total assets,,
+total_liabilities,2007-06-30,0,3976809,1,Total liabilities,,
+equity,2007-06-30,0,30929827,1,Total stockholders' equity,,
+retained_earnings,2007-06-30,0,,1,Deficit accumulated during the development stage,open: a development stage company's deficit,-47610313
+shares,2007-06-30,0,6696784,1,"Common stock, 6,696,784 shares issued and outstanding",,

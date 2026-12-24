@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2005-12-31,12,1213096,1000,Total Operating Revenues,"the filing list gives report date 2006-02-17, the page's year ends 2005-12-31"
+pretax_income,2005-12-31,12,63258,1000,Income From Continuing Operations Before Income Taxes and Equity Earnings,
+net_income,2005-12-31,12,31254,1000,Net Income,
+eps_basic,2005-12-31,12,2.15,1,Earnings Per Share - Basic: Net Earnings,
+eps_diluted,2005-12-31,12,2.13,1,Earnings Per Share - Diluted: Net Earnings,
+shares_basic_average,2005-12-31,12,14547,1000,Average Number of Common Shares Outstanding - Basic,thousands per heading and NI/EPS
+shares_diluted_average,2005-12-31,12,14695,1000,Average Number of Common Shares Outstanding - Diluted,
+operating_cash_flow,2005-12-31,12,80476,1000,Net Cash provided by Operating Activities,
+cash,2005-12-31,0,28860,1000,Unrestricted cash and temporary cash investments,temporary cash investments are cash equivalents (the cash flow statement's cash balance)
+total_assets,2005-12-31,0,1799055,1000,Total Assets,
+total_liabilities,2005-12-31,0,1254477,1000,"worked out: Total Liabilities and Capitalization 1,799,055 less Net Common Stock Equity 544,578","no total line, no minority interest or redeemable stock"
+equity,2005-12-31,0,544578,1000,Net Common Stock Equity,
+retained_earnings,2005-12-31,0,234244,1000,Retained earnings,
+shares,2005-12-31,0,14592063,1,"Common stock (no par value, 14,592,063 and 14,496,296 shares outstanding at December 31, 2005 and 2004)",

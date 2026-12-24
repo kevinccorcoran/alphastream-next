@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2008-09-30,3,7807,1000,Net sales,
+revenue,2008-09-30,9,22018,1000,Net sales,
+pretax_income,2008-09-30,3,1296,1000,Income (loss) before income taxes,
+pretax_income,2008-09-30,9,5192,1000,Income (loss) before income taxes,
+net_income,2008-09-30,3,1206,1000,Net income (loss),
+net_income,2008-09-30,9,5050,1000,Net income (loss),
+eps_basic,2008-09-30,3,0.14,1,Basic earnings (loss) per share,
+eps_basic,2008-09-30,9,0.57,1,Basic earnings (loss) per share,
+eps_diluted,2008-09-30,3,0.13,1,Diluted earnings (loss) per share,
+eps_diluted,2008-09-30,9,0.56,1,Diluted earnings (loss) per share,
+shares_basic_average,2008-09-30,3,8839,1000,Weighted average shares outstanding - basic,in thousands per heading
+shares_basic_average,2008-09-30,9,8806,1000,Weighted average shares outstanding - basic,
+shares_diluted_average,2008-09-30,3,9167,1000,Weighted average and potential shares outstanding - diluted,
+shares_diluted_average,2008-09-30,9,9097,1000,Weighted average and potential shares outstanding - diluted,
+operating_cash_flow,2008-09-30,9,2265,1000,Net cash provided by (used in) operating activities,
+cash,2008-09-30,0,11556,1000,Cash and cash equivalents,
+total_assets,2008-09-30,0,27115,1000,TOTAL ASSETS,
+total_liabilities,2008-09-30,0,6427,1000,worked out: total liabilities and equity 27115 less total stockholders equity 20688,no total printed
+equity,2008-09-30,0,20688,1000,TOTAL STOCKHOLDERS' EQUITY,
+retained_earnings,2008-09-30,0,-1379,1000,Accumulated deficit,
+shares,2008-09-30,0,8865620,1,Common stock issued and outstanding 8865620 shares,whole shares per heading (except share data)

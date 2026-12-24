@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2010-03-31,3,6325,1000,Revenue: Research and development revenue,the only revenue line
+pretax_income,2010-03-31,3,,,,not printed: no tax line and no before-tax line
+net_income,2010-03-31,3,-9752,1000,Net loss,
+eps_basic,2010-03-31,3,-0.22,1,Basic and diluted net loss per share: Net loss per share,
+eps_diluted,2010-03-31,3,-0.22,1,Basic and diluted net loss per share: Net loss per share,
+shares_basic_average,2010-03-31,3,44388,1000,Weighted average basic and diluted common shares outstanding,in thousands per heading (except per share data)
+shares_diluted_average,2010-03-31,3,44388,1000,Weighted average basic and diluted common shares outstanding,
+operating_cash_flow,2010-03-31,3,-9556,1000,Net cash used in operating activities,
+cash,2010-03-31,0,23463,1000,Cash and cash equivalents,
+total_assets,2010-03-31,0,153617,1000,Total assets,
+total_liabilities,2010-03-31,0,150997,1000,Total liabilities,
+equity,2010-03-31,0,2620,1000,Total stockholders' equity,
+retained_earnings,2010-03-31,0,-378341,1000,Accumulated deficit,
+shares,2010-03-31,0,44729658,1,Common stock 44729658 shares issued and outstanding at March 31 2010,whole shares per heading (except share data)

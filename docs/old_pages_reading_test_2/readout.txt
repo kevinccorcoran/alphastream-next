@@ -1,0 +1,10 @@
+scored 2026-12-24T21:29:24+00:00, reader reader_frozen2.py sha256 704b5f48cc605288ddadb9974730e9236516c0fb55d6abb1c810ab4d490ebe5d
+PASS at 99%: 356 of 356 figures counted equal the page (100.00%)
+coverage, apart: the reader gives 356 of the 475 printed figures written down by hand (74.9%); open figures written down: 6
+pages giving figures: 29 of 30
+left out (open, and equal to one of its values): 4
+  0001157523-07-008343 Opexa Therapeutics, Inc.: retained_earnings 2007-06-30 0m reader=-47,610,313 page=open: -47,610,313.00
+  0001140361-07-009971 REXAHN PHARMACEUTICALS, INC.: retained_earnings 2007-03-31 0m reader=-21,874,653 page=open: -21,874,653.00
+  0001104659-10-006458 XPLORE TECHNOLOGIES CORP: eps_basic 2009-12-31 9m reader=-0.06 page=open: -0.05 or -0.06
+  0001104659-10-006458 XPLORE TECHNOLOGIES CORP: eps_diluted 2009-12-31 9m reader=-0.06 page=open: -0.05 or -0.06
+misses: 0

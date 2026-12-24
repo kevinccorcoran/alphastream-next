@@ -2,3 +2,5 @@
 * text=auto eol=lf
 *.png binary
 *.duckdb binary
+# The reading tests' files are kept byte for byte, so the sha256 sealed before each reader ran still match
+docs/old_pages_reading_test*/** -text

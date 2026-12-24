@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2011-04-30,3,88311,1000,NET SALES,
+pretax_income,2011-04-30,3,-337,1000,LOSS BEFORE INCOME TAXES,
+net_income,2011-04-30,3,-625,1000,NET LOSS ATTRIBUTABLE TO C&D TECHNOLOGIES INC.,after noncontrolling interests (net loss -403)
+eps_basic,2011-04-30,3,-0.04,1,Loss per share Basic and Diluted: Net loss,
+eps_diluted,2011-04-30,3,-0.04,1,Loss per share Basic and Diluted: Net loss,
+shares_basic_average,2011-04-30,3,,,,not printed on the income statement
+shares_diluted_average,2011-04-30,3,,,,not printed on the income statement
+operating_cash_flow,2011-04-30,3,-2797,1000,Net cash used in operating activities,
+cash,2011-04-30,0,5456,1000,Cash and cash equivalents,restricted cash is a separate line
+total_assets,2011-04-30,0,253208,1000,TOTAL ASSETS,
+total_liabilities,2011-04-30,0,158803,1000,Total liabilities,
+equity,2011-04-30,0,81768,1000,Total stockholders' equity attributable to C&D Technologies Inc.,before noncontrolling interest (total equity 94405)
+retained_earnings,2011-04-30,0,-39105,1000,Accumulated deficit,
+shares,2011-04-30,0,15196563,1,15306936 shares issued and 15196563 outstanding at April 30 2011,printed whole (the thousands heading is for dollars and 25000000 shares are authorized)

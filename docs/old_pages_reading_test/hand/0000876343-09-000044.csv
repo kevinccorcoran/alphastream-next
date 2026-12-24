@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2009-06-30,3,432090,1,Total revenues,
+revenue,2009-06-30,6,728833,1,Total revenues,
+pretax_income,2009-06-30,3,,,,not printed: no tax line and no before-tax line
+pretax_income,2009-06-30,6,,,,not printed: no tax line and no before-tax line
+net_income,2009-06-30,3,-1471370,1,NET LOSS,
+net_income,2009-06-30,6,-2989584,1,NET LOSS,
+eps_basic,2009-06-30,3,-0.05,1,BASIC AND DILUTED LOSS PER COMMON SHARE,
+eps_basic,2009-06-30,6,-0.11,1,BASIC AND DILUTED LOSS PER COMMON SHARE,
+eps_diluted,2009-06-30,3,-0.05,1,BASIC AND DILUTED LOSS PER COMMON SHARE,
+eps_diluted,2009-06-30,6,-0.11,1,BASIC AND DILUTED LOSS PER COMMON SHARE,
+shares_basic_average,2009-06-30,3,27085454,1,WEIGHTED AVERAGE NUMBER OF COMMON SHARES OUTSTANDING: BASIC AND DILUTED,whole dollars and shares
+shares_basic_average,2009-06-30,6,26199630,1,WEIGHTED AVERAGE NUMBER OF COMMON SHARES OUTSTANDING: BASIC AND DILUTED,
+shares_diluted_average,2009-06-30,3,27085454,1,WEIGHTED AVERAGE NUMBER OF COMMON SHARES OUTSTANDING: BASIC AND DILUTED,
+shares_diluted_average,2009-06-30,6,26199630,1,WEIGHTED AVERAGE NUMBER OF COMMON SHARES OUTSTANDING: BASIC AND DILUTED,
+operating_cash_flow,2009-06-30,6,-1956513,1,Net cash used in operating activities,
+cash,2009-06-30,0,4692726,1,Cash and cash equivalents,
+total_assets,2009-06-30,0,5783642,1,TOTAL ASSETS,
+total_liabilities,2009-06-30,0,6611447,1,worked out: total liabilities and deficit 5783642 less total shareholders deficit -827805,no total printed (current 4249609 plus long-term 2361838)
+equity,2009-06-30,0,-827805,1,Total shareholders' deficit,
+retained_earnings,2009-06-30,0,-50614976,1,Accumulated deficit,
+shares,2009-06-30,0,28386716,1,Common shares issued and outstanding 28386716 shares at June 30 2009,
