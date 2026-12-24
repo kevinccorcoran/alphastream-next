@@ -1,0 +1,6 @@
+check only (these pages were seen): reader reader_frozen2.py
+368 of 369 figures the reader gives equal the page (99.73%)
+coverage: 368 of 524 figures written down by hand (70.2%)
+pages giving figures: 28 of 30
+misses: 1
+  0000950152-06-006510: total_liabilities 2006-06-30 0m reader=677,150,000.00 page=not printed | Total liabilities and stockholders' equity less equity | no total liabilities line open: minority interest 37,630 sits inside the liabili
