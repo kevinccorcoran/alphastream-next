@@ -5,10 +5,10 @@ The files are listed in the order the data flows. A test fails when a file has n
 A layer in a folder has one file per table or view, named after it.
 
 ## Sources
-- `sec.py`: fetches the SEC's filings, the history once and then each day's new ones, and loads them into the raw tables.
+- `sec.py`: fetches the SEC's filings, the history once and then each day's new ones, and loads them into the raw tables. It also loads the old report pages kept on disk.
 - `pages.py`: reads a report's printed page, which settles the sign of a net income figure filed with both signs.
 - `data_files.py`: reads a report's own data file, for a report whose figures the SEC's tables hold none of.
-- `old_pages.py`: reads the core figures from an old report's printed page, for quarters before its company's first data file. A probe: nothing runs it yet.
+- `old_pages.py`: reads the core figures from an old report's printed page, for the quarters before its company's first report with figures in the SEC's tables.
 - `price_index.py`: fetches the US consumer price index, which puts old dollars and new dollars on one scale.
 - `massive.py`: fetches every US stock's daily bars from Massive, as traded, with the splits and dividends.
 
