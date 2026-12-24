@@ -162,8 +162,10 @@ BUILT_FROM = {
         "clean.bad_figures",
         "clean.pool",
     ],
+    # and which of its figures came from an old report's printed page, held apart from the filings' own
     "clean.fundamentals": [
         "clean.quarter_values",
+        "clean.reported",
         "clean.pool",
         "raw.price_index",
         "raw.sec_companies",

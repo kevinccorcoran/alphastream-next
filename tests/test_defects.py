@@ -147,7 +147,7 @@ def test_a_line_left_out_before_its_year_so_far_is_its_problem_until_the_build_w
     assert con.execute(found).fetchall() == [(date(2024, 6, 30),)]
 
 
-def test_a_printed_page_files_no_statement_for_a_problem_either(tmp_path):
+def test_a_printed_page_files_no_statement_for_a_problem_either(tmp_path, pages_of_2024):
     # #198 as the clean build counts it: the first quarter's net income came from its printed page alone, so whether
     # its statement left income tax out cannot be told, and the second quarter's blank tax is no problem
     income = [("A2", "2024-04-01", "2024-06-30", 50)]
