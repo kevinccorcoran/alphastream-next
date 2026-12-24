@@ -65,8 +65,9 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "in priority order.",
     "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
     "clean.subsidiaries": "Each member of the pool the model never ranks from a day on, with the member it belongs to "
-    "and why: a subsidiary that files its reports with its parent, or a member that reports another's figures. "
-    "Each stays in the pool and keeps being fetched. Ranked, it would be a duplicate.",
+    "and why: a subsidiary that files its reports with its parent, a member that reports another's figures, or a "
+    "company Kevin took out of the ranks because most of its core figures are faulty. Each stays in the pool, keeps "
+    "being fetched and keeps its figures.",
     "clean.reported": "Every reported number the warehouse uses, under the number it stands for, "
     "with the time it became public.",
     "clean.bad_figures": "Each figure a check found that cannot be right, with its kind, the figure it was "
@@ -139,7 +140,16 @@ BUILT_FROM = {
         "clean.bad_figures",
         "clean.pool",
     ],
-    "clean.quarter_values": ["clean.reported", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings", "clean.pool"],
+    # and each average share count as its own year's reports gave it, read from each filing's readings (#120)
+    "clean.quarter_values": [
+        "clean.reported",
+        "raw.sec_facts",
+        "raw.sec_file_facts",
+        "raw.sec_filings",
+        "clean.concepts",
+        "clean.bad_figures",
+        "clean.pool",
+    ],
     "clean.fundamentals": [
         "clean.quarter_values",
         "clean.pool",
@@ -181,7 +191,8 @@ KEYS = {
     "clean.pool": ["cik"],
     "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
-    "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
+    # a period's figure again from each moment a judgement behind it changed, under the filing it came from (#120)
+    "clean.reported": ["cik", "concept", "accn", "period_start", "period_end", "public_at"],
     "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "version"],
@@ -432,6 +443,7 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             )
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
     duplicates = list(targets.POOL_DUPLICATES)
+    taken_out = list(targets.RANKS_TAKEN_OUT)
     # the numbers as the clean build reads them, the data files' figures too once the warehouse holds them
     outside = clean.left_out(con)  # the companies the pool leaves out: none of their figures is read
     read = clean.read_facts(
@@ -521,6 +533,19 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "applies": AT_BUILD,
             # any rank of a member the code lists: each is never ranked, from its first day in the pool
             "breaks": f"select count(*) from features.ranks where cik in ({_sql(duplicates)[1:-1] or 'null'})",
+        },
+        {
+            "name": "features.ranks",
+            "condition": f"where company is not one of the {len(taken_out)} Kevin took out, most of whose core "
+            "figures are faulty"
+            if taken_out
+            else "where company is not one Kevin took out of the ranks: none listed",
+            "variable": "RANKS_TAKEN_OUT",
+            "value": f"{len(taken_out)} companies",
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            # any rank of a company the code lists: each is never ranked, from its first day in the pool
+            "breaks": f"select count(*) from features.ranks where cik in ({_sql(taken_out)[1:-1] or 'null'})",
         },
     ]
     return found

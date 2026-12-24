@@ -355,6 +355,21 @@ def test_a_subsidiary_or_a_duplicate_is_ranked_only_before_its_day(con, monkeypa
     assert _rank(con, 1, date(2025, 5, 31)) == ("2025-03-31", 1, 420, 1.0, 3)
 
 
+def test_a_company_taken_out_of_the_ranks_is_never_ranked_and_keeps_its_figures(con, monkeypatch):
+    quarters = [(end, public_at, 100) for end, public_at, _ in TWO_YEARS]
+    for cik in (8, 9):
+        _add(con, cik, quarters)
+    _list(con, 8, 9)
+    _filed(con, [])
+    monkeypatch.setattr(targets, "RANKS_TAKEN_OUT", {8: "Faulty Co"})  # #188: most of its core figures are faulty
+    pool.subsidiaries(con)
+    features.build(con)
+    assert con.execute("select count(*) from features.ranks where cik = 8").fetchone() == (0,)
+    assert _rank(con, 9, date(2025, 5, 31)) is not None
+    # its figures stay, and so do its ratios
+    assert con.execute("select count(*) from features.ratios_as_known where cik = 8").fetchone()[0] > 0
+
+
 def test_the_ranks_stop_when_the_clean_layer_has_no_list_of_subsidiaries_yet(con):
     con.execute("drop table clean.subsidiaries")
     with pytest.raises(RuntimeError, match="JOB=clean-build"):

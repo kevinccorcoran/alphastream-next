@@ -206,6 +206,19 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
         "file_figures",
         "facts",
         "report_dates",
+        # each average share count as its own year's reports gave it, read from each filing's readings (#120)
+        "accepted",
+        "read_candidates",
+        "read_parts",
+        "read_beside",
+        "read_trust",
+        "read_nearby",
+        "read_apart",
+        "read_candidates",  # a later pass's: each pass reads a share of the companies
+        "read_states",
+        "reported_all",
+        "turned",
+        "own_year_counts",
         "flows",
         "durations",
         "quarters",
@@ -361,6 +374,13 @@ def test_the_ranks_say_who_they_leave_out_and_count_a_rank_that_should_be_gone(c
             catalog.TARGETS,
             0,
         ),
+        (
+            "where company is not one of the 210 Kevin took out, most of whose core figures are faulty",
+            "RANKS_TAKEN_OUT",
+            "210 companies",
+            catalog.TARGETS,
+            0,
+        ),
     ]
     # a subsidiary from 2014-03-05: its rank of February 2014 is fine, the one a year on should be gone. And a member
     # listed as a duplicate in the code, not yet applied to the data
@@ -370,7 +390,17 @@ def test_the_ranks_say_who_they_leave_out_and_count_a_rank_that_should_be_gone(c
     )
     monkeypatch.setattr(targets, "POOL_DUPLICATES", {1125259: 815097, 5: 6})
     catalog.save(con)
-    assert [broken for *_, broken in _filters(con)["features.ranks"]] == [0, 1, 1]
+    assert [broken for *_, broken in _filters(con)["features.ranks"]] == [0, 1, 1, 0]
+    # a company Kevin took out of the ranks, listed in the code: any rank of it should be gone
+    monkeypatch.setattr(targets, "RANKS_TAKEN_OUT", {5: "Faulty Co"})
+    catalog.save(con)
+    assert _filters(con)["features.ranks"][3][0] == (
+        "where company is not one of the 1 Kevin took out, most of whose core figures are faulty"
+    )
+    assert _filters(con)["features.ranks"][3][-1] == 1
+    monkeypatch.setattr(targets, "RANKS_TAKEN_OUT", {})
+    catalog.save(con)
+    assert _filters(con)["features.ranks"][3][0] == "where company is not one Kevin took out of the ranks: none listed"
     monkeypatch.setattr(targets, "POOL_DUPLICATES", {})  # none listed: the map still says the filter
     catalog.save(con)
     assert (

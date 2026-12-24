@@ -6,7 +6,8 @@ the fix, or from a tie. Each difference lands in one of four groups:
   ticket   a number in the columns the fix's tickets name, or a version of a quarter that held only such numbers,
            or any version of a quarter the fix added or removed whole with such numbers, or one of the SEC's names
            the build reads for such a number. Or, when a ticket names quarter_end, a rank whose quarter the fix moved
-           or emptied, with all it read from that quarter
+           or emptied, with all it read from that quarter. Or a row the fix adds, drops or changes in a list its
+           tickets name, such as clean.subsidiaries, the members never ranked from a day on
   built    a ratio of a company the fix changed, from the quarter it changed to two years on: a ratio reads up to
            seven quarters back. Or a number the clean step works out from the ticket's, such as free cash flow. A
            quarter the fix changed is one whose ticket numbers changed in clean.quarter_values, or in
@@ -37,7 +38,7 @@ import duckdb
 
 # the tables the clean and features builds make, each named by columns that stay put when a version comes or goes
 KEYS = {
-    "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
+    "clean.reported": ["cik", "concept", "accn", "period_start", "period_end", "public_at"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "public_at"],
     "features.ratios_as_known": ["cik", "quarter_end", "public_at"],
@@ -348,7 +349,9 @@ def compare(
         )
     for table in [t for t in paired if t not in LONG and t not in (WIDE, RANKS, NAMES) and t not in BUILT]:
         d, _ = paired[table]
-        changes += _rows(con, f"select 'outside', '(whole row)', {_what(d)}, count(*) from {d} group by all", table)
+        # a list the tickets name, such as the members never ranked: each row the fix adds, drops or changes is its own
+        group = "ticket" if table in columns else "outside"
+        changes += _rows(con, f"select '{group}', '(whole row)', {_what(d)}, count(*) from {d} group by all", table)
     # tables with no key written down: whole rows, counted both ways
     for table in [t for t in common if t not in KEYS]:
         pick = ", ".join(_q(c) for c in common[table] if c not in NUMBERED)
@@ -425,7 +428,11 @@ def main(argv: list[str] | None = None) -> int:
     ask = argparse.ArgumentParser(prog="python -m engine.trial", description=__doc__.splitlines()[0])
     ask.add_argument("before", type=Path)
     ask.add_argument("after", type=Path)
-    ask.add_argument("--columns", default="", help="the columns the fix's tickets name, split by commas")
+    ask.add_argument(
+        "--columns",
+        default="",
+        help="the columns the fix's tickets name, or a list such as clean.subsidiaries, by commas",
+    )
     ask.add_argument("--pr", type=int)
     ask.add_argument("--sha", default="")
     ask.add_argument("--out", type=Path, required=True)
