@@ -2070,8 +2070,8 @@ def _quarter_values(con) -> None:
             qualify val is distinct from lag(val) over (partition by cik, concept, q_end order by public_at)
         ),
         spans as (   -- each average share count from the first year's reports that give it, and the days it spans.
-                     -- own_year: every reading of the period came from its own year's reports
-            select cik, concept, period_start, period_end, nq, val, public_at,
+                     -- own_year: every reading of the period came from its own year's reports. own_row: this one did
+            select cik, concept, period_start, period_end, nq, val, public_at, years_later = 0 as own_row,
                    bool_and(years_later = 0) over (partition by cik, concept, period_start, period_end) as own_year,
                    date_diff('day', period_start, period_end) + 1 as days
             -- rule: Reads a count from the first year whose reports give it, as each read then
@@ -2141,7 +2141,8 @@ def _quarter_values(con) -> None:
         ),
         before as (   -- the months before's count times days at each moment, once each piece is known
             select m.cik, m.concept, m.s, m.q_end, m.prev_e, m.before_days, m.own, m.t,
-                   case when count(v.val) = count(*) then sum(v.val * p.days) end as share_days
+                   case when count(v.val) = count(*) then sum(v.val * p.days) end as share_days,
+                   bool_and(v.own_row and p.ps = p.vs) as pieces_own   -- each from its own year's reports and start
             from moments m
             join pieces p on p.cik = m.cik and p.concept = m.concept and p.s = m.s and p.q_end = m.q_end
             asof left join spans v on v.cik = p.cik and v.concept = p.concept and v.period_start = p.vs
@@ -2152,7 +2153,10 @@ def _quarter_values(con) -> None:
         ),
         worked as (
             -- rule: Works out the count from the year so far's and the months before's, times their days
-            select b.cik, b.concept, b.q_end, b.t as public_at, b.prev_e, b.own, y.val as so_far,
+            select b.cik, b.concept, b.q_end, b.t as public_at, b.prev_e,
+                   -- rule: Worked out another way, it is its own year's while each figure it uses is
+                   b.own or (b.pieces_own and y.own_row) as own,
+                   y.val as so_far,
                    (y.val * (date_diff('day', b.s, b.q_end) + 1) - b.share_days) / date_diff('day', b.prev_e, b.q_end)
                        as val,
                    b.share_days / b.before_days as before_average, y.val is not null as year_known
@@ -2183,9 +2187,9 @@ def _quarter_values(con) -> None:
             select cik, period_end as q_end, public_at, val from clean.reported
             where concept = 'shares_basic_average' and kind = 'average' and nq = 1
             union all
-            select cik, q_end, public_at, case when within_step then val end from guarded
             -- rule: Gives a diluted count only a basic count of its own year's reports, within AVERAGE_STEP
-            where concept = 'shares_basic_average' and own
+            select cik, q_end, public_at, case when own and within_step then val end from guarded
+            where concept = 'shares_basic_average'   -- blank while not its own year's, so none before it counts then
         ),
         diluted_moments as (   -- each moment a diluted count, its quarter's net income or basic count changed
             select cik, q_end, public_at as t from guarded where concept = 'shares_diluted_average'

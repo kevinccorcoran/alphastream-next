@@ -836,6 +836,33 @@ def test_the_count_for_basic_and_diluted_at_once_is_read_until_the_company_s_own
     ]
 
 
+def test_a_count_worked_out_from_its_own_year_gives_eps_until_a_later_report_moves_it_to_a_later_year(
+    tmp_path, monkeypatch
+):
+    # the third quarter's report gives its nine months only as the count for both at once, the annual report the
+    # year: the fourth quarter's count is its own year's, with its EPS. Next year's third quarter report gives the
+    # company's own count for those nine months, another figure: from then the count comes from that later year's
+    # report, with no EPS, and the diluted count is blank
+    later = [("E1", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3")]
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + later)
+    year, nine = ("2024-01-01", "2024-12-31"), ("2024-01-01", "2024-09-30")
+    facts = _us_gaap(NetIncomeLoss=INCOME)
+    facts["facts"]["us-gaap"].update(
+        {
+            BOTH: {"units": {"shares": _entries([("A3", *nine, 101)])}},
+            BASIC: {"units": {"shares": _entries([("A4", *year, 103), ("E1", *nine, 104)])}},
+            DILUTED: {"units": {"shares": _entries([("A4", *year, 103)])}},
+        }
+    )
+    columns = "shares_basic_average, shares_diluted_average, eps_basic, eps_diluted"
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "E1", columns)
+    fourth = [v[1:] for v in every if v[0] == date(2024, 12, 31)]
+    own, moved = (103 * 366 - 101 * 274) / 92, (103 * 366 - 104 * 274) / 92
+    assert len(fourth) == 2
+    assert fourth[0] == pytest.approx(("2025-02-15", own, own, 130 / own, 130 / own))
+    assert fourth[1] == pytest.approx(("2025-11-01", moved, None, None, None))
+
+
 def _per_unit(tmp_path, **names):
     """Basic and diluted earnings per share and basic average shares in each version of each quarter, for a company
     filing these names, each given as its unit and its rows."""
