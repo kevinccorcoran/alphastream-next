@@ -234,6 +234,34 @@ def compare(
                 f"where had and has and ({' or '.join(_differs(c, common[WIDE][c]) for c in named)}) "
                 "except select cik, q_end from touched"
             )
+        # a version that came or went at a moment none of its quarter's numbers changed, holding another of the
+        # ticket's numbers than the version before it: a number worked out from others came or went then (clean.py,
+        # worked_retained). It is the ticket's, and touches its quarter as the number would
+        con.execute(
+            "create temp table ticket_moments (side varchar, cik integer, quarter_end date, public_at timestamptz)"
+        )
+        if named:
+            moved = " or ".join(f"{_q(c)} is distinct from lag({_q(c)}) over w" for c in named)
+            for side, tables in (("a", now), ("b", was)):
+                still = (
+                    f"and not exists (select 1 from {side}.clean.quarter_values v where v.cik = x.cik "
+                    "and v.q_end = x.quarter_end and v.public_at = x.public_at)"
+                    if "clean.quarter_values" in tables
+                    else ""
+                )
+                con.execute(f"""
+                    insert into ticket_moments
+                    select '{side}', x.cik, x.quarter_end, x.public_at
+                    from (select cik, quarter_end, public_at, {moved} as moved
+                          from {side}.{WIDE} window w as (partition by cik, quarter_end order by public_at)) x
+                    where x.moved and exists (select 1 from {d} where {d}.cik = x.cik and {d}.quarter_end = x.quarter_end
+                                              and {d}.public_at = x.public_at and not ({d}.had and {d}.has)
+                                              and {d}.{"has" if side == "a" else "had"})
+                      {still}""")
+            con.execute(
+                "insert into touched select distinct cik, quarter_end from ticket_moments "
+                "except select cik, q_end from touched"
+            )
         same_quarter = f"exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)"
         for column in rest:
             figure = _figure(column, rest)
@@ -273,6 +301,10 @@ def compare(
             f"""with qv as (select cik, q_end, public_at, bool_and(concept in (select c from ticket)) as only_ticket
                            from d_clean_quarter_values group by all)
                 select case when qv.only_ticket then 'ticket'
+                            when exists (select 1 from ticket_moments m
+                                         where m.side = case when {d}.has then 'a' else 'b' end and m.cik = {d}.cik
+                                           and m.quarter_end = {d}.quarter_end and m.public_at = {d}.public_at)
+                            then 'ticket'
                             when exists (select 1 from whole w where w.cik = {d}.cik and w.quarter_end = {d}.quarter_end)
                                  and exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)
                             then 'ticket'

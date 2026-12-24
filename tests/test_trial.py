@@ -251,6 +251,39 @@ def test_each_version_of_a_quarter_the_fix_adds_whole_comes_with_it(tmp_path):
     }
 
 
+def test_a_version_a_worked_out_number_of_the_ticket_s_brings_is_the_ticket_s_and_its_ratio_row_follows(tmp_path):
+    # Microsoft's quarter to 2011-09-30 gave no retained earnings. Once its own agreed with equity less its other
+    # lines, in 2015, the fix gives the quarter a version then, holding them: no number of the quarter changed then
+    tables = """
+        create schema clean; create schema features;
+        create table clean.quarter_values as select * from (values
+            (1, 'equity', date '2011-09-30', 59e9, timestamptz '2011-10-20 12:00')) t(cik, concept, q_end, val, public_at);
+        create table clean.fundamentals as select * from (values
+            (1, date '2011-09-30', 1, timestamptz '2011-10-20 12:00', 59e9, null::double),
+            (2, date '2011-09-30', 1, timestamptz '2011-10-21 12:00', 1e9, null::double))
+            t(cik, quarter_end, version, public_at, equity, retained_earnings);
+        create table features.ratios_as_known as select * from (values
+            (1, date '2011-09-30', 1, timestamptz '2011-10-20 12:00', 0.1),
+            (2, date '2011-09-30', 1, timestamptz '2011-10-21 12:00', 0.2))
+            t(cik, quarter_end, version, public_at, return_on_equity)"""
+    fixed = """;
+        insert into clean.fundamentals values (1, date '2011-09-30', 2, timestamptz '2015-07-30 12:00', 59e9, -4.852e9),
+            -- a version at a moment no number changed, holding nothing new: no fix did that
+            (2, date '2011-09-30', 2, timestamptz '2015-07-31 12:00', 1e9, null);
+        insert into features.ratios_as_known values (1, date '2011-09-30', 2, timestamptz '2015-07-30 12:00', 0.1),
+            (2, date '2011-09-30', 2, timestamptz '2015-07-31 12:00', 0.2)"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + fixed)
+    assert grouped(trial.compare(before, after, ["retained_earnings"])) == {
+        ("clean.fundamentals", "(whole version)", "added", "ticket", 1),
+        ("clean.fundamentals", "(whole version)", "added", "outside", 1),
+        ("features.ratios_as_known", "(whole row)", "added", "built", 1),
+        ("features.ratios_as_known", "(whole row)", "added", "outside", 1),
+    }
+    # tried for another ticket, the same version is outside, and so is all that follows it
+    assert {group for *_, group, _ in grouped(trial.compare(before, after, ["revenue"]))} == {"outside"}
+
+
 def test_every_number_the_clean_step_works_out_names_its_inputs_here():
     assert set(clean.DERIVED) | {"free_cash_flow"} <= set(trial.DERIVED)
 

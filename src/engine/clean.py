@@ -102,6 +102,9 @@ version that was public on its decision date. Rules built in:
     stays blank: a split or a new share basis between them, as Apple's 4 for 1 split of August 2020 put its year on the
     new basis and its quarters on the old
   - a re-reported number that did not change is not a new version
+  - retained earnings a company left out are worked out from its equity less its other lines, only while its own
+    agreed with them by then (worked_retained). When a later report brings its days up to that, or below it, a quarter
+    that still has none of its own gets a version at that moment, with every other number as the quarter stood then
   - each figure in dollars has a twin beside it (revenue_real), at the prices of one fixed month, August 2012
     (price_index.BASE_OF), so old dollars and new are the same size and past twins never move. A quarter's
     flows count at its three months' average prices, a balance at its last month's. A quarter ending in a month's
@@ -296,12 +299,13 @@ EQUITY_LINES = [
 # given. Treasury stock and the amounts owed for shares count back in, whatever their sign. Only from a report that
 # gives a line of paid-in capital. A version shows it only while the company's days public by then agreed with its own
 # retained earnings within 1% on 90% of the days a report gave both (STAND_IN_AGREEMENT), one day at least: never by
-# agreement seen later, and a later drop below takes it away again. Graded 2026-12-24 on the copy, on each day a report
-# gave retained earnings too, from the first report giving it. Plain, it matched within 0.5% on 91.5% of 226,500 days,
-# but on 86.9% of 14,198 at the 454 companies whose statement left the line out elsewhere, as Microsoft's report for its
-# quarter to September 2011. Kept as above, each day judged only by the company's other days public by then, it matched
-# 98.4% of 186,797 days, and 96.9% of 10,303 at those companies. One that never gave both keeps the blank: nothing shows
-# its lines are whole
+# agreement seen later. The report that brings the days up to that, or below it, gives each quarter still without its
+# own a version at that moment (clean.fundamentals). Graded 2026-12-24 on the copy, on each day a report gave retained
+# earnings too, from the first report giving it. Plain, it matched within 0.5% on 91.5% of 225,970 days, but on 86.9% of
+# 14,176 at the 451 companies whose statement left the line out elsewhere, as Microsoft's report for its quarter to
+# September 2011. Kept as above, each day judged only by the company's other days public by then, it matched 98.4% of
+# 186,405 days, and 97.0% of 10,299 at those companies. One that never gave both keeps the blank: nothing shows its
+# lines are whole
 RETAINED_LINES = {
     "retained": "RetainedEarningsAccumulatedDeficit",
     "equity": "StockholdersEquity",
@@ -2104,6 +2108,17 @@ def _fundamentals(con) -> None:
             select distinct v.cik, v.q_end, v.public_at
             from clean.quarter_values v
             join quarter_ends q on q.cik = v.cik and q.q_end = v.q_end
+            union
+            select w.cik, w.q_end, w.public_at
+            from worked_retained w
+            join quarter_ends q on q.cik = w.cik and q.q_end = w.q_end
+            -- rule: And when worked out retained earnings came or went, once the quarter's report was public
+            join (select cik, q_end, min(public_at) as first from clean.quarter_values group by cik, q_end) f
+              on f.cik = w.cik and f.q_end = w.q_end and f.first <= w.public_at
+            asof left join (select * from kept_values where concept = 'retained_earnings') r
+                   on r.cik = w.cik and r.q_end = w.q_end and r.public_at <= w.public_at
+            -- rule: Only where the company had given no retained earnings of its own by then
+            where r.val is null
         ),
         numbers as (
             -- ticker, exchange, industry and type are today's, for finding a company. A delisted one has no ticker.
