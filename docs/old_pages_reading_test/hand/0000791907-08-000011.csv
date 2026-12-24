@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2007-12-30,3,288720,1000,Revenues,
+revenue,2007-12-30,6,570208,1000,Revenues,
+pretax_income,2007-12-30,3,133936,1000,Income before income taxes,
+pretax_income,2007-12-30,6,262774,1000,Income before income taxes,
+net_income,2007-12-30,3,93755,1000,Net income,
+net_income,2007-12-30,6,185230,1000,Net income,
+eps_basic,2007-12-30,3,0.42,1,Basic earnings per share,
+eps_basic,2007-12-30,6,0.83,1,Basic earnings per share,
+eps_diluted,2007-12-30,3,0.41,1,Diluted earnings per share,
+eps_diluted,2007-12-30,6,0.81,1,Diluted earnings per share,
+shares_basic_average,2007-12-30,3,223494,1000,Shares used in the calculation of basic earnings per share,thousands per heading and NI/EPS
+shares_basic_average,2007-12-30,6,223137,1000,Shares used in the calculation of basic earnings per share,
+shares_diluted_average,2007-12-30,3,227119,1000,Shares used in the calculation of diluted earnings per share,
+shares_diluted_average,2007-12-30,6,227687,1000,Shares used in the calculation of diluted earnings per share,
+operating_cash_flow,2007-12-30,6,255251,1000,Cash provided by operating activities,
+cash,2007-12-30,0,162520,1000,Cash and cash equivalents,
+total_assets,2007-12-30,0,1409780,1000,Total assets,
+total_liabilities,2007-12-30,0,1974142,1000,Total liabilities,
+equity,2007-12-30,0,-564362,1000,Total stockholders' deficit,
+retained_earnings,2007-12-30,0,-1545293,1000,Accumulated deficit,
+shares,2007-12-30,0,223977,1000,"Common stock ... 223,977 shares issued and outstanding at December 30, 2007",thousands per heading

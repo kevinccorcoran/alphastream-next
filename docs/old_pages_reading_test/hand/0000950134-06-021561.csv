@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2006-09-30,3,1020887,1000,Net sales,
+revenue,2006-09-30,9,2277850,1000,Net sales,
+pretax_income,2006-09-30,3,65579,1000,Income before income tax expense and minority interest in income of subsidiaries,
+pretax_income,2006-09-30,9,225976,1000,Income before income tax expense and minority interest in income of subsidiaries,
+net_income,2006-09-30,3,38143,1000,Net income,
+net_income,2006-09-30,9,135398,1000,Net income,
+eps_basic,2006-09-30,3,0.82,1,Earnings per share,"one EPS line, not labelled: basic and diluted alike"
+eps_basic,2006-09-30,9,2.90,1,Earnings per share,
+eps_diluted,2006-09-30,3,0.82,1,Earnings per share,"one EPS line, not labelled: basic and diluted alike"
+eps_diluted,2006-09-30,9,2.90,1,Earnings per share,
+shares_basic_average,2006-09-30,3,46736967,1,Weighted average shares outstanding,"whole shares (only dollars are in thousands), one line for both"
+shares_basic_average,2006-09-30,9,46733699,1,Weighted average shares outstanding,
+shares_diluted_average,2006-09-30,3,46736967,1,Weighted average shares outstanding,one line for both
+shares_diluted_average,2006-09-30,9,46733699,1,Weighted average shares outstanding,
+operating_cash_flow,2006-09-30,9,88428,1000,Net cash provided by operating activities,
+cash,2006-09-30,0,43913,1000,Cash and cash equivalents,
+total_assets,2006-09-30,0,1475728,1000,Total assets,
+total_liabilities,2006-09-30,0,1191976,1000,Total liabilities,
+equity,2006-09-30,0,275324,1000,Total stockholders' equity,
+retained_earnings,2006-09-30,0,95958,1000,Retained earnings,
+shares,2006-09-30,0,46806443,1,"Common stock ... 46,806,443 and 46,809,857 shares issued and outstanding at September 30, 2006 and December 31, 2005",

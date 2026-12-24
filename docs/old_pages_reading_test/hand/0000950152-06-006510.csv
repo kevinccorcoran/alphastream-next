@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2006-06-30,3,330164,1000,Net sales,
+revenue,2006-06-30,6,624773,1000,Net sales,
+pretax_income,2006-06-30,3,62264,1000,"Income from continuing operations before income taxes, minority interest and cumulative effect",
+pretax_income,2006-06-30,6,85798,1000,"Income from continuing operations before income taxes, minority interest and cumulative effect",
+net_income,2006-06-30,3,53115,1000,Net income,
+net_income,2006-06-30,6,71288,1000,Net income,
+eps_basic,2006-06-30,3,1.81,1,Net income per common share basic: Net income,
+eps_basic,2006-06-30,6,2.43,1,Net income per common share basic: Net income,
+eps_diluted,2006-06-30,3,1.80,1,Net income per common share assuming dilution: Net income,
+eps_diluted,2006-06-30,6,2.42,1,Net income per common share assuming dilution: Net income,
+shares_basic_average,2006-06-30,3,29319,1000,Weighted average shares outstanding Basic,thousands per heading and NI/EPS
+shares_basic_average,2006-06-30,6,29316,1000,Weighted average shares outstanding Basic,
+shares_diluted_average,2006-06-30,3,29489,1000,Weighted average shares outstanding Assuming dilution,
+shares_diluted_average,2006-06-30,6,29412,1000,Weighted average shares outstanding Assuming dilution,
+operating_cash_flow,2006-06-30,6,79592,1000,Net cash provided by operating activities,continuing operations
+cash,2006-06-30,0,168477,1000,Cash and cash equivalents,
+total_assets,2006-06-30,0,1326135,1000,Total assets,
+total_liabilities,2006-06-30,0,,,no total liabilities line,"open: minority interest 37,630 sits inside the liabilities list with no total, worked out 714,780 with it or 677,150 without it"
+equity,2006-06-30,0,611355,1000,Total stockholders' equity,
+retained_earnings,2006-06-30,0,76525,1000,Retained earnings,
+shares,2006-06-30,0,,,"issued 29,386,852 less treasury 61,235",not printed as one outstanding count

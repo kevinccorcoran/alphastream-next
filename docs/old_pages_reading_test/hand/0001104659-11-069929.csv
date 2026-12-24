@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2011-09-30,3,430,1000,Grant revenue,the only revenue line
+revenue,2011-09-30,9,1571,1000,Grant revenue,the only revenue line
+pretax_income,2011-09-30,3,,,,not printed: no tax line and no before-tax line
+pretax_income,2011-09-30,9,,,,not printed: no tax line and no before-tax line
+net_income,2011-09-30,3,-3986,1000,Net loss attributable to NewLink,after noncontrolling interest (net loss -3986)
+net_income,2011-09-30,9,-12277,1000,Net loss attributable to NewLink,after noncontrolling interest (net loss -12278)
+eps_basic,2011-09-30,3,-1.09,1,Net loss per common share basic and diluted,
+eps_basic,2011-09-30,9,-3.37,1,Net loss per common share basic and diluted,
+eps_diluted,2011-09-30,3,-1.09,1,Net loss per common share basic and diluted,
+eps_diluted,2011-09-30,9,-3.37,1,Net loss per common share basic and diluted,
+shares_basic_average,2011-09-30,3,3658122,1,Weighted-average common shares outstanding basic and diluted,whole shares per heading (except share data)
+shares_basic_average,2011-09-30,9,3647127,1,Weighted-average common shares outstanding basic and diluted,
+shares_diluted_average,2011-09-30,3,3658122,1,Weighted-average common shares outstanding basic and diluted,
+shares_diluted_average,2011-09-30,9,3647127,1,Weighted-average common shares outstanding basic and diluted,
+operating_cash_flow,2011-09-30,9,-11330,1000,Net cash used in development activities,the page names its operating section development activities
+cash,2011-09-30,0,6287,1000,Cash and cash equivalents,
+total_assets,2011-09-30,0,13974,1000,Total assets,
+total_liabilities,2011-09-30,0,10082,1000,Total liabilities,
+equity,2011-09-30,0,-71382,1000,Total NewLink Genetics stockholders' deficit,
+retained_earnings,2011-09-30,0,-75666,1000,Deficit accumulated during the development stage,
+shares,2011-09-30,0,3678615,1,Common stock issued and outstanding shares 3678615 at September 30 2011,whole shares per heading (except share data)

@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2006-03-31,3,4214000,1,Net sales,"whole dollars, no unit named"
+revenue,2006-03-31,9,11728000,1,Net sales,
+pretax_income,2006-03-31,3,0,1,Income before provision for income taxes,printed as a dash: zero
+pretax_income,2006-03-31,9,978000,1,Income before provision for income taxes,
+net_income,2006-03-31,3,6000,1,Net income,
+net_income,2006-03-31,9,596000,1,Net income,
+eps_basic,2006-03-31,3,0.00,1,Net Income per share: Basic,
+eps_basic,2006-03-31,9,0.06,1,Net Income per share: Basic,
+eps_diluted,2006-03-31,3,0.00,1,Net Income per share: Diluted,
+eps_diluted,2006-03-31,9,0.06,1,Net Income per share: Diluted,
+shares_basic_average,2006-03-31,3,9523212,1,Weighted average shares outstanding - basic,
+shares_basic_average,2006-03-31,9,9490317,1,Weighted average shares outstanding - basic,
+shares_diluted_average,2006-03-31,3,9998691,1,Weighted average shares outstanding - diluted,
+shares_diluted_average,2006-03-31,9,10020766,1,Weighted average shares outstanding - diluted,
+operating_cash_flow,2006-03-31,9,-154000,1,Net Cash (used in) provided by Operating Activities,
+cash,2006-03-31,0,409000,1,Cash and cash equivalents,
+total_assets,2006-03-31,0,17318000,1,Total assets,
+total_liabilities,2006-03-31,0,5477000,1,Total liabilities,
+equity,2006-03-31,0,11841000,1,Total shareholders' equity,
+retained_earnings,2006-03-31,0,-4224000,1,Accumulated deficit,
+shares,2006-03-31,0,9539792,1,"Common shares ... 9,539,792 shares issued and outstanding March 31",
