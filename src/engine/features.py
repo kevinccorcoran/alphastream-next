@@ -22,7 +22,8 @@ features.ranks places each company in the pool on each decision date: each month
 targets.py to today. Before September 2012 most of the pool had no numbers yet, so a rank compared big companies only. Old dollars and today's are not the same size, and companies outgrew prices, so a figure is
 compared only with the pool on the same day.
   - the pool on a date is the companies listed that day. Dead ones count for the years they traded. A subsidiary, or
-    a member that reports another's figures, counts only before its day in clean.subsidiaries: it would be a duplicate
+    a member that reports another's figures, counts only before its day in clean.subsidiaries: it would be a duplicate.
+    A company Kevin took out of the ranks, because most of its core figures are faulty, never counts (#188)
   - each company's figures are its newest quarter public by the end of that day in New York, in its latest version
     public by then. Never one public after it: the build stops if any is
   - a quarter dated after the day it went public is never the newest one. A few filings carry such a date, and one
@@ -218,7 +219,7 @@ def rank(con: duckdb.DuckDBPyConnection) -> None:
             -- rule: Keeps the pool's companies listed on the date, dead ones for the years they traded
               on p.in_pool and p.listed_from <= d.decision_date
              and (p.listed_until is null or p.listed_until >= d.decision_date)
-            -- rule: Leaves out a subsidiary or a duplicate from its day in clean.subsidiaries
+            -- rule: Leaves out a subsidiary, a duplicate or one taken out, from its day in clean.subsidiaries
             where not exists (select 1 from clean.subsidiaries s where s.cik = p.cik and s.since <= d.decision_date))
         select l.decision_date, l.known_by, l.cik, r.quarter_end, r.version, r.public_at, {figures}
         from pool l

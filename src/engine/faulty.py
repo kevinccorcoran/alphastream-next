@@ -10,8 +10,9 @@ What is done with a faulty figure (action):
     stays faulty until someone looks at it
   - remove record: the company's quarter is left out of anything that needs the figure. A wrong figure is emptied in
     clean.fundamentals, so every table and view built on the numbers does without it. A blank one is blank already
-Taking a company out altogether is only proposed (remove_ticker): one faulty with no fix in at least half its quarters
-for at least half the core figures (CORE). No company leaves the numbers until Kevin confirms it, one by one.
+Taking a company out of the ranks is only proposed (remove_ticker): one faulty with no fix in at least half its
+quarters for at least half the core figures (CORE). No company leaves the ranks until Kevin confirms it, one by one.
+RANKS_TAKEN_OUT in targets.py lists each he confirmed, and each keeps its figures.
 
 A blank that is the company as it is, is expected, never faulty, and gets no row: a sum the year's annual report gives
 and none of its quarterly reports do, revenue a company with no sales yet never gives, cost of revenue where gross
