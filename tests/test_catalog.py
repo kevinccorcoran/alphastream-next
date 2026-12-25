@@ -388,9 +388,9 @@ def test_the_ranks_say_who_they_leave_out_and_count_a_rank_that_should_be_gone(c
             0,
         ),
         (
-            "where company is not one of the 210 Kevin took out, most of whose core figures are faulty",
+            "where company is not one Kevin took out of the ranks: none listed",
             "RANKS_TAKEN_OUT",
-            "210 companies",
+            "0 companies",
             catalog.TARGETS,
             0,
         ),
