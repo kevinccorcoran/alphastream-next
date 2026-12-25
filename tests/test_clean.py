@@ -3049,6 +3049,41 @@ def test_a_10_q_page_s_cash_flow_is_read_only_over_its_year_so_far(tmp_path, pag
     assert rows[(date(2024, 6, 30), 2)] == [15, "2025-03-01"]  # the later report's six months less the first quarter
 
 
+def test_a_page_s_other_lines_fill_their_columns_its_cash_flow_over_the_year_so_far(tmp_path, pages_of_2024):
+    # a page gives its balance sheet's and cash flow statement's other lines too. A 10-Q's cash flow statement gives
+    # the year so far: the second quarter's capital spending is its six months less the first quarter's, never the
+    # three months the reader may take beside them, and free cash flow follows it
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")]))
+    _year_before(con)
+    first = [("operating_cash_flow", "2024-03-31", 91, 10), ("capex", "2024-03-31", 91, 4)]
+    _page_figures(
+        con, "A1", [*first, ("current_assets", "2024-03-31", 0, 500), ("long_term_debt", "2024-03-31", 0, 300)]
+    )
+    six_months = [("operating_cash_flow", "2024-06-30", 182, 25), ("capex", "2024-06-30", 182, 9)]
+    _page_figures(con, "A2", [*six_months, ("capex", "2024-06-30", 91, 6), ("current_assets", "2024-06-30", 0, 550)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "capex, free_cash_flow, current_assets, long_term_debt")}
+    assert rows[(date(2024, 3, 31), 1)] == [4, 6, 500, 300]
+    assert rows[(date(2024, 6, 30), 1)] == [5, 10, 550, None]
+
+
+def test_a_page_s_buybacks_are_the_quarter_before_only_where_it_prints_them(tmp_path, pages_of_2024):
+    # the reader gives buybacks only from a line it can tell is them. A first quarter's page that gives none says
+    # nothing of that quarter's buybacks, so the second quarter's cannot be told from the six months either
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=[("A2", "2024-01-01", "2024-06-30", 25)],
+        PaymentsForRepurchaseOfCommonStock=[("A2", "2024-01-01", "2024-06-30", 12)],
+    )
+    for buybacks, second in (([], None), ([("buybacks", "2024-03-31", 91, 5)], 7)):
+        (tmp_path / str(second)).mkdir()
+        con = _warehouse(tmp_path / str(second), facts)
+        _year_before(con)
+        _page_figures(con, "A1", [("operating_cash_flow", "2024-03-31", 91, 10), *buybacks])
+        clean.build(con)
+        rows = {q: rest for q, _, *rest in _quarters(con, "operating_cash_flow, buybacks")}
+        assert rows[date(2024, 6, 30)] == [15, second]
+
+
 def test_no_eps_is_worked_out_over_a_share_count_of_zero(tmp_path):
     # FuboTV's report of February 2026 gives its fourth quarter of 2024's basic count as 0. The quarter has a loss, so
     # its diluted count is its basic count, 0, and its diluted EPS over it read minus infinity
