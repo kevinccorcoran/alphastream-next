@@ -414,7 +414,12 @@ STAND_INS = {
     # a part to read like them: contracts 15%, real estate 16%, health care 17%, oil and gas sales 25%, regulated
     # operating revenue 72%. Those are read only where a company has shown they agree (REVENUE_SHOWN). Beside a total
     # under revenue's own names the four agree on 61%, 22%, 32% and 15% of dates: a filing that gives both often holds
-    # the industry line as a part, and the company test drops it there
+    # the industry line as a part, and the company test drops it there. A shipping company's marine services, which
+    # are all GulfMark Offshore files, graded the same way 2026-12-26 on the copy: they would fill only GulfMark's
+    # dates, and came out smaller 0 times of the 102 its filings give costs and operating income, within 1% 101 times.
+    # Beside a total under revenue's own names they agree 3 times of 10, at the two companies giving both: Antero
+    # Midstream holds them as a part. A pipeline's regulated revenue is not read: the only filings it would fill, TC
+    # Pipelines', give no operating income, so it could not be graded
     "revenue": _gaap(
         "SalesRevenueGoodsNet+SalesRevenueServicesNet",
         "SalesRevenueGoodsNet",
@@ -423,6 +428,7 @@ STAND_INS = {
         "OilAndGasRevenue",
         "RevenueMineralSales",
         "ElectricUtilityRevenue",
+        "MarineServicesRevenue",
         *REVENUE_SHOWN,
     ),
     "cost_of_revenue": _gaap("CostOfGoodsSold+CostOfServices"),
@@ -479,7 +485,11 @@ FILLS_ONLY = ("short_term_investments",)
 # again per unit in a later report, over 1% apart, and read like the others they would have replaced them
 FILLS_ONLY_NAMES = {
     "revenue": _gaap(
-        "RegulatedAndUnregulatedOperatingRevenue", "OilAndGasRevenue", "RevenueMineralSales", "ElectricUtilityRevenue"
+        "RegulatedAndUnregulatedOperatingRevenue",
+        "OilAndGasRevenue",
+        "RevenueMineralSales",
+        "ElectricUtilityRevenue",
+        "MarineServicesRevenue",
     ),
     "total_assets": _gaap(LIABILITIES_AND_EQUITY),
     **{concept: _gaap(name) for concept, name in PER_UNIT.items()},

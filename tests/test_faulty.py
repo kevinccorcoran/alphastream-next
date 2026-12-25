@@ -252,6 +252,47 @@ def test_a_blank_filed_only_under_another_name_the_clean_layer_did_not_read_is_k
     assert (4, "dividends_paid", 4) not in rows
 
 
+def test_a_like_name_looked_at_and_found_to_be_another_line_leaves_its_blank_to_the_other_rules():
+    # A SPAC's payment for the shares its holders redeem is no buyback, and a pipeline's regulated revenue failed its
+    # grading as the whole revenue: neither is a like name to look at (ANOTHER_LINE). Blank buybacks, beyond the core
+    # figures, are expected, and blank revenue is a record removed. An IFRS name has not been looked at yet
+    second = (ENDS[1] - timedelta(days=90), ENDS[1])
+    facts = [
+        (1, "us-gaap:PaymentsForRepurchaseOfInitialPublicOffering", "USD", *second, 5e7),
+        (2, "us-gaap:RegulatedOperatingRevenuePipelines", "USD", *second, 4e5),
+        (3, "ifrs-full:ProfitLossAttributableToOrdinaryEquityHoldersOfParentEntity", "USD", *second, 3e5),
+    ]
+    rows = _blanks({1: {}, 2: {("revenue", 2): None}, 3: {("net_income", 2): None}}, facts)
+    assert [key for key in rows if key[:2] == (1, "buybacks")] == []
+    assert rows[(2, "revenue", 2)] == ["left out", 189, "remove record", None, None, False]
+    ifrs = "ifrs-full:ProfitLossAttributableToOrdinaryEquityHoldersOfParentEntity"
+    assert rows[(3, "net_income", 2)] == ["missing between", 77, "look", None, ifrs, False]
+
+
+def test_an_airline_s_inventory_line_failed_its_grading_so_it_is_neither_read_nor_looked_at(tmp_path):
+    # An airline's fuel, parts and supplies, which may be all its inventory. Beside companies' own inventory it agreed
+    # too rarely to be read (faulty.ANOTHER_LINE): the quarters it alone gives stay blank, expected beyond the core
+    # figures, with no record to look at, and the company's own figure stands where it gives one
+    airline = [("A1", None, "2024-03-31", 300), ("A2", None, "2024-06-30", 320), ("A4", None, "2024-12-31", 350)]
+    facts = {
+        "cik": 1,
+        "facts": {
+            "us-gaap": {
+                "Assets": {"units": {"USD": _entries([(accn, None, end, 1000) for accn, _, end, _ in airline])}},
+                "AirlineRelatedInventoryNet": {"units": {"USD": _entries(airline)}},
+                "InventoryNet": {"units": {"USD": _entries([("A2", None, "2024-06-30", 310)])}},
+            }
+        },
+    }
+    con = _warehouse(tmp_path, facts)
+    assert con.execute("select quarter_end, inventory from clean.fundamentals order by all").fetchall() == [
+        (date(2024, 3, 31), None),
+        (date(2024, 6, 30), 310),
+        (date(2024, 12, 31), None),
+    ]
+    assert con.execute("select * from clean.faulty_records where figure = 'inventory'").fetchall() == []
+
+
 def test_cost_of_revenue_blank_beside_revenue_and_gross_profit_is_kept_with_its_reason_or_expected():
     # revenue less gross profit disagreed with the cost the company filed beside them, so no fix fills its blanks
     disagreed = {

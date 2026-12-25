@@ -1163,6 +1163,23 @@ def test_an_industry_name_never_replaces_a_figure_revenues_gave_for_its_date(tmp
     assert found[Q1_END] == [500]
 
 
+def test_a_shipping_company_that_files_only_its_marine_services_gets_revenue_where_its_own_names_give_none(tmp_path):
+    # GulfMark Offshore files its revenue only as marine services. Like the other industry names they only fill a date
+    marine = [("A1", "2024-01-01", "2024-03-31", 500), ("A2", "2024-04-01", "2024-06-30", 450)]
+    assert _revenue_versions(tmp_path, MarineServicesRevenue=marine) == {Q1_END: [500], Q2_END: [450]}
+    # beside the company's own total they agreed, so they fill its gap, but never replace a figure it gave
+    beside = _revenue_versions(
+        tmp_path,
+        Revenues=[("A1", "2024-01-01", "2024-03-31", 502)],
+        MarineServicesRevenue=[
+            ("A1", "2024-01-01", "2024-03-31", 500),
+            ("A2", "2024-04-01", "2024-06-30", 450),
+            ("A4", "2024-01-01", "2024-03-31", 480),
+        ],
+    )
+    assert beside == {Q1_END: [502], Q2_END: [450]}
+
+
 def test_the_older_name_is_never_read_for_a_day_after_its_report_went_public(tmp_path):
     # Penumbra's second quarter report gave its June figure a second time, dated September
     early = _investments(tmp_path, AvailableForSaleSecuritiesCurrent=[("A2", None, "2024-09-30", 156)])
