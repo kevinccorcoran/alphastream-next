@@ -36,6 +36,28 @@ TICKERS_FULL = POOL
 POOL_TYPES = ("ordinary",)
 # The exchanges a company in the pool trades on, or once did. Applies when the history is loaded again
 POOL_EXCHANGES = ("Nasdaq", "NYSE")
+# Companies left out of the pool, by CIK, each with its name: they report in another currency. The clean layer reads
+# US dollars only, so their money figures would be blank. Kevin, 25 December 2026: 11 report in Canadian dollars, 3 in
+# Chinese yuan, 2 in euros and 1 in pounds. Applies when the history is loaded again
+POOL_OTHER_CURRENCY = {
+    16875: "Canadian Pacific Kansas City",
+    1737927: "Canopy Growth",
+    1507964: "Corvus Gold",
+    895728: "Enbridge",
+    49938: "Imperial Oil",
+    1506932: "Lone Pine Resources",
+    1319009: "Midway Gold",
+    844538: "Notox Technologies",
+    1930021: "New Horizon Aircraft",
+    795800: "NexMetals Mining",
+    1345111: "Tim Hortons",
+    1494558: "Ambow Education",
+    1261888: "ChinaCast Education",
+    28367: "Cogo Group",
+    1041934: "EDAP TMS",
+    1068084: "Private Media Group",
+    1270400: "Virgin Media",
+}
 # The reports the numbers are read from. Their amendments count too. Applies at the next build of the clean layer
 REPORT_FORMS = ("10-K", "10-Q")
 # The first month end the ranks take. Before it most of the pool had no numbers yet: the SEC's own tables began with
