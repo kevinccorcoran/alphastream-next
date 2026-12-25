@@ -53,8 +53,8 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "figures the SEC's tables hold none of, and only figures with no dimension, in dollars, shares or dollars per share. "
     "A row with no tag says the report was read, and names its data file. The files stay whole on disk.",
     "raw.sec_old_page_figures": "The figures an old report's printed page gives, one row per figure: the core "
-    "figures, such as revenue, net income and total assets, and the income statement's other lines, such as cost of "
-    "revenue and income tax, for the period the report covers. For 10-Ks and 10-Qs filed before the company's first "
+    "figures, such as revenue, net income and total assets, and the other lines of its income statement, balance sheet "
+    "and cash flow statement, such as cost of revenue, inventory and capital spending, for the period the report covers. For 10-Ks and 10-Qs filed before the company's first "
     "report with figures in the SEC's tables. A row with no figure says the page was read. The pages stay on disk.",
     "raw.price_index": "The US consumer price index each month, from FRED: what the same basket of everyday goods "
     "costs, with 1982 to 1984 at 100. A month is added again only when its value changes.",
