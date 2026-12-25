@@ -14,6 +14,9 @@ Each company gets one type. The first rule that matches wins:
   bank         banks, insurers and brokers: industry codes 6000 to 6499
   ordinary     everything else
 A type is today's: a former SPAC that merged counts as the company it became.
+An ordinary company that reports in another currency is left out too (POOL_OTHER_CURRENCY in targets.py): the clean
+layer reads US dollars only, so its money figures would be blank. Canadian Pacific Kansas City and Enbridge report
+in Canadian dollars.
 
 A dead company counts as once listed when it filed a form that only exchange listings file: a registration
 (8-A12B, 10-12B) or a removal (25-NSE, 25, 15-12B). A member's years start at its first report or its first
@@ -57,10 +60,16 @@ SUBSIDIARIES = "cik integer, parent_cik integer, since date, reason varchar"
 SUBSIDIARY = "files its reports with its parent"
 DUPLICATE = "reports another member's figures"
 TAKEN_OUT = "most of its core figures are faulty"
+OTHER_CURRENCY = "reports in another currency"  # left out of the pool, by targets.POOL_OTHER_CURRENCY
 
 
 def _sql(values: tuple) -> str:
     return "(" + ", ".join(f"'{v}'" for v in values) + ")"
+
+
+def _ciks(companies: dict) -> str:
+    """The companies' CIKs, as SQL a list reads. null when there are none, so the list matches no one."""
+    return ", ".join(str(int(cik)) for cik in companies) or "null"
 
 
 def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers: str) -> str:
@@ -108,6 +117,8 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
             select *,
                    -- rule: Says where each ordinary company trades, or once traded
                    case when type not in {_sql(targets.POOL_TYPES)} then null
+                        -- rule: Leaves out a company that reports in another currency, named in targets.py
+                        when cik in ({_ciks(targets.POOL_OTHER_CURRENCY)}) then '{OTHER_CURRENCY}'
                         when exchange in {_sql(EXCHANGES)} then 'trades on Nasdaq or NYSE'
                         when exchange <> 'OTC' then 'trades on another exchange'
                         when registered is not null or removed is not null then 'delisted, once on an exchange'
