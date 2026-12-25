@@ -227,6 +227,18 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
         "flow_pairs",
         "revenue_below_zero",
         "clean.quarter_values",
+        # then the old report pages fill its blanks: read alone, with their own checks, their counts beside the
+        # filings', the quarters worked out again with them, and the versions taken from them
+        "own_report",
+        "printed",
+        "filed_counts",
+        "page_bad",
+        "own_year_counts",
+        "page_counts",
+        "own_year_counts",
+        "page_quarters",
+        "page_values",
+        "clean.quarter_values",
     ]
     assert steps["features.ratios_as_known"] == ["twelve_months", "features.ratios_as_known"]
     assert steps["clean.concepts"] == ["clean.concepts", "clean.concepts"]  # made, then its names put in

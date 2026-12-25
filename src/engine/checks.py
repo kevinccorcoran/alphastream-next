@@ -71,11 +71,6 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
     gave its first quarter's cash from operations as zero, after 49 million. The figure stands
 A version that gives the figure as first filed again is never bad: Edgewell's report for 2026 turned 2024's back.
 
-An old report's printed page (src/engine/old_pages.py) is held only against other pages, and a filing's figure only
-against other filings': where a page and a later report give one figure two ways, the later report restated it, and
-the page is no yardstick for its copies. The figures read from Xenonics' pages of 2011 were a thousand times those
-its later reports gave, which stand.
-
 Cash from operations and net income take every check. Revenue takes only the scale checks, graded on every case in
 production's figures on 2026-11-30:
   - its signs are settled in the clean layer, against the report's costs
@@ -184,6 +179,9 @@ DOUBTED = pa.schema(
 TURNED_BACK = "turned back"  # its sign is turned back
 LEFT_OUT = "left out"  # it is not read: an earlier version stands, or the quarter is worked out from the year so far
 EMPTIED = "emptied"  # it cannot be known: the figure is empty from then on
+# The kinds an old report's printed page shows misread, found before the page fills anything (clean._page_misreads)
+EPS_AS_INCOME = "page EPS as net income"
+COUNT_OFF = "page count off its EPS"
 # Each kind of bad figure and what the clean layer does with it, in the order a figure takes them when several apply
 KINDS = {
     "wrong scale": "Filed again a thousand times smaller, or above ten times the company's assets and a billion "
@@ -195,6 +193,11 @@ KINDS = {
     "wrong dates": "A quarter's figure that is the year so far: the quarter is worked out from the year so far. Or "
     "a half year or nine months' net income the size of the whole year's that its own quarters do not add up to: an "
     "earlier version stands.",
+    EPS_AS_INCOME: "A net income an old report's printed page gives that is the page's EPS times its scale: the "
+    "reader took the EPS line for it. Left out: the page fills nothing with it.",
+    COUNT_OFF: "A share count an old report's printed page gives a thousand times off, either way, the page's own net "
+    "income over its EPS: the reader took a count in thousands for shares, or shares for thousands. Left out: the "
+    "page fills nothing with it.",
 }
 
 
@@ -408,24 +411,23 @@ def find(
     con: duckdb.DuckDBPyConnection,
     source: str = "reported_all",
     facts: str = "raw.sec_facts",
-    old_pages: str | None = None,
+    into: str = "table clean.bad_figures",
 ) -> None:
     """Write clean.bad_figures: one row per bad figure in source, every reported number one row per change, with the
     kind that found it, what the clean layer does with it and the figure it was tested against. Prints how many each
-    kind found. old_pages: the old report pages read, their accession numbers as SQL, or None while none is."""
+    kind found. into: the table written, as SQL creates it, such as a temp table for the old report pages read alone."""
     low, high = THOUSANDTH
     least, most = THOUSANDFOLD_REPORT
     order = "[" + ", ".join(f"'{kind}'" for kind in KINDS) + "]"
     fixes = f"['{LEFT_OUT}', '{TURNED_BACK}', '{EMPTIED}']"
-    page = f"r.accn in ({old_pages})" if old_pages else "false"  # whether a version is a printed page's
     _own_report(con, source, facts)
     _printed(con, source)
     con.execute(f"""
-        create or replace table clean.bad_figures as
+        create or replace {into} as
         with checked as (
             -- rule: Checks cash from operations, net income and revenue, each version as it went public
             select r.cik, r.concept, r.period_start, r.period_end, r.nq, r.accn, r.form, r.public_at, r.val as filed,
-                   coalesce(r.business_sold, false) as business_sold, {page} as page,
+                   coalesce(r.business_sold, false) as business_sold,
                    -- its own report's cash totals add up only with the sign turned, or its page prints the other
                    coalesce(o.adds_up_turned and not o.adds_up, false) or coalesce(p.sign = -sign(r.val), false)
                        as turned,
@@ -446,8 +448,7 @@ def find(
         versions as (
             select *, row_number() over w as n, first_value(val) over w as first_val
             from checked
-            -- rule: Holds a printed page's versions only against pages', the filings' against their own
-            window w as (partition by cik, concept, period_start, period_end, page order by public_at, accn)
+            window w as (partition by cik, concept, period_start, period_end order by public_at, accn)
         ),
         assets as (   -- the total assets each filing gives, at the latest date it gives them
             select cik, accn, arg_max(val, period_end) as assets, min(public_at) as public_at
@@ -493,7 +494,7 @@ def find(
                    arg_max(a.val, a.n) as against, 'wrong sign' as kind, '{LEFT_OUT}' as fix
             from versions b
             join versions a on a.cik = b.cik and a.concept = b.concept and a.period_start = b.period_start
-                           and a.period_end = b.period_end and a.page = b.page and a.n < b.n
+                           and a.period_end = b.period_end and a.n < b.n
             -- rule: Finds a figure that rounds an earlier one to two digits with its sign turned
             where b.concept not in {_listed(SCALE_ONLY)} and b.val * a.val < 0 and abs(b.val) <> abs(a.val)
               and abs(b.val) = {_two_digits("a.val")} and not b.shown
@@ -510,7 +511,7 @@ def find(
                             false) as before_too_big_report
             from versions b
             join versions a on a.cik = b.cik and a.concept = b.concept and a.period_start = b.period_start
-                           and a.period_end = b.period_end and a.page = b.page and a.n < b.n
+                           and a.period_end = b.period_end and a.n < b.n
             left join sized s on s.cik = a.cik and s.accn = a.accn
             -- rule: Holds no figure against an earlier one found too big, or one that only rounds a figure
             where not exists (select 1 from (select * from too_big union all by name select * from rounded) t
@@ -563,8 +564,8 @@ def find(
                              and p.nq = y.nq - 1 and p.public_at <= q.public_at and p.val <> 0)
         ),
         year_sized as (   -- a half year or nine months' net income beside a whole year of its size, public by then
-            select m.cik, m.concept, m.period_start, m.period_end, m.nq, m.accn, m.form, m.public_at, m.n, m.page,
-                   m.filed, m.val, y.val as year_val
+            select m.cik, m.concept, m.period_start, m.period_end, m.nq, m.accn, m.form, m.public_at, m.n, m.filed,
+                   m.val, y.val as year_val
             from versions m
             join versions y on y.cik = m.cik and y.concept = m.concept and y.period_start = m.period_start
                            and y.nq = 4 and y.public_at <= m.public_at
@@ -591,7 +592,7 @@ def find(
             left join own_quarters o on o.cik = c.cik and o.accn = c.accn and o.period_start = c.period_start
                                     and o.period_end = c.period_end
             left join versions b on b.cik = c.cik and b.concept = c.concept and b.period_start = c.period_start
-                                and b.period_end = c.period_end and b.page = c.page and b.n = c.n - 1
+                                and b.period_end = c.period_end and b.n = c.n - 1
             -- rule: Only when its own quarters, as known then, add up to another figure
             where case when o.quarters = c.nq then abs(o.total - c.val) > {ADDS_UP} * abs(c.val)
                        -- rule: Or, with a quarter not filed, when it replaced a different figure for its months
@@ -618,6 +619,7 @@ def find(
                                             abs(against) desc, against) = 1""")
     con.execute("drop table own_report")
     con.execute("drop table printed")
-    counts = dict(con.execute("select kind, count(*) from clean.bad_figures group by kind").fetchall())
+    table = into.split()[-1]
+    counts = dict(con.execute(f"select kind, count(*) from {table} group by kind").fetchall())
     said = ", ".join(f"{counts.get(kind, 0):,} {kind}" for kind in KINDS)
-    print(f"clean.bad_figures  {sum(counts.values()):,} rows: {said}", flush=True)
+    print(f"{table}  {sum(counts.values()):,} rows: {said}", flush=True)

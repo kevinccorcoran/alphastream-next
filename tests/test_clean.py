@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 import duckdb
 import pytest
 
-from engine import catalog, clean, pool, price_index, report, sec
+from engine import catalog, checks, clean, pool, price_index, report, sec
 
 FETCHED = datetime(2026, 11, 3, tzinfo=UTC)
 # A company with a calendar fiscal year: three quarterly reports, the annual report, then a corrected Q2.
@@ -2907,9 +2907,9 @@ def test_a_later_report_s_copy_is_judged_by_the_filings_before_it_as_without_the
     assert [v for q, _, v in _quarters(con, "operating_cash_flow") if q == date(2024, 3, 31)] == [10_000]
 
 
-def test_a_later_report_s_turned_sign_against_a_printed_page_s_stands(tmp_path, pages_of_2024):
+def test_a_later_report_s_figure_stands_whatever_a_printed_page_gave(tmp_path, pages_of_2024):
     # Designer Brands' page for its quarter to April 2011 printed a profit of 38.4 million, and its annual report of
-    # 2012 gave a loss of 38.1 million for it
+    # 2012 gave a loss of 38.1 million for it: the page only fills the quarter until then
     con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=[("A4", "2024-01-01", "2024-03-31", -38_123_000)]))
     _page_figures(con, "A1", [("net_income", "2024-03-31", 91, 38_402_000)])
     clean.build(con)
@@ -2927,6 +2927,52 @@ def test_no_filing_s_count_for_basic_and_diluted_at_once_is_judged_by_a_printed_
     clean.build(con)
     counts = {q: rest for q, _, *rest in _quarters(con, "shares_basic_average, shares_diluted_average")}
     assert counts[date(2024, 9, 30)] == [1200, 1200]
+
+
+def test_a_page_never_changes_what_the_filings_give(tmp_path, pages_of_2024):
+    # International Game Technology's pages of 2009 gave its net income under the best name, and its later reports
+    # gave those quarters only as the group's profit: the later reports read as they do without the page, which fills
+    # the quarter only until the first of them
+    con = _warehouse(tmp_path, _us_gaap(ProfitLoss=[("A4", "2024-01-01", "2024-03-31", 30)]))
+    _page_figures(con, "A1", [("net_income", "2024-03-31", 91, 40)])
+    clean.build(con)
+    assert [v for q, _, v in _quarters(con, "net_income") if q == date(2024, 3, 31)] == [40, 30]
+
+
+def test_a_filing_s_copy_of_a_page_s_figure_stays_read(tmp_path, pages_of_2024):
+    # CA's first data file came with a 10-Q/A that added the figures to its 10-Q of days before, whose page is read:
+    # the amendment's copy of the same figure stays, so its statement counts as filed, as without the page
+    cash = "NetCashProvidedByUsedInOperatingActivities"
+    facts = _us_gaap(**{cash: [("A1", "2024-01-01", "2024-03-31", 10)]})
+    facts["facts"]["us-gaap"][cash]["units"]["USD"][0].update(accn="A1A", form="10-Q/A", filed="2024-05-06")
+    con = _warehouse(tmp_path, facts)
+    _year_before(con)
+    con.execute("""insert into raw.sec_filings select * replace ('A1A' as accession_number, '10-Q/A' as form,
+                   date '2024-05-06' as filing_date, '2024-05-06T20:00:00.000Z' as acceptance_datetime)
+                   from raw.sec_filings where accession_number = 'A1'""")
+    _page_figures(con, "A1", [("operating_cash_flow", "2024-03-31", 91, 10)])
+    clean.build(con)
+    read = "select accn from clean.reported where concept = 'operating_cash_flow' order by public_at"
+    assert con.execute(read).fetchall() == [("A1",), ("A1A",)]
+
+
+def test_a_page_s_misread_figures_are_left_out_as_bad_figures(tmp_path, pages_of_2024):
+    # Brightpoint's pages of 2008 gave its EPS times a thousand as its net income: the reader took the EPS line. And a
+    # count read in thousands as shares is a thousand times off the page's own net income over its EPS
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")]))
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("net_income", "2024-03-31", 91, 120),
+                              ("eps_basic", "2024-03-31", 91, 0.12)])  # fmt: skip
+    _page_figures(con, "A2", [("net_income", "2024-06-30", 91, 2_000_000), ("eps_basic", "2024-06-30", 91, 0.5),
+                              ("shares_basic_average", "2024-06-30", 91, 4_000)])  # fmt: skip
+    clean.build(con)
+    first = {q: rest for q, v, *rest in _quarters(con, "revenue, net_income, shares_basic_average") if v == 1}
+    assert first[date(2024, 3, 31)] == [100, None, None]
+    assert first[date(2024, 6, 30)] == [None, 2_000_000, None]
+    bad = "select concept, kind, fix, val, against from clean.bad_figures order by concept"
+    assert con.execute(bad).fetchall() == [
+        ("net_income", checks.EPS_AS_INCOME, checks.LEFT_OUT, 120, 0.12),
+        ("shares_basic_average", checks.COUNT_OFF, checks.LEFT_OUT, 4_000, 4_000_000),
+    ]
 
 
 def test_a_page_s_total_liabilities_only_fill(tmp_path, pages_of_2024):

@@ -30,9 +30,7 @@ filings (checks.py) let through:
     is under its assets
   - sign turned: a figure that turned the sign of the version before it, the same size within 2%. The checks on the
     filings judge the closer turns (checks.FLIPPED), so this takes the ones they never saw. Nothing shows which sign is
-    right, so the turned figure is emptied. Not against the version of an old report's printed page: where a page and
-    a later report disagree, the later report restated it. Designer Brands' page for its quarter to April 2011 printed
-    a profit of 38.4 million, and its annual report of 2012 gave a loss of 38.1 million, which stands
+    right, so the turned figure is emptied
   - not above zero: a share count at or below zero, an average one or the shares outstanding. No company that files
     its numbers has none. A subsidiary's cover page gives 0 for the shares its parent holds, and Paysign's annual
     report for 2015 gives its diluted count for the year as 0. EPS is never worked out over such a count
@@ -439,21 +437,6 @@ def _days(low_high: tuple[int, int]) -> str:
     return f"date_diff('day', f.period_start, f.period_end) between {low_high[0]} and {low_high[1]}"
 
 
-def page_moments(files: bool = True) -> str:
-    """SQL: when each old report's printed page the clean layer reads went public, cik and public_at. They are the
-    moments of the reported figures whose filing neither the SEC's tables nor a data file give figures of: only a page
-    is read for such a filing (clean.page_facts). files: whether the warehouse holds the data files' figures."""
-    data_files = (
-        " and accn not in (select distinct accession_number from raw.sec_file_facts where tag is not null)"
-        if files
-        else ""
-    )
-    return (
-        "select distinct cik, public_at from clean.reported"
-        f" where accn not in (select distinct accn from raw.sec_facts){data_files}"
-    )
-
-
 def _scale(ratio: str, span: float) -> str:
     """SQL: the scale (SCALES) a figure's ratio to a count comes to, within span either way, else null."""
     whens = " ".join(f"when {ratio} between {scale / span} and {scale * span} then {scale}" for scale in SCALES)
@@ -466,24 +449,15 @@ def _beside(column: str, pairs: dict[str, str]) -> str:
     return f"case {column} {whens} end"
 
 
-def _wrong_figures(pages: str | None = None) -> str:
+def _wrong_figures() -> str:
     """SQL: each figure of clean.quarter_values a check finds wrong, with the check that found it (found_by), and what
-    it is multiplied by to correct it (factor): none where it is emptied. pages: when each old report's printed page
-    read went public (page_moments), or None while none is."""
+    it is multiplied by to correct it (factor): none where it is emptied."""
     from . import clean  # loaded by the time anything asks for the SQL
 
     big, turned = CHECKS["too big"].figures, CHECKS["sign turned"].figures
     counts, small = CHECKS["not above zero"].figures, CHECKS["too small"].figures
     step = clean.AVERAGE_STEP
     worked_over = _beside("e.concept", {eps: count for count, eps in clean.SHARES_EPS.items()})
-    restated = (
-        f"""
-              -- rule: Holds no version against a printed page's, nor a page's against another
-              and not exists (select 1 from ({pages}) p
-                              where p.cik = t.cik and p.public_at in (t.public_at, t.before_at))"""
-        if pages
-        else ""
-    )
     return f"""
         with checked as (
             select cik, concept, q_end, public_at, val
@@ -519,19 +493,18 @@ def _wrong_figures(pages: str | None = None) -> str:
                and abs(val) > {TOO_BIG} * max(abs(before_val))
         ),
         turns as (
-            select *, lag(val) over w as before_val, lag(public_at) over w as before_at
+            select *, lag(val) over (partition by cik, concept, q_end order by public_at) as before_val
             from checked
             where concept in {_listed(turned)}
-            window w as (partition by cik, concept, q_end order by public_at)
         ),
         turned as (
             select cik, concept, q_end, public_at, val, 'sign turned' as found_by
-            from turns t
+            from turns
             -- rule: Finds a figure that turned the sign of the version before, the same size within 2%
             where sign(val) <> sign(before_val) and abs(before_val) > {TURNED_FLOOR}
               and abs(val + before_val) <= {SAME_SIZE} * abs(before_val)
               -- rule: Leaves the closer turns to the checks on the filings, which judged them
-              and abs(val + before_val) > {checks.FLIPPED} * abs(before_val){restated}
+              and abs(val + before_val) > {checks.FLIPPED} * abs(before_val)
         ),
         not_above_zero as (
             select cik, concept, q_end, public_at, val, 'not above zero' as found_by
@@ -667,7 +640,7 @@ def wrong(found_by: str, figure: str) -> str:
     in the version it went public in. None once it is emptied."""
     return f"""{figure} is not null and exists (
             select 1
-            from ({_wrong_figures(page_moments())}) w
+            from ({_wrong_figures()}) w
             where w.found_by = '{found_by}' and w.concept = '{figure}' and w.cik = fundamentals.cik
               and w.q_end = fundamentals.quarter_end and w.public_at = fundamentals.public_at)"""
 
@@ -678,7 +651,7 @@ def still_wrong(found_by: str, figures: tuple[str, ...]) -> str:
     held = " or ".join(f"(w.concept = '{figure}' and fundamentals.{figure} = w.val)" for figure in figures)
     return f"""exists (
             select 1
-            from ({_wrong_figures(page_moments())}) w
+            from ({_wrong_figures()}) w
             where w.found_by = '{found_by}' and w.cik = fundamentals.cik and w.q_end = fundamentals.quarter_end
               and w.public_at = fundamentals.public_at and ({held}))"""
 
@@ -686,10 +659,25 @@ def still_wrong(found_by: str, figures: tuple[str, ...]) -> str:
 def leave_out_wrong(con: duckdb.DuckDBPyConnection) -> None:
     """Before clean.fundamentals: the temp table wrong_figures, each figure of clean.quarter_values a check finds wrong,
     and kept_values, clean.quarter_values with them emptied or corrected, which clean.fundamentals reads."""
-    from . import clean
+    con.execute(f"create or replace temp table wrong_figures as {_wrong_figures()}")
+    _keep(con)
 
-    pages = page_moments(clean.files_held(con)) if clean.pages_held(con) else None
-    con.execute(f"create or replace temp table wrong_figures as {_wrong_figures(pages)}")
+
+def leave_out_wrong_of(con: duckdb.DuckDBPyConnection, versions: str) -> None:
+    """After the old report pages filled clean.quarter_values (clean._fill_from_pages): judges only the versions they
+    added, the table versions, beside every figure known then, and adds what it finds to wrong_figures. The filings'
+    versions keep the judgement they had without the pages. Then kept_values again."""
+    con.execute(f"""
+        insert into wrong_figures
+        select w.* from ({_wrong_figures()}) w
+        -- rule: Judges only the versions the pages added: the filings' keep their own judgement
+        semi join {versions} v on v.cik = w.cik and v.concept = w.concept and v.q_end = w.q_end
+                              and v.public_at = w.public_at""")
+    _keep(con)
+
+
+def _keep(con: duckdb.DuckDBPyConnection) -> None:
+    """The temp table kept_values: clean.quarter_values with each figure in wrong_figures emptied or corrected."""
     con.execute("""
         create or replace temp table kept_values as
         select v.* replace (case when w.cik is null then v.val else v.val * w.factor end as val)

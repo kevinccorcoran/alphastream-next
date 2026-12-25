@@ -9,13 +9,14 @@ version that was public on its decision date. Rules built in:
     figure of is read from the tables alone
   - a 10-K or 10-Q from before a company's first report with figures in the SEC's tables is read from its printed
     page (raw.sec_old_page_figures, src/engine/old_pages.py): fourteen core figures, such as revenue, net income and
-    total assets, for the period it covers. It counts as a filing from its acceptance time, so a later report's figure
-    for the same period takes over from that report's own time, as any restatement does. A flow's period starts the day
-    after the company's period end nearest its length before its end, so a fourth quarter is the year less the nine
-    months of the third quarter's page. A page counts as no filed statement: it is read for a few lines only. Not read:
-    a page filed under two companies, whose first statements are one company's, and a page from before the company
-    changed its name or stopped being a shell, by its first data file: its later reports may give another company's
-    history
+    total assets, for the period it covers. A page only fills: its figure, and any worked out from it, stands only
+    where the build from the filings alone has none at that moment, from the page's acceptance time until a filing
+    first gives that figure for that quarter. Everything the filings give reads as it does without the pages. A flow's
+    period starts the day after the company's period end nearest its length before its end, so a fourth quarter is
+    the year less the nine months of the third quarter's page. A page counts as no filed statement: it is read for a
+    few lines only. Not read: a page filed under two companies, whose first statements are one company's, a page from
+    before the company changed its name or stopped being a shell, by its first data file: its later reports may give
+    another company's history, and a figure its own page shows misread (_page_misreads)
   - a report filed by a parent together with its subsidiaries is read under the company that holds the figures of
     most of the reports they file together (JOINT_USUAL): from July 2026 the SEC put several parents' figures under
     a subsidiary, so Duke Energy's quarters to June and September 2026 sat under Duke Energy Progress. A co-filer
@@ -873,7 +874,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         {report_dates(FACTS)}""")
     _accepted(con)
     _reported(con)
-    checks.find(con, facts=FACTS, old_pages="select accn from page_figures" if pages_held(con) else None)
+    checks.find(con, facts=FACTS)
     _leave_out(con)
     _quarter_values(con)
     _worked_liabilities(con)
@@ -881,6 +882,12 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     _prices(con)
     faulty.leave_out_wrong(con)
     _fundamentals(con)
+    if pages_held(con):
+        _fill_from_pages(con)
+    # one row per company, quarter and version: a build that would double one stops here
+    con.execute("create unique index fundamentals_key on clean.fundamentals (cik, quarter_end, version)")
+    for table in ("reported", "quarter_values", "fundamentals"):
+        print(f"clean.{table}  {con.execute(f'select count(*) from clean.{table}').fetchone()[0]:,} rows", flush=True)
     faulty.build(con)
 
 
@@ -1224,18 +1231,30 @@ def _joint_reports(con) -> None:
     temp table file_figures: the figures of each report's own data file whose figures the SEC's tables hold none of.
     And the temp view facts, raw.sec_facts with each joint report's figures under their owner and none left under a
     company the pool leaves out, and those figures beside them, also none under such a company. Raw itself stays as
-    received. The temp table page_figures: the figures of each old report's printed page, read in their place. And
-    page_liabilities: each page's total liabilities, which only fill (_worked_liabilities)."""
+    received. The temp table page_figures: the figures of each old report's printed page, kept apart from the facts:
+    they only fill the build from the filings (_fill_from_pages). And page_liabilities: each page's total liabilities,
+    which only fill (_worked_liabilities)."""
     outside = left_out(con)
     con.execute(f"create or replace temp table moved as {joint_reports(outside)}")
     if files_held(con):
         con.execute(f"create or replace temp table file_figures as {file_facts()}")
     if pages_held(con):
-        con.execute(f"create or replace temp table page_figures as {page_facts(files_held(con))}")
-        con.execute(f"create or replace temp table page_liabilities as {page_facts(files_held(con), worked=True)}")
+        con.execute(f"""
+            create or replace temp table page_figures as
+            select * from ({page_facts(files_held(con))})
+            -- rule: Reads no printed page's figures under a company the pool leaves out
+            where cik not in ({outside})""")
+        con.execute(f"""
+            create or replace temp table page_liabilities as
+            select * from ({page_facts(files_held(con), worked=True)}) where cik not in ({outside})""")
+    _filings(con, outside)
+
+
+def _filings(con, outside: str) -> None:
+    """The temp view facts: the filings' figures as the clean layer reads them (read_facts), the joint reports' under
+    their owner and the data files' beside them, none under a company the pool leaves out (outside, as SQL)."""
     files = "file_figures" if files_held(con) else None
-    pages = "page_figures" if pages_held(con) else None
-    con.execute(f"create or replace temp view {FACTS} as {read_facts(files=files, outside=outside, pages=pages)}")
+    con.execute(f"create or replace temp view {FACTS} as {read_facts(files=files, outside=outside)}")
 
 
 def _accepted(con) -> None:
@@ -1561,8 +1580,6 @@ def _reported(con) -> None:
             from read_candidates n
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             where n.concept in {_everywhere_numbers()} and not {_everywhere("n")} and s.form in {forms(amended=True)}
-              -- rule: Judges no filing's counts by a printed page's: a later report restates them
-              and {not_a_page(con, "n")}
         ),
         shows as (   -- each such figure beside each of the company's own to the same day, and whether it shows the
                      -- figure wrong
@@ -1827,10 +1844,8 @@ def _reported(con) -> None:
         from read_states
         -- rule: Reads each filing's figures as they could be read when it went public
         where read and moment = public_at
-        -- rule: Keeps a number only when it changed, a printed page's apart from the filings' own
-        qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end,
-                                                                 {not_a_page(con, "read_states")}
-                                                    order by public_at, accn)""")
+        -- rule: Keeps a number only when it changed
+        qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
         con.execute(f"""
         {head.format("turned")}
         select s.*
@@ -1852,12 +1867,12 @@ def _reported(con) -> None:
         con.execute(f"drop table {table}")  # their rows now live in reported_all and turned
 
 
-def _checked(source: str, only: str = "true", first: str = "") -> str:
+def _checked(source: str, only: str = "true", first: str = "", bad: str = "clean.bad_figures") -> str:
     """SQL CTEs, after a with: checked, the rows of reported_all for which only holds, after what the checks found,
     but for a period whose reading changed after a filing; and timeline, such a period's rows as read at each moment:
     from the newest filing of those that then gives a figure the build can read, empty from a moment none does.
     source names what the rows are kept from in the rule that keeps them. first, SQL over a row, orders those filings
-    before their age does: the lowest first."""
+    before their age does: the lowest first. bad: the bad figures found (checks.find)."""
     return f"""
         checked as (
             select r.* replace (
@@ -1868,7 +1883,7 @@ def _checked(source: str, only: str = "true", first: str = "") -> str:
                             when '{checks.EMPTIED}' then null
                             else r.val end as val)
             from reported_all r
-            left join clean.bad_figures b on b.cik = r.cik and b.concept = r.concept and b.accn = r.accn
+            left join {bad} b on b.cik = r.cik and b.concept = r.concept and b.accn = r.accn
                                          and b.period_start is not distinct from r.period_start
                                          and b.period_end = r.period_end
             -- rule: Leaves out each other figure a check found bad
@@ -1884,7 +1899,7 @@ def _checked(source: str, only: str = "true", first: str = "") -> str:
                        -- rule: Reads no figure a check left out, at any moment
                        t.read and b.fix is distinct from '{checks.LEFT_OUT}' as read)
             from turned t
-            left join clean.bad_figures b on b.cik = t.cik and b.concept = t.concept and b.accn = t.accn
+            left join {bad} b on b.cik = t.cik and b.concept = t.concept and b.accn = t.accn
                                          and b.period_start is not distinct from t.period_start
                                          and b.period_end = t.period_end
             where {only.replace("{row}", "t")}
@@ -1924,7 +1939,7 @@ def _given(row: str) -> str:
     return f"({row}.val is not null or {row}.largest is not null)"
 
 
-def _leave_out(con) -> None:
+def _leave_out(con, into: str = "table clean.reported", bad: str = "clean.bad_figures") -> None:
     """clean.reported: every reported number we use, one row per change, after what the checks found: a sign its own
     report shows turned is turned back, a copy that is plainly the wrong one is left out, and a figure no report can
     settle stays as an empty version, so every quarter worked out from it is empty from then on. A period whose
@@ -1932,10 +1947,11 @@ def _leave_out(con) -> None:
     build can read, and is empty from a moment none does. And the temp table own_year_counts: each average share count
     a quarter's is worked out from (SHARES_EPS) as its own year's reports give it, read the same way among those
     reports alone, so a count one of them gave stops counting from the moment it can no longer be read. A basic count
-    its own year's reports never give comes from the first later year's that do, read the same way."""
+    its own year's reports never give comes from the first later year's that do, read the same way. into: the table
+    written, as SQL creates it. bad: the bad figures found (checks.find)."""
     con.execute(f"""
-        create or replace table clean.reported as
-        with {_checked("of all")}
+        create or replace {into} as
+        with {_checked("of all", bad=bad)}
         select * exclude (turned)
         from (select *, false as turned from checked union all by name select *, true as turned from timeline)
         -- rule: Keeps a number only when it changed
@@ -1948,6 +1964,7 @@ def _leave_out(con) -> None:
         f"{{row}}.concept in {_shares()} and ({{row}}.years_later = 0 "
         f"or ({{row}}.concept = 'shares_basic_average' and {{row}}.years_later > 0))",
         first="years_later",
+        bad=bad,
     )
     con.execute(f"""
         create or replace temp table own_year_counts as   -- each average share count from the first year's reports
@@ -1971,8 +1988,9 @@ def not_a_page(con: duckdb.DuckDBPyConnection, row: str) -> str:
     return f"{row}.accn not in (select accn from page_figures)" if pages_held(con) else "true"
 
 
-def _quarter_values(con) -> None:
-    """Every version of every single quarter number: cik, concept, quarter end, value, public_at. Reads report_dates."""
+def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
+    """Every version of every single quarter number: cik, concept, quarter end, value, public_at. Reads report_dates.
+    into: the table written, as SQL creates it."""
     con.execute(f"""
         create or replace temp table flows as   -- every flow figure, and nine months and months before worked out.
                                                 -- given: it gives its period at that moment
@@ -2286,7 +2304,7 @@ def _quarter_values(con) -> None:
     # moment, so both find the same row.
     con.execute("set asof_loop_join_threshold = 0")
     con.execute(f"""
-        create or replace table clean.quarter_values as
+        create or replace {into} as
         with flows as (
             select f.cik, f.concept, f.q_end, f.public_at,
                    -- rule: Takes each quarter as filed, or works it out from the year so far
@@ -2640,12 +2658,12 @@ def _quarter_values(con) -> None:
     con.execute("reset asof_loop_join_threshold")  # every other statement as DuckDB plans it
 
 
-def _worked_liabilities(con) -> None:
+def _worked_liabilities(con, pages: bool = False) -> None:
     """The temp table worked_liabilities: total liabilities worked out from each balance sheet (EQUITY_LINES), one row
     per company, quarter end and change, like clean.quarter_values. clean.fundamentals reads it only where the
-    company gave no total. Its own small step, beside the quarters: the build's largest query never reads it. With
-    each old report page's total liabilities (page_liabilities): no filed total stands beside them, so they never
-    count in the company's test."""
+    company gave no total. Its own small step, beside the quarters: the build's largest query never reads it. pages:
+    with each old report page's total liabilities too (page_liabilities), once the pages fill: no filed total stands
+    beside them, so they never count in the company's test."""
     tags = sorted({"Liabilities", LIABILITIES_AND_EQUITY, *(t for lines in EQUITY_LINES for t in lines)})
     lines = ",\n                   ".join(f"min(val) filter (where tag = '{t}') as {t}" for t in tags)
     sets = ",\n                            ".join(" - ".join([LIABILITIES_AND_EQUITY, *ls]) for ls in EQUITY_LINES)
@@ -2654,7 +2672,7 @@ def _worked_liabilities(con) -> None:
             union all
             -- rule: And each printed page's, which only fills as these do
             select cik, accn, period_end, null, val from page_liabilities"""
-        if pages_held(con)
+        if pages
         else ""
     )
     con.execute(f"""
@@ -2728,8 +2746,9 @@ def cost_agrees() -> str:
         select cik from trust where beside = 0 or agreed >= {STAND_IN_AGREEMENT} * beside"""
 
 
-def _fundamentals(con) -> None:
-    """One row per company, per quarter, per version, with every number as known at that version's public_at."""
+def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
+    """One row per company, per quarter, per version, with every number as known at that version's public_at. into: the
+    table written, as SQL creates it."""
     con.execute(f"""
         create or replace temp table quarter_ends as   -- the quarters each company reports, with their fiscal names
         with firsts as (
@@ -2769,7 +2788,7 @@ def _fundamentals(con) -> None:
     )
     with_pool = pool.exists(con)
     con.execute(f"""
-        create or replace table clean.fundamentals as
+        create or replace {into} as
         with versions as (
             -- rule: Makes a new version each time one of the quarter's numbers changed
             select distinct v.cik, v.q_end, v.public_at
@@ -2810,7 +2829,173 @@ def _fundamentals(con) -> None:
                -- rule: Adds 2012 dollars: a quarter's flows at its average prices, a balance at its month's
                {twins}
         from rises""")
-    # one row per company, quarter and version: a build that would double one stops here
-    con.execute("create unique index fundamentals_key on clean.fundamentals (cik, quarter_end, version)")
-    for table in ("reported", "quarter_values", "fundamentals"):
-        print(f"clean.{table}  {con.execute(f'select count(*) from clean.{table}').fetchone()[0]:,} rows", flush=True)
+
+
+def _page_misreads(con) -> None:
+    """The temp table misread: each figure of page_figures its own page shows the reader took from the wrong line, in
+    clean.bad_figures' columns, then left out of page_figures. A net income that is the page's EPS for the same period
+    times its scale, one, a thousand or a million (checks.EPS_AS_INCOME): the reader took the EPS line for it. And a
+    share count a thousand times off, either way, the page's own net income over its EPS for the same period, within
+    faulty.SCALE_SPAN (checks.COUNT_OFF): an average count beside the EPS on its basis, the shares outstanding beside
+    the basic EPS of any period the page gives. A page misread whole, its net income in the same wrong scale as its
+    counts, shows nothing: their ratio holds."""
+    names = f"(values {_page_names()}) n(figure, taxonomy, tag, unit)"
+    low, high = 1000 / faulty.SCALE_SPAN, 1000 * faulty.SCALE_SPAN
+    con.execute(f"""
+        create or replace temp table misread as
+        with g as (
+            select p.*, n.figure
+            from page_figures p
+            join {names} on n.taxonomy = p.taxonomy and n.tag = p.tag and n.unit = p.unit
+        ),
+        eps_as_income as (
+            select i.*, e.val as against, '{checks.EPS_AS_INCOME}' as kind
+            from g i
+            join g e on e.cik = i.cik and e.accn = i.accn and e.period_end = i.period_end
+                    and e.period_start is not distinct from i.period_start
+            -- rule: Finds a page's net income that is its EPS times its scale: the EPS line read for it
+            where i.figure = 'net_income' and e.figure in ('eps_basic', 'eps_diluted') and e.val <> 0
+              and (abs(i.val - e.val) < 0.0001 or abs(i.val - e.val * 1000) < 0.5 or abs(i.val - e.val * 1000000) < 0.5)
+            qualify row_number() over (partition by i.cik, i.accn, i.period_start, i.period_end order by e.figure) = 1
+        ),
+        ratios as (   -- the page's own net income over its EPS, for each period it gives both
+            select i.cik, i.accn, i.period_start, i.period_end, e.figure as eps, i.val / e.val as shares
+            from g i
+            join g e on e.cik = i.cik and e.accn = i.accn and e.period_end = i.period_end
+                    and e.period_start is not distinct from i.period_start
+            where i.figure = 'net_income' and i.val <> 0 and e.figure in ('eps_basic', 'eps_diluted') and e.val <> 0
+              and not exists (select 1 from eps_as_income x where x.cik = i.cik and x.accn = i.accn
+                                and x.period_end = i.period_end and x.period_start is not distinct from i.period_start)
+        ),
+        count_off as (
+            select c.*, r.shares as against, '{checks.COUNT_OFF}' as kind
+            from g c
+            join ratios r on r.cik = c.cik and r.accn = c.accn and r.period_end = c.period_end
+                         -- rule: Holds an average count beside the EPS on its basis, for its own period
+                         and ((c.figure = 'shares_basic_average' and r.eps = 'eps_basic'
+                               and r.period_start = c.period_start)
+                              or (c.figure = 'shares_diluted_average' and r.eps = 'eps_diluted'
+                                  and r.period_start = c.period_start)
+                              -- rule: And the shares outstanding beside the basic EPS of any period the page gives
+                              or (c.figure = 'shares' and r.eps = 'eps_basic'))
+            -- rule: Finds a count a thousand times off the page's own net income over its EPS, either way
+            where c.val > 0 and (abs(c.val / r.shares) between {low} and {high}
+                                 or abs(r.shares / c.val) between {low} and {high})
+            qualify row_number() over (partition by c.cik, c.accn, c.figure, c.period_start, c.period_end
+                                       order by r.period_start) = 1
+        )
+        select m.cik, m.figure as concept, m.kind, '{checks.LEFT_OUT}' as fix, m.period_start, m.period_end,
+               case when m.period_start is not null
+                    then round(date_diff('day', m.period_start, m.period_end) / {QUARTER_DAYS})::integer end as nq,
+               m.accn, m.form, a.since as public_at, m.val, m.against
+        from (select * from eps_as_income union all by name select * from count_off) m
+        left join accepted a on a.accn = m.accn""")
+    con.execute(f"""
+        delete from page_figures p
+        -- rule: Leaves out each figure its own page shows misread
+        where exists (select 1 from misread m join {names} on n.figure = m.concept
+                      where m.cik = p.cik and m.accn = p.accn and n.taxonomy = p.taxonomy and n.tag = p.tag
+                        and n.unit = p.unit and m.period_end = p.period_end
+                        and m.period_start is not distinct from p.period_start)""")
+
+
+def _fill_from_pages(con) -> None:
+    """Fills the blanks of the filings' build from the old report pages (page_figures), once their misreads are left
+    out (_page_misreads): each page's figure, and any worked out from it, only where the filings' build has none at that
+    moment. Every row the filings' build made in clean.reported, clean.bad_figures and clean.quarter_values stays as
+    it made it, and every cell of clean.fundamentals it filled at any moment. The pages are read alone, as the filings
+    are (_reported, checks.find, _leave_out): a page is held only against pages. Their rows join the filings' in
+    clean.reported and clean.bad_figures, and their counts the filings' own year's counts. The quarters are then
+    worked out again from both (_quarter_values): a version that comes from the pages is taken only before the filings'
+    build first gives that figure for that quarter, or where it never does. From then the filings' stands, as a later
+    report's takes over from its own time. faulty judges only the versions the pages added. The pages' total
+    liabilities join the worked-out ones, which only fill. Then clean.fundamentals takes each cell from the filings'
+    build wherever it is not blank at that moment, and from the build with the pages only where it is."""
+    _page_misreads(con)
+    con.execute("create or replace temp table filed_counts as select * from own_year_counts")
+    print("old report pages, read alone:", flush=True)
+    con.execute(f"create or replace temp view {FACTS} as select * from page_figures")
+    _reported(con)
+    checks.find(con, facts=FACTS, into="temp table page_bad")
+    _leave_out(con, into="temp table page_reported", bad="page_bad")
+    _filings(con, left_out(con))  # the filings' figures again, for the quarters' fiscal names
+    # the pages' numbers, bad figures and counts join the filings', which stay as they are
+    con.execute("insert into clean.reported select * from page_reported")
+    con.execute("insert into clean.bad_figures select * from page_bad union all by name select * from misread")
+    con.execute("create or replace temp table page_counts as select * from own_year_counts")
+    con.execute(
+        "create or replace temp table own_year_counts as select * from filed_counts union all select * from page_counts"
+    )
+    _quarter_values(con, into="temp table page_quarters")
+    con.execute("""
+        create or replace temp table page_values as   -- each version that comes from the pages, where the filings'
+                                                      -- build has no figure yet
+        select v.*
+        from page_quarters v
+        left join (select cik, concept, q_end, min(public_at) as first_at from clean.quarter_values group by all) f
+               on f.cik = v.cik and f.concept = v.concept and f.q_end = v.q_end
+        -- rule: Takes a page's version only before the filings first give the quarter's figure
+        where f.first_at is null or v.public_at < f.first_at""")
+    con.execute("insert into clean.quarter_values select * from page_values")
+    faulty.leave_out_wrong_of(con, "page_values")
+    _worked_liabilities(con, pages=True)
+    _fundamentals(con, into="temp table page_fundamentals")
+    _fill_fundamentals(con)
+    for table in ("filed_counts", "page_counts", "page_bad", "page_reported", "page_quarters", "page_values"):
+        con.execute(f"drop table {table}")
+    con.execute("drop table page_fundamentals")
+
+
+def _fill_fundamentals(con) -> None:
+    """clean.fundamentals once the pages fill: at each moment either build has a version at, each cell as the filings'
+    build (clean.fundamentals) gave it then, and as the build with the pages (page_fundamentals) gave it only where
+    that is blank. A version that changes no cell is dropped, unless the filings' build kept it so."""
+    columns = [
+        c
+        for (c,) in con.execute(
+            "select column_name from duckdb_columns() where database_name = current_database() "
+            "and schema_name = 'clean' and table_name = 'fundamentals' order by column_index"
+        ).fetchall()
+    ]
+    values = [c for c in columns if c not in ("cik", "quarter_end", "version", "public_at")]
+    cells = ",\n                   ".join(f"coalesce(f.{c}, p.{c}) as {c}" for c in values)
+    row = f"row({', '.join(values)})"
+    number = "row_number() over (partition by cik, quarter_end order by public_at)::integer as version"
+    numbered = ", ".join(number if c == "version" else c for c in columns)
+    con.execute(f"""
+        create or replace temp table filled_fundamentals as
+        with moments as (
+            select cik, quarter_end, public_at from clean.fundamentals
+            union
+            select cik, quarter_end, public_at from page_fundamentals
+        ),
+        known as (   -- each build's version as known at each moment
+            select m.*, f.public_at as filed_at, p.public_at as page_at
+            from moments m
+            asof left join (select cik, quarter_end, public_at from clean.fundamentals) f
+                 on f.cik = m.cik and f.quarter_end = m.quarter_end and f.public_at <= m.public_at
+            asof left join (select cik, quarter_end, public_at from page_fundamentals) p
+                 on p.cik = m.cik and p.quarter_end = m.quarter_end and p.public_at <= m.public_at
+        ),
+        filed_same as (   -- a version of the filings' build that repeats the one before it
+            select cik, quarter_end, public_at
+            from clean.fundamentals
+            qualify {row} is not distinct from lag({row}) over (partition by cik, quarter_end order by public_at)
+        ),
+        filled as (
+            select a.cik, a.quarter_end, a.public_at, s.cik is not null as filed_same,
+                   -- rule: Takes each cell as the filings' build gave it, the pages' only where that is blank
+                   {cells}
+            from known a
+            left join clean.fundamentals f on f.cik = a.cik and f.quarter_end = a.quarter_end and f.public_at = a.filed_at
+            left join page_fundamentals p on p.cik = a.cik and p.quarter_end = a.quarter_end and p.public_at = a.page_at
+            left join filed_same s on s.cik = a.cik and s.quarter_end = a.quarter_end and s.public_at = a.public_at
+        ),
+        changed as (
+            select * from filled
+            -- rule: Makes a new version only where a number changed, as the filings' build did
+            qualify filed_same or {row} is distinct from lag({row}) over (partition by cik, quarter_end order by public_at)
+        )
+        select {numbered} from changed""")
+    con.execute("create or replace table clean.fundamentals as select * from filled_fundamentals")
+    con.execute("drop table filled_fundamentals")
