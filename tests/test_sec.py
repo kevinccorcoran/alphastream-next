@@ -552,3 +552,35 @@ def test_each_old_report_page_on_disk_is_read_once_and_its_core_figures_kept(tmp
     ]
     assert sec.load_old_pages(con, workers=1) == 0  # a report never changes: each page is read once
     assert sec.old_pages_to_load(con) == []
+
+
+def test_each_loaded_old_report_page_is_read_again_for_the_later_lines_alone(tmp_path, con, monkeypatch):
+    recent = {
+        "accessionNumber": ["P"],
+        "form": ["10-Q"],
+        "reportDate": ["2008-09-30"],
+        "filingDate": ["2008-11-05"],
+        "acceptanceDateTime": ["2008-11-05T20:00:00.000Z"],
+    }
+    company = {"cik": "1", "name": "Acme", "filings": {"recent": recent, "files": []}}
+    sec.load_submissions(con, _zip(tmp_path / "submissions.zip", {"CIK0000000001.json": company}), FETCHED, {1})
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path / "data")
+    page = OLD_PAGE.replace(
+        "<tr><td>Net income</td>",
+        "<tr><td>Cost of revenue</td><td>2,848</td><td>2,675</td></tr>"
+        "<tr><td>Gross profit</td><td>12,213</td><td>11,087</td></tr><tr><td>Net income</td>",
+    )
+    _old_page("P", gzip.compress(page.encode()))
+    assert sec.load_old_pages(con, workers=1) == 1
+    rows = "select figure, val, fetched_at from raw.sec_old_page_figures order by figure nulls first"
+    every = con.execute(rows).fetchall()
+    assert [figure for figure, _, _ in every] == [None, "cost_of_revenue", "gross_profit", "net_income", "revenue"]
+    # as loaded before the reader learned the income statement's other lines
+    con.execute("delete from raw.sec_old_page_figures where figure in ('cost_of_revenue', 'gross_profit')")
+    core = con.execute(rows).fetchall()
+    assert sec.load_old_page_lines(con, workers=1) == 1
+    assert con.execute(rows).fetchall() == every  # the lines added, each core row as it was
+    assert sec.load_old_page_lines(con, workers=1) == 1  # it can run again, as when more lines join the list
+    assert con.execute(rows).fetchall() == every
+    assert con.execute("select count(*) from raw.sec_old_page_figures where figure is null").fetchone() == (1,)
+    assert all(row in every for row in core)
