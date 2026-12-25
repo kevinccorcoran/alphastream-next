@@ -152,6 +152,47 @@ def test_a_company_that_reports_in_another_currency_stays_out(monkeypatch):
     assert con.execute("select in_pool from clean.pool where cik = 1").fetchone() == (True,)
 
 
+def test_a_registration_filed_after_the_last_report_makes_no_company_once_listed():
+    # GlobalTech registered for an exchange on 23 December 2026, after its last report, still over the counter
+    companies = {
+        1: (
+            "Registered late",
+            "7372",
+            "operating",
+            [("10-K", "2023-03-31"), ("10-Q", "2026-11-13"), ("8-A12B", "2026-12-23")],
+            [("GLT", "OTC")],
+        ),
+        2: ("Registered late, no ticker", "7372", "operating", [("10-K", "2015-04-14"), ("8-A12B", "2017-02-07")], []),
+        3: (
+            "Registered late, then removed",
+            "7372",
+            "operating",
+            [("10-K", "2015-04-14"), ("8-A12B", "2017-02-07"), ("25-NSE", "2018-03-01")],
+            [],
+        ),
+        4: (
+            "Registered before its last report",
+            "7372",
+            "operating",
+            [("10-K", "2015-04-14"), ("8-A12B", "2017-02-07"), ("10-K", "2018-03-01")],
+            [],
+        ),
+    }
+    con = duckdb.connect()
+    tables(con, companies)
+    pool.save(con, pool.decide(con, "c", "f", "t"), replace=True)
+    rows = {
+        cik: (in_pool, reason)
+        for cik, in_pool, reason in con.execute("select cik, in_pool, reason from clean.pool").fetchall()
+    }
+    assert rows == {
+        1: (False, "over the counter, never on an exchange"),
+        2: (False, "never on an exchange"),
+        3: (True, "delisted, once on an exchange"),  # an exchange removed it, so it was listed
+        4: (True, "delisted, once on an exchange"),
+    }
+
+
 def test_every_company_keeps_its_first_and_last_report_in_the_pool_or_not(decided):
     reported = dict(
         (
