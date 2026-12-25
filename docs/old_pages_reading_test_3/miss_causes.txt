@@ -1,0 +1,6 @@
+The cause of each miss, found on its page after the readout.
+
+0001021635-09-000249 OGE ENERGY CORP.: cost_of_revenue 2009-03-31 3m, reader 353,200,000, page not printed.
+  The line "Total cost of goods sold" sits under the heading "COST OF GOODS SOLD (exclusive of depreciation and
+  amortization shown below)". Costs that leave out depreciation are not the cost of revenue. The reader looks for
+  "exclusive of depreciation" in the line itself, not in the heading above it.
