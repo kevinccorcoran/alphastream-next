@@ -660,6 +660,24 @@ def leave_out_wrong(con: duckdb.DuckDBPyConnection) -> None:
     """Before clean.fundamentals: the temp table wrong_figures, each figure of clean.quarter_values a check finds wrong,
     and kept_values, clean.quarter_values with them emptied or corrected, which clean.fundamentals reads."""
     con.execute(f"create or replace temp table wrong_figures as {_wrong_figures()}")
+    _keep(con)
+
+
+def leave_out_wrong_of(con: duckdb.DuckDBPyConnection, versions: str) -> None:
+    """After the old report pages filled clean.quarter_values (clean._fill_from_pages): judges only the versions they
+    added, the table versions, beside every figure known then, and adds what it finds to wrong_figures. The filings'
+    versions keep the judgement they had without the pages. Then kept_values again."""
+    con.execute(f"""
+        insert into wrong_figures
+        select w.* from ({_wrong_figures()}) w
+        -- rule: Judges only the versions the pages added: the filings' keep their own judgement
+        semi join {versions} v on v.cik = w.cik and v.concept = w.concept and v.q_end = w.q_end
+                              and v.public_at = w.public_at""")
+    _keep(con)
+
+
+def _keep(con: duckdb.DuckDBPyConnection) -> None:
+    """The temp table kept_values: clean.quarter_values with each figure in wrong_figures emptied or corrected."""
     con.execute("""
         create or replace temp table kept_values as
         select v.* replace (case when w.cik is null then v.val else v.val * w.factor end as val)
@@ -759,13 +777,15 @@ def _fixes(con: duckdb.DuckDBPyConnection) -> None:
     # each sum with its statement's anchor, the line that shows its quarter's statement was filed
     anchors = ", ".join(f"('{f}', '{_given(f)}')" for f in SUMS if f not in ("net_income", "operating_cash_flow"))
     own = clean.OWN_REPORT_DAYS
-    con.execute("""
+    con.execute(f"""
         create or replace temp table own_statements as   -- each statement's anchor as each report gave it, with the
                                                          -- report's own date
         select r.cik, r.concept, r.period_end, s.report_date
         from clean.reported r
         join report_dates s on s.cik = r.cik and s.accession_number = r.accn
-        where r.kind = 'flow' and r.concept in ('net_income', 'operating_cash_flow')""")
+        where r.kind = 'flow' and r.concept in ('net_income', 'operating_cash_flow')
+          -- rule: Counts no printed page as a filed statement, as the clean build does
+          and {clean.not_a_page(con, "r")}""")
     con.execute(f"""
         create or replace temp table year_so_far as   -- each sum's second or third quarter with no figure of its own,
                                                       -- whose six or nine months is filed and no filing gives the

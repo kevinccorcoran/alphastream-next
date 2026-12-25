@@ -128,34 +128,46 @@ BUILT_FROM = {
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
     # the members' reports filed together with another company, and who the SEC's tables put their figures under
     "clean.subsidiaries": ["raw.sec_filings", "raw.sec_facts", "clean.pool"],
-    # each reads the SEC's numbers with a co-filer's under its member, and none of a company the pool leaves out
+    # each reads the SEC's numbers with a co-filer's under its member, and none of a company the pool leaves out. And
+    # the old report pages' figures, each company's former names telling a page that may be another company's
     "clean.bad_figures": [
         "raw.sec_facts",
         "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
         "clean.concepts",
         "clean.pool",
     ],
+    # and the old report pages' numbers, after the checks the pages take on their own, which read the printed sign
     "clean.reported": [
         "raw.sec_facts",
         "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_companies",
         "raw.sec_filings",
+        "raw.sec_page_lines",
         "clean.concepts",
         "clean.bad_figures",
         "clean.pool",
     ],
-    # and each average share count as its own year's reports gave it, read from each filing's readings (#120)
+    # and each average share count as its own year's reports gave it, read from each filing's readings (#120), the
+    # old report pages' counts among them after the checks the pages take on their own
     "clean.quarter_values": [
         "clean.reported",
         "raw.sec_facts",
         "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_companies",
         "raw.sec_filings",
+        "raw.sec_page_lines",
         "clean.concepts",
         "clean.bad_figures",
         "clean.pool",
     ],
-    # and the quarters a filing gives its own EPS for, which judge a share count far too small (#260)
+    # and the old report pages' figures, which only fill where the filings give none, and the quarters a filing
+    # gives its own EPS for, which judge a share count far too small (#260)
     "clean.fundamentals": [
         "clean.quarter_values",
         "clean.reported",
@@ -165,15 +177,21 @@ BUILT_FROM = {
         "raw.sec_filings",
         "raw.sec_facts",
         "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
     ],
+    # and the wrong figures among the versions the old report pages add, worked out from counts after the checks
     "clean.faulty_records": [
         "clean.fundamentals",
         "clean.quarter_values",
         "clean.reported",
         "clean.concepts",
+        "clean.bad_figures",
         "raw.sec_facts",
         "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_companies",
         "raw.sec_filings",
+        "raw.sec_page_lines",
         "clean.pool",
     ],
     "features.ratios_as_known": ["clean.fundamentals"],
@@ -378,6 +396,9 @@ def made(
                 behind += [s for s in temps[source][1] if s not in behind]
         behind.sort(key=ran.__getitem__)  # in the order they ran, not the order the query names them in
         name, step = found["name"], (found["name"], sql)
+        # a table that reads itself to fill its own blanks, as clean.quarter_values and clean.fundamentals once the old
+        # report pages fill them, is not built from itself
+        read.discard(name)
         ran[step] = len(ran)
         if found["temp"] or "." not in name:
             temps[name] = (read, [*behind, step])
@@ -455,10 +476,13 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
     duplicates = list(targets.POOL_DUPLICATES)
     taken_out = list(targets.RANKS_TAKEN_OUT)
-    # the numbers as the clean build reads them, the data files' figures too once the warehouse holds them
+    # the numbers as the clean build reads them, the data files' and old pages' figures too once the warehouse holds them
     outside = clean.left_out(con)  # the companies the pool leaves out: none of their figures is read
     read = clean.read_facts(
-        "joint_moved", f"({clean.file_facts()})" if clean.files_held(con) else None, outside=outside
+        "joint_moved",
+        f"({clean.file_facts()})" if clean.files_held(con) else None,
+        outside=outside,
+        pages=f"({clean.page_facts(clean.files_held(con))})" if clean.pages_held(con) else None,
     )
     found += [
         {

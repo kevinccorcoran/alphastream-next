@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 import duckdb
 import pytest
 
-from engine import catalog, clean, pool, price_index, report, sec
+from engine import catalog, checks, clean, pool, price_index, report, sec
 
 FETCHED = datetime(2026, 11, 3, tzinfo=UTC)
 # A company with a calendar fiscal year: three quarterly reports, the annual report, then a corrected Q2.
@@ -2750,6 +2750,265 @@ def test_a_data_file_gives_only_the_period_its_report_covers(tmp_path):
     assert rows[(date(2024, 3, 31), 1)] == [100, "2024-05-01"]  # as its own report gave it
     assert date(2024, 3, 31) not in {q for (q, v) in rows if v > 1}  # and no version from the data file
     assert rows[(date(2024, 9, 30), 1)] == [120, "2024-11-01"]
+
+
+def _page_figures(con, accn, rows):
+    """Acme's report accn as its old printed page gives it, read: one row saying so, then each (figure, end, days,
+    value), and how it was read where it was worked out. days: 0 for a balance sheet date."""
+    con.execute(f"create table if not exists raw.sec_old_page_figures ({sec.TABLES['sec_old_page_figures']})")
+    for figure, end, days, val, *how in [(None, None, None, None), *rows]:
+        con.execute(
+            "insert into raw.sec_old_page_figures values (1, ?, 'acme10q.htm', ?, ?, ?, ?, 1, 0, ?, null, ?, ?)",
+            [accn, figure, val, end, days, figure, how[0] if how else None, FETCHED],
+        )
+
+
+def _year_before(con):
+    """Acme's annual report for 2023, so a page's three months of cash from operations to March 2024 are its year so
+    far."""
+    con.execute("""insert into raw.sec_filings select * replace ('A0' as accession_number, date '2023-12-31' as
+                   report_date, date '2024-02-15' as filing_date) from raw.sec_filings where accession_number = 'A4'""")
+
+
+def test_an_old_report_s_printed_page_fills_its_quarter_from_when_it_was_filed(tmp_path, pages_of_2024):
+    # the reports before a company's first with figures in the SEC's tables printed their figures only on the page
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    # its balance sheet is headed March 29, a few days before the report's own date
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("total_assets", "2024-03-29", 0, 1000)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("revenue", "2024-06-30", 182, 210)])
+    _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 120), ("revenue", "2024-09-30", 274, 330)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, total_assets, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 3, 31), 1)] == [100, 1000, "2024-05-01"]  # public when its report was
+    assert rows[(date(2024, 6, 30), 1)] == [110, None, "2024-08-01"]
+    assert rows[(date(2024, 6, 30), 2)] == [105, None, "2025-03-01"]  # a later report takes over from its own time
+    assert rows[(date(2024, 9, 30), 1)] == [120, None, "2024-11-01"]
+    assert rows[(date(2024, 12, 31), 1)] == [130, None, "2025-02-15"]  # the year less the page's nine months
+
+
+def test_a_printed_page_is_read_only_for_a_report_nothing_else_gives_the_figures_of(con, tmp_path, pages_of_2024):
+    _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 999), ("total_assets", "2024-09-30", 0, 5)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, total_assets")}
+    assert rows[(date(2024, 9, 30), 1)] == [120, None]  # the SEC's tables hold the report's figures
+    facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": _entries(
+        [r for r in REVENUE if r[0] != "A3"])}}}}}  # fmt: skip
+    (tmp_path / "file").mkdir()
+    con = _warehouse(tmp_path / "file", facts)
+    _file_figures(con, "A3", [("Revenues", "2024-07-01", "2024-09-30", 120), ("Assets", None, "2024-09-30", 1100)])
+    _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 999)])
+    clean.build(con)
+    assert [v for q, _, v in _quarters(con, "revenue") if q == date(2024, 9, 30)] == [120]  # its data file does
+
+
+def test_a_printed_page_counts_as_no_filed_statement(tmp_path, pages_of_2024):
+    # a page is read for a few lines only: the first quarter's page gave net income, and whether its statement gave
+    # income tax cannot be told. So neither can how much of the six months' tax is the second quarter's
+    facts = _us_gaap(
+        NetIncomeLoss=FIRST_HALF_INCOME[1:], IncomeTaxExpenseBenefit=[("A2", "2024-01-01", "2024-06-30", 12)]
+    )
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("net_income", "2024-03-31", 91, 40)])
+    clean.build(con)
+    rows = {q: rest for q, _, *rest in _quarters(con, "net_income, income_tax")}
+    assert rows[date(2024, 3, 31)] == [40, None]
+    assert rows[date(2024, 6, 30)] == [50, None]
+
+
+def test_a_printed_page_filed_under_two_companies_is_not_read(tmp_path, pages_of_2024):
+    # a report filed by a parent with its subsidiaries: whose figures its first statements give cannot be told
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] != "A1"]))
+    con.execute(
+        "insert into raw.sec_filings select * replace (2 as cik) from raw.sec_filings where accession_number = 'A1'"
+    )
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+    clean.build(con)
+    assert date(2024, 3, 31) not in {q for q, *_ in _quarters(con, "revenue")}
+
+
+def test_a_printed_page_from_before_a_new_name_or_the_end_of_a_shell_is_not_read(tmp_path, pages_of_2024):
+    # after a reverse merger the company's first reports with figures give the history of the company that merged in:
+    # its pages from before the change give the shell's
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A3", "A4")])
+    renamed = """update raw.sec_companies set header = json_merge_patch(header, '{"formerNames": [{"name": "Shell",
+                 "from": "2019-01-01T00:00:00.000Z", "to": "2024-05-15T00:00:00.000Z"}]}')"""
+    shell_ended = """insert into raw.sec_filings (cik, accession_number, filing_date, form, items)
+                     values (1, 'B1', '2024-05-15', '8-K', '2.01,5.06,9.01')"""
+    for change in (renamed, shell_ended):
+        (tmp_path / change[:6]).mkdir()
+        con = _warehouse(tmp_path / change[:6], facts)
+        con.execute(change)
+        _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+        _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+        clean.build(con)
+        revenue = {q: v for q, version, v in _quarters(con, "revenue") if version == 1}
+        assert date(2024, 3, 31) not in revenue  # its page is from before the change
+        assert revenue[date(2024, 6, 30)] == 110  # and this one from after it
+
+
+def test_only_pages_filed_in_the_years_the_reading_test_checks_are_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(clean, "PAGES_BEFORE", "2024-10-01")
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")]))
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])  # filed in May 2024
+    _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 120)])  # filed in November
+    clean.build(con)
+    revenue = {q: v for q, version, v in _quarters(con, "revenue") if version == 1}
+    assert revenue[date(2024, 3, 31)] == 100
+    assert date(2024, 9, 30) not in revenue
+
+
+@pytest.mark.parametrize("holder", [1, 2])
+def test_no_page_is_read_that_printed_the_statements_of_a_company_it_files_with(tmp_path, pages_of_2024, holder):
+    # Spire Missouri files its reports with its parent's, whose figures the SEC's tables hold. Its old report of 2010
+    # printed its parent's statements first: its total assets were its parent's for that day
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] not in ("A1", "A2")]))
+    for joint in ("J1", "J2", "J3", "J4"):
+        for cik in (1, 2):
+            con.execute(f"""insert into raw.sec_filings select * replace ({cik} as cik, '{joint}' as accession_number)
+                            from raw.sec_filings where accession_number = 'A2'""")
+        con.execute(
+            f"insert into raw.sec_facts select * replace ({holder} as cik, '{joint}' as accn) from raw.sec_facts limit 1"
+        )
+    con.execute("""insert into raw.sec_facts select * replace (2 as cik, 'J1' as accn, 'Assets' as tag,
+                                                               date '2024-03-31' as period_end, 1000 as val)
+                   from raw.sec_facts limit 1""")
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("total_assets", "2024-03-31", 0, 1000)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("total_assets", "2024-06-30", 0, 1000)])
+    clean.build(con)
+    quarters = {q for q, *_ in _quarters(con, "revenue")}
+    # read when its own company usually holds the figures of the reports the two file together
+    assert (date(2024, 3, 31) in quarters) == (holder == 1)
+    assert date(2024, 6, 30) in quarters  # its own total assets
+
+
+def test_a_later_report_s_copy_is_never_judged_by_a_printed_page_s(tmp_path, pages_of_2024):
+    # the figures read from Xenonics' pages of 2011 were a thousand times those its later reports gave: a page and a
+    # later report that disagree are a restatement, so the later copy takes over
+    cash = "NetCashProvidedByUsedInOperatingActivities"
+    con = _warehouse(tmp_path, _us_gaap(**{cash: [("A4", "2024-01-01", "2024-03-31", 10)]}))
+    _year_before(con)
+    _page_figures(con, "A1", [("operating_cash_flow", "2024-03-31", 91, 10_000)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "operating_cash_flow, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 3, 31), 1)] == [10_000, "2024-05-01"]
+    assert rows[(date(2024, 3, 31), 2)] == [10, "2025-02-15"]
+
+
+def test_a_later_report_s_copy_is_judged_by_the_filings_before_it_as_without_the_page(tmp_path, pages_of_2024):
+    # the annual report gives the page's figure again and the amended report a thousandth of it: the amended copy is
+    # left out against the annual report's, as it was before the page was read
+    cash = "NetCashProvidedByUsedInOperatingActivities"
+    copies = [("A4", "2024-01-01", "2024-03-31", 10_000), ("A5", "2024-01-01", "2024-03-31", 10)]
+    con = _warehouse(tmp_path, _us_gaap(**{cash: copies}))
+    _year_before(con)
+    _page_figures(con, "A1", [("operating_cash_flow", "2024-03-31", 91, 10_000)])
+    clean.build(con)
+    assert [v for q, _, v in _quarters(con, "operating_cash_flow") if q == date(2024, 3, 31)] == [10_000]
+
+
+def test_a_later_report_s_figure_stands_whatever_a_printed_page_gave(tmp_path, pages_of_2024):
+    # Designer Brands' page for its quarter to April 2011 printed a profit of 38.4 million, and its annual report of
+    # 2012 gave a loss of 38.1 million for it: the page only fills the quarter until then
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=[("A4", "2024-01-01", "2024-03-31", -38_123_000)]))
+    _page_figures(con, "A1", [("net_income", "2024-03-31", 91, 38_402_000)])
+    clean.build(con)
+    assert [v for q, _, v in _quarters(con, "net_income") if q == date(2024, 3, 31)] == [38_402_000, -38_123_000]
+
+
+def test_no_filing_s_count_for_basic_and_diluted_at_once_is_judged_by_a_printed_page_s(tmp_path, pages_of_2024):
+    # Zion Oil's annual report of 2012 gave its counts of 2010 after a rights offering, a few percent above those its
+    # page of 2010 printed: a restatement, so its counts stay read
+    facts = _us_gaap(Assets=[("A3", None, "2024-09-30", 1200)])
+    both = [("A3", "2024-01-01", "2024-03-31", 1100), ("A3", "2024-07-01", "2024-09-30", 1200)]
+    facts["facts"]["us-gaap"][BOTH] = {"units": {"shares": _entries(both)}}
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("shares_basic_average", "2024-03-31", 91, 1000)])
+    clean.build(con)
+    counts = {q: rest for q, _, *rest in _quarters(con, "shares_basic_average, shares_diluted_average")}
+    assert counts[date(2024, 9, 30)] == [1200, 1200]
+
+
+def test_a_page_never_changes_what_the_filings_give(tmp_path, pages_of_2024):
+    # International Game Technology's pages of 2009 gave its net income under the best name, and its later reports
+    # gave those quarters only as the group's profit: the later reports read as they do without the page, which fills
+    # the quarter only until the first of them
+    con = _warehouse(tmp_path, _us_gaap(ProfitLoss=[("A4", "2024-01-01", "2024-03-31", 30)]))
+    _page_figures(con, "A1", [("net_income", "2024-03-31", 91, 40)])
+    clean.build(con)
+    assert [v for q, _, v in _quarters(con, "net_income") if q == date(2024, 3, 31)] == [40, 30]
+
+
+def test_a_filing_s_copy_of_a_page_s_figure_stays_read(tmp_path, pages_of_2024):
+    # CA's first data file came with a 10-Q/A that added the figures to its 10-Q of days before, whose page is read:
+    # the amendment's copy of the same figure stays, so its statement counts as filed, as without the page
+    cash = "NetCashProvidedByUsedInOperatingActivities"
+    facts = _us_gaap(**{cash: [("A1", "2024-01-01", "2024-03-31", 10)]})
+    facts["facts"]["us-gaap"][cash]["units"]["USD"][0].update(accn="A1A", form="10-Q/A", filed="2024-05-06")
+    con = _warehouse(tmp_path, facts)
+    _year_before(con)
+    con.execute("""insert into raw.sec_filings select * replace ('A1A' as accession_number, '10-Q/A' as form,
+                   date '2024-05-06' as filing_date, '2024-05-06T20:00:00.000Z' as acceptance_datetime)
+                   from raw.sec_filings where accession_number = 'A1'""")
+    _page_figures(con, "A1", [("operating_cash_flow", "2024-03-31", 91, 10)])
+    clean.build(con)
+    read = "select accn from clean.reported where concept = 'operating_cash_flow' order by public_at"
+    assert con.execute(read).fetchall() == [("A1",), ("A1A",)]
+
+
+def test_a_page_s_misread_figures_are_left_out_as_bad_figures(tmp_path, pages_of_2024):
+    # Brightpoint's pages of 2008 gave its EPS times a thousand as its net income: the reader took the EPS line. And a
+    # count read in thousands as shares is a thousand times off the page's own net income over its EPS
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")]))
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("net_income", "2024-03-31", 91, 120),
+                              ("eps_basic", "2024-03-31", 91, 0.12)])  # fmt: skip
+    _page_figures(con, "A2", [("net_income", "2024-06-30", 91, 2_000_000), ("eps_basic", "2024-06-30", 91, 0.5),
+                              ("shares_basic_average", "2024-06-30", 91, 4_000)])  # fmt: skip
+    clean.build(con)
+    first = {q: rest for q, v, *rest in _quarters(con, "revenue, net_income, shares_basic_average") if v == 1}
+    assert first[date(2024, 3, 31)] == [100, None, None]
+    assert first[date(2024, 6, 30)] == [None, 2_000_000, None]
+    bad = "select concept, kind, fix, val, against from clean.bad_figures order by concept"
+    assert con.execute(bad).fetchall() == [
+        ("net_income", checks.EPS_AS_INCOME, checks.LEFT_OUT, 120, 0.12),
+        ("shares_basic_average", checks.COUNT_OFF, checks.LEFT_OUT, 4_000, 4_000_000),
+    ]
+
+
+def test_a_page_s_total_liabilities_only_fill(tmp_path, pages_of_2024):
+    # later reports seldom print the total again: a page's, printed or its bottom line less equity, would stand over
+    # every later balance sheet. The figure read from Abbott's page for 2007 was 1.0 billion, and its later reports
+    # work out 21.9 billion
+    bottom = [("A4", None, "2024-03-31", 1000), ("A4", None, "2024-06-30", 1100)]
+    equity = [("A4", None, "2024-03-31", 450), ("A4", None, "2024-06-30", 500)]
+    con = _warehouse(tmp_path, _us_gaap(LiabilitiesAndStockholdersEquity=bottom, StockholdersEquity=equity))
+    _page_figures(
+        con,
+        "A1",
+        [("total_assets", "2024-03-31", 0, 1000), ("total_liabilities", "2024-03-31", 0, 600, "worked out")],
+    )
+    _page_figures(con, "A2", [("total_assets", "2024-06-30", 0, 1100), ("total_liabilities", "2024-06-30", 0, 650)])
+    clean.build(con)
+    liabilities = {}
+    for q, _, v in _quarters(con, "total_liabilities"):
+        liabilities.setdefault(q, []).append(v)
+    assert liabilities[date(2024, 3, 31)] == [600, 550]
+    assert liabilities[date(2024, 6, 30)] == [650, 600]  # printed, it still only fills
+
+
+def test_a_10_q_page_s_cash_flow_is_read_only_over_its_year_so_far(tmp_path, pages_of_2024):
+    # a 10-Q's cash flow statement gives the year so far. The reader took Domino's two fiscal quarters to June 2010
+    # for three months: as the quarter's own figure it stood over the later report's year so far
+    cash = "NetCashProvidedByUsedInOperatingActivities"
+    con = _warehouse(tmp_path, _us_gaap(**{cash: [("A5", "2024-01-01", "2024-06-30", 25)]}))
+    _year_before(con)
+    _page_figures(con, "A1", [("operating_cash_flow", "2024-03-31", 91, 10)])  # its year so far
+    _page_figures(con, "A2", [("operating_cash_flow", "2024-06-30", 91, 25), ("total_assets", "2024-06-30", 0, 1100)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "operating_cash_flow, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 3, 31), 1)] == [10, "2024-05-01"]
+    assert rows[(date(2024, 6, 30), 1)] == [None, "2024-08-01"]
+    assert rows[(date(2024, 6, 30), 2)] == [15, "2025-03-01"]  # the later report's six months less the first quarter
 
 
 def test_no_eps_is_worked_out_over_a_share_count_of_zero(tmp_path):

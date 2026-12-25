@@ -6,7 +6,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from test_clean import _us_gaap, _warehouse
+from test_clean import _page_figures, _us_gaap, _warehouse
 
 from engine import catalog, clean, config, defects, features, jobs, sec
 
@@ -145,3 +145,20 @@ def test_a_line_left_out_before_its_year_so_far_is_its_problem_until_the_build_w
     assert con.execute(found).fetchall() == []
     con.execute("delete from clean.quarter_values where concept = 'income_tax'")
     assert con.execute(found).fetchall() == [(date(2024, 6, 30),)]
+
+
+def test_a_printed_page_files_no_statement_for_a_problem_either(tmp_path, pages_of_2024):
+    # #198 as the clean build counts it: the first quarter's net income came from its printed page alone, so whether
+    # its statement left income tax out cannot be told, and the second quarter's blank tax is no problem
+    income = [("A2", "2024-04-01", "2024-06-30", 50)]
+    tax = [("A2", "2024-01-01", "2024-06-30", 12)]
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=income, IncomeTaxExpenseBenefit=tax))
+    _page_figures(con, "A1", [("net_income", "2024-03-31", 91, 40)])
+    clean.build(con)
+    con.execute("create table clean.pool as select 1 as cik, true as in_pool")  # the company is in the pool
+    con.execute(f"create table raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")  # and no data file read
+    assert con.execute("select income_tax from clean.fundamentals where quarter_end = '2024-06-30'").fetchall() == [
+        (None,)
+    ]
+    found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[198].where}"
+    assert con.execute(found).fetchall() == []

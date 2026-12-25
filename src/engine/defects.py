@@ -62,7 +62,9 @@ def _own_statements(ciks: str, anchor: str = CASH_FLOW_ANCHOR) -> str:
     """The statement's anchor as each report gave it, with the report's own date as the clean build dates it
     (clean.report_dates), for the companies the query ciks gives, as SQL: cik, period_end, report_date, public_at.
     The reports are read as the clean build reads them, the data files' figures too, and none under a company the
-    pool leaves out (clean.read_facts). A with before it gives the joint reports as joint_moved (clean.joint_reports)."""
+    pool leaves out (clean.read_facts). A with before it gives the joint reports as joint_moved (clean.joint_reports).
+    An old report's printed page files no statement whole, as the clean build counts it: only a report the SEC's tables
+    or its own data file hold figures of counts."""
     # only those companies' figures, and those of the joint reports they own, before the joint reports move
     raw = (
         f"(select * from raw.sec_facts where cik in ({ciks})"
@@ -74,7 +76,8 @@ def _own_statements(ciks: str, anchor: str = CASH_FLOW_ANCHOR) -> str:
         select r.cik, r.period_end, s.report_date, r.public_at
         from clean.reported r
         join ({report_dates(facts)}) s on s.cik = r.cik and s.accession_number = r.accn
-        where r.kind = 'flow' and r.concept in ('{anchor}') and r.cik in ({ciks})"""
+        where r.kind = 'flow' and r.concept in ('{anchor}') and r.cik in ({ciks})
+          and r.accn in (select accn from {facts})"""
 
 
 def _own_report(row: str, day: str) -> str:

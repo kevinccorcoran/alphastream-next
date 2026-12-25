@@ -179,6 +179,9 @@ DOUBTED = pa.schema(
 TURNED_BACK = "turned back"  # its sign is turned back
 LEFT_OUT = "left out"  # it is not read: an earlier version stands, or the quarter is worked out from the year so far
 EMPTIED = "emptied"  # it cannot be known: the figure is empty from then on
+# The kinds an old report's printed page shows misread, found before the page fills anything (clean._page_misreads)
+EPS_AS_INCOME = "page EPS as net income"
+COUNT_OFF = "page count off its EPS"
 # Each kind of bad figure and what the clean layer does with it, in the order a figure takes them when several apply
 KINDS = {
     "wrong scale": "Filed again a thousand times smaller, or above ten times the company's assets and a billion "
@@ -190,6 +193,11 @@ KINDS = {
     "wrong dates": "A quarter's figure that is the year so far: the quarter is worked out from the year so far. Or "
     "a half year or nine months' net income the size of the whole year's that its own quarters do not add up to: an "
     "earlier version stands.",
+    EPS_AS_INCOME: "A net income an old report's printed page gives that is the page's EPS times its scale: the "
+    "reader took the EPS line for it. Left out: the page fills nothing with it.",
+    COUNT_OFF: "A share count an old report's printed page gives a thousand times off, either way, the page's own net "
+    "income over its EPS: the reader took a count in thousands for shares, or shares for thousands. Left out: the "
+    "page fills nothing with it.",
 }
 
 
@@ -399,10 +407,15 @@ def _printed(con: duckdb.DuckDBPyConnection, source: str) -> None:
     con.unregister("doubted")
 
 
-def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: str = "raw.sec_facts") -> None:
+def find(
+    con: duckdb.DuckDBPyConnection,
+    source: str = "reported_all",
+    facts: str = "raw.sec_facts",
+    into: str = "table clean.bad_figures",
+) -> None:
     """Write clean.bad_figures: one row per bad figure in source, every reported number one row per change, with the
     kind that found it, what the clean layer does with it and the figure it was tested against. Prints how many each
-    kind found."""
+    kind found. into: the table written, as SQL creates it, such as a temp table for the old report pages read alone."""
     low, high = THOUSANDTH
     least, most = THOUSANDFOLD_REPORT
     order = "[" + ", ".join(f"'{kind}'" for kind in KINDS) + "]"
@@ -410,7 +423,7 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: st
     _own_report(con, source, facts)
     _printed(con, source)
     con.execute(f"""
-        create or replace table clean.bad_figures as
+        create or replace {into} as
         with checked as (
             -- rule: Checks cash from operations, net income and revenue, each version as it went public
             select r.cik, r.concept, r.period_start, r.period_end, r.nq, r.accn, r.form, r.public_at, r.val as filed,
@@ -606,6 +619,7 @@ def find(con: duckdb.DuckDBPyConnection, source: str = "reported_all", facts: st
                                             abs(against) desc, against) = 1""")
     con.execute("drop table own_report")
     con.execute("drop table printed")
-    counts = dict(con.execute("select kind, count(*) from clean.bad_figures group by kind").fetchall())
+    table = into.split()[-1]
+    counts = dict(con.execute(f"select kind, count(*) from {table} group by kind").fetchall())
     said = ", ".join(f"{counts.get(kind, 0):,} {kind}" for kind in KINDS)
-    print(f"clean.bad_figures  {sum(counts.values()):,} rows: {said}", flush=True)
+    print(f"{table}  {sum(counts.values()):,} rows: {said}", flush=True)

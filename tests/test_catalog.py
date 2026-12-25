@@ -204,6 +204,7 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
     assert steps["clean.quarter_values"] == [
         "moved",  # each report's own date, which says whether a quarter's own report filed its cash flow
         "file_figures",
+        "page_figures",  # and whether that report was a printed page, which files no statement whole
         "facts",
         "report_dates",
         # each average share count as its own year's reports gave it, read from each filing's readings (#120)
@@ -225,6 +226,18 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
         "flow_events",
         "flow_pairs",
         "revenue_below_zero",
+        "clean.quarter_values",
+        # then the old report pages fill its blanks: read alone, with their own checks, their counts beside the
+        # filings', the quarters worked out again with them, and the versions taken from them
+        "own_report",
+        "printed",
+        "filed_counts",
+        "page_bad",
+        "own_year_counts",
+        "page_counts",
+        "own_year_counts",
+        "page_quarters",
+        "page_values",
         "clean.quarter_values",
     ]
     assert steps["features.ratios_as_known"] == ["twelve_months", "features.ratios_as_known"]
