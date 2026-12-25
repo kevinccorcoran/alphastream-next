@@ -2809,6 +2809,22 @@ def test_a_page_s_other_income_statement_lines_fill_as_its_core_figures_do(tmp_p
     assert rows[(date(2024, 6, 30), 2)] == [105, 66, 39, None, None, None, None, "2025-03-01"]
 
 
+def test_a_page_s_cost_of_revenue_gives_way_once_a_filing_gives_the_quarter_s_gross_profit(tmp_path, pages_of_2024):
+    # from then the cost is worked out from that gross profit, as it was before the page gave it, so the quarter adds
+    # up: AGX's report a year on gave its quarter's gross profit restated, and no cost
+    facts = _us_gaap(
+        Revenues=[("A3", "2024-07-01", "2024-09-30", 120)],
+        GrossProfit=[("A3", "2024-07-01", "2024-09-30", 50), ("A5", "2024-04-01", "2024-06-30", 50)],
+    )
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("cost_of_revenue", "2024-06-30", 91, 65)])
+    clean.build(con)
+    columns = "revenue, cost_of_revenue, gross_profit, strftime(public_at, '%Y-%m-%d')"
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, columns)}
+    assert rows[(date(2024, 6, 30), 1)] == [110, 65, 45, "2024-08-01"]
+    assert rows[(date(2024, 6, 30), 2)] == [110, 60, 50, "2025-03-01"]  # not the page's 65 beside 50
+
+
 def test_a_printed_page_is_read_only_for_a_report_nothing_else_gives_the_figures_of(con, tmp_path, pages_of_2024):
     _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 999), ("total_assets", "2024-09-30", 0, 5)])
     clean.build(con)

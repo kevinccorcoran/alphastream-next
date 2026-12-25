@@ -12,7 +12,8 @@ version that was public on its decision date. Rules built in:
     total assets, and the income statement's other eight lines, such as cost of revenue and income tax (PAGE_LINES),
     for the period it covers. A page only fills: its figure, and any worked out from it, stands only
     where the build from the filings alone has none at that moment, from the page's acceptance time until a filing
-    first gives that figure for that quarter. Everything the filings give reads as it does without the pages. A flow's
+    first gives that figure for that quarter, or one it is worked out from (PAGE_GIVES_WAY). Everything the filings
+    give reads as it does without the pages. A flow's
     period starts the day after the company's period end nearest its length before its end, so a fourth quarter is
     the year less the nine months of the third quarter's page. A page counts as no filed statement: it is read for a
     few lines only. Not read: a page filed under two companies, whose first statements are one company's, a page from
@@ -703,6 +704,16 @@ PAGE_FIGURES = "raw.sec_old_page_figures"
 # fresh pages on 25 December 2026 (docs/old_pages_reading_test_3.md). A line the reader learns later is read here only
 # once its own reading test passes
 PAGE_LINES = old_pages.FIGURES + old_pages.INCOME_LINES
+# A page's line that the clean layer works out from others (DERIVED) gives way once a filing first gives one of those
+# others for its quarter: from then it is worked out, as it was before the page gave it, and the quarter adds up.
+# AGX's page for its quarter to October 2010 printed a cost of revenue of 40,988 thousand. Its report a year on gave
+# that quarter's gross profit restated, 7,380 thousand, and no cost: beside the page's revenue of 48,160 its cost is
+# 40,780. #271's trial found 7 costs like it at 3 companies, each adding up before the page's cost and not after
+PAGE_GIVES_WAY = {
+    "cost_of_revenue": ("gross_profit",),
+    "gross_profit": ("cost_of_revenue",),
+    "operating_expenses": ("gross_profit", "operating_income"),
+}
 # The old report pages read: those filed before this day, the years the reading test checks
 # (docs/old_pages_reading_test.md). A later one is most often a company's first report after it went public, whose
 # page gives the new company's few months and not the business before it, as Transocean Partners' of 2014
@@ -2913,7 +2924,8 @@ def _fill_from_pages(con) -> None:
     clean.reported and clean.bad_figures, and their counts the filings' own year's counts. The quarters are then
     worked out again from both (_quarter_values): a version that comes from the pages is taken only before the filings'
     build first gives that figure for that quarter, or where it never does. From then the filings' stands, as a later
-    report's takes over from its own time. faulty judges only the versions the pages added. The pages' total
+    report's takes over from its own time. A figure clean works out from others ends where a filing first gives one of
+    them (PAGE_GIVES_WAY): from then it is worked out. faulty judges only the versions the pages added. The pages' total
     liabilities join the worked-out ones, which only fill. Then clean.fundamentals takes each cell from the filings'
     build wherever it is not blank at that moment, and from the build with the pages only where it is."""
     _page_misreads(con)
@@ -2933,20 +2945,49 @@ def _fill_from_pages(con) -> None:
     )
     _quarter_values(con, into="temp table page_quarters")
     con.execute("""
+        create or replace temp table filed_firsts as   -- when the filings first give each quarter each figure
+        select cik, concept, q_end, min(public_at) as first_at from clean.quarter_values group by all""")
+    ways = ", ".join(f"('{line}', '{other}')" for line, others in PAGE_GIVES_WAY.items() for other in others)
+    con.execute(f"""
         create or replace temp table page_values as   -- each version that comes from the pages, where the filings'
                                                       -- build has no figure yet
         select v.*
         from page_quarters v
-        left join (select cik, concept, q_end, min(public_at) as first_at from clean.quarter_values group by all) f
-               on f.cik = v.cik and f.concept = v.concept and f.q_end = v.q_end
+        left join filed_firsts f on f.cik = v.cik and f.concept = v.concept and f.q_end = v.q_end
         -- rule: Takes a page's version only before the filings first give the quarter's figure
-        where f.first_at is null or v.public_at < f.first_at""")
+        where (f.first_at is null or v.public_at < f.first_at)
+          -- rule: And before they first give one it is worked out from (PAGE_GIVES_WAY)
+          and not exists (select 1 from (values {ways}) w (concept, other)
+                          join filed_firsts o on o.concept = w.other
+                          where w.concept = v.concept and o.cik = v.cik and o.q_end = v.q_end
+                            and o.first_at <= v.public_at)""")
     con.execute("insert into clean.quarter_values select * from page_values")
     faulty.leave_out_wrong_of(con, "page_values")
+    lines = ", ".join(f"'{line}'" for line in PAGE_GIVES_WAY)
+    con.execute(f"""
+        create or replace temp table kept_values as   -- clean.fundamentals reads each figure as known at a version here
+        select * from kept_values
+        union all by name
+        select k.cik, k.concept, k.q_end, null::double as val, min(o.first_at) as public_at
+        from (select distinct cik, concept, q_end from kept_values where concept in ({lines})) k
+        join (values {ways}) w (concept, other) on w.concept = k.concept
+        join filed_firsts o on o.cik = k.cik and o.concept = w.other and o.q_end = k.q_end
+        left join filed_firsts f on f.cik = k.cik and f.concept = k.concept and f.q_end = k.q_end
+        -- rule: Ends a page's figure when the filings first give one it is worked out from
+        group by k.cik, k.concept, k.q_end, f.first_at
+        having f.first_at is null or min(o.first_at) < f.first_at""")
     _worked_liabilities(con, pages=True)
     _fundamentals(con, into="temp table page_fundamentals")
     _fill_fundamentals(con)
-    for table in ("filed_counts", "page_counts", "page_bad", "page_reported", "page_quarters", "page_values"):
+    for table in (
+        "filed_counts",
+        "page_counts",
+        "page_bad",
+        "page_reported",
+        "page_quarters",
+        "filed_firsts",
+        "page_values",
+    ):
         con.execute(f"drop table {table}")
     con.execute("drop table page_fundamentals")
 
