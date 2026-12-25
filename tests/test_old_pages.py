@@ -438,9 +438,10 @@ def test_lines_that_are_not_one_number_give_none():
     page = _income(
         ["Revenues", "9,000", "8,000"],
         ["Cost of product revenue", "3,000", "2,800"],
-        ["Cost of service revenue", "1,000", "900"],  # two costs and no total
-        ["Selling and marketing", "1,500", "1,400"],
-        ["General and administrative", "700", "650"],  # selling and administrative costs split
+        ["Cost of license revenue", "1,000", "900"],  # two costs and no total, not goods and services
+        ["Selling", "1,000", "950"],
+        ["Marketing", "500", "450"],
+        ["General and administrative", "700", "650"],  # two lines of selling costs beside the administrative
         ["Interest expense", "100", "90"],
         ["Interest expense - related party", "20", "20"],  # a part of the same number beside it
         ["Total costs and expenses", "6,320", "5,860"],  # with the costs of revenue: not operating expenses
@@ -453,6 +454,39 @@ def test_lines_that_are_not_one_number_give_none():
     for line in ("cost_of_revenue", "selling_general_admin", "interest_expense", "operating_expenses", "income_tax"):
         assert (line, *year) not in got
     assert got[("operating_income", *year)] == 2_680_000
+
+
+def test_two_lines_with_no_total_are_added_as_the_clean_layer_adds_them():
+    # Microsoft prints sales and marketing apart from general and administrative, as a data file's
+    # SellingAndMarketingExpense and GeneralAndAdministrativeExpense, which the clean layer adds
+    page = _income(
+        ["Revenues", "9,000", "8,000"],
+        ["Cost of products", "3,000", "2,800"],
+        ["Cost of services", "(1,000)", "(900)"],  # a cost in brackets is a cost all the same
+        ["Gross profit", "5,000", "4,300"],
+        ["Research and development", "800", "700"],
+        ["Sales and marketing", "1,500", "1,400"],
+        ["General and administrative", "700", "650"],
+        ["Total operating expenses", "3,000", "2,750"],
+        ["Operating income", "2,000", "1,550"],
+        ["Income before income taxes", "2,000", "1,550"],
+        ["Provision for income taxes", "700", "540"],
+        ["Net income", "1,300", "1,010"],
+    )
+    got = _figures(page, "10-K", date(2009, 12, 31))
+    year = (date(2009, 12, 31), 365)
+    assert got[("cost_of_revenue", *year)] == 4_000_000
+    assert got[("selling_general_admin", *year)] == 2_200_000
+    assert got[("gross_profit", *year)] == 5_000_000  # revenue less the two costs: it agrees, so both stand
+    assert got[("operating_expenses", *year)] == 3_000_000
+    selling = _income(
+        ["Revenues", "9,000", "8,000"],
+        ["Selling", "1,000", "950"],
+        ["General and administrative", "700", "650"],
+        ["Income before income taxes", "2,000", "1,550"],
+        ["Net income", "1,300", "1,010"],
+    )
+    assert _figures(selling, "10-K", date(2009, 12, 31))[("selling_general_admin", *year)] == 1_700_000
 
 
 def test_gross_profit_that_disagrees_with_revenue_less_cost_gives_neither():
