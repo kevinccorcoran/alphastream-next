@@ -4,7 +4,9 @@ tools/try_fix.sh copies production into staging, keeps that copy as the before, 
 request's code and calls this on the two copies. Both start from the same raw files, so every difference comes from
 the fix, or from a tie. Each difference lands in one of four groups:
   ticket   a number in the columns the fix's tickets name, or a version of a quarter that held only such numbers,
-           or any version of a quarter the fix added or removed whole with such numbers, or one of the SEC's names
+           or any version of a quarter the fix added or removed whole with such numbers, or a version that goes,
+           in a quarter such numbers changed, because the version before it now holds what it brought: at its moment
+           the after copy keeps every cell it had and fills only such numbers. Or one of the SEC's names
            the build reads for such a number. Or, when a ticket names quarter_end, a rank whose quarter the fix moved
            or emptied, with all it read from that quarter. Or a row the fix adds, drops or changes in a list its
            tickets name, such as clean.subsidiaries, the members never ranked from a day on
@@ -107,9 +109,10 @@ def _tables(con: duckdb.DuckDBPyConnection, db: str) -> dict[str, dict[str, str]
     return out
 
 
-def _differs(column: str, kind: str) -> str:
-    """True when the before and after of a column differ: numbers by more than rounding, the rest at all."""
-    b, a = _q(column + "__b"), _q(column + "__a")
+def _differs(column: str, kind: str, b: str | None = None, a: str | None = None) -> str:
+    """True when the before and after of a column differ: numbers by more than rounding, the rest at all. Each side is
+    the paired table's column unless given."""
+    b, a = b or _q(column + "__b"), a or _q(column + "__a")
     if kind in ("DOUBLE", "FLOAT", "REAL") or kind.startswith("DECIMAL"):
         return f"({b} is distinct from {a} and not coalesce(abs({b} - {a}) <= {SAME} * greatest(abs({b}), abs({a})), false))"
     return f"({b} is distinct from {a})"
@@ -265,14 +268,36 @@ def compare(
                 union all
                 (select distinct cik, quarter_end from b.{WIDE} except select distinct cik, quarter_end from a.{WIDE})"""
         )
+
+        # the versions that go while the after copy, at their moment, keeps every cell they had and fills only the
+        # ticket's numbers: the version before each now holds what it brought, as when the fix fills that earlier
+        # version from an earlier report. A version that changes no cell is dropped, so it goes
+        def kept(c: str) -> str:
+            b, a = f"{d}.{_q(c + '__b')}", f"av.{_q(c)}"
+            same = "not " + _differs(c, common[WIDE][c], b=b, a=a)
+            figure = _figure(c, rest)
+            fills = figure in columns or bool(set(DERIVED.get(figure, [])) & set(columns))
+            return f"({b} is null or {same})" if fills else same
+
+        con.execute(
+            f"""create temp table repeats as select {d}.cik, {d}.quarter_end, {d}.public_at from {d}
+                asof join a.{WIDE} av on {d}.cik = av.cik and {d}.quarter_end = av.quarter_end
+                    and {d}.public_at >= av.public_at
+                where {d}.had and not {d}.has and {" and ".join(kept(c) for c in rest) or "true"}"""
+        )
         # a version that comes or goes: in the ticket when only the ticket's numbers changed at that moment, or when
-        # its whole quarter came or went with the ticket's numbers, a later report's version of it too
+        # its whole quarter came or went with the ticket's numbers, a later report's version of it too. Or when it
+        # goes as a repeat of the version before it, in a quarter the ticket's numbers touched
         changes += _rows(
             con,
             f"""with qv as (select cik, q_end, public_at, bool_and(concept in (select c from ticket)) as only_ticket
                            from d_clean_quarter_values group by all)
                 select case when qv.only_ticket then 'ticket'
                             when exists (select 1 from whole w where w.cik = {d}.cik and w.quarter_end = {d}.quarter_end)
+                                 and exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)
+                            then 'ticket'
+                            when exists (select 1 from repeats r where r.cik = {d}.cik and r.quarter_end = {d}.quarter_end
+                                                                   and r.public_at = {d}.public_at)
                                  and exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)
                             then 'ticket'
                             when exists (select 1 from ties t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)

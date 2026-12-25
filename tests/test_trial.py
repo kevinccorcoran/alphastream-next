@@ -251,6 +251,59 @@ def test_each_version_of_a_quarter_the_fix_adds_whole_comes_with_it(tmp_path):
     }
 
 
+def test_a_version_whose_figures_the_fix_gives_the_one_before_it_goes_with_the_fix(tmp_path):
+    # The quarter to 2008-06-30 of three companies: each first version, of a 10-Q of 2008, had no net income, and the
+    # version of 2009 came with a later report's. The fix reads each 10-Q's own net income from 2008:
+    # - Early Co's is the same: its version of 2009 now changes no cell, so it goes
+    # - Fill Co's is the same too, and its 10-Q gave EPS as well, which no version had: at the moment of the version
+    #   that goes, the after copy keeps each of its cells and fills one of the ticket's numbers more
+    # - Late Co's is another: at its moment the after copy reads 6 million where the version that goes held 7 million.
+    #   A figure lost, which no ticket accounts for
+    tables = """
+        create schema clean;
+        create table clean.quarter_values as select * from (values
+            (1, 'net_income', date '2008-06-30', 5e6, timestamptz '2009-07-28 12:00'),
+            (2, 'net_income', date '2008-06-30', 2e6, timestamptz '2009-07-29 12:00'),
+            (3, 'net_income', date '2008-06-30', 7e6, timestamptz '2009-07-30 12:00')) t(cik, concept, q_end, val, public_at);
+        create table clean.fundamentals as select cik, quarter_end, version, public_at, revenue::double as revenue,
+            net_income::double as net_income, eps_basic::double as eps_basic from (values
+            (1, date '2008-06-30', 1, timestamptz '2008-07-29 12:00', 9e6, null, null),
+            (1, date '2008-06-30', 2, timestamptz '2009-07-28 12:00', 9e6, 5e6, null),
+            (2, date '2008-06-30', 1, timestamptz '2008-07-30 12:00', 3e6, null, null),
+            (2, date '2008-06-30', 2, timestamptz '2009-07-29 12:00', 3e6, 2e6, null),
+            (3, date '2008-06-30', 1, timestamptz '2008-07-31 12:00', 8e6, null, null),
+            (3, date '2008-06-30', 2, timestamptz '2009-07-30 12:00', 8e6, 7e6, null)
+        ) t(cik, quarter_end, version, public_at, revenue, net_income, eps_basic)"""
+    fixed = """;
+        insert into clean.quarter_values values
+            (1, 'net_income', date '2008-06-30', 5e6, timestamptz '2008-07-29 12:00'),
+            (2, 'net_income', date '2008-06-30', 2e6, timestamptz '2008-07-30 12:00'),
+            (2, 'eps_basic', date '2008-06-30', 0.2, timestamptz '2008-07-30 12:00'),
+            (3, 'net_income', date '2008-06-30', 6e6, timestamptz '2008-07-31 12:00');
+        update clean.fundamentals set net_income = 5e6 where cik = 1 and version = 1;
+        update clean.fundamentals set net_income = 2e6, eps_basic = 0.2 where cik = 2 and version = 1;
+        update clean.fundamentals set net_income = 6e6 where cik = 3 and version = 1;
+        delete from clean.fundamentals where version = 2"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + fixed)
+    assert grouped(trial.compare(before, after, ["net_income", "eps_basic"])) == {
+        ("clean.quarter_values", "net_income", "added", "ticket", 3),
+        ("clean.quarter_values", "eps_basic", "added", "ticket", 1),
+        ("clean.fundamentals", "net_income", "changed", "ticket", 3),  # each first version filled
+        ("clean.fundamentals", "eps_basic", "changed", "ticket", 1),
+        ("clean.fundamentals", "(whole version)", "removed", "ticket", 2),  # Early Co's and Fill Co's
+        ("clean.fundamentals", "(whole version)", "removed", "outside", 1),  # Late Co's 7 million, lost
+    }
+    # Fill Co's EPS is no number of these tickets, so the version that goes is not theirs either
+    found = grouped(trial.compare(before, after, ["net_income"]))
+    assert ("clean.fundamentals", "(whole version)", "removed", "ticket", 1) in found  # Early Co's alone
+    assert ("clean.fundamentals", "(whole version)", "removed", "outside", 2) in found
+    # in quarters the tickets' numbers never touched, no fix of theirs did that
+    assert ("clean.fundamentals", "(whole version)", "removed", "outside", 3) in grouped(
+        trial.compare(before, after, ["revenue"])
+    )
+
+
 def test_every_number_the_clean_step_works_out_names_its_inputs_here():
     assert set(clean.DERIVED) | {"free_cash_flow"} <= set(trial.DERIVED)
 
