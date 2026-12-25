@@ -53,8 +53,8 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "figures the SEC's tables hold none of, and only figures with no dimension, in dollars, shares or dollars per share. "
     "A row with no tag says the report was read, and names its data file. The files stay whole on disk.",
     "raw.sec_old_page_figures": "The figures an old report's printed page gives, one row per figure: the core "
-    "figures, such as revenue, net income and total assets, and the income statement's other lines, such as cost of "
-    "revenue and income tax, for the period the report covers. For 10-Ks and 10-Qs filed before the company's first "
+    "figures, such as revenue, net income and total assets, and the other lines of its income statement, balance sheet "
+    "and cash flow statement, such as cost of revenue, inventory and capital spending, for the period the report covers. For 10-Ks and 10-Qs filed before the company's first "
     "report with figures in the SEC's tables. A row with no figure says the page was read. The pages stay on disk.",
     "raw.price_index": "The US consumer price index each month, from FRED: what the same basket of everyday goods "
     "costs, with 1982 to 1984 at 100. A month is added again only when its value changes.",
@@ -476,6 +476,7 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
     duplicates = list(targets.POOL_DUPLICATES)
     taken_out = list(targets.RANKS_TAKEN_OUT)
+    other_currency = list(targets.POOL_OTHER_CURRENCY)
     # the numbers as the clean build reads them, the data files' and old pages' figures too once the warehouse holds them
     outside = clean.left_out(con)  # the companies the pool leaves out: none of their figures is read
     read = clean.read_facts(
@@ -503,6 +504,18 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "applies": AT_LOAD,
             "breaks": "select count(*) from clean.pool where in_pool and reason <> 'delisted, once on an exchange' "
             f"and (exchange is null or exchange not in {_sql(targets.POOL_EXCHANGES)})",
+        },
+        {
+            "name": "clean.pool",
+            "condition": f"where company is not one of the {len(other_currency)} that report in another currency"
+            if other_currency
+            else "where company is not one that reports in another currency: none listed",
+            "variable": "POOL_OTHER_CURRENCY",
+            "value": f"{len(other_currency)} companies",
+            "set_in": TARGETS,
+            "applies": AT_LOAD,
+            # any member the code lists: each is left out of the pool
+            "breaks": f"select count(*) from clean.pool where in_pool and cik in ({_sql(other_currency)[1:-1] or 'null'})",
         },
         {
             "name": "clean.reported",

@@ -533,3 +533,118 @@ def test_costs_that_leave_depreciation_out_are_no_cost_of_revenue():
         assert ("cost_of_revenue", *year) not in got
         assert got[("revenue", *year)] == 9_000_000  # the core figures as before
     assert _figures(under_heading, "10-K", date(2009, 12, 31))[("operating_income", *year)] == 4_900_000
+
+
+BALANCE_LINES_10Q = _statement(
+    "CONSOLIDATED BALANCE SHEETS",
+    "(In millions)",
+    ["", "December 31, 2007", "June 30, 2007"],
+    ["Current assets:", "", ""],
+    ["Cash and equivalents", "$ 7,460", "$ 6,111"],
+    ["Short-term investments (including securities pledged as collateral of $1,984 and $2,356)", "13,616", "17,300"],
+    ["Total cash, cash equivalents, and short-term investments", "21,076", "23,411"],
+    ["Accounts receivable, net of allowance for doubtful accounts of $149 and $117", "11,621", "11,338"],
+    ["Inventories, net", "755", "1,127"],
+    ["Other", "4,323", "4,292"],
+    ["Total current assets", "37,775", "40,168"],
+    ["Property and equipment, net", "4,965", "4,350"],
+    ["Marketable securities", "9,413", "10,117"],  # after the current assets: not short-term investments
+    ["Goodwill", "10,309", "4,760"],
+    ["Intangible assets, net", "1,717", "878"],
+    ["Other long-term assets", "3,160", "2,898"],
+    ["Total assets", "$ 67,339", "$ 63,171"],
+    ["Current liabilities:", "", ""],
+    ["Accounts payable", "$ 3,612", "$ 3,247"],
+    ["Short-term borrowings", "500", "400"],
+    ["Current portion of long-term debt", "250", "250"],
+    ["Other", "17,696", "19,857"],
+    ["Total current liabilities", "22,058", "23,754"],
+    ["Long-term debt, net of current portion", "1,000", "1,250"],
+    ["Other long-term liabilities", "9,850", "7,070"],
+    ["Stockholders' equity:", "", ""],
+    ["Common stock and paid-in capital", "62,528", "60,557"],
+    ["Retained deficit", "(28,097", ")", "(29,460", ")"],
+    ["Total stockholders' equity", "34,431", "31,097"],
+    ["Total liabilities and stockholders' equity", "$ 67,339", "$ 63,171"],
+)
+
+
+def test_the_balance_sheets_other_lines_are_read_each_in_its_part():
+    end = date(2007, 12, 31)
+    got = _figures(BALANCE_LINES_10Q, "10-Q", end)
+    assert got[("short_term_investments", end, 0)] == 13_616_000_000
+    assert got[("receivables", end, 0)] == 11_621_000_000
+    assert got[("inventory", end, 0)] == 755_000_000
+    assert got[("current_assets", end, 0)] == 37_775_000_000
+    assert got[("property_plant_equipment", end, 0)] == 4_965_000_000
+    assert got[("goodwill", end, 0)] == 10_309_000_000
+    assert got[("intangibles", end, 0)] == 1_717_000_000
+    assert got[("accounts_payable", end, 0)] == 3_612_000_000
+    # beside short-term borrowings the clean layer reads the long-term debt due within the year first
+    assert got[("current_debt", end, 0)] == 250_000_000
+    assert got[("current_liabilities", end, 0)] == 22_058_000_000
+    assert got[("long_term_debt", end, 0)] == 1_000_000_000
+    assert got[("total_assets", end, 0)] == 67_339_000_000 and got[("cash", end, 0)] == 7_460_000_000  # as before
+
+
+def test_a_balance_sheet_line_that_is_one_part_of_its_number_gives_none():
+    end = date(2007, 12, 31)
+    page = BALANCE_LINES_10Q.replace("<td>Other long-term assets</td>", "<td>Customer contracts, net</td>").replace(
+        "<td>Accounts payable</td>", "<td>Accounts payable - trade</td><td>1</td></tr><tr><td>Trade payables</td>"
+    )
+    got = _figures(page, "10-Q", end)
+    assert ("intangibles", end, 0) not in got  # customer contracts are intangible assets too: no total
+    assert ("accounts_payable", end, 0) not in got  # two lines could be it
+    combined = BALANCE_LINES_10Q.replace(
+        "<td>Short-term borrowings</td>", "<td>Short-term debt and current portion of long-term debt</td>"
+    )
+    assert _figures(combined, "10-Q", end)[("current_debt", end, 0)] == 500_000_000  # all of it, on one line
+
+
+def test_a_balance_sheet_line_beyond_its_total_or_below_zero_gives_none():
+    end = date(2007, 12, 31)
+    page = BALANCE_LINES_10Q.replace(
+        "<td>Inventories, net</td><td>755</td>", "<td>Inventories, net</td><td>75,500</td>"
+    )
+    assert ("inventory", end, 0) not in _figures(page, "10-Q", end)  # more than all the current assets
+    page = BALANCE_LINES_10Q.replace("<td>Goodwill</td><td>10,309</td>", "<td>Goodwill</td><td>(10,309)</td>")
+    assert ("goodwill", end, 0) not in _figures(page, "10-Q", end)
+
+
+CASH_LINES_10Q = _statement(
+    "CONSOLIDATED STATEMENTS OF CASH FLOWS",
+    "(In thousands)",
+    ["", "Six Months Ended June 30,", ""],
+    ["", "2010", "2009"],
+    ["Net income", "$ 4,000", "$ 3,500"],
+    ["Adjustments to reconcile net income to net cash provided by operating activities:", "", ""],
+    ["Depreciation and amortization", "1,200", "1,100"],
+    ["Stock-based compensation", "300", "250"],
+    ["Excess tax benefits from stock-based compensation", "(40)", "(30)"],
+    ["Net cash provided by operating activities", "5,460", "4,820"],
+    ["Cash flows from investing activities:", "", ""],
+    ["Purchases of property and equipment", "(900)", "(800)"],
+    ["Proceeds from sale of equipment", "50", "20"],
+    ["Net cash used in investing activities exclusive of vehicle programs", "(850)", "(780)"],
+    ["Vehicle purchases", "(2,000)", "(1,000)"],
+    ["Net cash used in investing activities", "(2,850)", "(1,780)"],
+    ["Cash flows from financing activities:", "", ""],
+    ["Cash dividends paid", "(500)", "(450)"],
+    ["Dividends paid on preferred stock", "(20)", "(20)"],
+    ["Repurchase of common stock", "(1,000)", "—"],
+    ["Net cash used in financing activities", "(1,520)", "(470)"],
+)
+
+
+def test_the_cash_flow_statements_other_lines_are_read_each_in_its_part():
+    end = date(2010, 6, 30)
+    got = _figures(CASH_LINES_10Q, "10-Q", end)
+    six = (end, 183)
+    assert got[("depreciation_amortization", *six)] == 1_200_000
+    assert got[("stock_compensation", *six)] == 300_000  # not the tax benefit from it
+    assert got[("capex", *six)] == 900_000  # a payment is what was paid
+    assert got[("investing_cash_flow", *six)] == -2_850_000  # the total, not a part of it
+    assert got[("financing_cash_flow", *six)] == -1_520_000
+    assert got[("dividends_paid", *six)] == 500_000  # the common shareholders', beside the preferred
+    assert got[("buybacks", *six)] == 1_000_000
+    assert got[("operating_cash_flow", *six)] == 5_460_000  # as before

@@ -12,6 +12,12 @@ figure worked out is total liabilities where the balance sheet prints no total: 
 between them and any minority interest printed among the liabilities, as the clean layer works it out from a data
 file (clean.EQUITY_LINES). A report date the SEC's list gives at the filing date is no period: the page's own
 headings settle it, or nothing is read.
+
+Beside the core figures it reads more lines of the balance sheet and the cash flow statement (BALANCE_LINES,
+CASH_LINES), each the line the clean layer reads under that column's names: only where the page prints one such line
+plainly, in its part of the statement. A balance sheet line in its current assets or current liabilities, a cash flow
+line among the operating, investing or financing lines above that part's total. They count for nothing in choosing
+which statement to read, so the core figures stay as they were.
 """
 
 from __future__ import annotations
@@ -49,10 +55,37 @@ INCOME_LINES = (
     "interest_expense",
     "income_tax",
 )
+# The balance sheet's and the cash flow statement's other lines, as the clean layer names them (clean.CONCEPTS)
+BALANCE_LINES = (
+    "short_term_investments",
+    "receivables",
+    "inventory",
+    "current_assets",
+    "property_plant_equipment",
+    "goodwill",
+    "intangibles",
+    "accounts_payable",
+    "current_debt",
+    "current_liabilities",
+    "long_term_debt",
+)
+CASH_LINES = (
+    "depreciation_amortization",
+    "stock_compensation",
+    "capex",
+    "investing_cash_flow",
+    "financing_cash_flow",
+    "dividends_paid",
+    "buybacks",
+)
 # The lines the reader learned after the pages were first loaded, on 25 December 2026. sec-load-old-page-lines reads
 # every page loaded before again for these alone and adds their rows: the rows it holds stay as they are. A later set
 # of lines joins this list, and the job runs again
-LATER_LINES = INCOME_LINES
+LATER_LINES = INCOME_LINES + BALANCE_LINES + CASH_LINES
+# Payments, which the clean layer holds as what was paid: a page prints them in brackets or not
+PAID = ("capex", "dividends_paid", "buybacks")
+# Lines never below zero: a page that prints one so is read as giving none
+NOT_BELOW_ZERO = (*BALANCE_LINES, "depreciation_amortization", "stock_compensation")
 PER_SHARE = ("eps_basic", "eps_diluted")
 SHARE_COUNTS = ("shares_basic_average", "shares_diluted_average", "shares")
 SIGNED = (
@@ -1191,6 +1224,7 @@ def pick_balance(rows: list[Row]) -> dict[str, Pick]:
                 continue
             elif "liabilit" in s or (liab and r.index < max(liab)):
                 out[f"_mixed_{r.index}"] = Pick(r, "minority with more", r.label)
+    out.update(_pick_balance_lines(rows))
     return out
 
 
@@ -1289,6 +1323,247 @@ def pick_cash(rows: list[Row]) -> dict[str, Pick]:
     ni = _first(rows, NET_INCOME)
     if ni:
         out["_net_income"] = Pick(ni, "net", ni.label)
+    out.update(_pick_cash_lines(rows, out["operating_cash_flow"].row if "operating_cash_flow" in out else None))
+    return out
+
+
+# ---- More lines of the balance sheet and the cash flow statement ----
+
+# What may follow a line's name and leave it the same line: "net", "less allowance of $1,234", "at fair value"
+TAIL = (
+    r"(\s*[,-]?\s*(net|current|less\b.*|net\s+of\b.*|at\s+(cost|fair|market|lower|estimated)\b.*|\(.*|"
+    r"available[\s-]+for[\s-]+sale|excluding\b.*|after\b.*))?$"
+)
+TOTAL_CURRENT_ASSETS = re.compile(r"^total\s+current\s+assets$")
+TOTAL_CURRENT_LIAB = re.compile(r"^total\s+current\s+liabilities$")
+CURRENT_ASSETS_HEAD = re.compile(r"\bcurrent\s+assets\b")
+CURRENT_LIAB_HEAD = re.compile(r"\bcurrent\s+liabilities\b")
+# Lines that mark the current assets as not first, or the current liabilities as not just after total assets
+NOT_CURRENT_ASSETS = re.compile(
+    r"property|plant|equipment|utility|investments?\s+in\b|non[\s-]?current|^total\s+(property|plant|utility|"
+    r"investments|other\s+assets)"
+)
+NOT_CURRENT_LIAB = re.compile(r"equity|capitali[sz]ation|preferred|common\s+stock|^long[\s-]*term|^total\s+(?!current)")
+SHORT_TERM_INVESTMENTS = re.compile(
+    r"^(short[\s-]*term\s+(investments?|marketable\s+securities|investment\s+securities)|marketable\s+securities|"
+    r"investments?\s*,\s*short[\s-]*term)" + TAIL
+)
+ACCOUNTS_RECEIVABLE = re.compile(
+    r"^((trade\s+)?accounts?\s+receivables?(\s*[,-]\s*trade)?|trade\s+receivables?|receivables?\s*[,-]\s*trade)" + TAIL
+)
+RECEIVABLES = re.compile(r"^receivables?" + TAIL)
+INVENTORY = re.compile(r"^(total\s+)?(merchandise\s+)?inventor(y|ies)" + TAIL)
+GOODWILL = re.compile(r"^goodwill" + TAIL)
+INTANGIBLES = re.compile(
+    r"^((other|identifiable|purchased|acquired|amortizable|amortizing|finite[\s-]*lived|definite[\s-]*lived)\s+)?"
+    r"(intangible\s+assets?|intangibles)" + TAIL
+)
+# Another intangible asset on a line of its own: then an intangibles line is only a part of them, as UniFirst's "Other
+# intangible assets, net" beside its customer contracts
+INTANGIBLE_LIKE = re.compile(
+    r"intangible|trademark|trade\s*names?|brand|licen[cs]e|customer|patent|franchise|contracts?\b|relationship|"
+    r"technolog|copyright|broadcast|spectrum|rights\b|software"
+)
+ACCOUNTS_PAYABLE = re.compile(
+    r"^((trade\s+)?accounts\s+payable(\s*[,-]\s*trade)?|trade\s+(accounts\s+)?payables?)" + TAIL
+)
+# Property, plant and equipment net of depreciation: the line says net, or less the accumulated depreciation
+PPE_NAME = (
+    r"((property|properties)\s*,?\s*(plant\s*,?\s*)?(and|&)\s*equipment|plant\s+(and|&)\s+equipment|"
+    r"premises\s+(and|&)\s+equipment|fixed\s+assets)"
+)
+PPE_NET = re.compile(
+    rf"^(total\s+)?{PPE_NAME}(\s*[,-]?\s*at\s+cost)?\s*[,-]?\s*(net|less\b.*accumulated.*|net\s+of\b.*accumulated.*)$"
+    rf"|^(total\s+)?net\s+{PPE_NAME}$"
+)
+# Current debt by the clean layer's names, in their order: all of it, the long-term debt due within the year, the
+# short-term borrowings
+DEBT_CURRENT = re.compile(
+    r"^((short[\s-]*term\s+(debt|borrowings?)|notes\s+payable)\s*(,|and|&)\s*(the\s+)?current\s+(portion|maturities|"
+    r"installments)\s+of\s+long[\s-]*term\s+(debt|borrowings)|current\s+(portion|maturities|installments)\s+of\s+"
+    r"long[\s-]*term\s+(debt|borrowings)\s*(,|and|&)\s*(short[\s-]*term\s+(debt|borrowings?)|notes\s+payable)|"
+    r"current\s+debt|debt\s+due\s+within\s+one\s+year)$"
+)
+LONG_TERM_DEBT_CURRENT = re.compile(
+    r"^(current\s+(portion|maturities|installments)\s*(of|on|[,-])?\s*long[\s-]*term\s+(debt|borrowings)|"
+    r"long[\s-]*term\s+debt\s*[,-]?\s*(current\s+portion|current\s+maturities|due\s+within\s+one\s+year|current))$"
+)
+SHORT_TERM_BORROWINGS = re.compile(r"^short[\s-]*term\s+(debt|borrowings?)$")
+# Any line that may be long-term debt due within the year, which the clean layer reads before short-term borrowings.
+# Leases are a number of their own
+DUE_WITHIN_YEAR = re.compile(
+    r"^(?!.*\blease)(?=.*(current\s+(portion|maturities|maturity|installments?)|long[\s-]*term\s+(debt|borrowings|"
+    r"obligations|notes)|due\s+within\s+one\s+year))"
+)
+LONG_TERM_DEBT = re.compile(
+    r"^long[\s-]*term\s+(debt|borrowings)(\s+(and|&)\s+capital\s+lease\s+obligations)?"
+    r"(\s*[,-]?\s*(net|noncurrent|non-current(\s+portion)?|less\b.*|net\s+of\b.*|excluding\b.*|due\s+after\b.*|"
+    r"\(.*))?$"
+)
+INVESTING = re.compile(
+    r"^net\s+cash\b.*\binvesting|^cash\s+(provided|used|generated|flows?)\b.*\binvesting|"
+    r"^net\s+cash\s+(provided\s+by|from|used\s+in)\s+investing"
+)
+FINANCING = re.compile(
+    r"^net\s+cash\b.*\bfinancing|^cash\s+(provided|used|generated|flows?)\b.*\bfinancing|"
+    r"^net\s+cash\s+(provided\s+by|from|used\s+in)\s+financing"
+)
+# A part of the investing or financing lines, not their total: "exclusive of vehicle programs"
+NOT_INVESTING = re.compile(r"operat|financing|before|exclusive|excluding|except|other\s+than")
+NOT_FINANCING = re.compile(r"operat|investing|before|exclusive|excluding|except|other\s+than")
+DEPRECIATION_AMORTIZATION = re.compile(
+    r"^(depreciation\s*,\s*depletion\s*,?\s*(and|&)\s*amortization|depreciation\s*(and|&)\s*amortization|"
+    r"depreciation\s*,\s*amortization\s*,?\s*(and|&)\s*(depletion|accretion)|depletion\s*,\s*depreciation\s*,?\s*"
+    r"(and|&)\s*amortization|depreciation\s*,\s*depletion\s*,\s*amortization\s*,?\s*(and|&)\s*accretion)"
+    r"(\s+(expense|charges?))?$"
+)
+DEPRECIATION = re.compile(r"^depreciation(\s+(expense|charges?))?$")
+STOCK_COMPENSATION = re.compile(
+    r"^(non[\s-]?cash\s+)?(stock|share|equity)[\s-]*(based\s+)?(compensation|comp)(\s+(expense|costs?|charges?))?$"
+)
+CAPEX = re.compile(
+    r"^(capital\s+expenditures?(\s+for\s+property\s*,?\s*(plant\s*,?\s*)?(and|&)\s*equipment)?|"
+    r"(purchases?|additions?|acquisitions?|expenditures?|payments?|investments?)\s+(of|to|for|in)\s+"
+    rf"{PPE_NAME})(\s*\(.*)?$"
+)
+DIVIDENDS = re.compile(
+    r"^((cash\s+)?dividends?(\s+paid)?(\s+(to|on)\s+(common\s+)?(stockholders|shareholders|shareowners|common\s+"
+    r"(stock|shares)))?|(payments?|payment)\s+of\s+(cash\s+)?dividends?(\s+(to|on)\s+(common\s+)?(stockholders|"
+    r"shareholders|shareowners|common\s+(stock|shares)))?|(cash\s+)?dividends\s+paid\s+on\s+common\s+(stock|shares))$"
+)
+BUYBACKS = re.compile(
+    r"^((purchases?|repurchases?|acquisitions?|payments?\s+for\s+(the\s+)?(repurchase|purchase)s?)\s+of\s+"
+    r"(common\s+(stock|shares)|treasury\s+(stock|shares)|(company|capital)\s+stock|shares\s+of\s+common\s+stock)"
+    r"(\s+(for|into)\s+(the\s+)?treasury)?|(common|treasury)\s+(stock|shares)\s+(repurchased|purchased|acquired)|"
+    r"treasury\s+(stock|shares)\s+(purchases?|repurchases?))$"
+)
+
+
+def _part(rows: list[Row], total: Row | None, head: re.Pattern, not_in: re.Pattern, after: int = -1) -> list[Row]:
+    """The lines of one part of a balance sheet, above its total: from the first line headed by its name, or else
+    every line from after `after` when none of them shows another part among them."""
+    if total is None:
+        return []
+    above = [r for r in rows if after < r.index < total.index]
+    first = next((r for r in above if head.search(_norm(r.heading))), None)
+    if first is not None:
+        return [r for r in above if r.index >= first.index]
+    return [] if any(not_in.search(_norm(r.label)) for r in above) else above
+
+
+def _pick_balance_lines(rows: list[Row]) -> dict[str, Pick]:
+    """The balance sheet's other lines (BALANCE_LINES), each where one line plainly is it. The current assets' lines
+    only above their total, and the current liabilities' too; property, goodwill and intangibles above total assets;
+    long-term debt below it, outside the current liabilities. Only adds: the core figures' picks stay as they are."""
+    out: dict[str, Pick] = {}
+    assets = _only(rows, TOTAL_ASSETS)
+    current_assets = _only(rows, TOTAL_CURRENT_ASSETS)
+    current_liab = _only(rows, TOTAL_CURRENT_LIAB)
+    if current_assets:
+        out["current_assets"] = Pick(current_assets, "current_assets", current_assets.label)
+    if current_liab:
+        out["current_liabilities"] = Pick(current_liab, "current_liabilities", current_liab.label)
+    in_assets = _part(rows, current_assets, CURRENT_ASSETS_HEAD, NOT_CURRENT_ASSETS)
+    for name, pattern in (
+        ("short_term_investments", SHORT_TERM_INVESTMENTS),
+        ("inventory", INVENTORY),
+    ):
+        if row := _only(in_assets, pattern):
+            out[name] = Pick(row, name, row.label)
+    receivable = _only(in_assets, ACCOUNTS_RECEIVABLE)
+    if receivable is None and not _all(in_assets, ACCOUNTS_RECEIVABLE):
+        receivable = _only(in_assets, RECEIVABLES)
+    if receivable:
+        out["receivables"] = Pick(receivable, "receivables", receivable.label)
+    if assets:
+        above = [r for r in rows if r.index < assets.index]
+        for name, pattern in (("property_plant_equipment", PPE_NET), ("goodwill", GOODWILL)):
+            if row := _only(above, pattern):
+                out[name] = Pick(row, name, row.label)
+        intangibles = _only(above, INTANGIBLES)
+        later = [r for r in above if not current_assets or r.index > current_assets.index]
+        others = [r for r in later if r is not intangibles and not GOODWILL.search(_norm(r.label))]
+        if intangibles and not any(INTANGIBLE_LIKE.search(_norm(r.label)) for r in others):
+            out["intangibles"] = Pick(intangibles, "intangibles", intangibles.label)
+    in_liab = _part(rows, current_liab, CURRENT_LIAB_HEAD, NOT_CURRENT_LIAB, assets.index if assets else -1)
+    if current_liab and not (assets and assets.index < current_liab.index):
+        in_liab = []  # current liabilities above total assets: not a balance sheet read here
+    if row := _only(in_liab, ACCOUNTS_PAYABLE):
+        out["accounts_payable"] = Pick(row, "accounts_payable", row.label)
+    debt = _only(in_liab, DEBT_CURRENT)
+    if debt is None and not _all(in_liab, DEBT_CURRENT):
+        # the long-term debt due within the year where no other line may be it, else short-term borrowings where none
+        due = _all(in_liab, DUE_WITHIN_YEAR)
+        named = _only(in_liab, LONG_TERM_DEBT_CURRENT)
+        if named is not None and due == [named]:
+            debt = named
+        elif not due:
+            debt = _only(in_liab, SHORT_TERM_BORROWINGS)
+    if debt:
+        out["current_debt"] = Pick(debt, "current_debt", debt.label)
+    if assets:
+        current = {r.index for r in in_liab}
+        if current_liab:
+            current |= {r.index for r in rows if r.index <= current_liab.index}
+        below = [r for r in rows if r.index > assets.index and r.index not in current]
+        if row := _only(below, LONG_TERM_DEBT):
+            out["long_term_debt"] = Pick(row, "long_term_debt", row.label)
+    return out
+
+
+def _cash_total(rows: list[Row], pattern: re.Pattern, others: re.Pattern) -> Row | None:
+    """A cash flow part's total, as cash from operations is found: a net line first, else its one continuing line.
+    others: the words of the other parts, which no such total holds."""
+    exclude = re.compile(rf"disc\w*inued|continuing|{others.pattern}")
+    totals = [
+        r
+        for r in _all(rows, pattern, exclude)
+        if not re.match(r"^cash\s+flows?\s+(from|provided|used)", _norm(r.label)) or not r.label.rstrip().endswith(":")
+    ]
+    totals = [r for r in totals if not re.search(r"disc\w*inued", _norm(r.heading))]
+    nets = [r for r in totals if _norm(r.label).startswith("net")]
+    totals = nets or totals
+    if totals:
+        return totals[0]
+    cont = [
+        r for r in _all(rows, pattern, re.compile(rf"discontinued|{others.pattern}")) if "continuing" in _norm(r.label)
+    ]
+    return cont[0] if len(cont) == 1 else None
+
+
+def _pick_cash_lines(rows: list[Row], operating: Row | None) -> dict[str, Pick]:
+    """The cash flow statement's other lines (CASH_LINES), each where one line plainly is it among the lines of its
+    part: depreciation and stock compensation above cash from operations (operating), capital spending between it and
+    the investing total, dividends and buybacks between the financing total and the total before it. Only adds."""
+    out: dict[str, Pick] = {}
+    investing = _cash_total(rows, INVESTING, NOT_INVESTING)
+    financing = _cash_total(rows, FINANCING, NOT_FINANCING)
+    if investing:
+        out["investing_cash_flow"] = Pick(investing, "total", investing.label)
+    if financing:
+        out["financing_cash_flow"] = Pick(financing, "total", financing.label)
+    totals = sorted(r.index for r in (operating, investing, financing) if r is not None)
+
+    def part(total: Row | None) -> list[Row]:
+        if total is None:
+            return []
+        before = max((i for i in totals if i < total.index), default=-1)
+        return [r for r in rows if before < r.index < total.index]
+
+    in_operating = part(operating)
+    found = _only(in_operating, DEPRECIATION_AMORTIZATION)
+    if found is None and not _all(in_operating, DEPRECIATION_AMORTIZATION):
+        found = _only(in_operating, DEPRECIATION)
+    if found:
+        out["depreciation_amortization"] = Pick(found, "depreciation_amortization", found.label)
+    if row := _only(in_operating, STOCK_COMPENSATION):
+        out["stock_compensation"] = Pick(row, "stock_compensation", row.label)
+    if row := _only(part(investing), CAPEX):
+        out["capex"] = Pick(row, "capex", row.label)
+    in_financing = part(financing)
+    for name, pattern in (("dividends_paid", DIVIDENDS), ("buybacks", BUYBACKS)):
+        if row := _only(in_financing, pattern):
+            out[name] = Pick(row, name, row.label)
     return out
 
 
@@ -1304,14 +1579,17 @@ GAIN_WORDS = re.compile(r"\b(income|earnings|profit|gain|retained|surplus|equity
 
 def _signed(name: str, words: str, val: float, bracketed: bool) -> float:
     """What a line's name says its number is. "Net loss 1,234" is a loss, "Net income (loss) (1,234)" too, and "Net
-    loss (income) 1,234" a loss. "Net cash used in operating activities 1,234" is cash out."""
+    loss (income) 1,234" a loss. "Net cash used in operating activities 1,234" is cash out. A payment is what was paid,
+    in brackets or not."""
     s = _norm(words)
     if name in COSTS:
         return abs(val)
-    if name == "operating_cash_flow":
+    if name in ("operating_cash_flow", "investing_cash_flow", "financing_cash_flow"):
         if re.search(r"\bused\b", s) and not re.search(r"provided|generated|\bfrom\b", s) and not bracketed:
             return -abs(val)
         return val
+    if name in PAID:
+        return abs(val)
     if name not in SIGNED:
         return val
     if INVERTED.search(s):
@@ -1446,7 +1724,7 @@ def another_company(report_date: date, first_filed: date, renamed: list[date], s
 
 
 def _usable(st: Statement, form: str, report_date: date) -> bool:
-    """Whether a statement holds what its title says and prints a figure for the report's own period. A table of
+    """Whether a statement holds what its title says and prints a core figure for the report's own period. A table of
     four years or more is selected data, not a statement."""
     for i, t in enumerate(st.tables):
         rows, heads = rows_of(t, i)
@@ -1511,6 +1789,8 @@ def figures(st: Statement, form: str, report_date: date, scale: float, shares_wh
             else:
                 unit = scale
             val = _signed(name, pick.name, v.val * unit, v.bracketed)
+            if name in NOT_BELOW_ZERO and val < 0:
+                continue
             out.append(
                 Figure(
                     name,
@@ -1689,11 +1969,48 @@ def _income_checked(out: list[Figure], figs: list[Figure]) -> list[Figure]:
     return kept
 
 
+# Each balance sheet line and the total it lies within: a line read from another row or column seldom fits
+WITHIN = {
+    "current_assets": "total_assets",
+    "property_plant_equipment": "total_assets",
+    "goodwill": "total_assets",
+    "intangibles": "total_assets",
+    "short_term_investments": "current_assets",
+    "receivables": "current_assets",
+    "inventory": "current_assets",
+    "current_liabilities": "total_liabilities",
+    "long_term_debt": "total_liabilities",
+    "accounts_payable": "current_liabilities",
+    "current_debt": "current_liabilities",
+}
+
+
+def _balance_checked(out: list[Figure]) -> list[Figure]:
+    """The balance sheet's other lines (BALANCE_LINES) that lie within the total printed with them (WITHIN), within
+    the page's rounding: a current asset within total current assets, those within total assets, a current liability
+    within total current liabilities, and those and long-term debt within total liabilities. A line whose total is
+    not there, or does not stand, lies within the total above it, and at last within total assets. The cash flow
+    lines have no such total. The core figures stay as they are."""
+    by = {(f.figure, f.end): f for f in out if f.statement == "balance" and f.days == 0}
+    dropped: set[tuple] = set()
+    for name in WITHIN:  # totals first, then their lines
+        for (figure, end), f in by.items():
+            if figure != name:
+                continue
+            whole, up = None, WITHIN[name]
+            while whole is None and up:
+                whole = by.get((up, end)) if (up, end) not in dropped else None
+                up = WITHIN.get(up) or ("total_assets" if up != "total_assets" else None)
+            if whole is not None and f.val > whole.val + _rounding(f, whole):
+                dropped.add((figure, end))
+    return [f for f in out if not (f.statement == "balance" and f.days == 0 and (f.figure, f.end) in dropped)]
+
+
 def checked(figs: list[Figure]) -> list[Figure]:
     """Works out total liabilities where the balance sheet prints no total, and drops a balance sheet whose total
     assets differ from its bottom line. Adds the two lines a page prints for one number with no total (_summed). Keeps
-    the income statement's other lines that agree with the figures worked out of them (_income_checked). Helper lines
-    go."""
+    the income statement's other lines that agree with the figures worked out of them (_income_checked), and the
+    balance sheet's that lie within their totals (_balance_checked). Helper lines go."""
     figs = _settle_counts(_shares_by_eps(figs))
     by: dict[tuple, Figure] = {}
     for f in figs:
@@ -1726,7 +2043,7 @@ def checked(figs: list[Figure]) -> list[Figure]:
                 )
             )
     sums = _summed(figs)
-    return _income_checked(out + sums, figs + sums)
+    return _balance_checked(_income_checked(out + sums, figs + sums))
 
 
 if __name__ == "__main__":  # a page by hand: python old_pages.py 10-Q 2008-09-30 page.htm [ex13.htm]

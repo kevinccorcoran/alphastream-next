@@ -339,6 +339,13 @@ def test_the_map_says_each_filter_as_a_where_on_its_table_with_the_value_behind_
     assert said["clean.pool"] == [
         ("where type = ordinary", "POOL_TYPES", '("ordinary",)', "src/engine/targets.py", 0),
         ("where exchange = Nasdaq or NYSE, or delisted", "POOL_EXCHANGES", '("Nasdaq", "NYSE")', catalog.TARGETS, 0),
+        (
+            "where company is not one of the 17 that report in another currency",
+            "POOL_OTHER_CURRENCY",
+            "17 companies",
+            catalog.TARGETS,
+            0,
+        ),
     ]
     assert [(where, variable) for where, variable, *_ in said["clean.reported"]] == [
         ("where number in our list", "CONCEPTS"),
@@ -437,7 +444,7 @@ def test_the_code_that_applies_a_filter_reads_its_value_from_targets(con, monkey
     assert said["clean.fundamentals"][0][0] == "where form = 10-K"
 
 
-def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsys):
+def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsys, monkeypatch):
     con.execute(
         """insert into clean.pool (cik, type, exchange, in_pool, reason) values
            (1, 'ordinary', 'NYSE', true, 'trades on Nasdaq or NYSE'),
@@ -449,12 +456,16 @@ def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsy
     con.execute("insert into raw.sec_filings (cik, accession_number, form) values (1, 'a', '10-K'), (5, 'b', '10-K')")
     catalog.save(con)
     said = _filters(con)
-    assert [broken for *_, broken in said["clean.pool"]] == [1, 1]  # a REIT is in, and a member trades elsewhere
+    assert [broken for *_, broken in said["clean.pool"]] == [1, 1, 0]  # a REIT is in, and a member trades elsewhere
     assert said["raw.sec_filings"][0][-1] == 1  # a company outside the pool has a filing here
     assert said["raw.sec_companies"][0][-1] == 0
     out = capsys.readouterr().out
     assert "clean.pool (1 rows break 'where type = ordinary')" in out
     assert "raw.sec_filings (1 rows break 'where company in pool, or files a report with one')" in out
+    # a member the code says reports in another currency: it should be out of the pool
+    monkeypatch.setattr(targets, "POOL_OTHER_CURRENCY", {1: "Listed Co"})
+    catalog.save(con)
+    assert _filters(con)["clean.pool"][2][-1] == 1
 
 
 def test_dev_s_filter_names_its_own_companies(con, monkeypatch):
