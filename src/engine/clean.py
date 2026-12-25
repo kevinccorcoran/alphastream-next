@@ -9,7 +9,8 @@ version that was public on its decision date. Rules built in:
     figure of is read from the tables alone
   - a 10-K or 10-Q from before a company's first report with figures in the SEC's tables is read from its printed
     page (raw.sec_old_page_figures, src/engine/old_pages.py): fourteen core figures, such as revenue, net income and
-    total assets, for the period it covers. A page only fills: its figure, and any worked out from it, stands only
+    total assets, and the income statement's other eight lines, such as cost of revenue and income tax (PAGE_LINES),
+    for the period it covers. A page only fills: its figure, and any worked out from it, stands only
     where the build from the filings alone has none at that moment, from the page's acceptance time until a filing
     first gives that figure for that quarter. Everything the filings give reads as it does without the pages. A flow's
     period starts the day after the company's period end nearest its length before its end, so a fourth quarter is
@@ -696,8 +697,12 @@ FACTS = "facts"
 # 2 GB on 2026-12-23, once #250 read more names. A company's numbers are read on their own, so the rows are the same
 PASSES = 4
 FILE_FACTS = "raw.sec_file_facts"  # each data file's figures, held once the first one is fetched (src/engine/sec.py)
-# each old report page's core figures, held once the first page is read (sec-load-old-pages, src/engine/sec.py)
+# each old report page's figures, held once the first page is read (sec-load-old-pages, src/engine/sec.py)
 PAGE_FIGURES = "raw.sec_old_page_figures"
+# The figures read from an old report's page: the core ones, and the income statement's other lines, checked on 30
+# fresh pages on 25 December 2026 (docs/old_pages_reading_test_3.md). A line the reader learns later is read here only
+# once its own reading test passes
+PAGE_LINES = old_pages.FIGURES + old_pages.INCOME_LINES
 # The old report pages read: those filed before this day, the years the reading test checks
 # (docs/old_pages_reading_test.md). A later one is most often a company's first report after it went public, whose
 # page gives the new company's few months and not the business before it, as Transocean Partners' of 2014
@@ -1059,12 +1064,12 @@ def pages_held(con: duckdb.DuckDBPyConnection) -> bool:
 
 
 def _page_names() -> str:
-    """Each figure an old report's page gives (old_pages.FIGURES) with the best name of the number it stands for
+    """Each figure read from an old report's page (PAGE_LINES) with the best name of the number it stands for
     (CONCEPTS), as SQL rows: figure, taxonomy, tag and unit."""
     return ", ".join(
         f"('{figure}', '{CONCEPTS[figure][2][0].split(':')[0]}', '{CONCEPTS[figure][2][0].split(':')[1]}', "
         f"'{CONCEPTS[figure][1]}')"
-        for figure in old_pages.FIGURES
+        for figure in PAGE_LINES
     )
 
 

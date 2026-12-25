@@ -2787,6 +2787,28 @@ def test_an_old_report_s_printed_page_fills_its_quarter_from_when_it_was_filed(t
     assert rows[(date(2024, 12, 31), 1)] == [130, None, "2025-02-15"]  # the year less the page's nine months
 
 
+def test_a_page_s_other_income_statement_lines_fill_as_its_core_figures_do(tmp_path, pages_of_2024):
+    # each fills its quarter from the page's filing until a filing first gives it, and gross profit and operating
+    # expenses are worked out from them as from a filing's lines
+    facts = _us_gaap(
+        Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")], CostOfRevenue=[("A5", "2024-04-01", "2024-06-30", 66)]
+    )
+    con = _warehouse(tmp_path, facts)
+    first = [("revenue", 100), ("cost_of_revenue", 60), ("research_and_development", 10), ("operating_income", 20)]
+    _page_figures(con, "A1", [(figure, "2024-03-31", 91, val) for figure, val in [*first, ("income_tax", 5)]])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("cost_of_revenue", "2024-06-30", 91, 65)])
+    clean.build(con)
+    columns = (
+        "revenue, cost_of_revenue, gross_profit, research_and_development, operating_expenses, operating_income, "
+        "income_tax, strftime(public_at, '%Y-%m-%d')"
+    )
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, columns)}
+    assert rows[(date(2024, 3, 31), 1)] == [100, 60, 40, 10, 20, 20, 5, "2024-05-01"]
+    assert rows[(date(2024, 6, 30), 1)] == [110, 65, 45, None, None, None, None, "2024-08-01"]
+    # a later report takes over from its own time
+    assert rows[(date(2024, 6, 30), 2)] == [105, 66, 39, None, None, None, None, "2025-03-01"]
+
+
 def test_a_printed_page_is_read_only_for_a_report_nothing_else_gives_the_figures_of(con, tmp_path, pages_of_2024):
     _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 999), ("total_assets", "2024-09-30", 0, 5)])
     clean.build(con)
