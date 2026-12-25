@@ -1,0 +1,7 @@
+scored 2026-12-25T13:42:44+00:00, reader reader_frozen4.py sha256 6fb09f9b85f41a01bf0819a3b836a95a7cab1af62078b3f036357e6367141a1d
+PASS at 99%: 326 of 326 figures counted equal the page (100.00%)
+coverage, apart: the reader gives 326 of the 363 printed figures written down by hand (89.8%); open figures written down: 19
+pages giving figures: 30 of 30
+left out (open, and equal to one of its values): 1
+  0001193125-08-160315 VERIZON COMMUNICATIONS INC: capex 2008-06-30 6m reader=8,397,000,000 page=open: 8,397,000,000.00
+misses: 0
