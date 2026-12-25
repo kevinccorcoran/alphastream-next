@@ -425,7 +425,7 @@ def test_a_member_that_reports_another_member_s_figures_is_listed_from_its_first
 
 def test_a_company_kevin_took_out_of_the_ranks_is_listed_from_its_first_day_in_the_pool(monkeypatch):
     # #188: most of its core figures are faulty, so Kevin took it out of the ranks. It stays in the pool
-    assert len(targets.RANKS_TAKEN_OUT) == 210
+    assert targets.RANKS_TAKEN_OUT == {}  # Kevin brought all 210 back on 25 December 2026
     monkeypatch.setattr(targets, "RANKS_TAKEN_OUT", {2: "Faulty Subsidiary", 3: "Faulty Co", 9: "Gone Co"})
     # company 2 also files its reports with company 1 from 2023: one row, from the earlier day, with its parent.
     # Company 9 is not in the pool, so it has none
