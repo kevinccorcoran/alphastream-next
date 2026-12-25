@@ -237,6 +237,7 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
         "page_counts",
         "own_year_counts",
         "page_quarters",
+        "filed_firsts",  # when a filing first gives each figure: a page's figure, or one it is worked out from, ends
         "page_values",
         "clean.quarter_values",
     ]
