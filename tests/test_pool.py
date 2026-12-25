@@ -132,6 +132,26 @@ def test_the_pool_takes_the_types_named_in_targets(monkeypatch):
     assert 1 in members and 8 not in members  # ordinary ones as before, and a bank stays out
 
 
+def test_a_company_that_reports_in_another_currency_stays_out(monkeypatch):
+    # the clean layer reads US dollars only, so its money figures would be blank. Kevin left out 17 on 25 December 2026
+    assert len(targets.POOL_OTHER_CURRENCY) == 17 and targets.POOL_OTHER_CURRENCY[895728] == "Enbridge"
+    monkeypatch.setattr(targets, "POOL_OTHER_CURRENCY", {1: "Listed Co", 9: "Dead Co", 5: "Foreign"})
+    con = duckdb.connect()
+    tables(con)
+    pool.save(con, pool.decide(con, "c", "f", "t"), replace=True)
+    rows = {
+        cik: (in_pool, reason)
+        for cik, in_pool, reason in con.execute("select cik, in_pool, reason from clean.pool").fetchall()
+    }
+    assert rows[1] == (False, "reports in another currency")  # trades on Nasdaq
+    assert rows[9] == (False, "reports in another currency")  # delisted
+    assert rows[5] == (False, "a foreign filer")  # not ordinary: its type says why first
+    assert rows[14] == (True, "trades on Nasdaq or NYSE")  # one not named stays in
+    monkeypatch.setattr(targets, "POOL_OTHER_CURRENCY", {})  # none named: the rule matches no one
+    pool.save(con, pool.decide(con, "c", "f", "t"), replace=True)
+    assert con.execute("select in_pool from clean.pool where cik = 1").fetchone() == (True,)
+
+
 def test_every_company_keeps_its_first_and_last_report_in_the_pool_or_not(decided):
     reported = dict(
         (

@@ -476,6 +476,7 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
     duplicates = list(targets.POOL_DUPLICATES)
     taken_out = list(targets.RANKS_TAKEN_OUT)
+    other_currency = list(targets.POOL_OTHER_CURRENCY)
     # the numbers as the clean build reads them, the data files' and old pages' figures too once the warehouse holds them
     outside = clean.left_out(con)  # the companies the pool leaves out: none of their figures is read
     read = clean.read_facts(
@@ -503,6 +504,18 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "applies": AT_LOAD,
             "breaks": "select count(*) from clean.pool where in_pool and reason <> 'delisted, once on an exchange' "
             f"and (exchange is null or exchange not in {_sql(targets.POOL_EXCHANGES)})",
+        },
+        {
+            "name": "clean.pool",
+            "condition": f"where company is not one of the {len(other_currency)} that report in another currency"
+            if other_currency
+            else "where company is not one that reports in another currency: none listed",
+            "variable": "POOL_OTHER_CURRENCY",
+            "value": f"{len(other_currency)} companies",
+            "set_in": TARGETS,
+            "applies": AT_LOAD,
+            # any member the code lists: each is left out of the pool
+            "breaks": f"select count(*) from clean.pool where in_pool and cik in ({_sql(other_currency)[1:-1] or 'null'})",
         },
         {
             "name": "clean.reported",
