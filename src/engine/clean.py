@@ -9,8 +9,9 @@ version that was public on its decision date. Rules built in:
     figure of is read from the tables alone
   - a 10-K or 10-Q from before a company's first report with figures in the SEC's tables is read from its printed
     page (raw.sec_old_page_figures, src/engine/old_pages.py): fourteen core figures, such as revenue, net income and
-    total assets, and the income statement's other eight lines, such as cost of revenue and income tax (PAGE_LINES),
-    for the period it covers. A page only fills: its figure, and any worked out from it, stands only
+    total assets, and the other lines of its income statement, balance sheet and cash flow statement, such as cost of
+    revenue, inventory and capital spending (PAGE_LINES), for the period it covers. A 10-Q's cash flow statement is read
+    only over its year so far, all it gives. A page only fills: its figure, and any worked out from it, stands only
     where the build from the filings alone has none at that moment, from the page's acceptance time until a filing
     first gives that figure for that quarter, or one it is worked out from (PAGE_GIVES_WAY). Everything the filings
     give reads as it does without the pages. A flow's
@@ -700,10 +701,11 @@ PASSES = 4
 FILE_FACTS = "raw.sec_file_facts"  # each data file's figures, held once the first one is fetched (src/engine/sec.py)
 # each old report page's figures, held once the first page is read (sec-load-old-pages, src/engine/sec.py)
 PAGE_FIGURES = "raw.sec_old_page_figures"
-# The figures read from an old report's page: the core ones, and the income statement's other lines, checked on 30
-# fresh pages on 25 December 2026 (docs/old_pages_reading_test_3.md). A line the reader learns later is read here only
-# once its own reading test passes
-PAGE_LINES = old_pages.FIGURES + old_pages.INCOME_LINES
+# The figures read from an old report's page: the core ones, and the other lines of its statements, each set checked on
+# 30 fresh pages on 25 December 2026: the income statement's (docs/old_pages_reading_test_3.md), and the balance
+# sheet's and the cash flow statement's (docs/old_pages_reading_test_4.md). A line the reader learns later is read here
+# only once its own reading test passes
+PAGE_LINES = old_pages.FIGURES + old_pages.INCOME_LINES + old_pages.BALANCE_LINES + old_pages.CASH_LINES
 # A page's line that the clean layer works out from others (DERIVED) gives way once a filing first gives one of those
 # others for its quarter: from then it is worked out, as it was before the page gave it, and the quarter adds up.
 # AGX's page for its quarter to October 2010 printed a cost of revenue of 40,988 thousand. Its report a year on gave
@@ -1093,10 +1095,10 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
     that company's statements first, as Spire Missouri's report of 2010 printed its parent's. And not a page from before the company changed its name, or
     reported it was no longer a shell, by its
     first report with figures in the tables: after a reverse merger its later reports give the history of the company
-    that merged in, not the shell's. A 10-Q's cash from operations is read only over its year so far, all a 10-Q's
-    cash flow statement gives: the reader took Domino's two fiscal quarters to June 2010 for three months, and that
-    figure would stand as the quarter's own over every later report's year so far. files: whether the warehouse holds the
-    data files' figures (files_held). worked: instead, each page's total liabilities, printed or worked out from its
+    that merged in, not the shell's. A 10-Q's cash flow statement is read only over its year so far, all it gives,
+    each of its lines (CASH_FLOW_LINES): the reader took Domino's two fiscal quarters to June 2010 for three months, and
+    that figure would stand as the quarter's own over every later report's year so far. files: whether the warehouse
+    holds the data files' figures (files_held). worked: instead, each page's total liabilities, printed or worked out from its
     bottom line less equity, one row each: cik, accn, period_end and val. They only fill, as the clean layer's own
     worked-out ones (_worked_liabilities): later reports seldom print the total again, so a page's would stand over
     each later balance sheet. The figure read from Abbott's page for 2007, 1.0 billion, stood over the 21.9 billion
@@ -1172,8 +1174,8 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
             join pages p on p.cik = g.cik and p.accession_number = g.accession_number
             -- rule: Reads each figure under the best name of the number it stands for
             join names n on n.figure = g.figure
-            -- rule: Reads a 10-Q's cash from operations only over its year so far, all its statement gives
-            where p.form <> '10-Q' or g.figure <> 'operating_cash_flow'
+            -- rule: Reads a 10-Q's cash flow statement only over its year so far, all it gives
+            where p.form <> '10-Q' or g.figure not in {_cash_flow_lines()}
                or exists (select 1 from years y where y.cik = g.cik and y.day < p.report_date
                             and abs(date_diff('day', y.day, p.report_date) - g.days) <= {NEAR_DAYS})
         ),
