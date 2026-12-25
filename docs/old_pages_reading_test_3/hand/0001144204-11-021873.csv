@@ -1,0 +1,9 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2010-12-31,12,7334125,1,Cost of revenue,the page prints whole dollars,
+gross_profit,2010-12-31,12,7462888,1,Gross profit,,
+research_and_development,2010-12-31,12,186089,1,Research and development,,
+selling_general_admin,2010-12-31,12,,1,,Sales and marketing and General and administrative on lines of their own,
+operating_expenses,2010-12-31,12,9647556,1,Total operating expenses,,
+operating_income,2010-12-31,12,-2184668,1,Operating loss,,
+interest_expense,2010-12-31,12,7405,1,Interest expense,,
+income_tax,2010-12-31,12,-857122,1,Income tax benefit,a benefit: the pretax income of 1142906 plus it is the net income of 2000028,

@@ -1,0 +1,8 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2008-12-31,3,33474,1,COST OF SALES,the page prints whole dollars,
+gross_profit,2008-12-31,3,11158,1,GROSS PROFIT,,
+selling_general_admin,2008-12-31,3,,1,,Selling Expense and General and Administrative on lines of their own,
+operating_expenses,2008-12-31,3,384774,1,Total Operating Expenses,,
+operating_income,2008-12-31,3,-373616,1,LOSS FROM OPERATIONS,,
+interest_expense,2008-12-31,3,11521,1,Interest Expense,,
+income_tax,2008-12-31,3,0,1,INCOME TAX EXPENSE,printed as a dash,

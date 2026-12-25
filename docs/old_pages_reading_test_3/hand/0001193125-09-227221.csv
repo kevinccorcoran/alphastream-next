@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2009-09-30,3,,1000,Total direct expenses / Cost of services,"two lines could be it: the total of direct expenses, which gross profit is taken from, or the cost of services within it",67422|50924
+cost_of_revenue,2009-09-30,9,,1000,Total direct expenses / Cost of services,"two lines could be it: the total of direct expenses, which gross profit is taken from, or the cost of services within it",196953|155868
+gross_profit,2009-09-30,3,35773,1000,Gross profit,,
+gross_profit,2009-09-30,9,114520,1000,Gross profit,,
+selling_general_admin,2009-09-30,3,31536,1000,"Selling, general and administrative expenses",,
+selling_general_admin,2009-09-30,9,102907,1000,"Selling, general and administrative expenses",,
+operating_expenses,2009-09-30,3,,1000,,no total of operating expenses,
+operating_expenses,2009-09-30,9,,1000,,no total of operating expenses,
+operating_income,2009-09-30,3,8168,1000,Operating profit,,
+operating_income,2009-09-30,9,19003,1000,Operating profit,,
+interest_expense,2009-09-30,3,,1000,"Interest expense (income), net",net of interest income,
+interest_expense,2009-09-30,9,,1000,"Interest expense (income), net",net of interest income,
+income_tax,2009-09-30,3,1636,1000,Provision for income taxes,,
+income_tax,2009-09-30,9,2370,1000,Provision for income taxes,,

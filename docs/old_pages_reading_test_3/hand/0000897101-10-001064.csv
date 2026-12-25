@@ -1,0 +1,8 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2010-03-31,3,2953000,1,Total Cost of Sales,the page prints whole dollars,
+gross_profit,2010-03-31,3,2930000,1,Gross Profit,,
+selling_general_admin,2010-03-31,3,,1,,"Selling, Marketing and General and administrative on lines of their own",
+operating_expenses,2010-03-31,3,3378000,1,Total Operating Expenses,,
+operating_income,2010-03-31,3,-448000,1,Operating Income (Loss),,
+interest_expense,2010-03-31,3,5000,1,Interest expense,,
+income_tax,2010-03-31,3,,1,,no income tax line,

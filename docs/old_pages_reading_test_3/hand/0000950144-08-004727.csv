@@ -1,0 +1,7 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2008-05-03,3,,1000,Cost of sales (exclusive of depreciation and amortization as shown below),with depreciation left out: not the cost of revenue,
+gross_profit,2008-05-03,3,26908,1000,Gross profit,,
+operating_expenses,2008-05-03,3,29733,1000,Total operating expenses,,
+operating_income,2008-05-03,3,-2825,1000,Operating loss,,
+interest_expense,2008-05-03,3,30,1000,Interest expense,,
+income_tax,2008-05-03,3,0,1000,Income tax provision (benefit),printed as a dash,

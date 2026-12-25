@@ -1,0 +1,11 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2009-06-30,3,,1000,,each business's operating costs on lines of their own: no cost of revenue,
+cost_of_revenue,2009-06-30,6,,1000,,each business's operating costs on lines of their own: no cost of revenue,
+selling_general_admin,2009-06-30,3,,1000,General and administrative,no selling costs in it,
+selling_general_admin,2009-06-30,6,,1000,General and administrative,no selling costs in it,
+operating_expenses,2009-06-30,3,112301,1000,Total operating expenses,"no cost of revenue line; it also holds interest, net",
+operating_expenses,2009-06-30,6,550617,1000,Total operating expenses,"no cost of revenue line; it also holds interest, net",
+interest_expense,2009-06-30,3,,1000,"Interest, net",net of interest income,
+interest_expense,2009-06-30,6,,1000,"Interest, net",net of interest income,
+income_tax,2009-06-30,3,19742,1000,Total income taxes,,
+income_tax,2009-06-30,6,-70019,1000,Total income taxes,a benefit: the pretax loss of 185481 less it is the net loss of 115462,
