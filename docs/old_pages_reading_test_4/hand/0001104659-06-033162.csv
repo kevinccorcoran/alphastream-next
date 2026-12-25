@@ -1,0 +1,19 @@
+figure,end,months,printed,unit,line,note,open_values
+short_term_investments,2006-04-01,0,75842,1000,Short-term investments,,
+receivables,2006-04-01,0,99005,1000,"Accounts receivable—net of allowances of $3,253 and $3,136, respectively",,
+inventory,2006-04-01,0,95633,1000,Inventories,,
+current_assets,2006-04-01,0,699180,1000,Total current assets,,
+property_plant_equipment,2006-04-01,0,151339,1000,"Property and equipment, net",,
+goodwill,2006-04-01,0,69895,1000,Goodwill,,
+intangibles,2006-04-01,0,39423,1000,"Intangible assets, net",,
+accounts_payable,2006-04-01,0,24365,1000,Accounts payable,,
+current_debt,2006-04-01,0,,1000,Current portion of long-term obligations,"open: obligations, not debt by name; the notes say mostly the Star notes payable",12737
+current_liabilities,2006-04-01,0,107922,1000,Total current liabilities,,
+long_term_debt,2006-04-01,0,,1000,Long-term obligations,"open: obligations, not debt by name; Convertible subordinated notes apart are not added",1376
+depreciation_amortization,2006-04-01,6,13181,1000,Depreciation and amortization,"amortization of intangible assets on a line of its own, not added",
+stock_compensation,2006-04-01,6,6735,1000,Stock-based compensation,,
+capex,2006-04-01,6,8073,1000,Purchases of property and equipment,in brackets,
+investing_cash_flow,2006-04-01,6,40956,1000,Net cash provided by (used in) investing activities,,
+financing_cash_flow,2006-04-01,6,178301,1000,Net cash provided by financing activities,,
+dividends_paid,2006-04-01,6,,1000,,none,
+buybacks,2006-04-01,6,22250,1000,Repurchase of common stock,in brackets,

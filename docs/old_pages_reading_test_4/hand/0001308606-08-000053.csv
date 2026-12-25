@@ -1,0 +1,19 @@
+figure,end,months,printed,unit,line,note,open_values
+short_term_investments,2008-09-30,0,,1000,Marketable securities,a balance sheet with no current assets part: not among the current assets,
+receivables,2008-09-30,0,,1000,"Rents and tenant receivables, less allowance for doubtful accounts of $715 and $522, respectively","no current assets part, and rents receivable by name",
+inventory,2008-09-30,0,,1000,,none,
+current_assets,2008-09-30,0,,1000,,no current assets part,
+property_plant_equipment,2008-09-30,0,,1000,,real estate only: land and buildings,
+goodwill,2008-09-30,0,,1000,,none,
+intangibles,2008-09-30,0,,1000,"Acquired intangible lease assets, less accumulated amortization of $30,363 and $12,926, respectively","open: a landlord's lease intangibles, the only intangible asset line",334390
+accounts_payable,2008-09-30,0,,1000,Accounts payable and accrued expenses,adds accrued expenses,
+current_debt,2008-09-30,0,,1000,,no current liabilities part,
+current_liabilities,2008-09-30,0,,1000,,no current liabilities part,
+long_term_debt,2008-09-30,0,,1000,Notes payable and line of credit,no long-term debt line,
+depreciation_amortization,2008-09-30,9,29056,1000,Depreciation,no line of depreciation and amortization together: depreciation alone; Amortization 15054 apart,
+stock_compensation,2008-09-30,9,6,1000,Stock compensation expense,,
+capex,2008-09-30,9,,1000,Investment in real estate and related assets,real estate bought: not property and equipment,
+investing_cash_flow,2008-09-30,9,-1053710,1000,Net cash used in investing activities,,
+financing_cash_flow,2008-09-30,9,998290,1000,Net cash provided by financing activities,,
+dividends_paid,2008-09-30,9,,1000,Distributions to investors,open: a REIT's distributions to its stockholders,28877
+buybacks,2008-09-30,9,,1000,Redemptions of common stock,open: shares redeemed under the REIT's plan,6232
