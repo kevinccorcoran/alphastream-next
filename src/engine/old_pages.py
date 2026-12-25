@@ -836,6 +836,10 @@ COST = re.compile(
     r"revenues?\s+and\s+sales|merchandise\s+sold)(\s*,?\s*net)?$"
 )
 COST_ANY = re.compile(r"^(total\s+)?costs?\s+of\b")
+# costs that leave depreciation out are not the cost of revenue: OGE Energy's page of 2009 prints "Total cost of goods
+# sold" under the heading "COST OF GOODS SOLD (exclusive of depreciation and amortization shown below)", the third
+# reading test's one miss. Read in a cost line's own name and in the heading above it
+NO_DEPRECIATION = re.compile(r"\b(exclusive\s+of|exclud(e|es|ing))\b[^()]*\bdepreciation")
 GROSS = re.compile(
     r"^gross\s*\(?\s*(profit|margin|income|loss)\s*\)?(\s*\(?\s*(profit|margin|income|loss|deficit)\s*\)?)?$"
 )
@@ -957,7 +961,9 @@ def _pick_income_lines(rows: list[Row], core: dict[str, Pick]) -> dict[str, Pick
     out: dict[str, Pick] = {}
     costs = [r for r in rows if COST_ANY.search(_norm(r.label))]
     totals = [r for r in costs if _norm(r.label).startswith("total") and COST.search(_norm(r.label))]
-    if len(totals) == 1:
+    if any(NO_DEPRECIATION.search(_norm(f"{r.heading} {r.label}")) for r in costs):
+        pass  # the costs leave depreciation out: no cost of revenue
+    elif len(totals) == 1:
         out["cost_of_revenue"] = Pick(totals[0], "total", totals[0].label)
     elif len(costs) == 1 and COST.search(_norm(costs[0].label)):
         out["cost_of_revenue"] = Pick(costs[0], "one", costs[0].label)

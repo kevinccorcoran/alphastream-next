@@ -470,3 +470,32 @@ def test_gross_profit_that_disagrees_with_revenue_less_cost_gives_neither():
     for line in ("cost_of_revenue", "gross_profit", "operating_expenses"):
         assert (line, *year) not in got
     assert got[("operating_income", *year)] == 1_000_000
+
+
+def test_costs_that_leave_depreciation_out_are_no_cost_of_revenue():
+    # OGE Energy's page of 2009: the note sits in the heading above the total, not in the line itself
+    under_heading = _income(
+        ["Revenues", "9,000", "8,000"],
+        ["COST OF GOODS SOLD (exclusive of depreciation and amortization shown below)", "", ""],
+        ["Electric Utility cost of goods sold", "2,000", "1,900"],
+        ["Natural Gas Pipeline cost of goods sold", "1,500", "1,400"],
+        ["Total cost of goods sold", "3,500", "3,300"],
+        ["Depreciation and amortization", "600", "550"],
+        ["Operating income", "4,900", "4,150"],
+        ["Income before income taxes", "4,900", "4,150"],
+        ["Net income", "3,000", "2,500"],
+    )
+    in_line = _income(
+        ["Revenues", "9,000", "8,000"],
+        ["Cost of products sold, excluding depreciation", "2,000", "1,900"],
+        ["Cost of services, excluding depreciation", "1,500", "1,400"],
+        ["Total cost of sales", "3,500", "3,300"],
+        ["Income before income taxes", "4,900", "4,150"],
+        ["Net income", "3,000", "2,500"],
+    )
+    year = (date(2009, 12, 31), 365)
+    for page in (under_heading, in_line):
+        got = _figures(page, "10-K", date(2009, 12, 31))
+        assert ("cost_of_revenue", *year) not in got
+        assert got[("revenue", *year)] == 9_000_000  # the core figures as before
+    assert _figures(under_heading, "10-K", date(2009, 12, 31))[("operating_income", *year)] == 4_900_000
