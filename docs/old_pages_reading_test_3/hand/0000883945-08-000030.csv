@@ -1,0 +1,5 @@
+figure,end,months,printed,unit,line,note,open_values
+operating_expenses,2008-03-31,3,128647,1000,Total operating expenses and costs,no cost of revenue line: the total of every operating cost,
+operating_income,2008-03-31,3,-1409,1000,Operating (loss) income,,
+interest_expense,2008-03-31,3,1196,1000,Interest expense,,
+income_tax,2008-03-31,3,-632,1000,Income tax (benefit) expense,a benefit: the pretax loss of 2578 less it is the net loss of 1946,

@@ -1,0 +1,13 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2010-06-30,3,459055,1,Product costs,the cost of its product sales; the page prints whole dollars; this year's columns are the second and the fourth,
+cost_of_revenue,2010-06-30,6,1031645,1,Product costs,the cost of its product sales,
+research_and_development,2010-06-30,3,,1,Product development expenses,not named research and development,
+research_and_development,2010-06-30,6,,1,Product development expenses,not named research and development,
+selling_general_admin,2010-06-30,3,,1,,General and administrative and Sales and marketing on lines of their own,
+selling_general_admin,2010-06-30,6,,1,,General and administrative and Sales and marketing on lines of their own,
+operating_expenses,2010-06-30,3,,1,Total costs and expenses,holds the product costs,
+operating_expenses,2010-06-30,6,,1,Total costs and expenses,holds the product costs,
+operating_income,2010-06-30,3,-46092,1,Net operating loss,,
+operating_income,2010-06-30,6,-120055,1,Net operating loss,,
+income_tax,2010-06-30,3,-30283,1,INCOME TAX BENEFIT,a benefit: the pretax loss of 36722 plus it is the net loss of 6439,
+income_tax,2010-06-30,6,-41823,1,INCOME TAX BENEFIT,a benefit: the pretax loss of 101528 plus it is the net loss of 59705,

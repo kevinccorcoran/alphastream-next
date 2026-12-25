@@ -1,0 +1,30 @@
+Two lines added, checked by eye after the readout.
+
+The reader now adds two lines a page prints for one number with no total, as the clean layer adds them from a data
+file (clean.STAND_INS): selling and marketing, or selling, plus general and administrative, for selling, general and
+administrative costs; the cost of goods or products plus the cost of services, for the cost of revenue. Exactly one
+line of each, and for the cost of revenue no other cost line, or none (old_pages.SUMMED, with a unit test).
+
+Ten pages where it applies: Microsoft's quarter to March 2008, and the first 9 found among the clean layer's pages in
+a random order (md5, seed incomelines-sums-2026-12-25:). 40 of the first 228 pages read add two lines.
+Each sum against the two lines the page prints for the report's period: 19 of 19 equal.
+
+  0001193125-08-089362 Microsoft 10-Q 2008-03-31: sales and marketing 3,155 + general and administrative 2,341 =
+    5,496 (3 months); 9,161 + 4,125 = 13,286 (9 months)
+  0000950134-06-021083 (cik 1133311) 10-Q 2006-09-30: 6,974 + 2,249 = 9,223; 22,047 + 6,962 = 29,009
+  0001193125-09-109801 (cik 889930) 10-Q 2009-03-29: 5,280 + 2,632 = 7,912; 22,092 + 8,087 = 30,179; cost of
+    product revenue 13,158 + cost of service revenue 2,774 = 15,932; 52,310 + 8,428 = 60,738
+  0001136261-11-000473 10-Q 2011-06-30: 658,653 + 1,053,986 = 1,712,639; 1,247,649 + 2,061,847 = 3,309,496
+  0000950134-06-010753 Applied Materials 10-Q 2006-04-30, its year 2006 in the second column: marketing and selling
+    97,706 + 111,543 = 209,249; 198,479 + 216,806 = 415,285
+  0001136261-09-000156 10-Q 2009-03-31: 17,296 + 13,423 = 30,719
+  0001193125-11-139612 10-Q 2011-03-31: 28,720 + 3,906,491 = 3,935,211; 54,703 + 16,292,197 = 16,346,900
+  0001193125-07-172000 10-Q 2007-06-30: 2,553 + 3,544 = 6,097; 5,023 + 6,947 = 11,970
+  0000950136-07-003491 Audiovox 10-K 2007-02-28: selling 28,220 + general and administrative 48,920 = 77,140
+  0000891618-09-000172 10-Q 2009-03-31: 6,063 + 4,146 = 10,209
+
+The 30 pages of the test, read again with the adding reader: 15 more figures at 10 pages, each a sum the hand files
+wrote down as not one number, under the rule of the day. Each equals the two lines it adds, checked by eye: Rochester
+Medical, Kenexa, Power Integrations, KVH (the cost of revenue), Organic Sales & Marketing, ImmuCell (its year 2010 in
+the second column), Steinway, BroadVision, Socket Mobile and Patient Safety Technologies. These pages were seen while
+writing the rule, so this is no test of it.

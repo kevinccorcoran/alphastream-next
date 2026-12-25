@@ -371,3 +371,165 @@ def test_minority_interest_among_the_liabilities_comes_off_the_bottom_line():
     # a line that adds the minority's share to other liabilities cannot be taken apart: no total
     mixed = page.replace("<td>Minority interest</td>", "<td>Deferred credits and minority interest</td>")
     assert ("total_liabilities", end, 0) not in _figures(mixed, "10-Q", end)
+
+
+INCOME_LINES_10Q = _statement(
+    "CONSOLIDATED STATEMENTS OF OPERATIONS",
+    "(In thousands, except per share data)",
+    *QUARTER_HEADS,
+    ["Net sales", "$ 15,061", "$ 13,762", "$ 44,421", "$ 37,946"],
+    ["Cost of sales", "(2,848)", "(2,675)", "(8,228)", "(7,543)"],
+    ["Gross profit", "12,213", "11,087", "36,193", "30,403"],
+    ["Operating expenses:", "", "", "", ""],
+    ["Research and development", "2,283", "1,982", "6,689", "5,850"],
+    ["Selling, general and administrative", "3,931", "3,530", "12,000", "10,310"],
+    ["Total operating expenses", "6,214", "5,512", "18,689", "16,160"],
+    ["Operating income", "5,999", "5,575", "17,504", "14,243"],
+    ["Interest expense", "(104)", "—", "(368)", "—"],
+    ["Income before income taxes", "5,895", "5,575", "17,136", "14,243"],
+    ["Provision for income taxes", "1,522", "1,286", "4,270", "3,708"],
+    ["Net income", "$ 4,373", "$ 4,289", "$ 12,866", "$ 10,535"],
+)
+
+
+def test_the_income_statements_other_lines_are_read_as_the_clean_layer_names_them():
+    got = _figures(INCOME_LINES_10Q, "10-Q", date(2008, 9, 30))
+    assert got[("cost_of_revenue", *Q3)] == 2_848_000  # a cost printed in brackets is a cost all the same
+    assert got[("gross_profit", *Q3)] == 12_213_000
+    assert got[("research_and_development", *YTD)] == 6_689_000
+    assert got[("selling_general_admin", *Q3)] == 3_931_000
+    assert got[("operating_expenses", *Q3)] == 6_214_000  # below gross profit: without the cost of sales
+    assert got[("operating_income", *YTD)] == 17_504_000
+    assert got[("interest_expense", *Q3)] == 104_000
+    assert got[("income_tax", *Q3)] == 1_522_000  # 5,895 less 1,522 is the net income below it: an expense
+    assert got[("revenue", *Q3)] == 15_061_000 and got[("net_income", *Q3)] == 4_373_000  # the core figures as before
+
+
+def _income(*rows):
+    return _statement("STATEMENTS OF OPERATIONS", "(In thousands)", ["", "2009", "2008"], *rows)
+
+
+def test_income_tax_takes_its_sign_from_pretax_income_and_the_line_after_it():
+    benefit = _income(
+        ["Revenues", "9,000", "8,000"],
+        ["Loss before income taxes", "(1,000)", "500"],
+        ["Income tax benefit (expense)", "400", "(200)"],
+        ["Net loss", "(600)", "300"],
+    )
+    assert _figures(benefit, "10-K", date(2009, 12, 31))[("income_tax", date(2009, 12, 31), 365)] == -400_000
+    printed_off = _income(  # a tax in brackets taken off: an expense
+        ["Revenues", "9,000", "8,000"],
+        ["Income before income taxes", "1,000", "500"],
+        ["Income taxes", "(400)", "(200)"],
+        ["Net income", "600", "300"],
+    )
+    assert _figures(printed_off, "10-K", date(2009, 12, 31))[("income_tax", date(2009, 12, 31), 365)] == 400_000
+    between = _income(  # an equity income line after the tax: its sign cannot be told
+        ["Revenues", "9,000", "8,000"],
+        ["Income before income taxes", "1,000", "500"],
+        ["Provision for income taxes", "400", "200"],
+        ["Equity in earnings of affiliates", "50", "40"],
+        ["Net income", "650", "340"],
+    )
+    assert ("income_tax", date(2009, 12, 31), 365) not in _figures(between, "10-K", date(2009, 12, 31))
+
+
+def test_lines_that_are_not_one_number_give_none():
+    page = _income(
+        ["Revenues", "9,000", "8,000"],
+        ["Cost of product revenue", "3,000", "2,800"],
+        ["Cost of license revenue", "1,000", "900"],  # two costs and no total, not goods and services
+        ["Selling", "1,000", "950"],
+        ["Marketing", "500", "450"],
+        ["General and administrative", "700", "650"],  # two lines of selling costs beside the administrative
+        ["Interest expense", "100", "90"],
+        ["Interest expense - related party", "20", "20"],  # a part of the same number beside it
+        ["Total costs and expenses", "6,320", "5,860"],  # with the costs of revenue: not operating expenses
+        ["Income from operations", "2,680", "2,140"],
+        ["Income before income taxes", "2,680", "2,140"],
+        ["Net income", "1,680", "1,340"],
+    )
+    got = _figures(page, "10-K", date(2009, 12, 31))
+    year = (date(2009, 12, 31), 365)
+    for line in ("cost_of_revenue", "selling_general_admin", "interest_expense", "operating_expenses", "income_tax"):
+        assert (line, *year) not in got
+    assert got[("operating_income", *year)] == 2_680_000
+
+
+def test_two_lines_with_no_total_are_added_as_the_clean_layer_adds_them():
+    # Microsoft prints sales and marketing apart from general and administrative, as a data file's
+    # SellingAndMarketingExpense and GeneralAndAdministrativeExpense, which the clean layer adds
+    page = _income(
+        ["Revenues", "9,000", "8,000"],
+        ["Cost of products", "3,000", "2,800"],
+        ["Cost of services", "(1,000)", "(900)"],  # a cost in brackets is a cost all the same
+        ["Gross profit", "5,000", "4,300"],
+        ["Research and development", "800", "700"],
+        ["Sales and marketing", "1,500", "1,400"],
+        ["General and administrative", "700", "650"],
+        ["Total operating expenses", "3,000", "2,750"],
+        ["Operating income", "2,000", "1,550"],
+        ["Income before income taxes", "2,000", "1,550"],
+        ["Provision for income taxes", "700", "540"],
+        ["Net income", "1,300", "1,010"],
+    )
+    got = _figures(page, "10-K", date(2009, 12, 31))
+    year = (date(2009, 12, 31), 365)
+    assert got[("cost_of_revenue", *year)] == 4_000_000
+    assert got[("selling_general_admin", *year)] == 2_200_000
+    assert got[("gross_profit", *year)] == 5_000_000  # revenue less the two costs: it agrees, so both stand
+    assert got[("operating_expenses", *year)] == 3_000_000
+    selling = _income(
+        ["Revenues", "9,000", "8,000"],
+        ["Selling", "1,000", "950"],
+        ["General and administrative", "700", "650"],
+        ["Income before income taxes", "2,000", "1,550"],
+        ["Net income", "1,300", "1,010"],
+    )
+    assert _figures(selling, "10-K", date(2009, 12, 31))[("selling_general_admin", *year)] == 1_700_000
+
+
+def test_gross_profit_that_disagrees_with_revenue_less_cost_gives_neither():
+    page = _income(
+        ["Total revenues", "10,000", "9,000"],  # sales of 9,000 and other income of 1,000
+        ["Cost of sales", "6,000", "5,500"],
+        ["Gross profit", "3,000", "2,500"],
+        ["Total operating expenses", "2,000", "1,800"],
+        ["Operating income", "1,000", "700"],
+        ["Income before income taxes", "1,000", "700"],
+        ["Net income", "600", "420"],
+    )
+    got = _figures(page, "10-K", date(2009, 12, 31))
+    year = (date(2009, 12, 31), 365)
+    for line in ("cost_of_revenue", "gross_profit", "operating_expenses"):
+        assert (line, *year) not in got
+    assert got[("operating_income", *year)] == 1_000_000
+
+
+def test_costs_that_leave_depreciation_out_are_no_cost_of_revenue():
+    # OGE Energy's page of 2009: the note sits in the heading above the total, not in the line itself
+    under_heading = _income(
+        ["Revenues", "9,000", "8,000"],
+        ["COST OF GOODS SOLD (exclusive of depreciation and amortization shown below)", "", ""],
+        ["Electric Utility cost of goods sold", "2,000", "1,900"],
+        ["Natural Gas Pipeline cost of goods sold", "1,500", "1,400"],
+        ["Total cost of goods sold", "3,500", "3,300"],
+        ["Depreciation and amortization", "600", "550"],
+        ["Operating income", "4,900", "4,150"],
+        ["Income before income taxes", "4,900", "4,150"],
+        ["Net income", "3,000", "2,500"],
+    )
+    in_line = _income(
+        ["Revenues", "9,000", "8,000"],
+        ["Cost of products sold, excluding depreciation", "2,000", "1,900"],
+        ["Cost of services, excluding depreciation", "1,500", "1,400"],
+        ["Total cost of sales", "3,500", "3,300"],
+        ["Income before income taxes", "4,900", "4,150"],
+        ["Net income", "3,000", "2,500"],
+    )
+    year = (date(2009, 12, 31), 365)
+    for page in (under_heading, in_line):
+        got = _figures(page, "10-K", date(2009, 12, 31))
+        assert ("cost_of_revenue", *year) not in got
+        assert got[("revenue", *year)] == 9_000_000  # the core figures as before
+    assert _figures(under_heading, "10-K", date(2009, 12, 31))[("operating_income", *year)] == 4_900_000

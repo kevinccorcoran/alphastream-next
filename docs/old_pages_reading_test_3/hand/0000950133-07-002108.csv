@@ -1,0 +1,8 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2007-03-31,3,,1000,,"two costs of revenue, product and professional services, and no total",
+research_and_development,2007-03-31,3,6953,1000,Research and development (1),this year's column is the second,
+selling_general_admin,2007-03-31,3,,1000,,Sales and marketing and General and administrative on lines of their own,
+operating_expenses,2007-03-31,3,,1000,Total operating expenses,holds the costs of revenue,
+operating_income,2007-03-31,3,3604,1000,(Loss) Income from operations,,
+interest_expense,2007-03-31,3,758,1000,Interest expense,,
+income_tax,2007-03-31,3,1380,1000,Provision for income taxes,an expense: the pretax income of 3324 less it is the net income of 1944,

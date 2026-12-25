@@ -24,7 +24,8 @@ whole on disk.
 
 Before each company's first report with figures in the SEC's tables, its 10-Ks and 10-Qs print their figures only on
 the page people read. Those pages, fetched once, sit in their own folder (config.old_pages_dir), and sec-load-old-pages
-reads each one once: the core figures it prints go to raw.sec_old_page_figures (src/engine/old_pages.py)."""
+reads each one once: the figures it prints go to raw.sec_old_page_figures (src/engine/old_pages.py). Once the reader
+learns more lines, sec-load-old-page-lines reads each page again for those alone."""
 
 import gzip
 import hashlib
@@ -37,6 +38,7 @@ import urllib.request
 import zipfile
 from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import duckdb
@@ -970,10 +972,13 @@ def load_file(
 OLD_PAGE_BATCH = 500
 
 
-def old_pages_to_load(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, str, date, date, Path]]:
+def old_pages_to_load(
+    con: duckdb.DuckDBPyConnection, loaded: bool = False
+) -> list[tuple[int, str, str, date, date, Path]]:
     """Each old report page on disk not loaded yet, whose filing the SEC's list holds with a report date: its company,
     accession number, form, report date, filing date and folder. A page is on disk once its note is written, after its
-    documents. A filing listed under two companies sits in the folder of each."""
+    documents. A filing listed under two companies sits in the folder of each. loaded: instead, each page loaded
+    already."""
     con.execute(f"create table if not exists raw.sec_old_page_figures ({TABLES['sec_old_page_figures']})")
     root = config.old_pages_dir()
     if not root.exists():
@@ -992,13 +997,13 @@ def old_pages_to_load(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, st
         "kept_pages",
         pa.table({"cik": pa.array(ciks, pa.int32()), "accession_number": accns, "folder": folders}),
     )
-    todo = con.execute("""
+    todo = con.execute(f"""
         select k.cik, k.accession_number, f.form, f.report_date, f.filing_date, k.folder
         from kept_pages k
         join (select distinct cik, accession_number, form, report_date, filing_date from raw.sec_filings) f
           on f.cik = k.cik and f.accession_number = k.accession_number
         where f.report_date is not null
-          and not exists (select 1 from raw.sec_old_page_figures p
+          and {"" if loaded else "not "}exists (select 1 from raw.sec_old_page_figures p
                           where p.cik = k.cik and p.accession_number = k.accession_number)
         order by k.cik, k.accession_number""").fetchall()
     con.unregister("kept_pages")
@@ -1013,22 +1018,26 @@ def _decoded(raw: bytes) -> str:
         return raw.decode("cp1252", errors="replace")
 
 
-def old_page_rows(page: tuple[int, str, str, date, date, Path]) -> tuple[list[tuple], str | None]:
+def old_page_rows(
+    page: tuple[int, str, str, date, date, Path], lines: tuple[str, ...] = ()
+) -> tuple[list[tuple], str | None]:
     """The rows one old report page gives raw.sec_old_page_figures: first a row with no figure that says it was read,
-    then each core figure the page prints for the period it covers. And why it could not be read, if so: then the
-    first row alone."""
+    then each figure the page prints for the period it covers. And why it could not be read, if so: then the first row
+    alone. lines: instead, only these lines' rows, with no first row, for a page read again (load_old_page_lines)."""
     cik, accn, form, day, filed, folder = page
     note = json.loads((folder / "note.json").read_text())
     at = datetime.fromisoformat(note["fetched_at"])
     kept = note.get("kept") or []
     document = Path(kept[0]["filename"]).name if kept and kept[0].get("filename") else None
-    rows = [(cik, accn, document, *([None] * 9), at)]
+    rows = [] if lines else [(cik, accn, document, *([None] * 9), at)]
     try:
         documents = [_decoded(gzip.decompress((folder / doc["file"]).read_bytes())) for doc in kept]
         found = old_pages.read(documents, form, day, filed) if documents else []
     except Exception as e:  # noqa: BLE001  a page that cannot be read is noted as read, with no figures
         return rows, f"{type(e).__name__}: {e}"
     for f in found:
+        if lines and f.figure not in lines:
+            continue
         rows.append(
             (cik, accn, document, f.figure, f.val, f.end, f.days, f.unit, f.decimals, f.label, f.statement, f.how, at)
         )
@@ -1036,11 +1045,36 @@ def old_page_rows(page: tuple[int, str, str, date, date, Path]) -> tuple[list[tu
 
 
 def load_old_pages(con: duckdb.DuckDBPyConnection, workers: int | None = None) -> int:
-    """Read each old report page on disk not loaded yet, and keep the core figures it prints in
-    raw.sec_old_page_figures. A report never changes, so each page is read once. A page that cannot be read is noted
-    as read, with no figures. workers: how many pages are read at once, ENGINE_THREADS by default. Returns how many
+    """Read each old report page on disk not loaded yet, and keep the figures it prints in raw.sec_old_page_figures:
+    the core figures and the later lines (old_pages.LATER_LINES). A report never changes, so each page is read once. A
+    page that cannot be read is noted as read, with no figures. workers: how many pages are read at once,
+    ENGINE_THREADS by default. Returns how many pages were read."""
+    return _read_old_pages(con, old_pages_to_load(con), (), workers)
+
+
+def load_old_page_lines(con: duckdb.DuckDBPyConnection, workers: int | None = None) -> int:
+    """Read each old report page loaded already again, for the lines the reader learned since the pages were first
+    loaded (old_pages.LATER_LINES), and add those lines' rows to raw.sec_old_page_figures. Every other row stays as it
+    is: the core figures keep the rows they were read with. A run first takes away the rows of those lines it finds,
+    so it can run again, as when a later set of lines joins the list. workers: as load_old_pages. Returns how many
     pages were read."""
-    todo = old_pages_to_load(con)
+    lines = old_pages.LATER_LINES
+    todo = old_pages_to_load(con, loaded=True)
+    con.execute(
+        f"""delete from raw.sec_old_page_figures
+            -- rule: Takes away the later lines' rows before they are read again
+            where figure in ({", ".join(f"'{line}'" for line in lines)})"""
+    )
+    return _read_old_pages(con, todo, lines, workers)
+
+
+def _read_old_pages(
+    con: duckdb.DuckDBPyConnection,
+    todo: list[tuple[int, str, str, date, date, Path]],
+    lines: tuple[str, ...],
+    workers: int | None,
+) -> int:
+    """Read the pages, and keep the rows each gives (old_page_rows): every figure, or only the lines named."""
     workers = workers or int(config.setting("ENGINE_THREADS", "4"))
     read = figures = 0
     batch: list[tuple] = []
@@ -1049,7 +1083,7 @@ def load_old_pages(con: duckdb.DuckDBPyConnection, workers: int | None = None) -
         _insert(
             con,
             """insert into raw.sec_old_page_figures
-               -- rule: Keeps each core figure an old report's printed page gives, with when the page arrived
+               -- rule: Keeps each figure an old report's printed page gives, with when the page arrived
                select * from batch""",
             OLD_PAGE_ROWS,
             batch,
@@ -1062,16 +1096,17 @@ def load_old_pages(con: duckdb.DuckDBPyConnection, workers: int | None = None) -
             if why:
                 print(f"old report page {accn}: not read. {why}", flush=True)
             batch.extend(rows)
-            read, figures = read + 1, figures + len(rows) - 1
+            read, figures = read + 1, figures + len(rows) - (0 if lines else 1)
             if read % OLD_PAGE_BATCH == 0:
                 keep()
                 print(f"old report pages: {read:,} of {len(todo):,} read, {figures:,} figures", flush=True)
 
+    rows_of = partial(old_page_rows, lines=lines)
     if workers <= 1:
-        each(map(old_page_rows, todo))
+        each(map(rows_of, todo))
     else:  # each page by a process of its own, started fresh: a forked copy of DuckDB's threads could hang
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pages_at_once:
-            each(pages_at_once.map(old_page_rows, todo, chunksize=20))
+            each(pages_at_once.map(rows_of, todo, chunksize=20))
     if batch:
         keep()
     print(f"old report pages: {read:,} read, {figures:,} figures", flush=True)

@@ -37,9 +37,52 @@ FIGURES = (
     "retained_earnings",
     "shares",
 )
+# The income statement's other lines, as the clean layer names them (clean.CONCEPTS). Read beside the core figures,
+# and kept with them in raw.sec_old_page_figures
+INCOME_LINES = (
+    "cost_of_revenue",
+    "gross_profit",
+    "research_and_development",
+    "selling_general_admin",
+    "operating_expenses",
+    "operating_income",
+    "interest_expense",
+    "income_tax",
+)
+# The lines the reader learned after the pages were first loaded, on 25 December 2026. sec-load-old-page-lines reads
+# every page loaded before again for these alone and adds their rows: the rows it holds stay as they are. A later set
+# of lines joins this list, and the job runs again
+LATER_LINES = INCOME_LINES
 PER_SHARE = ("eps_basic", "eps_diluted")
 SHARE_COUNTS = ("shares_basic_average", "shares_diluted_average", "shares")
-SIGNED = ("net_income", "pretax_income", "retained_earnings", "equity", "eps_basic", "eps_diluted", "_net_income")
+SIGNED = (
+    "net_income",
+    "pretax_income",
+    "retained_earnings",
+    "equity",
+    "eps_basic",
+    "eps_diluted",
+    "_net_income",
+    "gross_profit",
+    "operating_income",
+    "_after_tax",
+)
+# Costs, never below zero (clean.NEVER_NEGATIVE): a page may print them in brackets, to take off
+COSTS = (
+    "cost_of_revenue",
+    "research_and_development",
+    "selling_general_admin",
+    "operating_expenses",
+    "interest_expense",
+    "_selling",
+    "_admin",
+    "_cost_goods",
+    "_cost_services",
+)
+# Two lines a page prints for one number the clean layer reads, with no total: added, as the clean layer adds them from
+# a data file (clean.STAND_INS). Selling and marketing, or selling, plus general and administrative; the cost of goods or
+# products plus the cost of services
+SUMMED = {"selling_general_admin": ("_selling", "_admin"), "cost_of_revenue": ("_cost_goods", "_cost_services")}
 
 # ---- Dates and periods in headings ----
 
@@ -793,6 +836,67 @@ NOT_EPS = re.compile(
 )
 
 
+# The income statement's other lines (INCOME_LINES): each the one line on the page that is the number the clean layer
+# reads under that name from a data file. Two lines that could be it, or the parts of one with no total, give none
+COST = re.compile(
+    r"^(total\s+)?costs?\s+of\s+(net\s+)?(revenues?|sales|goods\s+sold|products?\s+sold|products|services|"
+    r"goods\s+and\s+services(\s+sold)?|products\s+and\s+services(\s+sold)?|sales\s+and\s+services|"
+    r"revenues?\s+and\s+sales|merchandise\s+sold)(\s*,?\s*net)?$"
+)
+COST_ANY = re.compile(r"^(total\s+)?costs?\s+of\b")
+# costs that leave depreciation out are not the cost of revenue: OGE Energy's page of 2009 prints "Total cost of goods
+# sold" under the heading "COST OF GOODS SOLD (exclusive of depreciation and amortization shown below)", the third
+# reading test's one miss. Read in a cost line's own name and in the heading above it
+NO_DEPRECIATION = re.compile(r"\b(exclusive\s+of|exclud(e|es|ing))\b[^()]*\bdepreciation")
+GROSS = re.compile(
+    r"^gross\s*\(?\s*(profit|margin|income|loss)\s*\)?(\s*\(?\s*(profit|margin|income|loss|deficit)\s*\)?)?$"
+)
+RESEARCH = re.compile(r"^(total\s+)?research\s+(and|&)\s+development(\s+(expenses?|costs?))?$")
+RESEARCH_ANY = re.compile(r"research\s+(and|&)\s+development")
+RESEARCH_OTHER = re.compile(r"in[\s-]process|acquired|purchased")
+SGA = re.compile(
+    r"^(total\s+)?((selling|sales|marketing)\s*,?\s*(general\s*,?\s*)?(and|&)?\s*administrative|"
+    r"(selling|sales)\s*,?\s*administrative\s*,?\s*(and|&)\s*general|"
+    r"general\s*,?\s*selling\s*,?\s*(and|&)\s*administrative)(\s+(expenses?|costs?))?$"
+)
+# the parts of selling, general and administrative costs: exactly one line of each, where no total is printed
+SELLING = re.compile(
+    r"^(selling|(selling|sales)\s*(and|&)\s*marketing|marketing\s*(and|&)\s*(selling|sales))(\s+(expenses?|costs?))?$"
+)
+SELLING_ANY = re.compile(r"^(selling|sales\s*(and|&)\s*marketing|marketing)\b")
+ADMIN = re.compile(r"^(general\s*(and|&)\s*administrative|administrative\s*(and|&)\s*general)(\s+(expenses?|costs?))?$")
+ADMIN_ANY = re.compile(r"^(general\s*(and|&)\s*administrative|administrative)\b")
+# the parts of the cost of revenue: exactly one line of each, and no other cost line, where no total is printed
+COST_GOODS = re.compile(
+    r"^costs?\s+of\s+(goods(\s+sold)?|products?(\s+sold)?|products?\s+(revenues?|sales)|merchandise(\s+sold)?)"
+    r"(\s*,?\s*net)?$"
+)
+COST_SERVICES = re.compile(
+    r"^costs?\s+of\s+(services?|services?\s+(revenues?|sales|sold|provided|rendered))(\s*,?\s*net)?$"
+)
+OPEX = re.compile(r"^total\s+operating\s+expenses$|^operating\s+expenses\s*,?\s*total$")
+OPERATING = re.compile(
+    r"^operating\s*\(?\s*(income|profit|loss|earnings)\s*\)?(\s*\(?\s*(income|profit|loss|earnings)\s*\)?)?$|"
+    r"^\(?\s*(income|loss|earnings|profit)\s*\)?(\s*\(?\s*(income|loss|earnings|profit)\s*\)?)?\s+from\s+operations$"
+)
+INTEREST = re.compile(
+    r"^interest\s+expenses?(\s*,?\s*net\s+of\s+(amounts?\s+|interest\s+)?capitalized(\s+interest)?)?$"
+)
+INTEREST_TOTAL = re.compile(r"^total\s+interest\s+expenses?$")
+INTEREST_ANY = re.compile(r"^interest\s+expense")
+TAX = re.compile(
+    r"^(provision|benefit|\(benefit\)|\(provision\))\s*(\(?\s*(for|from)?\s*(benefit|provision)\s*\)?\s*)?"
+    r"(for|from)\s+(federal\s+(and\s+state\s+)?)?(income\s+)?tax(es)?$|"
+    r"^(federal\s+(and\s+state\s+)?)?income\s+tax(es)?(\s+(expense|provision|benefit))?"
+    r"(\s*\(?\s*(benefit|expense|provision|credit)\s*\)?)?$|"
+    r"^income\s+tax(es)?\s+\(?\s*(benefit|expense|provision)\s*\)?(\s+(expense|benefit|provision))?$|"
+    r"^taxes\s+on\s+income$"
+)
+TAX_TOTAL = re.compile(
+    r"^total\s+(provision\s+for\s+)?income\s+tax(es)?(\s+(expense|provision))?(\s*\(\s*benefit\s*\))?$"
+)
+
+
 @dataclass
 class Pick:
     row: Row
@@ -859,6 +963,81 @@ def pick_income(rows: list[Row]) -> dict[str, Pick]:
     if pt:
         out["pretax_income"] = Pick(pt, "pretax", pt.label)
     out.update(_pick_per_share(rows))
+    out.update(_pick_income_lines(rows, out))
+    return out
+
+
+def _only(rows: list[Row], pattern: re.Pattern, near: re.Pattern | None = None) -> Row | None:
+    """The one line a pattern names, or none: none when two lines match, or another line near its name stands beside
+    it, a part of the same number such as "Interest expense - related party"."""
+    found = _all(rows, pattern)
+    if len(found) != 1:
+        return None
+    if near and any(near.search(_norm(r.label)) for r in rows if r is not found[0]):
+        return None
+    return found[0]
+
+
+def _pick_income_lines(rows: list[Row], core: dict[str, Pick]) -> dict[str, Pick]:
+    """The income statement's other lines (INCOME_LINES), each where the page prints it as one line. Only adds:
+    the core figures' picks (core) stay as they are, and give the lines their checks (checked)."""
+    out: dict[str, Pick] = {}
+    costs = [r for r in rows if COST_ANY.search(_norm(r.label))]
+    totals = [r for r in costs if _norm(r.label).startswith("total") and COST.search(_norm(r.label))]
+    if any(NO_DEPRECIATION.search(_norm(f"{r.heading} {r.label}")) for r in costs):
+        pass  # the costs leave depreciation out: no cost of revenue
+    elif len(totals) == 1:
+        out["cost_of_revenue"] = Pick(totals[0], "total", totals[0].label)
+    elif len(costs) == 1 and COST.search(_norm(costs[0].label)):
+        out["cost_of_revenue"] = Pick(costs[0], "one", costs[0].label)
+    elif not totals and len(costs) == 2:  # the cost of goods and the cost of services, added (checked)
+        goods = [r for r in costs if COST_GOODS.search(_norm(r.label))]
+        services = [r for r in costs if COST_SERVICES.search(_norm(r.label))]
+        if len(goods) == 1 and len(services) == 1:
+            out["_cost_goods"] = Pick(goods[0], "goods", goods[0].label)
+            out["_cost_services"] = Pick(services[0], "services", services[0].label)
+    gross = _only(rows, GROSS)
+    if gross:
+        out["gross_profit"] = Pick(gross, "gross", gross.label)
+    research = [r for r in rows if RESEARCH_ANY.search(_norm(r.label)) and not RESEARCH_OTHER.search(_norm(r.label))]
+    if len(research) == 1 and RESEARCH.search(_norm(research[0].label)):
+        out["research_and_development"] = Pick(research[0], "research", research[0].label)
+    sga = _only(rows, SGA)
+    if sga:
+        out["selling_general_admin"] = Pick(sga, "selling, general and admin", sga.label)
+    elif not _all(rows, SGA):  # no total: selling and general and administrative, added (checked)
+        selling = [r for r in rows if SELLING_ANY.search(_norm(r.label))]
+        admin = [r for r in rows if ADMIN_ANY.search(_norm(r.label))]
+        if (
+            len(selling) == 1
+            and len(admin) == 1
+            and SELLING.search(_norm(selling[0].label))
+            and ADMIN.search(_norm(admin[0].label))
+        ):
+            out["_selling"] = Pick(selling[0], "selling", selling[0].label)
+            out["_admin"] = Pick(admin[0], "admin", admin[0].label)
+    operating = _only(rows, OPERATING)
+    if operating:
+        out["operating_income"] = Pick(operating, "operating", operating.label)
+    # operating expenses without the cost of revenue (OperatingExpenses): the total printed below gross profit, and
+    # above operating income
+    opex = _only(rows, OPEX)
+    if opex and gross and gross.index < opex.index and (not operating or opex.index < operating.index):
+        out["operating_expenses"] = Pick(opex, "total", opex.label)
+    interest = _only(rows, INTEREST_TOTAL)
+    if interest:
+        out["interest_expense"] = Pick(interest, "total", interest.label)
+    else:
+        interest = _only(rows, INTEREST, INTEREST_ANY)
+        if interest:
+            out["interest_expense"] = Pick(interest, "one", interest.label)
+    # income tax below pretax income: its sign comes from the two lines around it (checked)
+    tax = _only(rows, TAX_TOTAL) or _only(rows, TAX)
+    pretax = core.get("pretax_income")
+    after = next((r for r in rows if tax and r.index > tax.index), None)
+    if tax and pretax and pretax.row.index < tax.index and after:
+        out["income_tax"] = Pick(tax, "tax", tax.label)
+        out["_after_tax"] = Pick(after, "after tax", after.label)
     return out
 
 
@@ -1127,6 +1306,8 @@ def _signed(name: str, words: str, val: float, bracketed: bool) -> float:
     """What a line's name says its number is. "Net loss 1,234" is a loss, "Net income (loss) (1,234)" too, and "Net
     loss (income) 1,234" a loss. "Net cash used in operating activities 1,234" is cash out."""
     s = _norm(words)
+    if name in COSTS:
+        return abs(val)
     if name == "operating_cash_flow":
         if re.search(r"\bused\b", s) and not re.search(r"provided|generated|\bfrom\b", s) and not bracketed:
             return -abs(val)
@@ -1157,6 +1338,7 @@ class Figure:
     how: str = ""
     known: bool = True  # whether the page names the unit; a share count's unit may be settled by its EPS instead
     guessed: bool = False  # a share count read in the dollars' unit: kept only if its EPS settles it
+    parts: int = 1  # how many printed lines it adds (SUMMED), each with its own rounding
 
 
 def read(documents: list[str], form: str, report_date: date, filed: date | None = None) -> list[Figure]:
@@ -1273,7 +1455,8 @@ def _usable(st: Statement, form: str, report_date: date) -> bool:
         # revenue at 100 in every column: a table of percentages of revenue
         if any(REVENUE_TOTAL.search(_norm(r.label)) and r.values and all(v.val == 100 for v in r.values) for r in rows):
             return False
-    return _holds(st) and any(not f.figure.startswith("_") for f in figures(st, form, report_date, 1.0, False, False))
+    # by the core figures alone: the other lines never change which statement is read
+    return _holds(st) and any(f.figure in FIGURES for f in figures(st, form, report_date, 1.0, False, False))
 
 
 def _holds(st: Statement) -> bool:
@@ -1429,9 +1612,88 @@ def _settle_counts(figs: list[Figure]) -> list[Figure]:
     return out
 
 
+def _rounding(*figs: Figure) -> float:
+    """How far a sum of printed figures may be off from the total printed with them: half a printed unit each."""
+    return sum(0.5 * f.unit * 10.0**-f.decimals * f.parts for f in figs) + 1e-6
+
+
+def _summed(figs: list[Figure]) -> list[Figure]:
+    """The numbers a page prints as two lines with no total (SUMMED), each the two added, for each period both give."""
+    by: dict[tuple, Figure] = {}
+    for f in figs:
+        if f.statement == "income":
+            by.setdefault((f.figure, f.days, f.end), f)
+    out = []
+    for name, (one, other) in SUMMED.items():
+        for (figure, days, end), a in by.items():
+            b = by.get((other, days, end)) if figure == one else None
+            if b is not None:
+                val, label = abs(a.val) + abs(b.val), f"{a.label} + {b.label}"
+                decimals = min(a.decimals, b.decimals)
+                out.append(
+                    Figure(name, val, end, days, a.unit, decimals, label, "income", "two lines added", a.known, parts=2)
+                )
+    return out
+
+
+def _income_checked(out: list[Figure], figs: list[Figure]) -> list[Figure]:
+    """The income statement's other lines (INCOME_LINES) that agree with the figures the clean layer works out of them,
+    within the pages' rounding. Gross profit is revenue less cost of revenue, and operating expenses gross profit less
+    operating income (clean.DERIVED): where the page's lines disagree, as when the revenue read is a total over more
+    than the sales, neither stands. Gross profit needs revenue, and above it is none; operating income above revenue is
+    none either. Income tax takes its sign from pretax income and the line printed after it: pretax income less the tax
+    is that line for an expense, plus the tax for a benefit. Where neither holds, as when an equity income line comes
+    between, it is none. The core figures stay as they are."""
+    by: dict[tuple, Figure] = {}
+    for f in figs:
+        if f.statement == "income":
+            by.setdefault((f.figure, f.days, f.end), f)
+    dropped: set[tuple] = set()
+    signs: dict[tuple, float] = {}
+    for days, end in {(f.days, f.end) for f in figs if f.figure in INCOME_LINES}:
+        get = {name: by.get((name, days, end)) for name in (*INCOME_LINES, "revenue", "pretax_income", "_after_tax")}
+        revenue, cost, gross = get["revenue"], get["cost_of_revenue"], get["gross_profit"]
+        opex, operating, tax = get["operating_expenses"], get["operating_income"], get["income_tax"]
+        if gross and (not revenue or gross.val > revenue.val + _rounding(revenue, gross)):
+            dropped.add(("gross_profit", days, end))
+        elif gross and cost and abs(revenue.val - cost.val - gross.val) > _rounding(revenue, cost, gross):
+            dropped |= {("gross_profit", days, end), ("cost_of_revenue", days, end)}
+        if operating and revenue and revenue.val > 0 and operating.val > revenue.val + _rounding(revenue, operating):
+            dropped.add(("operating_income", days, end))
+        if opex:
+            gross_ok = gross is not None and ("gross_profit", days, end) not in dropped
+            operating_ok = operating is not None and ("operating_income", days, end) not in dropped
+            if not gross_ok or (
+                operating_ok and abs(gross.val - opex.val - operating.val) > _rounding(gross, opex, operating)
+            ):
+                dropped.add(("operating_expenses", days, end))
+        if tax:
+            pretax, after = get["pretax_income"], get["_after_tax"]
+            size, near = abs(tax.val), _rounding(pretax, tax, after) if pretax and after else 0.0
+            expense = bool(pretax and after) and abs(pretax.val - size - after.val) <= near
+            benefit = bool(pretax and after) and abs(pretax.val + size - after.val) <= near
+            if size == 0 or (expense and not benefit):
+                signs[(days, end)] = 1.0
+            elif benefit and not expense:
+                signs[(days, end)] = -1.0
+            else:
+                dropped.add(("income_tax", days, end))
+    kept = []
+    for f in out:
+        key = (f.figure, f.days, f.end)
+        if f.statement == "income" and key in dropped:
+            continue
+        if f.statement == "income" and f.figure == "income_tax":
+            f = replace(f, val=signs[(f.days, f.end)] * abs(f.val))
+        kept.append(f)
+    return kept
+
+
 def checked(figs: list[Figure]) -> list[Figure]:
     """Works out total liabilities where the balance sheet prints no total, and drops a balance sheet whose total
-    assets differ from its bottom line. Helper lines go."""
+    assets differ from its bottom line. Adds the two lines a page prints for one number with no total (_summed). Keeps
+    the income statement's other lines that agree with the figures worked out of them (_income_checked). Helper lines
+    go."""
     figs = _settle_counts(_shares_by_eps(figs))
     by: dict[tuple, Figure] = {}
     for f in figs:
@@ -1463,7 +1725,8 @@ def checked(figs: list[Figure]) -> list[Figure]:
                     "worked out",
                 )
             )
-    return out
+    sums = _summed(figs)
+    return _income_checked(out + sums, figs + sums)
 
 
 if __name__ == "__main__":  # a page by hand: python old_pages.py 10-Q 2008-09-30 page.htm [ex13.htm]
