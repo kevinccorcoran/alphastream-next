@@ -1,0 +1,172 @@
+accn,company,figure,end,months,reader,page,status,reader_line,hand
+0001008886-06-000209,KNIGHT TRANSPORTATION INC,operating_income,2006-09-30,3,30609000.0,30609000.0,equal,Income from operations,Income from operations
+0001008886-06-000209,KNIGHT TRANSPORTATION INC,operating_income,2006-09-30,9,86636000.0,86636000.0,equal,Income from operations,Income from operations
+0001008886-06-000209,KNIGHT TRANSPORTATION INC,income_tax,2006-09-30,3,12060000.0,12060000.0,equal,Income taxes,Income taxes | an expense: the pretax income of 30910 less it is the net income of 18850
+0001008886-06-000209,KNIGHT TRANSPORTATION INC,income_tax,2006-09-30,9,34710000.0,34710000.0,equal,Income taxes,Income taxes | an expense: the pretax income of 87514 less it is the net income of 52804
+0000950128-06-000093,"Linn Energy, LLC",income_tax,2005-12-31,12,74464.0,74464.0,equal,Income tax (provision) (note 4),Income tax (provision) (note 4) | an expense: the pretax loss of 56276372 less it is the net loss of 56350836
+0001193125-06-048566,DIGIRAD CORP,cost_of_revenue,2005-12-31,12,52940000.0,52940000.0,equal,Total cost of revenues,Total cost of revenues
+0001193125-06-048566,DIGIRAD CORP,gross_profit,2005-12-31,12,15246000.0,15246000.0,equal,Gross profit,Gross profit
+0001193125-06-048566,DIGIRAD CORP,operating_income,2005-12-31,12,-11003000.0,-11003000.0,equal,Income (loss) from operations,Income (loss) from operations
+0001193125-06-048566,DIGIRAD CORP,operating_expenses,2005-12-31,12,26249000.0,26249000.0,equal,Total operating expenses,Total operating expenses
+0001193125-06-048566,DIGIRAD CORP,interest_expense,2005-12-31,12,217000.0,217000.0,equal,Interest expense,Interest expense
+0000950134-06-016116,ROCHESTER MEDICAL CORPORATION,cost_of_revenue,2006-06-30,3,3361907.0,3361907.0,equal,Cost of sales,Cost of sales | the page prints whole dollars
+0000950134-06-016116,ROCHESTER MEDICAL CORPORATION,cost_of_revenue,2006-06-30,9,9682200.0,9682200.0,equal,Cost of sales,Cost of sales
+0000950134-06-016116,ROCHESTER MEDICAL CORPORATION,gross_profit,2006-06-30,3,1996169.0,1996169.0,equal,Gross profit,Gross profit
+0000950134-06-016116,ROCHESTER MEDICAL CORPORATION,gross_profit,2006-06-30,9,5157155.0,5157155.0,equal,Gross profit,Gross profit
+0000950134-06-016116,ROCHESTER MEDICAL CORPORATION,research_and_development,2006-06-30,3,209060.0,209060.0,equal,Research and development,Research and development
+0000950134-06-016116,ROCHESTER MEDICAL CORPORATION,research_and_development,2006-06-30,9,569657.0,569657.0,equal,Research and development,Research and development
+0000950134-06-016116,ROCHESTER MEDICAL CORPORATION,operating_income,2006-06-30,3,211942.0,211942.0,equal,Income from operations,Income from operations
+0000950134-06-016116,ROCHESTER MEDICAL CORPORATION,operating_income,2006-06-30,9,270164.0,270164.0,equal,Income from operations,Income from operations
+0000950134-06-016116,ROCHESTER MEDICAL CORPORATION,operating_expenses,2006-06-30,3,1784227.0,1784227.0,equal,Total operating expenses,Total operating expenses
+0000950134-06-016116,ROCHESTER MEDICAL CORPORATION,interest_expense,2006-06-30,3,56377.0,56377.0,equal,Interest expense,Interest expense
+0000950134-06-016116,ROCHESTER MEDICAL CORPORATION,interest_expense,2006-06-30,9,61451.0,61451.0,equal,Interest expense,Interest expense
+0001193125-06-167370,SPRINT NEXTEL CORP,selling_general_admin,2006-06-30,3,2913000000.0,2913000000.0,equal,"Selling, general and administrative","Selling, general and administrative"
+0001193125-06-167370,SPRINT NEXTEL CORP,operating_income,2006-06-30,3,712000000.0,712000000.0,equal,Operating income,Operating income
+0001193125-06-167370,SPRINT NEXTEL CORP,interest_expense,2006-06-30,3,399000000.0,399000000.0,equal,Interest expense,Interest expense
+0001193125-06-167370,SPRINT NEXTEL CORP,income_tax,2006-06-30,3,155000000.0,155000000.0,equal,Income tax expense,Income tax expense | an expense: the pretax income of 446 less it is the 291 from continuing operations
+0001193125-07-242675,KENEXA CORP,cost_of_revenue,2007-09-30,3,13705000.0,13705000.0,equal,Cost of revenue,Cost of revenue
+0001193125-07-242675,KENEXA CORP,cost_of_revenue,2007-09-30,9,37737000.0,37737000.0,equal,Cost of revenue,Cost of revenue
+0001193125-07-242675,KENEXA CORP,gross_profit,2007-09-30,3,33092000.0,33092000.0,equal,Gross profit,Gross profit
+0001193125-07-242675,KENEXA CORP,gross_profit,2007-09-30,9,96441000.0,96441000.0,equal,Gross profit,Gross profit
+0001193125-07-242675,KENEXA CORP,research_and_development,2007-09-30,3,4717000.0,4717000.0,equal,Research and development,Research and development
+0001193125-07-242675,KENEXA CORP,research_and_development,2007-09-30,9,13337000.0,13337000.0,equal,Research and development,Research and development
+0001193125-07-242675,KENEXA CORP,operating_income,2007-09-30,3,7665000.0,7665000.0,equal,Income from operations,Income from operations
+0001193125-07-242675,KENEXA CORP,operating_income,2007-09-30,9,22726000.0,22726000.0,equal,Income from operations,Income from operations
+0001193125-07-242675,KENEXA CORP,operating_expenses,2007-09-30,3,25427000.0,25427000.0,equal,Total operating expenses,Total operating expenses
+0001193125-07-242675,KENEXA CORP,operating_expenses,2007-09-30,9,73715000.0,73715000.0,equal,Total operating expenses,Total operating expenses
+0001193125-07-242675,KENEXA CORP,income_tax,2007-09-30,3,1660000.0,1660000.0,equal,Income tax expense,Income tax expense
+0001193125-07-242675,KENEXA CORP,income_tax,2007-09-30,9,7310000.0,7310000.0,equal,Income tax expense,Income tax expense
+0000950137-07-016274,DELUXE CORP,cost_of_revenue,2007-09-30,3,143498000.0,143498000.0,equal,Cost of goods sold,Cost of goods sold
+0000950137-07-016274,DELUXE CORP,cost_of_revenue,2007-09-30,9,435610000.0,435610000.0,equal,Cost of goods sold,Cost of goods sold
+0000950137-07-016274,DELUXE CORP,gross_profit,2007-09-30,3,245138000.0,245138000.0,equal,Gross Profit,Gross Profit
+0000950137-07-016274,DELUXE CORP,gross_profit,2007-09-30,9,756731000.0,756731000.0,equal,Gross Profit,Gross Profit
+0000950137-07-016274,DELUXE CORP,selling_general_admin,2007-09-30,3,184416000.0,184416000.0,equal,"Selling, general and administrative expense","Selling, general and administrative expense"
+0000950137-07-016274,DELUXE CORP,selling_general_admin,2007-09-30,9,563327000.0,563327000.0,equal,"Selling, general and administrative expense","Selling, general and administrative expense"
+0000950137-07-016274,DELUXE CORP,operating_income,2007-09-30,3,60722000.0,60722000.0,equal,Operating Income,Operating Income
+0000950137-07-016274,DELUXE CORP,operating_income,2007-09-30,9,197177000.0,197177000.0,equal,Operating Income,Operating Income
+0000950137-07-016274,DELUXE CORP,interest_expense,2007-09-30,3,15517000.0,15517000.0,equal,Interest expense,Interest expense
+0000950137-07-016274,DELUXE CORP,interest_expense,2007-09-30,9,42226000.0,42226000.0,equal,Interest expense,Interest expense
+0000950137-07-016274,DELUXE CORP,income_tax,2007-09-30,3,15720000.0,15720000.0,equal,Income tax provision,Income tax provision
+0000950137-07-016274,DELUXE CORP,income_tax,2007-09-30,9,56128000.0,56128000.0,equal,Income tax provision,Income tax provision
+0001362310-07-002837,American Reprographics CO,cost_of_revenue,2007-09-30,3,103548000.0,103548000.0,equal,Cost of sales,Cost of sales | this year's columns are the second and the fourth
+0001362310-07-002837,American Reprographics CO,cost_of_revenue,2007-09-30,9,298948000.0,298948000.0,equal,Cost of sales,Cost of sales
+0001362310-07-002837,American Reprographics CO,gross_profit,2007-09-30,3,72664000.0,72664000.0,equal,Gross profit,Gross profit
+0001362310-07-002837,American Reprographics CO,gross_profit,2007-09-30,9,215260000.0,215260000.0,equal,Gross profit,Gross profit
+0001362310-07-002837,American Reprographics CO,selling_general_admin,2007-09-30,3,37175000.0,37175000.0,equal,"Selling, general and administrative expenses","Selling, general and administrative expenses"
+0001362310-07-002837,American Reprographics CO,selling_general_admin,2007-09-30,9,105908000.0,105908000.0,equal,"Selling, general and administrative expenses","Selling, general and administrative expenses"
+0001362310-07-002837,American Reprographics CO,operating_income,2007-09-30,3,33066000.0,33066000.0,equal,Income from operations,Income from operations
+0001362310-07-002837,American Reprographics CO,operating_income,2007-09-30,9,102733000.0,102733000.0,equal,Income from operations,Income from operations
+0001362310-07-002837,American Reprographics CO,income_tax,2007-09-30,3,10249000.0,10249000.0,equal,Income tax provision,Income tax provision
+0001362310-07-002837,American Reprographics CO,income_tax,2007-09-30,9,31656000.0,31656000.0,equal,Income tax provision,Income tax provision
+0001193125-07-177555,POWER INTEGRATIONS INC,cost_of_revenue,2007-03-31,3,20200000.0,20200000.0,equal,COST OF REVENUES,COST OF REVENUES
+0001193125-07-177555,POWER INTEGRATIONS INC,gross_profit,2007-03-31,3,25117000.0,25117000.0,equal,GROSS PROFIT,GROSS PROFIT
+0001193125-07-177555,POWER INTEGRATIONS INC,research_and_development,2007-03-31,3,5894000.0,5894000.0,equal,Research and development,Research and development
+0001193125-07-177555,POWER INTEGRATIONS INC,operating_income,2007-03-31,3,6500000.0,6500000.0,equal,INCOME (LOSS) FROM OPERATIONS,INCOME (LOSS) FROM OPERATIONS
+0001193125-07-177555,POWER INTEGRATIONS INC,operating_expenses,2007-03-31,3,18617000.0,18617000.0,equal,Total operating expenses,Total operating expenses
+0001193125-07-177555,POWER INTEGRATIONS INC,income_tax,2007-03-31,3,1659000.0,1659000.0,equal,PROVISION (BENEFIT) FOR INCOME TAXES,PROVISION (BENEFIT) FOR INCOME TAXES
+0000950133-07-002108,BLACKBOARD INC,operating_income,2007-03-31,3,3604000.0,3604000.0,equal,(Loss) Income from operations,(Loss) Income from operations
+0000950133-07-002108,BLACKBOARD INC,interest_expense,2007-03-31,3,758000.0,758000.0,equal,Interest expense,Interest expense
+0000950133-07-002108,BLACKBOARD INC,income_tax,2007-03-31,3,1380000.0,1380000.0,equal,Provision for income taxes,Provision for income taxes | an expense: the pretax income of 3324 less it is the net income of 1944
+0000950144-08-004727,"KIRKLAND'S, INC",gross_profit,2008-05-03,3,26908000.0,26908000.0,equal,Gross profit,Gross profit
+0000950144-08-004727,"KIRKLAND'S, INC",operating_income,2008-05-03,3,-2825000.0,-2825000.0,equal,Operating loss,Operating loss
+0000950144-08-004727,"KIRKLAND'S, INC",operating_expenses,2008-05-03,3,29733000.0,29733000.0,equal,Total operating expenses,Total operating expenses
+0000950144-08-004727,"KIRKLAND'S, INC",interest_expense,2008-05-03,3,30000.0,30000.0,equal,Interest expense,Interest expense
+0000950144-08-004727,"KIRKLAND'S, INC",income_tax,2008-05-03,3,0.0,0.0,equal,Income tax provision (benefit),Income tax provision (benefit) | printed as a dash
+0000950137-08-010013,PLEXUS CORP,cost_of_revenue,2008-06-28,3,407520000.0,407520000.0,equal,Cost of sales,Cost of sales
+0000950137-08-010013,PLEXUS CORP,cost_of_revenue,2008-06-28,9,1209714000.0,1209714000.0,equal,Cost of sales,Cost of sales
+0000950137-08-010013,PLEXUS CORP,gross_profit,2008-06-28,3,48832000.0,48832000.0,equal,Gross profit,Gross profit
+0000950137-08-010013,PLEXUS CORP,gross_profit,2008-06-28,9,155937000.0,155937000.0,equal,Gross profit,Gross profit
+0000950137-08-010013,PLEXUS CORP,selling_general_admin,2008-06-28,3,26350000.0,26350000.0,equal,Selling and administrative expenses,Selling and administrative expenses
+0000950137-08-010013,PLEXUS CORP,selling_general_admin,2008-06-28,9,73965000.0,73965000.0,equal,Selling and administrative expenses,Selling and administrative expenses
+0000950137-08-010013,PLEXUS CORP,operating_income,2008-06-28,3,22482000.0,22482000.0,equal,Operating income,Operating income
+0000950137-08-010013,PLEXUS CORP,operating_income,2008-06-28,9,81972000.0,81972000.0,equal,Operating income,Operating income
+0000950137-08-010013,PLEXUS CORP,interest_expense,2008-06-28,3,2262000.0,2262000.0,equal,Interest expense,Interest expense
+0000950137-08-010013,PLEXUS CORP,interest_expense,2008-06-28,9,3720000.0,3720000.0,equal,Interest expense,Interest expense
+0000950137-08-010013,PLEXUS CORP,income_tax,2008-06-28,3,4357000.0,4357000.0,equal,Income tax expense,Income tax expense
+0000950137-08-010013,PLEXUS CORP,income_tax,2008-06-28,9,16706000.0,16706000.0,equal,Income tax expense,Income tax expense
+0001193125-08-171513,KVH INDUSTRIES INC \DE\,research_and_development,2008-06-30,3,1657000.0,1657000.0,equal,Research and development,Research and development
+0001193125-08-171513,KVH INDUSTRIES INC \DE\,research_and_development,2008-06-30,6,3991000.0,3991000.0,equal,Research and development,Research and development
+0001193125-08-171513,KVH INDUSTRIES INC \DE\,operating_income,2008-06-30,3,1954000.0,1954000.0,equal,Income from operations,Income from operations
+0001193125-08-171513,KVH INDUSTRIES INC \DE\,operating_income,2008-06-30,6,3530000.0,3530000.0,equal,Income from operations,Income from operations
+0001193125-08-171513,KVH INDUSTRIES INC \DE\,interest_expense,2008-06-30,3,37000.0,37000.0,equal,Interest expense,Interest expense
+0001193125-08-171513,KVH INDUSTRIES INC \DE\,interest_expense,2008-06-30,6,81000.0,81000.0,equal,Interest expense,Interest expense
+0001193125-08-171513,KVH INDUSTRIES INC \DE\,income_tax,2008-06-30,3,255000.0,255000.0,equal,Income tax expense,Income tax expense
+0001193125-08-171513,KVH INDUSTRIES INC \DE\,income_tax,2008-06-30,6,448000.0,448000.0,equal,Income tax expense,Income tax expense
+0000950129-08-002425,NEWFIELD EXPLORATION CO /DE/,operating_income,2008-03-31,3,216000000.0,216000000.0,equal,Income from operations,Income from operations
+0000950129-08-002425,NEWFIELD EXPLORATION CO /DE/,interest_expense,2008-03-31,3,19000000.0,19000000.0,equal,Interest expense,Interest expense | capitalized interest of 13 is a line of its own
+0000883945-08-000030,USA TRUCK INC,operating_income,2008-03-31,3,-1409000.0,-1409000.0,equal,Operating (loss) income,Operating (loss) income
+0000883945-08-000030,USA TRUCK INC,interest_expense,2008-03-31,3,1196000.0,1196000.0,equal,Interest expense,Interest expense
+0000883945-08-000030,USA TRUCK INC,income_tax,2008-03-31,3,-632000.0,-632000.0,equal,Income tax (benefit) expense,Income tax (benefit) expense | a benefit: the pretax loss of 2578 less it is the net loss of 1946
+0001021635-09-000249,OGE ENERGY CORP.,cost_of_revenue,2009-03-31,3,353200000.0,,miss,Total cost of goods sold,"Total cost of goods sold | under COST OF GOODS SOLD (exclusive of depreciation and amortization shown below): with depreciation left out, not the cost of revenue"
+0001021635-09-000249,OGE ENERGY CORP.,operating_income,2009-03-31,3,52000000.0,52000000.0,equal,OPERATING INCOME,OPERATING INCOME
+0001021635-09-000249,OGE ENERGY CORP.,interest_expense,2009-03-31,3,32700000.000000004,32700000.000000004,equal,Interest expense,Interest expense | the total under INTEREST EXPENSE
+0001021635-09-000249,OGE ENERGY CORP.,income_tax,2009-03-31,3,7900000.0,7900000.0,equal,INCOME TAX EXPENSE,INCOME TAX EXPENSE
+0001193125-09-227221,"Hill International, Inc.",selling_general_admin,2009-09-30,3,31536000.0,31536000.0,equal,"Selling, general and administrative expenses","Selling, general and administrative expenses"
+0001193125-09-227221,"Hill International, Inc.",selling_general_admin,2009-09-30,9,102907000.0,102907000.0,equal,"Selling, general and administrative expenses","Selling, general and administrative expenses"
+0001193125-09-227221,"Hill International, Inc.",operating_income,2009-09-30,3,8168000.0,8168000.0,equal,Operating profit,Operating profit
+0001193125-09-227221,"Hill International, Inc.",operating_income,2009-09-30,9,19003000.0,19003000.0,equal,Operating profit,Operating profit
+0001193125-09-227221,"Hill International, Inc.",income_tax,2009-09-30,3,1636000.0,1636000.0,equal,Provision for income taxes,Provision for income taxes
+0001193125-09-227221,"Hill International, Inc.",income_tax,2009-09-30,9,2370000.0,2370000.0,equal,Provision for income taxes,Provision for income taxes
+0001193125-09-225416,CDI CORP,gross_profit,2009-09-30,3,43891000.0,43891000.0,equal,Gross profit,Gross profit
+0001193125-09-225416,CDI CORP,gross_profit,2009-09-30,9,135597000.0,135597000.0,equal,Gross profit,Gross profit
+0001193125-09-225416,CDI CORP,operating_income,2009-09-30,3,-11573000.0,-11573000.0,equal,Operating profit (loss),Operating profit (loss)
+0001193125-09-225416,CDI CORP,operating_income,2009-09-30,9,-11696000.0,-11696000.0,equal,Operating profit (loss),Operating profit (loss)
+0001193125-09-225416,CDI CORP,income_tax,2009-09-30,3,280000.0,280000.0,equal,Income tax expense (benefit),Income tax expense (benefit) | an expense: the pretax loss of 11902 less it is the net loss of 12182
+0001193125-09-225416,CDI CORP,income_tax,2009-09-30,9,556000.0,556000.0,equal,Income tax expense (benefit),Income tax expense (benefit) | an expense: the pretax loss of 12490 less it is the net loss of 13046
+0000798949-09-000011,UNIT CORP,income_tax,2009-06-30,3,19742000.0,19742000.0,equal,Total income taxes,Total income taxes
+0000798949-09-000011,UNIT CORP,income_tax,2009-06-30,6,-70019000.0,-70019000.0,equal,Total income taxes,Total income taxes | a benefit: the pretax loss of 185481 less it is the net loss of 115462
+0000891092-09-000783,Organic Sales & Marketing Inc,cost_of_revenue,2008-12-31,3,33474.0,33474.0,equal,COST OF SALES,COST OF SALES | the page prints whole dollars
+0000891092-09-000783,Organic Sales & Marketing Inc,gross_profit,2008-12-31,3,11158.0,11158.0,equal,GROSS PROFIT,GROSS PROFIT
+0000891092-09-000783,Organic Sales & Marketing Inc,operating_income,2008-12-31,3,-373616.0,-373616.0,equal,LOSS FROM OPERATIONS,LOSS FROM OPERATIONS
+0000891092-09-000783,Organic Sales & Marketing Inc,operating_expenses,2008-12-31,3,384774.0,384774.0,equal,Total Operating Expenses,Total Operating Expenses
+0000891092-09-000783,Organic Sales & Marketing Inc,interest_expense,2008-12-31,3,11521.0,11521.0,equal,Interest Expense,Interest Expense
+0000891092-09-000783,Organic Sales & Marketing Inc,income_tax,2008-12-31,3,0.0,0.0,equal,INCOME TAX EXPENSE,INCOME TAX EXPENSE | printed as a dash
+0000950123-10-105787,AbitibiBowater Inc.,selling_general_admin,2010-09-30,3,40000000.0,40000000.0,equal,Selling and administrative expenses,Selling and administrative expenses
+0000950123-10-105787,AbitibiBowater Inc.,selling_general_admin,2010-09-30,9,109000000.0,109000000.0,equal,Selling and administrative expenses,Selling and administrative expenses
+0000950123-10-105787,AbitibiBowater Inc.,operating_income,2010-09-30,3,12000000.0,12000000.0,equal,Operating income (loss),Operating income (loss)
+0000950123-10-105787,AbitibiBowater Inc.,operating_income,2010-09-30,9,-171000000.0,-171000000.0,equal,Operating income (loss),Operating income (loss)
+0000950123-10-105787,AbitibiBowater Inc.,income_tax,2010-09-30,3,5000000.0,5000000.0,equal,Income tax (provision) benefit,Income tax (provision) benefit | an expense: the pretax loss of 824 less it is the loss of 829
+0000950123-10-105787,AbitibiBowater Inc.,income_tax,2010-09-30,9,-5000000.0,-5000000.0,equal,Income tax (provision) benefit,Income tax (provision) benefit | a benefit: the pretax loss of 1640 plus it is the loss of 1635
+0001171843-10-001636,UNITED GUARDIAN INC,cost_of_revenue,2010-06-30,6,2811946.0,2811946.0,equal,Cost of sales,Cost of sales
+0001171843-10-001636,UNITED GUARDIAN INC,cost_of_revenue,2010-06-30,3,1397379.0,1397379.0,equal,Cost of sales,Cost of sales | the page prints whole dollars; the six months come first
+0001171843-10-001636,UNITED GUARDIAN INC,operating_income,2010-06-30,6,2325148.0,2325148.0,equal,Income from operations,Income from operations
+0001171843-10-001636,UNITED GUARDIAN INC,operating_income,2010-06-30,3,780849.0,780849.0,equal,Income from operations,Income from operations
+0001171843-10-001636,UNITED GUARDIAN INC,income_tax,2010-06-30,6,829926.0,829926.0,equal,Provision for income taxes,Provision for income taxes
+0001171843-10-001636,UNITED GUARDIAN INC,income_tax,2010-06-30,3,289201.0,289201.0,equal,Provision for income taxes,Provision for income taxes
+0001193125-10-189868,IMMUCELL CORP /DE/,income_tax,2010-06-30,3,-30283.0,-30283.0,equal,INCOME TAX BENEFIT,INCOME TAX BENEFIT | a benefit: the pretax loss of 36722 plus it is the net loss of 6439
+0001193125-10-189868,IMMUCELL CORP /DE/,income_tax,2010-06-30,6,-41823.0,-41823.0,equal,INCOME TAX BENEFIT,INCOME TAX BENEFIT | a benefit: the pretax loss of 101528 plus it is the net loss of 59705
+0001104659-10-042995,STEINWAY MUSICAL INSTRUMENTS INC,cost_of_revenue,2010-06-30,3,56085000.0,56085000.0,equal,Cost of sales,Cost of sales
+0001104659-10-042995,STEINWAY MUSICAL INSTRUMENTS INC,cost_of_revenue,2010-06-30,6,103304000.0,103304000.0,equal,Cost of sales,Cost of sales
+0001104659-10-042995,STEINWAY MUSICAL INSTRUMENTS INC,gross_profit,2010-06-30,3,22163000.0,22163000.0,equal,Gross profit,Gross profit
+0001104659-10-042995,STEINWAY MUSICAL INSTRUMENTS INC,gross_profit,2010-06-30,6,43487000.0,43487000.0,equal,Gross profit,Gross profit
+0001104659-10-042995,STEINWAY MUSICAL INSTRUMENTS INC,operating_income,2010-06-30,3,5141000.0,5141000.0,equal,Income from operations,Income from operations
+0001104659-10-042995,STEINWAY MUSICAL INSTRUMENTS INC,operating_income,2010-06-30,6,8864000.0,8864000.0,equal,Income from operations,Income from operations
+0001104659-10-042995,STEINWAY MUSICAL INSTRUMENTS INC,operating_expenses,2010-06-30,3,17022000.0,17022000.0,equal,Total operating expenses,Total operating expenses
+0001104659-10-042995,STEINWAY MUSICAL INSTRUMENTS INC,operating_expenses,2010-06-30,6,34623000.0,34623000.0,equal,Total operating expenses,Total operating expenses
+0001104659-10-042995,STEINWAY MUSICAL INSTRUMENTS INC,interest_expense,2010-06-30,3,2782000.0,2782000.0,equal,Interest expense,Interest expense
+0001104659-10-042995,STEINWAY MUSICAL INSTRUMENTS INC,interest_expense,2010-06-30,6,5598000.0,5598000.0,equal,Interest expense,Interest expense
+0001104659-10-042995,STEINWAY MUSICAL INSTRUMENTS INC,income_tax,2010-06-30,3,912000.0,912000.0,equal,Income tax provision (benefit),Income tax provision (benefit)
+0001104659-10-042995,STEINWAY MUSICAL INSTRUMENTS INC,income_tax,2010-06-30,6,1943000.0,1943000.0,equal,Income tax provision (benefit),Income tax provision (benefit)
+0000920448-11-000018,BROADVISION INC,cost_of_revenue,2011-03-31,3,1743000.0,1743000.0,equal,Total cost of revenues,Total cost of revenues
+0000920448-11-000018,BROADVISION INC,gross_profit,2011-03-31,3,3377000.0,3377000.0,equal,Gross profit,Gross profit
+0000920448-11-000018,BROADVISION INC,research_and_development,2011-03-31,3,1865000.0,1865000.0,equal,Research and development,Research and development
+0000920448-11-000018,BROADVISION INC,operating_income,2011-03-31,3,-1341000.0,-1341000.0,equal,Operating loss,Operating loss
+0000920448-11-000018,BROADVISION INC,operating_expenses,2011-03-31,3,4718000.0,4718000.0,equal,Total operating expenses,Total operating expenses
+0000920448-11-000018,BROADVISION INC,income_tax,2011-03-31,3,42000.0,42000.0,equal,Provision for income taxes,Provision for income taxes | an expense: the pretax loss of 351 less it is the net loss of 393
+0001145443-11-000475,Biodel Inc,research_and_development,2011-03-31,3,2902000.0,2902000.0,equal,Research and development,Research and development | this year's columns are the second and the fourth
+0001145443-11-000475,Biodel Inc,research_and_development,2011-03-31,6,8408000.0,8408000.0,equal,Research and development,Research and development
+0001145443-11-000475,Biodel Inc,interest_expense,2011-03-31,3,0.0,0.0,equal,Interest expense,Interest expense | printed as a dash
+0001145443-11-000475,Biodel Inc,interest_expense,2011-03-31,6,0.0,0.0,equal,Interest expense,Interest expense | printed as a dash
+0000944075-11-000015,"SOCKET MOBILE, INC.",cost_of_revenue,2010-12-31,12,8096520.0,8096520.0,equal,Cost of revenues,Cost of revenues | the page prints whole dollars
+0000944075-11-000015,"SOCKET MOBILE, INC.",gross_profit,2010-12-31,12,5401676.0,5401676.0,equal,Gross profit,Gross profit
+0000944075-11-000015,"SOCKET MOBILE, INC.",research_and_development,2010-12-31,12,2403268.0,2403268.0,equal,Research and development,Research and development
+0000944075-11-000015,"SOCKET MOBILE, INC.",operating_income,2010-12-31,12,-3714500.0,-3714500.0,equal,Operating loss,Operating loss
+0000944075-11-000015,"SOCKET MOBILE, INC.",operating_expenses,2010-12-31,12,9116176.0,9116176.0,equal,Total operating expenses,Total operating expenses
+0000944075-11-000015,"SOCKET MOBILE, INC.",interest_expense,2010-12-31,12,245928.0,245928.0,equal,Interest expense,Interest expense
+0001144204-11-021873,"Patient Safety Technologies, Inc",cost_of_revenue,2010-12-31,12,7334125.0,7334125.0,equal,Cost of revenue,Cost of revenue | the page prints whole dollars
+0001144204-11-021873,"Patient Safety Technologies, Inc",gross_profit,2010-12-31,12,7462888.0,7462888.0,equal,Gross profit,Gross profit
+0001144204-11-021873,"Patient Safety Technologies, Inc",research_and_development,2010-12-31,12,186089.0,186089.0,equal,Research and development,Research and development
+0001144204-11-021873,"Patient Safety Technologies, Inc",operating_income,2010-12-31,12,-2184668.0,-2184668.0,equal,Operating loss,Operating loss
+0001144204-11-021873,"Patient Safety Technologies, Inc",operating_expenses,2010-12-31,12,9647556.0,9647556.0,equal,Total operating expenses,Total operating expenses
+0001144204-11-021873,"Patient Safety Technologies, Inc",interest_expense,2010-12-31,12,7405.0,7405.0,equal,Interest expense,Interest expense
+0001144204-11-021873,"Patient Safety Technologies, Inc",income_tax,2010-12-31,12,-857122.0,-857122.0,equal,Income tax benefit,Income tax benefit | a benefit: the pretax income of 1142906 plus it is the net income of 2000028

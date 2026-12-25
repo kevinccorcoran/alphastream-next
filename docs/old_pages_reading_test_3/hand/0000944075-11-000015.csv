@@ -1,0 +1,9 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2010-12-31,12,8096520,1,Cost of revenues,the page prints whole dollars,
+gross_profit,2010-12-31,12,5401676,1,Gross profit,,
+research_and_development,2010-12-31,12,2403268,1,Research and development,,
+selling_general_admin,2010-12-31,12,,1,,Sales and marketing and General and administrative on lines of their own,
+operating_expenses,2010-12-31,12,9116176,1,Total operating expenses,,
+operating_income,2010-12-31,12,-3714500,1,Operating loss,,
+interest_expense,2010-12-31,12,245928,1,Interest expense,,
+income_tax,2010-12-31,12,15515,1,Deferred tax (expense) benefit,"the only tax line, an expense: the pretax loss of 3960322 less it is the net loss of 3975837",

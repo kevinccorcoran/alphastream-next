@@ -107,7 +107,15 @@ COSTS = (
     "selling_general_admin",
     "operating_expenses",
     "interest_expense",
+    "_selling",
+    "_admin",
+    "_cost_goods",
+    "_cost_services",
 )
+# Two lines a page prints for one number the clean layer reads, with no total: added, as the clean layer adds them from
+# a data file (clean.STAND_INS). Selling and marketing, or selling, plus general and administrative; the cost of goods or
+# products plus the cost of services
+SUMMED = {"selling_general_admin": ("_selling", "_admin"), "cost_of_revenue": ("_cost_goods", "_cost_services")}
 
 # ---- Dates and periods in headings ----
 
@@ -869,6 +877,10 @@ COST = re.compile(
     r"revenues?\s+and\s+sales|merchandise\s+sold)(\s*,?\s*net)?$"
 )
 COST_ANY = re.compile(r"^(total\s+)?costs?\s+of\b")
+# costs that leave depreciation out are not the cost of revenue: OGE Energy's page of 2009 prints "Total cost of goods
+# sold" under the heading "COST OF GOODS SOLD (exclusive of depreciation and amortization shown below)", the third
+# reading test's one miss. Read in a cost line's own name and in the heading above it
+NO_DEPRECIATION = re.compile(r"\b(exclusive\s+of|exclud(e|es|ing))\b[^()]*\bdepreciation")
 GROSS = re.compile(
     r"^gross\s*\(?\s*(profit|margin|income|loss)\s*\)?(\s*\(?\s*(profit|margin|income|loss|deficit)\s*\)?)?$"
 )
@@ -879,6 +891,21 @@ SGA = re.compile(
     r"^(total\s+)?((selling|sales|marketing)\s*,?\s*(general\s*,?\s*)?(and|&)?\s*administrative|"
     r"(selling|sales)\s*,?\s*administrative\s*,?\s*(and|&)\s*general|"
     r"general\s*,?\s*selling\s*,?\s*(and|&)\s*administrative)(\s+(expenses?|costs?))?$"
+)
+# the parts of selling, general and administrative costs: exactly one line of each, where no total is printed
+SELLING = re.compile(
+    r"^(selling|(selling|sales)\s*(and|&)\s*marketing|marketing\s*(and|&)\s*(selling|sales))(\s+(expenses?|costs?))?$"
+)
+SELLING_ANY = re.compile(r"^(selling|sales\s*(and|&)\s*marketing|marketing)\b")
+ADMIN = re.compile(r"^(general\s*(and|&)\s*administrative|administrative\s*(and|&)\s*general)(\s+(expenses?|costs?))?$")
+ADMIN_ANY = re.compile(r"^(general\s*(and|&)\s*administrative|administrative)\b")
+# the parts of the cost of revenue: exactly one line of each, and no other cost line, where no total is printed
+COST_GOODS = re.compile(
+    r"^costs?\s+of\s+(goods(\s+sold)?|products?(\s+sold)?|products?\s+(revenues?|sales)|merchandise(\s+sold)?)"
+    r"(\s*,?\s*net)?$"
+)
+COST_SERVICES = re.compile(
+    r"^costs?\s+of\s+(services?|services?\s+(revenues?|sales|sold|provided|rendered))(\s*,?\s*net)?$"
 )
 OPEX = re.compile(r"^total\s+operating\s+expenses$|^operating\s+expenses\s*,?\s*total$")
 OPERATING = re.compile(
@@ -990,10 +1017,18 @@ def _pick_income_lines(rows: list[Row], core: dict[str, Pick]) -> dict[str, Pick
     out: dict[str, Pick] = {}
     costs = [r for r in rows if COST_ANY.search(_norm(r.label))]
     totals = [r for r in costs if _norm(r.label).startswith("total") and COST.search(_norm(r.label))]
-    if len(totals) == 1:
+    if any(NO_DEPRECIATION.search(_norm(f"{r.heading} {r.label}")) for r in costs):
+        pass  # the costs leave depreciation out: no cost of revenue
+    elif len(totals) == 1:
         out["cost_of_revenue"] = Pick(totals[0], "total", totals[0].label)
     elif len(costs) == 1 and COST.search(_norm(costs[0].label)):
         out["cost_of_revenue"] = Pick(costs[0], "one", costs[0].label)
+    elif not totals and len(costs) == 2:  # the cost of goods and the cost of services, added (checked)
+        goods = [r for r in costs if COST_GOODS.search(_norm(r.label))]
+        services = [r for r in costs if COST_SERVICES.search(_norm(r.label))]
+        if len(goods) == 1 and len(services) == 1:
+            out["_cost_goods"] = Pick(goods[0], "goods", goods[0].label)
+            out["_cost_services"] = Pick(services[0], "services", services[0].label)
     gross = _only(rows, GROSS)
     if gross:
         out["gross_profit"] = Pick(gross, "gross", gross.label)
@@ -1003,6 +1038,17 @@ def _pick_income_lines(rows: list[Row], core: dict[str, Pick]) -> dict[str, Pick
     sga = _only(rows, SGA)
     if sga:
         out["selling_general_admin"] = Pick(sga, "selling, general and admin", sga.label)
+    elif not _all(rows, SGA):  # no total: selling and general and administrative, added (checked)
+        selling = [r for r in rows if SELLING_ANY.search(_norm(r.label))]
+        admin = [r for r in rows if ADMIN_ANY.search(_norm(r.label))]
+        if (
+            len(selling) == 1
+            and len(admin) == 1
+            and SELLING.search(_norm(selling[0].label))
+            and ADMIN.search(_norm(admin[0].label))
+        ):
+            out["_selling"] = Pick(selling[0], "selling", selling[0].label)
+            out["_admin"] = Pick(admin[0], "admin", admin[0].label)
     operating = _only(rows, OPERATING)
     if operating:
         out["operating_income"] = Pick(operating, "operating", operating.label)
@@ -1570,6 +1616,7 @@ class Figure:
     how: str = ""
     known: bool = True  # whether the page names the unit; a share count's unit may be settled by its EPS instead
     guessed: bool = False  # a share count read in the dollars' unit: kept only if its EPS settles it
+    parts: int = 1  # how many printed lines it adds (SUMMED), each with its own rounding
 
 
 def read(documents: list[str], form: str, report_date: date, filed: date | None = None) -> list[Figure]:
@@ -1847,7 +1894,26 @@ def _settle_counts(figs: list[Figure]) -> list[Figure]:
 
 def _rounding(*figs: Figure) -> float:
     """How far a sum of printed figures may be off from the total printed with them: half a printed unit each."""
-    return sum(0.5 * f.unit * 10.0**-f.decimals for f in figs) + 1e-6
+    return sum(0.5 * f.unit * 10.0**-f.decimals * f.parts for f in figs) + 1e-6
+
+
+def _summed(figs: list[Figure]) -> list[Figure]:
+    """The numbers a page prints as two lines with no total (SUMMED), each the two added, for each period both give."""
+    by: dict[tuple, Figure] = {}
+    for f in figs:
+        if f.statement == "income":
+            by.setdefault((f.figure, f.days, f.end), f)
+    out = []
+    for name, (one, other) in SUMMED.items():
+        for (figure, days, end), a in by.items():
+            b = by.get((other, days, end)) if figure == one else None
+            if b is not None:
+                val, label = abs(a.val) + abs(b.val), f"{a.label} + {b.label}"
+                decimals = min(a.decimals, b.decimals)
+                out.append(
+                    Figure(name, val, end, days, a.unit, decimals, label, "income", "two lines added", a.known, parts=2)
+                )
+    return out
 
 
 def _income_checked(out: list[Figure], figs: list[Figure]) -> list[Figure]:
@@ -1942,9 +2008,9 @@ def _balance_checked(out: list[Figure]) -> list[Figure]:
 
 def checked(figs: list[Figure]) -> list[Figure]:
     """Works out total liabilities where the balance sheet prints no total, and drops a balance sheet whose total
-    assets differ from its bottom line. Keeps the income statement's other lines that agree with the figures worked
-    out of them (_income_checked), and the balance sheet's that lie within their totals (_balance_checked). Helper
-    lines go."""
+    assets differ from its bottom line. Adds the two lines a page prints for one number with no total (_summed). Keeps
+    the income statement's other lines that agree with the figures worked out of them (_income_checked), and the
+    balance sheet's that lie within their totals (_balance_checked). Helper lines go."""
     figs = _settle_counts(_shares_by_eps(figs))
     by: dict[tuple, Figure] = {}
     for f in figs:
@@ -1976,7 +2042,8 @@ def checked(figs: list[Figure]) -> list[Figure]:
                     "worked out",
                 )
             )
-    return _balance_checked(_income_checked(out, figs))
+    sums = _summed(figs)
+    return _balance_checked(_income_checked(out + sums, figs + sums))
 
 
 if __name__ == "__main__":  # a page by hand: python old_pages.py 10-Q 2008-09-30 page.htm [ex13.htm]
