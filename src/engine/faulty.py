@@ -7,7 +7,8 @@ What is done with a faulty figure (action):
   - fixable: an approved fix's own rule fills it (FIXES, fix_ticket). Once the fix is in, it is filled and leaves the
     table. Whatever the fix leaves blank is a record removed
   - look: a name like the figure's, which the clean layer never reads, is filed for the quarter (similar_name). It
-    stays faulty until someone looks at it
+    stays faulty until someone looks at it. A name looked at and found to be another line, or only a part of one, is
+    no like name (ANOTHER_LINE), as a SPAC's redemptions are beside its buybacks
   - remove record: the company's quarter is left out of anything that needs the figure. A wrong figure is emptied in
     clean.fundamentals, so every table and view built on the numbers does without it. A blank one is blank already
 Taking a company out of the ranks is only proposed (remove_ticker): one faulty with no fix in at least half its
@@ -238,6 +239,209 @@ NOT_SIMILAR = (
     "Cumulative|Preferred|Arrangement|RetailLand"
 )
 PAID = ("capex", "dividends_paid", "buybacks")
+# Like names looked at one by one, on the look records of production's copy of 2026-12-25, and found to be another
+# line or only a part of one: never the figure itself. They are no like name, so a blank beside one is judged as if
+# none were filed. Each by figure, grouped by why. Seven names that may be the whole line at some companies were
+# graded as the clean layer's stand-ins are, on that copy: inventory and payables beside the company's own figure for
+# the same period in the same filing, that figure above zero, within 1% 90% of the time, and revenue as revenue's
+# industry names were (clean.STAND_INS). Marine services passed, and the clean layer reads them. Five that failed
+# are not read, and are here. A pipeline's regulated revenue failed too: beside the company's own revenue in the same
+# filing it came within 1% 0 times of 71, at three companies. But it is all the revenue TC Pipelines files, whose
+# filings give no operating income to grade it against, so it stays a like name to look at: here, its blanks would
+# read as a company with no sales yet. The IFRS names are not looked at yet either: DAVIDsTEA's 10-Ks give IFRS
+# figures, which need a reading of their own
+ANOTHER_LINE = {
+    "revenue": [
+        # one kind of revenue: a broker's clearing fees, investment banking and principal transactions, market data,
+        # a guarantor's premiums, rent and environmental work
+        "us-gaap:ClearingFeesRevenue",
+        "us-gaap:InvestmentBankingRevenue",
+        "us-gaap:PrincipalTransactionsRevenue",
+        "us-gaap:MarketDataRevenue",
+        "us-gaap:FinancialGuaranteeInsuranceContractsAcceleratedPremiumRevenueAmount",
+        "us-gaap:RevenueFromLeaseOrRentalOfPropertyOrEquipment",
+        "us-gaap:RevenueEnvironmentalRemediationServices",
+        # the sales of an oil and gas company's producing activities alone, in their note
+        "us-gaap:ResultsOfOperationsSalesRevenueToUnaffiliatedEnterprises",
+        # an equity method investee's own figures, not the company's
+        "us-gaap:EquityMethodInvestmentSummarizedFinancialInformationNetSalesOrGrossRevenue",
+        "us-gaap:EquityMethodInvestmentSummarizedFinancialInformationCostOfSalesOrRevenue",
+    ],
+    "cost_of_revenue": [
+        # a part of the cost: a water utility's purchased water, overhead, direct taxes and licenses, and a lease's
+        "us-gaap:CostOfPurchasedWater",
+        "us-gaap:CostOfServicesOverhead",
+        "us-gaap:CostOfGoodsSoldDirectTaxesAndLicensesCosts",
+        "us-gaap:CostOfGoodsSoldDirectFinancingLease",
+    ],
+    "selling_general_admin": [
+        # the admin costs of an oil and gas company's producing activities alone, in their note, and those a
+        # contractor carries in its inventory of long contracts
+        "us-gaap:ResultsOfOperationsGeneralAndAdministrativeRelatedToOilAndGasProducingActivities",
+        "us-gaap:InventoryForLongTermContractsOrProgramsGeneralAndAdministrativeExpenseIncurred",
+    ],
+    "operating_expenses": [
+        # a part of them: a utility's products and services and the power it buys, government assistance, and an
+        # insurer's other operating costs in its schedule
+        "us-gaap:UtilitiesOperatingExpenseProductsAndServices",
+        "us-gaap:UtilitiesOperatingExpensePurchasedPowerUnderLongTermContracts",
+        "us-gaap:GovernmentAssistanceOperatingExpense",
+        "us-gaap:GovernmentAssistanceNonoperatingExpense",
+        "us-gaap:SupplementaryInsuranceInformationOtherOperatingExpense",
+    ],
+    "interest_expense": [
+        # a part of the interest: on subordinated debentures, on liabilities from before a bankruptcy, on short-term
+        # borrowings, medium-term notes, trading liabilities, deposits, repurchase agreements, a consolidated
+        # entity's notes or other interest-bearing liabilities alone, and a hedge's loss moved into it
+        "us-gaap:InterestExpenseJuniorSubordinatedDebentures",
+        "us-gaap:InterestExpenseOnPrepetitionLiabilitiesRecognizedInStatementOfOperations",
+        "us-gaap:InterestExpenseOtherShortTermBorrowings",
+        "us-gaap:InterestExpenseMediumTermNotes",
+        "us-gaap:InterestExpenseTradingLiabilities",
+        "us-gaap:InterestExpenseDemandDepositAccounts",
+        "us-gaap:InterestExpenseDomesticDepositLiabilitiesWithdrawalPenalties",
+        "us-gaap:InterestExpenseNOWAccountsMoneyMarketAccountsAndSavingsDeposits",
+        "us-gaap:InterestExpenseSavingsDeposits",
+        "us-gaap:InterestExpenseTimeDepositsLessThan100000",
+        "us-gaap:RepurchaseAgreementsInterestExpenseAmount",
+        "us-gaap:InterestExpenseBeneficialInterestsIssuedByConsolidatedVariableInterestEntities",
+        "us-gaap:InterestExpenseInterestBearingLiability",
+        "us-gaap:CashFlowHedgeLossReclassifiedToInterestExpense",
+        # costs other than interest: a fund's transfer agent, printing and distribution fees, a segment's other costs
+        "us-gaap:NoninterestExpenseTransferAgentAndCustodianFees",
+        "us-gaap:NoninterestExpensePrintingAndFulfillment",
+        "us-gaap:NoninterestExpenseDistributionAndServicingFees",
+        "us-gaap:SegmentReportingInformationOtherNoninterestExpense",
+    ],
+    "income_tax": [
+        # the tax of an oil and gas company's producing activities alone, and the future tax on its reserves, in their
+        # notes, and the tax on extraordinary items alone
+        "us-gaap:ResultsOfOperationsIncomeTaxExpense",
+        "us-gaap:DiscountedFutureNetCashFlowsRelatingToProvedOilAndGasReservesFutureIncomeTaxExpense",
+        "us-gaap:DiscountedFutureNetCashFlowsRelatingToProvedOilAndGasReservesFutureIncomeTaxExpense1",
+        "us-gaap:IncomeTaxExpenseBenefitExtraordinaryItems",
+    ],
+    "shares_basic_average": [
+        # the general partner's units alone, and a price in a note on options
+        "us-gaap:WeightedAverageGeneralPartnershipUnitsOutstanding",
+        "us-gaap:ShareBasedCompensationSharesAuthorizedUnderStockOptionPlansExercisePriceRangeExercisableOptionsWeightedAverageExercisePrice",
+    ],
+    "depreciation_amortization": [
+        # the depreciation built up on property sold, not the period's charge
+        "us-gaap:AccumulatedDepreciationDepletionAndAmortizationSaleOfPropertyPlantAndEquipment",
+    ],
+    "stock_compensation": [
+        # the equity statement's line for shares not yet vested alone, and dividends paid on awards in shares
+        "us-gaap:AdjustmentsToAdditionalPaidInCapitalShareBasedCompensationNonvestedSharesRequisiteServicePeriodRecognition",
+        "us-gaap:DividendsSharebasedCompensationPaidInKind",
+        # prices and terms in a note on options
+        "us-gaap:ShareBasedCompensationSharesAuthorizedUnderStockOptionPlansExercisePriceRangeExercisableOptionsWeightedAverageExercisePrice",
+        "us-gaap:ShareBasedCompensationSharesAuthorizedUnderStockOptionPlansExercisePriceRangeExercisableOptionsWeightedAverageRemainingContractualTerm",
+        "us-gaap:ShareBasedCompensationSharesAuthorizedUnderStockOptionPlansExercisePriceRangeOutstandingOptionsWeightedAverageExercisePriceBeginningBalance",
+        "us-gaap:ShareBasedCompensationSharesAuthorizedUnderStockOptionPlansExercisePriceRangeOutstandingOptionsWeightedAverageRemainingContractualTerm",
+    ],
+    "dividends_paid": [
+        # dividends the company's own investees pay it
+        "us-gaap:CashDividendsPaidToParentCompanyBy50PercentOrLessOwnedPersons",
+    ],
+    "buybacks": [
+        # a SPAC paying out the shares its holders redeem, sold at its listing or privately
+        "us-gaap:PaymentsForRepurchaseOfInitialPublicOffering",
+        "us-gaap:PaymentsForRepurchaseOfPrivatePlacement",
+        # shares withheld for the taxes on awards, left blank on purpose since #272
+        "us-gaap:PaymentsForRepurchaseOfCommonStockForEmployeeTaxWithholdingObligations",
+    ],
+    "inventory": [
+        # a part of it: land held for sale, buildings, building materials, other real estate, mortgage loans held as
+        # inventory, a homebuilder's other inventory, an airline's fuel alone, and parts and components
+        "us-gaap:InventoryLandHeldForSale",
+        "us-gaap:InventoryBuildingsAndImprovements",
+        "us-gaap:RealEstateInventoryConstructionMaterials",
+        "us-gaap:InventoryRealEstateOther",
+        "us-gaap:InventoryRealEstateMortgageLoansHeldInInventory",
+        "us-gaap:InventoryOperativeBuildersOther",
+        "us-gaap:AirlineRelatedInventoryAircraftFuel",
+        "us-gaap:InventoryPartsAndComponents",
+        # the reserve against an airline's inventory, inventory held beyond a year, and a note's fair value
+        "us-gaap:AirlineRelatedInventoryValuationReserves",
+        "us-gaap:InventoryDrillingNoncurrent",
+        "us-gaap:InventoryNoncurrentFairValueDisclosure",
+        # a bankrupt company's figure before its plan was confirmed
+        "us-gaap:PreconfirmationInventories",
+        # a homebuilder's, an airline's and a timeshare company's whole inventory, graded and failed. Given beside the
+        # company's own inventory in the same filing, the homebuilder's came within 1% 2 times of 27, the airline's 20
+        # of 26 and the timeshare company's 0 of 24, and the airline's before its reserve was never given beside it.
+        # On the dates they would fill, beside the company's newest own figure for the date in another filing: 1 of
+        # 1, 0 of 2, 0 of 1 and 0 of 1
+        "us-gaap:InventoryOperativeBuilders",
+        "us-gaap:AirlineRelatedInventoryNet",
+        "us-gaap:InventoryRealEstateTimeshareAvailableForSale",
+        "us-gaap:AirlineRelatedInventory",
+    ],
+    "property_plant_equipment": [
+        # a part of it: a utility's acquisition adjustments and their depreciation, and its nuclear fuel; and a
+        # collection of art, which is not capitalized at all
+        "us-gaap:PublicUtilitiesPropertyPlantAndEquipmentAmountOfAcquisitionAdjustments",
+        "us-gaap:PublicUtilitiesPropertyPlantAndEquipmentAmountOfAcquisitionAdjustmentsRelatedAccumulatedDepreciation1",
+        "us-gaap:PublicUtilitiesPropertyPlantAndEquipmentNuclearFuelUnderCapitalLease",
+        "us-gaap:PropertyPlantAndEquipmentCollectionsNotCapitalized",
+    ],
+    "goodwill": [
+        # goodwill written off with a business sold: a change
+        "us-gaap:GoodwillWrittenOffRelatedToSaleOfBusinessUnit",
+    ],
+    "intangibles": [
+        # a bankrupt company's figure before its plan was confirmed, and the period's amortization
+        "us-gaap:PreconfirmationAmortizableIntangibleAssetsNet",
+        "us-gaap:AmortizationOfIntangibleAssets",
+    ],
+    "accounts_payable": [
+        # a line that adds another, accrued liabilities, the company's and a segment's, left blank on purpose since #272
+        "us-gaap:AccountsPayableAndAccruedLiabilities",
+        "us-gaap:SegmentReportingInformationAccountsPayableAndAccruedLiabilities",
+        # a part of it: payables to related parties, other payables, those to a SPAC's underwriters, promoters and
+        # staff, and a health care company's to the payors
+        "us-gaap:AccountsPayableRelatedParties",
+        "us-gaap:AccountsPayableOther",
+        "us-gaap:AccountsPayableUnderwritersPromotersAndEmployeesOtherThanSalariesAndWagesCurrentAndNoncurrent",
+        "us-gaap:HealthCareOrganizationAccountsPayableToThirdPartyPayor",
+        # a bankrupt company's figures before and after its plan was confirmed
+        "us-gaap:PreconfirmationAccountsPayable",
+        "us-gaap:PostconfirmationAccountsPayable",
+        # trade payables, which may be all of it, graded and failed: never given beside the company's own payables
+        # in the same filing, so never shown to agree. On the 4 dates they would fill, at two companies, they came
+        # within 1% of the company's newest own figure for the date in another filing
+        "us-gaap:AccountsPayableTrade",
+    ],
+    "current_debt": [
+        # the part due after a year, and a bankrupt company's borrowings after its plan was confirmed
+        "us-gaap:RelatedPartyDebtNoncurrent",
+        "us-gaap:PostconfirmationShortTermBorrowings",
+    ],
+    "long_term_debt": [
+        # a part of it: debt to related parties, bonds, notes and other debt alone; and interest, not debt
+        "us-gaap:RelatedPartyDebtNoncurrent",
+        "us-gaap:LongTermDebtComponentsBondsPayable",
+        "us-gaap:LongTermDebtComponentsNotesPayable",
+        "us-gaap:LongTermDebtComponentsOtherDebt",
+        "us-gaap:InterestExpenseLongTermDebt",
+    ],
+    "equity": [
+        # one class of partners' capital alone, a balance restated for a new rule, and what changed it in the period
+        "us-gaap:GeneralPartnersCapitalAccountValue",
+        "us-gaap:LimitedPartnersCapitalAccountValue",
+        "us-gaap:PartnersCapitalAdjustedBalance1",
+        "us-gaap:PartnersCapitalAccountContributions",
+        "us-gaap:PartnersCapitalAccountDistributions",
+        "us-gaap:PartnersCapitalAccountSaleOfUnits",
+        "us-gaap:PartnersCapitalAccountPublicSaleOfUnitsNetOfOfferingCosts",
+    ],
+    "shares": [
+        # the change dilution makes to an average count, and another series of shares alone
+        "us-gaap:WeightedAverageNumberDilutedSharesOutstandingAdjustment",
+        "us-gaap:CommonStockAdditionalSeriesSharesOutstanding",
+    ],
+}
 # A like name filed beside the figure at least this often, and the same within 1% less than nine times in ten, is
 # another thing
 SIMILAR_PAIRS = 30
@@ -919,6 +1123,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
           and not exists (select 1 from clean.reported r where r.cik = f.cik and r.concept = c.concept
                           and r.period_end = f.period_end and r.period_start is not distinct from f.period_start)""")
     patterns = _rows([(figure, pattern) for figure, names in SIMILAR_NAMES.items() for pattern in names])
+    looked_at = _rows([(figure, name) for figure, names in ANOTHER_LINE.items() for name in names])
     con.execute(f"""
         create or replace temp table similar_names as
         with names as (
@@ -936,6 +1141,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             join kinds k on k.figure = p.figure and k.unit = n.unit and (k.kind = 'stock') = n.instant
             -- rule: Takes only the names the clean layer never reads
             anti join clean.concepts c on c.taxonomy = n.taxonomy and c.tag = n.tag
+            -- rule: Leaves out a name looked at and found to be another line, or a part of one
+            anti join (values {looked_at}) x(figure, name) on x.figure = k.figure and x.name = n.name
             -- rule: Leaves out a name for a change, a payment, a gain or a total of two figures
             where not (regexp_matches(n.name, '(?i)({NOT_SIMILAR})')
                        or (n.name ilike '%Payments%' and k.figure not in {_listed(PAID)}))
