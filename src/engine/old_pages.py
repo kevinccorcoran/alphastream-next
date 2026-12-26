@@ -609,10 +609,11 @@ UNIT = re.compile(
     r"\(\s*\$?\s*(000)['’]?s?\s*(?:omitted)?\s*\)|\$\s*(000)['’]?s?\s+omitted|\b(000)['’]?s\s+omitted|"
     r"\(\s*(thousands|millions|billions)\b|\bin\s+\$\s*(thousands|millions)|\$\s*in\s+(thousands|millions)|"
     r"\bin\s+(000)['’]?s\b|\b(thousands|millions)\s*,?\s+except\b|\(\s*(?:in\s+)?\$\s*(000)['’]?s?\b|"
-    r"\bin\s+\$\s*(000)['’]?s?\b|\$\s*['’]?\s*(000)['’]?s?\b|\$\s*(thousand|million)s?\b|\badd\s+(000)\b",
+    r"\bin\s+\$\s*(000)['’]?s?\b|\$\s*['’]?\s*(000)['’]?s?\b|\$\s*(thousand|million)s?\b|\badd\s+(000)\b|"
+    r"\$\s*['’]\s*(m)\b",  # Shire heads its columns "March 31, 2008 $'M"
     re.I,
 )
-SCALE = {"thousands": 1e3, "000": 1e3, "millions": 1e6, "billions": 1e9, "thousand": 1e3, "million": 1e6}
+SCALE = {"thousands": 1e3, "000": 1e3, "millions": 1e6, "billions": 1e9, "thousand": 1e3, "million": 1e6, "m": 1e6}
 EXCEPT_SHARES = re.compile(
     r"except\s+(?:for\s+)?(?:the\s+)?(?:number\s+of\s+)?(?:shares?|share\s+data|share\s+amounts|share\s+and|"
     r"per\s+share\s+and\s+share|per[\s-]+share\s+(?:amounts|data|information)\s+and\s+(?:number\s+of\s+)?shares|"
@@ -1695,12 +1696,16 @@ def read(documents: list[str], form: str, report_date: date, filed: date | None 
                 # a statement set over two pages: the part with the title, then the rest
                 merged = _merged(st, sts[i])
                 if _usable(merged, form, report_date):
-                    found[st.kind], titled[st.kind] = merged, st
+                    found[st.kind] = merged
+                    if _holds_own_lines(st):
+                        titled[st.kind] = st
                     i += 1
         if len(found) == 3:
             break
     # a statement set over two pages prints its unit with its title: the rest may be a note's table, or a page that
-    # names a unit it does not print, as Advocat's cash flow statement of 2006 goes on "(in thousands)" in whole dollars
+    # names a unit it does not print, as Advocat's cash flow statement of 2006 goes on "(in thousands)" in whole dollars.
+    # Only where the part with the title holds the statement's own lines: Atrion's of September 2009 is a line of its
+    # table of contents, and the statement's own page names thousands
     named = {kind: _units_of(titled.get(kind, st)) for kind, st in found.items()}
     scales = {u[0] for u in named.values() if u[0] is not None}
     got: dict[str, list[Figure]] = {}
@@ -1818,6 +1823,11 @@ def _last_table(st: Statement) -> int:
     """The last of a statement's tables that holds one of its own lines (OWN_LINES)."""
     picks = PICKS[st.kind](statement_rows(st))
     return max((p.row.table for name, p in picks.items() if name in OWN_LINES), default=0)
+
+
+def _holds_own_lines(st: Statement) -> bool:
+    """Whether a statement's tables hold any of its own lines (OWN_LINES): a line of a table of contents holds none."""
+    return any(name in OWN_LINES for name in PICKS[st.kind](statement_rows(st)))
 
 
 def another_company(report_date: date, first_filed: date, renamed: list[date], shell_ended: list[date]) -> bool:

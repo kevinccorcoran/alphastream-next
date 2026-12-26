@@ -415,6 +415,54 @@ def test_a_statement_set_over_two_pages_takes_its_unit_from_the_part_with_its_ti
     assert got[("financing_cash_flow", *year)] == -16_355_000
 
 
+def test_a_title_in_a_table_of_contents_gives_a_statement_set_over_two_pages_no_unit():
+    # Atrion's report of September 2009 lists its statements of income, then prints them on their own page in
+    # thousands: the line in its table of contents holds none of the statement's lines, so it says nothing of its unit
+    contents = "<p>ATRION CORPORATION AND</p><p>SUBSIDIARIES</p><p>TABLE OF</p><p>CONTENTS</p>" + _table(
+        ["PART I. Financial Information", "2"],
+        ["Item 1. Financial Statements", ""],
+        [
+            "Consolidated Statements of Income (Unaudited) For the Three and Nine months Ended September 30, 2009 and 2008",
+            "3",
+        ],
+        ["Consolidated Balance Sheets (Unaudited) September 30, 2009 and December 31, 2008", "4"],
+    )
+    statement = (
+        "<p>Item</p><p>1.Financial Statements</p><p>ATRION</p><p>CORPORATION AND SUBSIDIARIES</p><p>CONSOLIDATED</p>"
+        "<p>STATEMENTS OF INCOME</p><p>(Unaudited)</p>"
+        + _table(
+            ["", "T h ree Months Ended September 30,", "", "Nine Months Ended September 30,", ""],
+            ["", "2009", "2008", "2009", "2008"],
+            ["", "(in thousands, except per share amounts)", "", "", ""],
+            ["Revenues", "$ 25,192", "$ 23,461", "$ 76,240", "$ 72,305"],
+            ["Operating income", "6,566", "5,780", "19,711", "17,364"],
+            ["Income before provision for income taxes", "6,728", "5,858", "20,103", "17,529"],
+            ["Net income", "$ 4,460", "$ 3,992", "$ 13,251", "$ 11,783"],
+            ["Income per basic share", "$ 2.25", "$ 2.03", "$ 6.70", "$ 6.02"],
+        )
+    )
+    got = _figures(contents + statement, "10-Q", date(2009, 9, 30))
+    assert got[("net_income", date(2009, 9, 30), 274)] == 13_251_000
+    assert got[("revenue", date(2009, 9, 30), 274)] == 76_240_000
+
+
+def test_dollars_headed_with_an_m_are_millions():
+    # Shire heads its balance sheet's columns "March 31, 2008 $'M"
+    sheet = "<p>SHIRE PLC</p><p>UNAUDITED CONSOLIDATED BALANCE SHEETS</p>" + _table(
+        ["", "Notes", "March 31, 2008 $'M", "December 31, 2007 $'M"],
+        ["ASSETS", "", "", ""],
+        ["Cash and cash equivalents", "", "790.6", "762.5"],
+        ["Accounts receivable, net", "4", "492.6", "441.5"],
+        ["Total current assets", "", "1,739.1", "1,696.8"],
+        ["Total assets", "", "4,322.1", "4,330.1"],
+        ["Total current liabilities", "", "1,159.1", "1,262.2"],
+        ["Total liabilities", "", "3,008.5", "3,103.1"],
+    )
+    got = _figures(sheet, "10-Q", date(2008, 3, 31))
+    assert got[("total_assets", date(2008, 3, 31), 0)] == 4_322_100_000
+    assert got[("cash", date(2008, 3, 31), 0)] == 790_600_000
+
+
 STREAMLINE = (
     "<p>Results of Operations</p><p>Statement of Operations for the fiscal years ended</p>"
     "<p>January 31, 2011 and 2010, amounts in thousands:</p>"
