@@ -1,0 +1,13 @@
+cik	accession_number	report_date	taxonomy	tag	val	decimals
+789019	0001193125-11-015947	2010-12-31	msft	RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax	-13165000000.0	-6
+789019	0001193125-11-115186	2011-03-31	msft	RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax	-9782000000.0	-6
+789019	0001193125-11-200680	2011-06-30	msft	RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax	-6332000000.0	-6
+789019	0001193125-11-276022	2011-09-30	msft	RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax	-4101000000.0	-6
+789019	0001193125-12-026864	2011-12-31	msft	RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax	219000000.0	-6
+789019	0001193125-12-170665	2012-03-31	msft	RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax	3386000000.0	-6
+789019	0001193125-12-316848	2012-06-30	msft	RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax	566000000.0	-6
+1088856	0001193125-12-347804	2012-06-30	cort	RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax	-227188000.0	-3
+1088856	0001193125-12-460785	2012-09-30	cort	RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax	-235482000.0	-3
+1088856	0001193125-13-110085	2012-12-31	cort	RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax	-246606000.0	-3
+1819411	0001558370-23-014499	2023-06-30	ganx	RetainedEarningsAccumulatedDeficitExcludingCurrentPeriodEarningsLoss	-38516197.0	0
+1819411	0001558370-23-019014	2023-09-30	ganx	RetainedEarningsAccumulatedDeficitExcludingCurrentPeriodEarningsLoss	-38516197.0	0

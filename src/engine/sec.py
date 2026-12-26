@@ -20,7 +20,9 @@ raw.sec_page_lines.
 A report whose figures the SEC's tables hold none of, though it came with a data file of its own, has that file fetched
 (sec-fetch-files the first time, then each daily run), and its figures go to raw.sec_file_facts (src/engine/data_files.py).
 Only for a report filed since 2012, and when no other report the tables hold figures of gives its date. Each file stays
-whole on disk.
+whole on disk. A report the tables hold whose balance sheet there gives equity and no retained earnings, at a company
+that gives it by the standard name before and after, has its file fetched too, whatever its year. Only its retained
+earnings under a name of the company's own are kept, as Microsoft's from December 2010 to June 2012.
 
 Before each company's first report with figures in the SEC's tables, its 10-Ks and 10-Qs print their figures only on
 the page people read. Those pages, fetched once, sit in their own folder (config.old_pages_dir), and sec-load-old-pages
@@ -502,7 +504,7 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
         pull_pages(con)
     except Exception as e:  # tomorrow's run fetches what is missing: a page never stops the day's numbers
         print(f"report pages: stopped, the rest wait for the next run. {type(e).__name__}: {e}", flush=True)
-    try:  # the data files of reports whose figures the SEC's tables hold none of, new ones only
+    try:  # the data files of reports the SEC's tables hold no figures or no retained earnings of, new ones only
         pull_files(con)
     except Exception as e:  # tomorrow's run fetches what is missing: a data file never stops the day's numbers
         print(f"data files: stopped, the rest wait for the next run. {type(e).__name__}: {e}", flush=True)
