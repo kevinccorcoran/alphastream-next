@@ -1254,10 +1254,15 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             union all
             select f.cik, f.quarter_end, w.concept, f.version, w.public_at, w.found_by, 'remove record', null, null, w.val
             from wrong_figures w
-            -- rule: Keeps a wrong figure in the version it went public in
-            join clean.fundamentals f on f.cik = w.cik and f.quarter_end = w.q_end and f.public_at = w.public_at
+            -- where the pages fill the version before until it is the same, the wrong figure's version is dropped
+            -- (clean._fill_fundamentals): its blank stands in the version before, and so does its record
+            -- rule: Keeps a wrong figure in its version, or in the one before where its own was dropped
+            asof join clean.fundamentals f on f.cik = w.cik and f.quarter_end = w.q_end and f.public_at <= w.public_at
             -- rule: Keeps none a check corrected: it is no longer wrong
             where w.factor is null
+            -- rule: Keeps one per version and check: the first found
+            qualify row_number() over (partition by f.cik, f.quarter_end, w.concept, f.version, w.found_by
+                                       order by w.public_at) = 1
         ),
         core as (
             select f.cik, f.figure

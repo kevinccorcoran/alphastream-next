@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 
 import duckdb
-from test_clean import _entries, _warehouse
+from test_clean import _entries, _page_figures, _warehouse
 
 from engine import clean, faulty
 
@@ -377,6 +377,36 @@ def test_a_wrong_figure_is_emptied_in_the_numbers_and_kept_with_its_value(tmp_pa
         "where quarter_end = ? and figure = 'net_income'",
         [second],
     ).fetchall() == [(2, "sign turned", 75, "remove record", -1.98e6)]
+
+
+def test_a_wrong_figure_whose_version_the_pages_left_the_same_as_the_one_before_is_kept_in_that_one(
+    tmp_path, pages_of_2024
+):
+    # The second quarter's report printed its total assets only on its page. Its amended report gave the same total
+    # assets in the SEC's tables, and its shares as 0, which is emptied. Once the page fills, the amended report's
+    # version changes nothing and is dropped. The count stays blank, and its record stands in the version before
+    second = "2024-06-30"
+    facts = {
+        "cik": 1,
+        "facts": {
+            "us-gaap": {
+                "Assets": {"units": {"USD": _entries([("A5", None, second, 1000)])}},
+                "CommonStockSharesOutstanding": {"units": {"shares": _entries([("A5", None, second, 0)])}},
+            }
+        },
+    }
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A2", [("total_assets", second, 0, 1000)])
+    clean.build(con)
+    q2 = date(2024, 6, 30)
+    assert con.execute(
+        "select version, total_assets, shares from clean.fundamentals where quarter_end = ?", [q2]
+    ).fetchall() == [(1, 1000, None)]
+    assert con.execute(
+        "select version, public_at::date, found_by, action, val from clean.faulty_records "
+        "where quarter_end = ? and figure = 'shares'",
+        [q2],
+    ).fetchall() == [(1, date(2025, 3, 1), "not above zero", "remove record", 0)]
 
 
 def test_a_share_count_at_or_below_zero_is_emptied():
