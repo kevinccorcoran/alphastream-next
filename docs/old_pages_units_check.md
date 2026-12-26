@@ -24,9 +24,9 @@ its printed page. They fall in four groups:
     tables after the cash flow statement, name thousands their statements do not print.
   - A statement set over two pages takes its unit from the part with its title: Advocat's second page says "(in
     thousands)" over whole dollars, and Chesapeake Utilities' merged a note's table in thousands.
-  - A balance sheet that names no unit is read in the unit of the cash flow statement, which ends the period with the
-    same cash: Streamline Health, Medifast (2009 and 2010), lululemon (2009) and Highpower borrowed thousands from
-    another table of the page.
+  - A balance sheet that names no unit is read in the unit of the cash flow statement, where both print the cash the
+    period ends with as the same number: Streamline Health, Medifast (2009 and 2010), lululemon (2009) and Highpower
+    borrowed thousands from another table of the page.
 - Right as printed: Arrow Resources, Comtech (two pages, its neighbours were misread), AMHN, Oiltanking, Trim Holding,
   Hartman and Global Eagle. A new company, a shell or a sale makes the jump.
 - The page cannot tell: lululemon (2008) and Nevada Gold borrow from a table that is not their own statement, and
@@ -37,8 +37,8 @@ its printed page. They fall in four groups:
 
 ## The reader
 
-Frozen at commit 3085db6, `src/engine/old_pages.py` with sha256
-`5d295af352c1f1fb0ac24f5045a349ff69bb8ad747fca512fc6a4e882bbd9332`. It does not change during the check.
+Frozen at commit a49e211, `src/engine/old_pages.py` with sha256
+`78db815500489e9bdf89501d26950d562cc075add97201feedc38bc8327a7f71`. It does not change during the check.
 
 ## The pages
 
