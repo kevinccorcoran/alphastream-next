@@ -129,3 +129,6 @@ more than half its last digit.
 ### Verdict
 
 The narrowed rule passes. The clean layer may fill weighted average share counts from a company's own names by it.
+
+After the readings, `src/engine/sec.py` changed only in how it fetches: several reports at once, each request still
+spaced (`sec.FETCHERS`). What it lists, and how each file is read, are as frozen at 1f2beac.
