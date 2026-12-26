@@ -4,7 +4,7 @@ The question: where the reader gives a page's retained earnings by a name it lea
 (`old_pages.RETAINED_LATER`), is it the company's retained earnings, at 99%? If it passes, the clean layer may fill
 retained earnings from those figures, as it fills the rest of the pages' figures.
 
-Written on 2026-12-26 at 13:15, after the pages were read again and before any figure is compared.
+Written on 2026-12-26 at 13:14, after the pages were read again and before any figure is compared.
 
 ## Why a fifth test
 
@@ -49,7 +49,7 @@ the answer. That checks every figure that has one, not 30 pages.
 
 ## Result
 
-Read once, on 26 December 2026 at 13:35. **Fail**: 92 of the 100 figures compared are equal, 92%, under 99%.
+Read once, on 26 December 2026 at 13:29. **Fail**: 92 of the 100 figures compared are equal, 92%, under 99%.
 Coverage: 100 of the 1,591 figures the job gives, on 1,577 pages at 268 companies, have a figure for the same
 company and day in the SEC's tables.
 
