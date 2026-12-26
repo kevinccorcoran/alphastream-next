@@ -712,7 +712,8 @@ FILE_FACTS = "raw.sec_file_facts"  # each data file's figures, held once the fir
 # each old report page's figures, held once the first page is read (sec-load-old-pages, src/engine/sec.py)
 PAGE_FIGURES = "raw.sec_old_page_figures"
 # The rows of each page sec-load-old-page-units replaced, as they were: the pages it read in another unit (#283). Read
-# in place of the page's rows now, until those pass their check (docs/old_pages_units_check.md)
+# in place of the pages' rows now, so the job changes no figure of the clean layer before a trial shows what they
+# change. Every page it replaces is checked by hand against the unit it prints (docs/old_pages_units_check.md)
 PAGE_REPLACED = "raw.sec_old_page_replaced"
 # The figures read from an old report's page: the core ones, and the other lines of its statements, each set checked on
 # 30 fresh pages on 25 December 2026: the income statement's (docs/old_pages_reading_test_3.md), and the balance
@@ -1106,7 +1107,7 @@ def _page_rows(replaced: bool) -> str:
     if not replaced:
         return PAGE_FIGURES
     return f"""(select * from {PAGE_FIGURES} g
-               -- rule: Reads a page read again in another unit as it was, until those pages pass a check
+               -- rule: Reads a page read again in another unit as it was, until a trial shows the change
                where not exists (select 1 from {PAGE_REPLACED} r
                                  where r.cik = g.cik and r.accession_number = g.accession_number)
                union all
