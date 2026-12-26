@@ -269,28 +269,38 @@ def test_a_like_name_looked_at_and_found_to_be_another_line_leaves_its_blank_to_
     assert rows[(3, "net_income", 2)] == ["missing between", 77, "look", None, ifrs, False]
 
 
-def test_an_airline_s_inventory_line_failed_its_grading_so_it_is_neither_read_nor_looked_at(tmp_path):
-    # An airline's fuel, parts and supplies, which may be all its inventory. Beside companies' own inventory it agreed
-    # too rarely to be read (faulty.ANOTHER_LINE): the quarters it alone gives stay blank, expected beyond the core
-    # figures, with no record to look at, and the company's own figure stands where it gives one
+def test_an_airline_s_inventory_line_fills_where_the_company_gives_no_inventory_of_its_own(tmp_path):
+    # An airline's fuel, parts and supplies, all the inventory Delta files. Beside companies' own inventory it agreed
+    # 77% of the time, short of 90%, so it only fills a date the company's own names leave blank
     airline = [("A1", None, "2024-03-31", 300), ("A2", None, "2024-06-30", 320), ("A4", None, "2024-12-31", 350)]
-    facts = {
-        "cik": 1,
-        "facts": {
-            "us-gaap": {
-                "Assets": {"units": {"USD": _entries([(accn, None, end, 1000) for accn, _, end, _ in airline])}},
-                "AirlineRelatedInventoryNet": {"units": {"USD": _entries(airline)}},
-                "InventoryNet": {"units": {"USD": _entries([("A2", None, "2024-06-30", 310)])}},
-            }
-        },
+    names = {
+        "Assets": {"units": {"USD": _entries([(accn, None, end, 1000) for accn, _, end, _ in airline])}},
+        "AirlineRelatedInventoryNet": {"units": {"USD": _entries(airline)}},
     }
-    con = _warehouse(tmp_path, facts)
-    assert con.execute("select quarter_end, inventory from clean.fundamentals order by all").fetchall() == [
-        (date(2024, 3, 31), None),
-        (date(2024, 6, 30), 310),
-        (date(2024, 12, 31), None),
-    ]
-    assert con.execute("select * from clean.faulty_records where figure = 'inventory'").fetchall() == []
+
+    def inventory(name, own):
+        (tmp_path / name).mkdir()
+        given = {"InventoryNet": {"units": {"USD": _entries(own)}}} if own else {}
+        con = _warehouse(tmp_path / name, {"cik": 1, "facts": {"us-gaap": names | given}})
+        found = con.execute("select inventory from clean.fundamentals order by quarter_end, version").fetchall()
+        records = con.execute(
+            "select quarter_end, found_by, action, ticket from clean.faulty_records where figure = 'inventory' "
+            "order by all"
+        ).fetchall()
+        return [v for (v,) in found], records
+
+    # a company that gives no inventory of its own reads it on every date, with no faulty record
+    assert inventory("alone", []) == ([300, 320, 350], [])
+    # United's own inventory beside it disagreed: the company test drops it from that filing on, and the company's own
+    # figure stands. The quarter it filled before gets a version then with that figure emptied, and the quarter it
+    # alone gives after stays blank, faulty, as one another name gives
+    assert inventory("beside", [("A2", None, "2024-06-30", 310)]) == (
+        [300, None, 310, None],
+        [
+            (date(2024, 3, 31), "emptied", "remove record", 215),
+            (date(2024, 12, 31), "other name", "remove record", 215),
+        ],
+    )
 
 
 def test_cost_of_revenue_blank_beside_revenue_and_gross_profit_is_kept_with_its_reason_or_expected():
