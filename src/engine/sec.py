@@ -1109,7 +1109,8 @@ def load_old_page_names(con: duckdb.DuckDBPyConnection, workers: int | None = No
 
 def load_old_page_units(con: duckdb.DuckDBPyConnection, workers: int | None = None) -> int:
     """Read each old report page loaded already again, and replace the rows of each page whose figures the reader now
-    reads in another unit, as it learned to read the units pages name in more ways (#283). The page's rows move to
+    reads in another unit, as it learned to read the units pages name in more ways (#283): Martin Marietta's
+    statements of 2009, headed "(add 000)", were loaded in whole dollars. The page's rows move to
     raw.sec_old_page_replaced, the first time it is replaced, and its rows as read now take their place. Every other
     page stays as it is, row for row. It can run again: a page read as it is kept changes nothing. workers: as
     load_old_pages. Returns how many pages it replaced."""
