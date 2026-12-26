@@ -253,13 +253,13 @@ def test_a_blank_filed_only_under_another_name_the_clean_layer_did_not_read_is_k
 
 
 def test_a_like_name_looked_at_and_found_to_be_another_line_leaves_its_blank_to_the_other_rules():
-    # A SPAC's payment for the shares its holders redeem is no buyback, and a pipeline's regulated revenue failed its
-    # grading as the whole revenue: neither is a like name to look at (ANOTHER_LINE). Blank buybacks, beyond the core
-    # figures, are expected, and blank revenue is a record removed. An IFRS name has not been looked at yet
+    # A SPAC's payment for the shares its holders redeem is no buyback, and a broker's clearing fees are one kind of
+    # revenue: neither is a like name to look at (ANOTHER_LINE). Blank buybacks, beyond the core figures, are
+    # expected, and blank revenue is a record removed. An IFRS name has not been looked at yet
     second = (ENDS[1] - timedelta(days=90), ENDS[1])
     facts = [
         (1, "us-gaap:PaymentsForRepurchaseOfInitialPublicOffering", "USD", *second, 5e7),
-        (2, "us-gaap:RegulatedOperatingRevenuePipelines", "USD", *second, 4e5),
+        (2, "us-gaap:ClearingFeesRevenue", "USD", *second, 4e5),
         (3, "ifrs-full:ProfitLossAttributableToOrdinaryEquityHoldersOfParentEntity", "USD", *second, 3e5),
     ]
     rows = _blanks({1: {}, 2: {("revenue", 2): None}, 3: {("net_income", 2): None}}, facts)

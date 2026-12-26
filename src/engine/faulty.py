@@ -244,9 +244,12 @@ PAID = ("capex", "dividends_paid", "buybacks")
 # none were filed. Each by figure, grouped by why. Seven names that may be the whole line at some companies were
 # graded as the clean layer's stand-ins are, on that copy: inventory and payables beside the company's own figure for
 # the same period in the same filing, that figure above zero, within 1% 90% of the time, and revenue as revenue's
-# industry names were (clean.STAND_INS). Marine services passed, and the clean layer reads them. The six that failed
-# are not read, and are here. The IFRS names are not looked at yet: DAVIDsTEA's 10-Ks give IFRS figures, which need
-# a reading of their own
+# industry names were (clean.STAND_INS). Marine services passed, and the clean layer reads them. Five that failed
+# are not read, and are here. A pipeline's regulated revenue failed too: beside the company's own revenue in the same
+# filing it came within 1% 0 times of 71, at three companies. But it is all the revenue TC Pipelines files, whose
+# filings give no operating income to grade it against, so it stays a like name to look at: here, its blanks would
+# read as a company with no sales yet. The IFRS names are not looked at yet either: DAVIDsTEA's 10-Ks give IFRS
+# figures, which need a reading of their own
 ANOTHER_LINE = {
     "revenue": [
         # one kind of revenue: a broker's clearing fees, investment banking and principal transactions, market data,
@@ -263,10 +266,6 @@ ANOTHER_LINE = {
         # an equity method investee's own figures, not the company's
         "us-gaap:EquityMethodInvestmentSummarizedFinancialInformationNetSalesOrGrossRevenue",
         "us-gaap:EquityMethodInvestmentSummarizedFinancialInformationCostOfSalesOrRevenue",
-        # a pipeline's whole revenue, graded and failed: given beside the company's own revenue in the same filing,
-        # it came within 1% 0 times of 71, at three companies, and the only filings it would fill, TC Pipelines',
-        # give no operating income to grade it against
-        "us-gaap:RegulatedOperatingRevenuePipelines",
     ],
     "cost_of_revenue": [
         # a part of the cost: a water utility's purchased water, overhead, direct taxes and licenses, and a lease's
