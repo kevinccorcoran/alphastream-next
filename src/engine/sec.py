@@ -213,7 +213,8 @@ TABLES = {
                          text varchar, tag varchar, period_start date, period_end date, segment boolean,
                          sign varchar, scale integer, before varchar, after varchar, row varchar,
                          fetched_at timestamptz""",
-    # a row with no tag says the report was read: document names its data file, or is empty when there was none
+    # a row with no tag says the report was read: document names its data file, or is empty when there was none, and
+    # taxonomy is data_files.AVERAGE_SHARES for a read for the average share counts alone, else empty
     "sec_file_facts": """cik integer, accession_number varchar, document varchar, taxonomy varchar, tag varchar,
                          unit varchar, period_start date, period_end date, val double, decimals varchar, fy integer,
                          fp varchar, form varchar, filed date, fetched_at timestamptz""",
@@ -895,7 +896,8 @@ def files_to_read(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, str, d
           and s.accession_number not in (select accn from held)
           and not exists (select 1 from dated d where d.cik = s.cik and d.report_date = s.report_date)
           and not exists (select 1 from raw.sec_file_facts r
-                          where r.cik = s.cik and r.accession_number = s.accession_number)
+                          where r.cik = s.cik and r.accession_number = s.accession_number
+                            and r.tag is null and r.taxonomy is null)
         order by all""").fetchall()
 
 
@@ -936,19 +938,114 @@ def retained_files_to_read(con: duckdb.DuckDBPyConnection) -> list[tuple[int, st
         from sheets
         where equity and not retained
           and not exists (select 1 from raw.sec_file_facts r
-                          where r.cik = sheets.cik and r.accession_number = sheets.accession_number)
+                          where r.cik = sheets.cik and r.accession_number = sheets.accession_number
+                            and r.tag is null and r.taxonomy is null)
+        order by all""").fetchall()
+
+
+# The names of the average share counts and of earnings per share, basic and diluted, as the clean layer reads them
+# (clean.CONCEPTS and its stand-ins). A report whose statements in the SEC's tables give an EPS and no average count
+# for a period may give the count under a name of the company's own
+AVERAGE_COUNTS = {
+    "basic": (
+        "WeightedAverageNumberOfSharesOutstandingBasic",
+        "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+        "WeightedAverageLimitedPartnershipUnitsOutstanding",
+    ),
+    "diluted": (
+        "WeightedAverageNumberOfDilutedSharesOutstanding",
+        "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+    ),
+}
+PER_SHARE = {
+    "basic": (
+        "EarningsPerShareBasic",
+        "EarningsPerShareBasicAndDiluted",
+        "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax",
+    ),
+    "diluted": (
+        "EarningsPerShareDiluted",
+        "EarningsPerShareBasicAndDiluted",
+        "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted",
+    ),
+}
+# An EPS checks a count only when half its last digit is at most this share of it: to the cent, from 0.10 on. Net
+# income over a count then gives it back only for a count within about this share of the right one
+PINS = 0.05
+# A period a report's average counts and EPS are read over: a quarter, up to a year so far, in days
+PERIOD_DAYS = (80, 380)
+
+
+def half_digit(val: str) -> str:
+    """Half the last digit of an EPS as filed, as SQL: 0.005 for one to the cent or rounder, 0.0005 for one to a tenth
+    of a cent, and so on. val: the SQL of the EPS."""
+    return f"""case when abs({val} * 100 - round({val} * 100)) < 1e-6 then 0.005
+                    when abs({val} * 1000 - round({val} * 1000)) < 1e-6 then 0.0005
+                    else 0.00005 end"""
+
+
+def share_files_to_read(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, str, date]]:
+    """Each report whose data file is to be read for its weighted average share counts under names of the company's
+    own (data_files.AVERAGE_SHARES), and has not been: a 10-K or 10-Q, or an amendment, whose statements give an EPS
+    fine enough to check a count (PINS), basic or diluted, and no average count on the same basis, for its longest
+    period ending on its date, over a quarter or up to a year (PERIOD_DAYS): a 10-K's year, a 10-Q's year so far. A
+    shorter period it gives no count for is worked out from that one by the clean layer: a 10-K's note of its quarters
+    gives the fourth quarter's EPS and seldom any count. Its statements are its lines in the SEC's tables, or in its own
+    data file read before (files_to_read). Hudson Pacific's 10-Q for its quarter to June 2013 is such a report. Its
+    company, accession number, form and the day it was filed."""
+    con.execute(f"create table if not exists raw.sec_file_facts ({TABLES['sec_file_facts']})")
+    forms = ", ".join(f"'{form}'" for form in (*targets.REPORT_FORMS, *(f"{f}/A" for f in targets.REPORT_FORMS)))
+
+    def names(*groups):
+        return ", ".join(sorted({f"'{name}'" for group in groups for name in group}))
+
+    every = names(*AVERAGE_COUNTS.values(), *PER_SHARE.values())
+    lines = f"""
+            select cik, accn, tag, unit, period_start, period_end, val from raw.sec_facts
+            where taxonomy = 'us-gaap' and period_start is not null and tag in ({every})
+            union all
+            select cik, accession_number, tag, unit, period_start, period_end, val from raw.sec_file_facts
+            where taxonomy = 'us-gaap' and period_start is not null and tag in ({every})"""
+    return con.execute(f"""
+        with periods as (   -- each period a report's statements give ending on its date: whether they give a fine
+                            -- enough EPS and an average count for it, basic and diluted
+            select s.cik, s.accession_number, s.form, s.filing_date, f.period_start,
+                   bool_or(f.tag in ({names(PER_SHARE["basic"])}) and fine) as basic_eps,
+                   bool_or(f.tag in ({names(PER_SHARE["diluted"])}) and fine) as diluted_eps,
+                   bool_or(f.tag in ({names(AVERAGE_COUNTS["basic"])})) as basic_count,
+                   bool_or(f.tag in ({names(AVERAGE_COUNTS["diluted"])})) as diluted_count
+            from raw.sec_filings s
+            join (select *, unit = 'USD/shares' and {half_digit("val")} <= {PINS} * abs(val) as fine
+                  from ({lines})) f
+              on f.cik = s.cik and f.accn = s.accession_number and f.period_end = s.report_date
+            where s.form in ({forms})
+              and date_diff('day', f.period_start, f.period_end) between {PERIOD_DAYS[0]} and {PERIOD_DAYS[1]}
+            group by all
+        ),
+        longest as (   -- each report's longest such period
+            select * from periods qualify period_start = min(period_start) over (partition by cik, accession_number)
+        )
+        select cik, accession_number, form, filing_date
+        from longest
+        where ((basic_eps and not basic_count) or (diluted_eps and not diluted_count))
+          and not exists (select 1 from raw.sec_file_facts r
+                          where r.cik = longest.cik and r.accession_number = longest.accession_number
+                            and r.tag is null and r.taxonomy = '{data_files.AVERAGE_SHARES}')
         order by all""").fetchall()
 
 
 def pull_files(con: duckdb.DuckDBPyConnection) -> int:
     """Fetch each report's data file to read, exactly as received, with its folder's list of files, and keep in
-    raw.sec_file_facts every figure of a report whose figures the SEC's tables hold none of (files_to_read), and only
+    raw.sec_file_facts every figure of a report whose figures the SEC's tables hold none of (files_to_read), only
     the retained earnings under a name of the company's own of a report whose balance sheet there gives none
-    (retained_files_to_read). A report never changes, so each is fetched once. One whose folder holds no data file,
-    or that the SEC does not have, is noted as read, with no figures. One the SEC is too busy to send is left for the
-    next run. Returns how many data files were read."""
+    (retained_files_to_read), and only the average share counts under names of the company's own of a report whose
+    statements there give an EPS and no count (share_files_to_read). A report never changes, so each is fetched once,
+    and a file read before for one of these is read again from the disk. One whose folder holds no data file, or that
+    the SEC does not have, is noted as read, with no figures. One the SEC is too busy to send is left for the next run.
+    Returns how many data files were read."""
     todo = [(*report, None) for report in files_to_read(con)]
     todo += [(*report, data_files.RETAINED) for report in retained_files_to_read(con)]
+    todo += [(*report, data_files.AVERAGE_SHARES) for report in share_files_to_read(con)]
     if todo:
         _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
     read = none = later = 0
@@ -987,8 +1084,9 @@ def load_file(
     own: str | None = None,
 ) -> int:
     """Add a data file's figures for the company, after a row that says the report was read. With no file, only that
-    row. own: only the figures under a name of the company's own that begins with it (data_files.read). Returns how
-    many figures it has."""
+    row. own: only the figures under a name of the company's own that begins with it (data_files.read). A report read
+    for its average share counts (data_files.AVERAGE_SHARES) says so in that row's taxonomy, since the same file may be
+    read for its other figures too, each once. Returns how many figures it has."""
     con.execute(f"create table if not exists raw.sec_file_facts ({TABLES['sec_file_facts']})")
     found, at = data_files.Read(), datetime.now(UTC)
     if path is not None:
@@ -998,7 +1096,8 @@ def load_file(
         except ValueError as e:  # a file that cannot be read is noted as read, with no figures
             print(f"data file {accn}/{document}: not read. {e}", flush=True)
     when = f"{filed:%Y-%m-%d}" if isinstance(filed, date) else filed
-    rows = [(cik, accn, document, *([None] * 7), found.fy, found.fp, form, when)]
+    read_for = own if own == data_files.AVERAGE_SHARES else None
+    rows = [(cik, accn, document, read_for, *([None] * 6), found.fy, found.fp, form, when)]
     rows += [(cik, accn, document, *figure, found.fy, found.fp, form, when) for figure in found.figures]
     _insert(
         con,

@@ -18,6 +18,12 @@ reports from December 2010 to June 2012 gave its retained deficit only as
 msft:RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax. Then only the company's own
 names that begin with the standard one (RETAINED) are kept, by the same rules.
 
+A report the tables hold is read too for its weighted average share counts under names of the company's own, when its
+statements there give an EPS and no average count for a period ending on its date (sec.share_files_to_read). Hudson
+Pacific's 10-Q for its quarter to June 2013 gave its count, 56,075,747, only as
+hpp:WeightedAverageNumberSharesOutstandingBasicAndDiluted. Then only the company's own names that begin with
+AVERAGE_SHARES are kept, by the same rules: the clean layer chooses among them.
+
 The file is read with expat alone, and a file that declares a document type or an entity is refused, so nothing in it
 can make the reader fetch anything or grow without end."""
 
@@ -42,6 +48,9 @@ TAXONOMIES = [
 STANDARD = re.compile(r"^https?://(www\.)?(fasb\.org|xbrl\.sec\.gov|xbrl\.us|xbrl\.org|xbrl\.ifrs\.org|w3\.org)/")
 # Retained earnings' standard name. A company's own name for its retained earnings that is read begins with it
 RETAINED = "RetainedEarningsAccumulatedDeficit"
+# The start of a weighted average share count's names, standard or a company's own, spelled out or cut short as
+# WeightedAvg: Hudson Pacific's hpp:WeightedAverageNumberSharesOutstandingBasicAndDiluted
+AVERAGE_SHARES = "WeightedAv"
 USD, SHARES = (ISO4217, "USD"), (INSTANCE, "shares")
 # The files beside the data file: its schema's link files, the SEC's own summary of the filing, and in a folder of 2009
 # to 2013 the pages of the SEC's old viewer (R1.xml, R2.xml and so on) with their list of references (defnref.xml)
