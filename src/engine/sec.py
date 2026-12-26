@@ -929,6 +929,7 @@ def retained_files_to_read(con: duckdb.DuckDBPyConnection) -> list[tuple[int, st
             join given g on g.cik = s.cik and g.first_day < s.report_date and s.report_date < g.last_day
             join raw.sec_facts f on f.cik = s.cik and f.accn = s.accession_number and f.period_end = s.report_date
             where s.form in ({forms}) and f.taxonomy = 'us-gaap' and f.unit = 'USD' and f.period_start is null
+              and f.tag in ({equity}, '{data_files.RETAINED}')
             group by all
         )
         select cik, accession_number, form, filing_date
