@@ -871,13 +871,15 @@ RETAINED_LATER = re.compile(
     rf"(accumulated\s+)?(\(\s*deficit\s*\)|deficit|(retained\s+)?earnings(\s+\(\s*deficit\s*\))?){_INCLUDING}\s+"
     rf"(accumulated\s+)?((during|in)\s+{_STAGE}|since\s+(its\s+)?(inception|formation))|"
     r"\(?\s*(retained\s+earnings|accumulated\s+deficit)\s*\)?\s*/\s*\(?\s*(retained\s+earnings|accumulated\s+deficit)\s*\)?)"
-    r"(\s*,?\s+(including|net\s+of|subsequent\s+to|since)\b.*|"
+    r"(\s*,?\s+(including|net\s+of|since)\b.*|"
     r"\s*-\s*(since\s+(its\s+)?(inception|formation)|(the\s+)?development\s+stage))?$"
 )
-# A line that is only part of retained earnings: beside one, a line by a name learned later may be the other part
+# A line that is only part of retained earnings: beside one, a line by a name learned later may be the other part.
+# Arbitron printed "Net distributions to parent prior to March 30, 2001 spin-off" beside "Retained earnings subsequent
+# to spin-off": its retained earnings were the two together, as its data files give them (the fifth reading test)
 RETAINED_PART = re.compile(
     r"(before|prior\s+to)\s+(the\s+)?(re-?entering\s+(into\s+)?(the\s+)?)?(development|exploration)\s+stage|"
-    r"at\s+formation|distributions\s+in\s+excess|appropriated"
+    r"at\s+formation|distributions\s+in\s+excess|appropriated|spin-?\s*off|distributions\s+to\s+(the\s+)?parent"
 )
 MEZZANINE = re.compile(r"minority\s+interest|non[\s-]?controlling\s+interest|redeemable|temporary\s+equity")
 MINORITY_LINE = re.compile(r"\bminority\b|non[\s-]?controlling")

@@ -189,6 +189,13 @@ def test_a_line_by_a_name_learned_later_beside_another_part_gives_no_retained_ea
     got = _figures(parts, "10-Q", date(2008, 9, 30))
     assert ("retained_earnings", date(2008, 9, 30), 0) not in got
     assert got[("equity", date(2008, 9, 30), 0)] == 34_701_000_000
+    # Arbitron's retained earnings were its earnings since its spin-off less what it paid its parent before
+    spun = BALANCE.replace(
+        "<tr><td>Retained deficit</td>",
+        "<tr><td>Net distributions to parent prior to March 30, 2001 spin-off</td><td>(1,000</td><td>)</td>"
+        "<td>(1,000</td><td>)</td></tr><tr><td>Retained earnings subsequent to spin-off</td>",
+    ).replace("(27,890</td>", "(26,890</td>")
+    assert ("retained_earnings", date(2008, 9, 30), 0) not in _figures(spun, "10-Q", date(2008, 9, 30))
 
 
 def test_a_balance_sheet_that_does_not_balance_gives_nothing():
