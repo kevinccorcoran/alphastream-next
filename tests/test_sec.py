@@ -9,7 +9,7 @@ from unittest.mock import ANY
 import duckdb
 import pytest
 
-from engine import config, sec
+from engine import config, old_pages, sec
 
 FETCHED = datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
 ACME = "0000000001-24-000001"
@@ -584,3 +584,54 @@ def test_each_loaded_old_report_page_is_read_again_for_the_later_lines_alone(tmp
     assert con.execute(rows).fetchall() == every
     assert con.execute("select count(*) from raw.sec_old_page_figures where figure is null").fetchone() == (1,)
     assert all(row in every for row in core)
+
+
+OLD_BALANCE = (
+    "<p>ACME CORP</p><p>CONSOLIDATED BALANCE SHEETS</p><p>(In millions)</p><table>"
+    "<tr><td></td><td>September 30, 2008</td><td>June 30, 2008</td></tr>"
+    "<tr><td>Total assets</td><td>$ 66,224</td><td>$ 72,793</td></tr>"
+    "<tr><td>Total current liabilities</td><td>$ 21,370</td><td>$ 29,886</td></tr>"
+    "<tr><td>Long-term liabilities</td><td>10,153</td><td>6,621</td></tr>"
+    "<tr><td>Stockholders' equity:</td><td></td><td></td></tr>"
+    "<tr><td>Common stock and paid-in capital</td><td>62,591</td><td>62,849</td></tr>"
+    "<tr><td>Retained deficit, including accumulated other comprehensive income of $1,364 and $1,229</td>"
+    "<td>(27,890</td><td>)</td><td>(26,563</td><td>)</td></tr>"
+    "<tr><td>Total stockholders' equity</td><td>34,701</td><td>36,286</td></tr>"
+    "<tr><td>Total liabilities and stockholders' equity</td><td>$ 66,224</td><td>$ 72,793</td></tr></table>"
+)
+
+
+def test_a_page_that_gave_no_retained_earnings_is_read_again_for_the_names_learned_later(tmp_path, con, monkeypatch):
+    reports = [("P", "2008-09-30"), ("Q", "2008-06-30")]
+    recent = {
+        "accessionNumber": [accn for accn, _ in reports],
+        "form": ["10-Q"] * 2,
+        "reportDate": [day for _, day in reports],
+        "filingDate": ["2008-11-05", "2008-08-05"],
+        "acceptanceDateTime": ["2008-11-05T20:00:00.000Z", "2008-08-05T20:00:00.000Z"],
+    }
+    company = {"cik": "1", "name": "Acme", "filings": {"recent": recent, "files": []}}
+    sec.load_submissions(con, _zip(tmp_path / "submissions.zip", {"CIK0000000001.json": company}), FETCHED, {1})
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path / "data")
+    _old_page("P", gzip.compress(OLD_BALANCE.encode()))
+    known = OLD_BALANCE.replace("September 30, 2008</td><td>June 30, 2008", "June 30, 2008</td><td>March 31, 2008")
+    _old_page(
+        "Q",
+        gzip.compress(
+            known.replace(", including accumulated other comprehensive income of $1,364 and $1,229", "").encode()
+        ),
+    )
+    assert sec.load_old_pages(con, workers=1) == 2
+    rows = "select accession_number, figure, val, how from raw.sec_old_page_figures order by all"
+    every = con.execute(rows).fetchall()
+    assert ("P", "retained_earnings", -27_890_000_000.0, old_pages.LATER_NAME) in every
+    assert ("Q", "retained_earnings", -27_890_000_000.0, "retained_earnings") in every  # a name known first
+    # as loaded before the reader learned the name: P gave none
+    con.execute("delete from raw.sec_old_page_figures where accession_number = 'P' and figure = 'retained_earnings'")
+    before = con.execute(rows).fetchall()
+    assert sec.load_old_page_names(con, workers=1) == 1  # P alone
+    after = con.execute(rows).fetchall()
+    assert after == every  # P's retained earnings added, each other row as it was
+    assert set(before) <= set(after)
+    assert sec.load_old_page_names(con, workers=1) == 1  # it can run again, as when the reader learns more names
+    assert con.execute(rows).fetchall() == after

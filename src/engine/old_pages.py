@@ -82,6 +82,12 @@ CASH_LINES = (
 # every page loaded before again for these alone and adds their rows: the rows it holds stay as they are. A later set
 # of lines joins this list, and the job runs again
 LATER_LINES = INCOME_LINES + BALANCE_LINES + CASH_LINES
+# The core figures the reader learned more names of after the pages were first loaded, on 26 December 2026, and how a
+# figure read by one of them says it was read (Figure.how). sec-load-old-page-names reads every page loaded before
+# that gave none of them again, and adds the rows read by those names alone. The clean layer reads such a row only
+# once its reading test passes (clean.page_facts)
+LATER_NAMES = ("retained_earnings",)
+LATER_NAME = "name learned later"
 # Payments, which the clean layer holds as what was paid: a page prints them in brackets or not
 PAID = ("capex", "dividends_paid", "buybacks")
 # Lines never below zero: a page that prints one so is read as giving none
@@ -841,12 +847,39 @@ EQUITY_NAMED = re.compile(
 )
 EQUITY_ALL = re.compile(r"^total\s+(equity|\(deficit\)\s+equity|equity\s+\(deficit\)|deficit|capital\s+deficit)$")
 NOT_EQUITY = re.compile(r"liabilities|non[\s-]?controlling|minority")
-RETAINED = re.compile(
-    r"^(retained\s+earnings|accumulated\s+deficit|deficit|retained\s+deficit|(accumulated\s+)?earnings\s+retained|"
+_RETAINED_NAMES = (
+    r"retained\s+earnings|accumulated\s+deficit|deficit|retained\s+deficit|(accumulated\s+)?earnings\s+retained|"
     r"reinvested\s+earnings|accumulated\s+earnings|earnings\s+reinvested|accumulated\s+\(deficit\)\s+earnings|"
     r"\(accumulated\s+deficit\)\s+retained\s+earnings|deficit\s+accumulated\s+during\s+(the\s+)?development\s+stage|"
-    r"accumulated\s+deficit\s+during\s+(the\s+)?development\s+stage)(\s*\(\s*(accumulated\s+)?deficit\s*\))?"
-    r"(\s*\(\s*retained\s+earnings\s*\))?$"
+    r"accumulated\s+deficit\s+during\s+(the\s+)?development\s+stage"
+)
+_RETAINED_AS = r"(\s*\(\s*(accumulated\s+)?deficit\s*\))?(\s*\(\s*retained\s+earnings\s*\))?"
+RETAINED = re.compile(rf"^({_RETAINED_NAMES}){_RETAINED_AS}$")
+# Retained earnings by the names learned later (LATER_NAMES), read only where the page prints no line RETAINED finds:
+# "Accumulated (deficit)", "Deficit accumulated during the exploration stage", "Earnings reinvested in the business",
+# and a name RETAINED knows with more words after it, as Microsoft's "Retained deficit, including accumulated other
+# comprehensive income of $1,364 and $1,229". Its data files of 2009 and 2010 give that line as its retained earnings
+_DEFICIT = r"(deficits?|\(\s*deficits?\s*\))"
+_STAGE = r"(the\s+)?(pre-?\s*exploration\s+and\s+exploration|pre-?\s*exploration|exploration|development)\s+stages?"
+_INCLUDING = r"(\s*\(\s*including(?:[^()]|\([^()]*\))*\))?"
+RETAINED_LATER = re.compile(
+    rf"^(({_RETAINED_NAMES}){_RETAINED_AS}|accumulated\s+{_DEFICIT}|retained\s+{_DEFICIT}(\s+(earnings|income))?|"
+    r"retained\s+earning|retained\s+income|accumulated\s+retained\s+earnings|retained\s+earnings\s+\(\s*loss\s*\)|"
+    r"accumulated\s+loss(es)?|deficit\s+accumulated|"
+    r"(retained\s+)?(earnings|income)(\s+\(\s*deficit\s*\))?\s+(reinvested|invested|retained|employed)"
+    r"(\s+and\s+employed)?\s+(in|for\s+use\s+in)\s+(the\s+)?business|"
+    rf"(accumulated\s+)?(\(\s*deficit\s*\)|deficit|(retained\s+)?earnings(\s+\(\s*deficit\s*\))?){_INCLUDING}\s+"
+    rf"(accumulated\s+)?((during|in)\s+{_STAGE}|since\s+(its\s+)?(inception|formation))|"
+    r"\(?\s*(retained\s+earnings|accumulated\s+deficit)\s*\)?\s*/\s*\(?\s*(retained\s+earnings|accumulated\s+deficit)\s*\)?)"
+    r"(\s*,?\s+(including|net\s+of|since)\b.*|"
+    r"\s*-\s*(since\s+(its\s+)?(inception|formation)|(the\s+)?development\s+stage))?$"
+)
+# A line that is only part of retained earnings: beside one, a line by a name learned later may be the other part.
+# Arbitron printed "Net distributions to parent prior to March 30, 2001 spin-off" beside "Retained earnings subsequent
+# to spin-off": its retained earnings were the two together, as its data files give them (the fifth reading test)
+RETAINED_PART = re.compile(
+    r"(before|prior\s+to)\s+(the\s+)?(re-?entering\s+(into\s+)?(the\s+)?)?(development|exploration)\s+stage|"
+    r"at\s+formation|distributions\s+in\s+excess|appropriated|spin-?\s*off|distributions\s+to\s+(the\s+)?parent"
 )
 MEZZANINE = re.compile(r"minority\s+interest|non[\s-]?controlling\s+interest|redeemable|temporary\s+equity")
 MINORITY_LINE = re.compile(r"\bminority\b|non[\s-]?controlling")
@@ -1150,6 +1183,11 @@ def pick_balance(rows: list[Row]) -> dict[str, Pick]:
         found = _all(rows, pattern, exclude)
         if found:
             out[name] = Pick(found[0], name, found[0].label)
+    if "retained_earnings" not in out:
+        # by a name learned later: one line alone, and no line that is part of it
+        later = _all(rows, RETAINED_LATER)
+        if len({_norm(r.label) for r in later}) == 1 and not _all(rows, RETAINED_PART):
+            out["retained_earnings"] = Pick(later[0], LATER_NAME, later[0].label)
     parent = (
         _first(rows, EQUITY_PARENT, NOT_EQUITY) or _first(rows, EQUITY_OWNERS) or _first(rows, EQUITY_NAMED, NOT_EQUITY)
     )

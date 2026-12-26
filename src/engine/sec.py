@@ -1019,11 +1019,12 @@ def _decoded(raw: bytes) -> str:
 
 
 def old_page_rows(
-    page: tuple[int, str, str, date, date, Path], lines: tuple[str, ...] = ()
+    page: tuple[int, str, str, date, date, Path], lines: tuple[str, ...] = (), how: str | None = None
 ) -> tuple[list[tuple], str | None]:
     """The rows one old report page gives raw.sec_old_page_figures: first a row with no figure that says it was read,
     then each figure the page prints for the period it covers. And why it could not be read, if so: then the first row
-    alone. lines: instead, only these lines' rows, with no first row, for a page read again (load_old_page_lines)."""
+    alone. lines: instead, only these lines' rows, with no first row, for a page read again (load_old_page_lines). how:
+    only the rows read that way (load_old_page_names)."""
     cik, accn, form, day, filed, folder = page
     note = json.loads((folder / "note.json").read_text())
     at = datetime.fromisoformat(note["fetched_at"])
@@ -1036,7 +1037,7 @@ def old_page_rows(
     except Exception as e:  # noqa: BLE001  a page that cannot be read is noted as read, with no figures
         return rows, f"{type(e).__name__}: {e}"
     for f in found:
-        if lines and f.figure not in lines:
+        if (lines and f.figure not in lines) or (how is not None and f.how != how):
             continue
         rows.append(
             (cik, accn, document, f.figure, f.val, f.end, f.days, f.unit, f.decimals, f.label, f.statement, f.how, at)
@@ -1068,13 +1069,48 @@ def load_old_page_lines(con: duckdb.DuckDBPyConnection, workers: int | None = No
     return _read_old_pages(con, todo, lines, workers)
 
 
+def load_old_page_names(con: duckdb.DuckDBPyConnection, workers: int | None = None) -> int:
+    """Read again each old report page loaded already whose balance sheet gave none of the core figures the reader
+    learned more names of since (old_pages.LATER_NAMES), and add the rows it reads by those names alone. Every other
+    row stays as it is. A run first takes away the rows such a run added, so it can run again, as
+    when the reader learns more names. workers: as load_old_pages. Returns how many pages were read."""
+    names = ", ".join(f"'{name}'" for name in old_pages.LATER_NAMES)
+    con.execute(
+        f"""delete from raw.sec_old_page_figures
+            -- rule: Takes away the rows read by the names learned later before they are read again
+            where figure in ({names}) and how = '{old_pages.LATER_NAME}'"""
+    )
+    read = {
+        (cik, accn)
+        for cik, accn in con.execute(
+            f"""select cik, accession_number from raw.sec_old_page_figures
+                -- rule: Reads again only a page whose balance sheet was read and gave none of those figures
+                group by all having bool_or(statement = 'balance')
+                   and count(distinct figure) filter (where figure in ({names})) < {len(old_pages.LATER_NAMES)}"""
+        ).fetchall()
+    }
+    todo = [page for page in old_pages_to_load(con, loaded=True) if (page[0], page[1]) in read]
+    found = _read_old_pages(con, todo, old_pages.LATER_NAMES, workers, old_pages.LATER_NAME)
+    con.execute(
+        f"""delete from raw.sec_old_page_figures n
+            -- rule: Keeps no row read by a name learned later where the page gave that figure already
+            where n.how = '{old_pages.LATER_NAME}'
+              and exists (select 1 from raw.sec_old_page_figures o
+                          where o.cik = n.cik and o.accession_number = n.accession_number and o.figure = n.figure
+                            and o.how is distinct from '{old_pages.LATER_NAME}')"""
+    )
+    return found
+
+
 def _read_old_pages(
     con: duckdb.DuckDBPyConnection,
     todo: list[tuple[int, str, str, date, date, Path]],
     lines: tuple[str, ...],
     workers: int | None,
+    how: str | None = None,
 ) -> int:
-    """Read the pages, and keep the rows each gives (old_page_rows): every figure, or only the lines named."""
+    """Read the pages, and keep the rows each gives (old_page_rows): every figure, or only the lines named, and only
+    those read that way (how)."""
     workers = workers or int(config.setting("ENGINE_THREADS", "4"))
     read = figures = 0
     batch: list[tuple] = []
@@ -1101,7 +1137,7 @@ def _read_old_pages(
                 keep()
                 print(f"old report pages: {read:,} of {len(todo):,} read, {figures:,} figures", flush=True)
 
-    rows_of = partial(old_page_rows, lines=lines)
+    rows_of = partial(old_page_rows, lines=lines, how=how)
     if workers <= 1:
         each(map(rows_of, todo))
     else:  # each page by a process of its own, started fresh: a forked copy of DuckDB's threads could hang
