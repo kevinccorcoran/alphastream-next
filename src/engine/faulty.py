@@ -368,13 +368,12 @@ ANOTHER_LINE = {
         "us-gaap:InventoryNoncurrentFairValueDisclosure",
         # a bankrupt company's figure before its plan was confirmed
         "us-gaap:PreconfirmationInventories",
-        # a homebuilder's, an airline's and a timeshare company's whole inventory, graded and failed. Given beside the
-        # company's own inventory in the same filing, the homebuilder's came within 1% 2 times of 27, the airline's 20
-        # of 26 and the timeshare company's 0 of 24, and the airline's before its reserve was never given beside it.
-        # On the dates they would fill, beside the company's newest own figure for the date in another filing: 1 of
-        # 1, 0 of 2, 0 of 1 and 0 of 1
+        # the whole inventory of a homebuilder, of a timeshare company and of an airline before its reserve, graded
+        # and failed. Given beside the company's own inventory in the same filing, the homebuilder's came within 1% 2
+        # times of 27 and the timeshare company's 0 of 24, and the airline's before its reserve was never given beside
+        # it. On the dates they would fill, beside the company's newest own figure for the date in another filing: 1
+        # of 1, 0 of 1 and 0 of 1. The airline's after its reserve is read (clean.STAND_INS)
         "us-gaap:InventoryOperativeBuilders",
-        "us-gaap:AirlineRelatedInventoryNet",
         "us-gaap:InventoryRealEstateTimeshareAvailableForSale",
         "us-gaap:AirlineRelatedInventory",
     ],
