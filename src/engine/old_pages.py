@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import html
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 FIGURES = (
@@ -532,6 +532,7 @@ class Statement:
     tables: list[Table]
     context: list[str]  # the lines above its first table: title, units, the period
     title_at: int = 0  # where the title is in context: the lines before it belong to what came before
+    above: list[list[str]] = field(default_factory=list)  # the lines just above each of its tables
 
 
 def statements(page_blocks: list[str | Table]) -> list[Statement]:
@@ -595,6 +596,7 @@ def statements(page_blocks: list[str | Table]) -> list[Statement]:
             current.context += head_text
         if current is not None:
             current.tables.append(b)
+            current.above.append(since[-6:])
         since = []
     return out
 
@@ -606,7 +608,7 @@ UNIT = re.compile(
     r"\(\s*\$?\s*(000)['’]?s?\s*(?:omitted)?\s*\)|\$\s*(000)['’]?s?\s+omitted|\b(000)['’]?s\s+omitted|"
     r"\(\s*(thousands|millions|billions)\b|\bin\s+\$\s*(thousands|millions)|\$\s*in\s+(thousands|millions)|"
     r"\bin\s+(000)['’]?s\b|\b(thousands|millions)\s*,?\s+except\b|\(\s*(?:in\s+)?\$\s*(000)['’]?s?\b|"
-    r"\bin\s+\$\s*(000)['’]?s?\b|\$\s*['’]?\s*(000)['’]?s?\b|\$\s*(thousand|million)s?\b",
+    r"\bin\s+\$\s*(000)['’]?s?\b|\$\s*['’]?\s*(000)['’]?s?\b|\$\s*(thousand|million)s?\b|\badd\s+(000)\b",
     re.I,
 )
 SCALE = {"thousands": 1e3, "000": 1e3, "millions": 1e6, "billions": 1e9, "thousand": 1e3, "million": 1e6}
@@ -1361,8 +1363,17 @@ def pick_cash(rows: list[Row]) -> dict[str, Pick]:
     ni = _first(rows, NET_INCOME)
     if ni:
         out["_net_income"] = Pick(ni, "net", ni.label)
+    ends = [r for r in rows if END_CASH.search(_norm(r.label)) and CASH_WORD.search(_norm(f"{r.heading} {r.label}"))]
+    if len({_norm(r.label) for r in ends}) == 1:
+        out["_end_cash"] = Pick(ends[0], "end cash", ends[0].label)
     out.update(_pick_cash_lines(rows, out["operating_cash_flow"].row if "operating_cash_flow" in out else None))
     return out
+
+
+# The cash a cash flow statement ends its period with: "Cash and cash equivalents at end of year", or "End of year"
+# under "Cash and cash equivalents:". Not the cash it starts with, nor restricted cash beside it
+END_CASH = re.compile(r"^(?!.*(begin|restricted)).*(\bend\s+of\b|\bending\b)")
+CASH_WORD = re.compile(r"(?<!non-)(?<!non )\bcash\b")
 
 
 # ---- More lines of the balance sheet and the cash flow statement ----
@@ -1668,6 +1679,7 @@ def read(documents: list[str], form: str, report_date: date, filed: date | None 
             return []
         report_date = settled
     found: dict[str, Statement] = {}
+    titled: dict[str, Statement] = {}  # the part with the title, of a statement set over two pages
     for doc in documents:
         sts = statements(blocks(doc))
         i = 0
@@ -1680,15 +1692,18 @@ def read(documents: list[str], form: str, report_date: date, filed: date | None 
                 found[st.kind] = st
             elif i < len(sts) and sts[i].kind == st.kind and not _usable(sts[i], form, report_date):
                 # a statement set over two pages: the part with the title, then the rest
-                merged = Statement(st.kind, st.tables + sts[i].tables, st.context + sts[i].context, st.title_at)
+                merged = _merged(st, sts[i])
                 if _usable(merged, form, report_date):
-                    found[st.kind] = merged
+                    found[st.kind], titled[st.kind] = merged, st
                     i += 1
         if len(found) == 3:
             break
-    named = {kind: _units_of(st) for kind, st in found.items()}
+    # a statement set over two pages prints its unit with its title: the rest may be a note's table, or a page that
+    # names a unit it does not print, as Advocat's cash flow statement of 2006 goes on "(in thousands)" in whole dollars
+    named = {kind: _units_of(titled.get(kind, st)) for kind, st in found.items()}
     scales = {u[0] for u in named.values() if u[0] is not None}
     got: dict[str, list[Figure]] = {}
+    used: dict[str, tuple[float, bool]] = {}  # the scale each statement is read in, and whether its shares are whole
     borrowed = []
     for kind, st in found.items():
         scale, whole = named[kind]
@@ -1697,6 +1712,7 @@ def read(documents: list[str], form: str, report_date: date, filed: date | None 
             scale, whole = next(u for u in named.values() if u[0] is not None)
             known = True
             borrowed.append(kind)
+        used[kind] = (scale or 1.0, whole)
         got[kind] = figures(st, form, report_date, scale or 1.0, whole, known)
     for kind in borrowed:
         # net income on the income statement and atop the cash flow statement: a thousand times apart, the borrowed
@@ -1706,8 +1722,39 @@ def read(documents: list[str], form: str, report_date: date, filed: date | None 
         theirs = [f for f in got.get(other, []) if f.figure in ("net_income", "_net_income")]
         pairs = [(a, b) for a in mine for b in theirs if a.end == b.end and a.days == b.days and b.val]
         if pairs and all(990 <= a.val / b.val <= 1010 for a, b in pairs):
+            used[kind] = (1.0, True)
             got[kind] = figures(found[kind], form, report_date, 1.0, True, True)
+    if "balance" in got and named["balance"][0] is None and "cash" in got:
+        # a balance sheet that names no unit of its own prints its cash in the unit of the cash flow statement, which
+        # ends the period with the same cash. Streamline Health's of January 2011 prints 1,403,949 on both, in whole
+        # dollars, though the table of results in its discussion names thousands
+        scale = _scale_by_cash(got["balance"], got["cash"])
+        if scale is not None and scale != used["balance"][0]:
+            got["balance"] = figures(found["balance"], form, report_date, scale, used["balance"][1], True)
     return checked([f for figs in got.values() for f in figs])
+
+
+def _scale_by_cash(sheet: list[Figure], flows: list[Figure]) -> float | None:
+    """The scale a balance sheet's dollars are printed in, by its cash: the cash the cash flow statement ends the
+    period with, as read, is the same figure, within the rounding of each. None when the two give no cash for one day,
+    or no one scale fits."""
+    fits = set()
+    for b in sheet:
+        if b.figure != "cash" or b.days or not b.val:
+            continue
+        for e in flows:
+            if e.figure == "_end_cash" and e.end == b.end:
+                printed, step = b.val / b.unit, e.unit * 10.0**-e.decimals
+                ok = [s for s in (1.0, 1e3, 1e6) if abs(printed * s - e.val) <= 0.5 * max(s * 10.0**-b.decimals, step)]
+                fits.add(ok[0] if len(ok) == 1 else None)
+    return fits.pop() if len(fits) == 1 else None
+
+
+def _merged(first: Statement, rest: Statement) -> Statement:
+    """A statement set over two pages, as one: the part with the title, then the rest."""
+    return Statement(
+        first.kind, first.tables + rest.tables, first.context + rest.context, first.title_at, first.above + rest.above
+    )
 
 
 def page_period(documents: list[str]) -> date | None:
@@ -1723,7 +1770,7 @@ def page_period(documents: list[str]) -> date | None:
             if st.kind == "cash" or (sheet if st.kind == "balance" else income) is not None:
                 continue
             if not _holds(st) and i < len(sts) and sts[i].kind == st.kind:  # a statement set over two pages
-                st = Statement(st.kind, st.tables + sts[i].tables, st.context + sts[i].context, st.title_at)
+                st = _merged(st, sts[i])
                 i += 1
             if not _holds(st):
                 continue
@@ -1743,14 +1790,35 @@ def page_period(documents: list[str]) -> date | None:
     return None
 
 
+PICKS = {"balance": pick_balance, "income": pick_income, "cash": pick_cash}
+# The lines a statement's own tables hold: a table after the last that holds one, as a note set in a table, is no part
+# of the statement
+OWN_LINES = (*FIGURES, "investing_cash_flow", "financing_cash_flow")
+# A heading cell that starts with a unit: CPI Corp heads its label column "thousands", Cummins "Millions,"
+BARE_UNIT = re.compile(r"\s*(thousands|millions)\b(?!\s+of\b)", re.I)
+
+
 def _units_of(st: Statement) -> tuple[float | None, bool]:
-    """The unit a statement names: below its title first, then in the lines just above it."""
-    below = units(st.context[st.title_at :] + _heading_lines(st))
+    """The unit a statement names: below its title, in the heading rows of its own tables and in the lines just above
+    each of them; then in the lines just above its title. Avista's balance sheet of 2006 sets its title in a table of
+    its own and prints "Dollars in thousands" between that table and the next; Knoll's of March 2011 is read under the
+    table of contents above it, as its own title prints "BALANCE SH EETS". Its own tables end at the last that holds one
+    of its lines: Canterbury Park's cash flow statement of March 2011 runs on into notes set in tables, one "(in 000's)",
+    though it prints whole dollars."""
+    last = _last_table(st)
+    heads = [[c.text for c in h if c.text] for i, t in enumerate(st.tables[: last + 1]) for h in rows_of(t, i)[1]]
+    above = [line for lines in st.above[1 : last + 1] for line in lines]
+    below = units(st.context[st.title_at :] + [" ".join(h) for h in heads] + above)
+    if below[0] is None:
+        bare = [(m[1].lower(), c) for h in heads for c in h if (m := BARE_UNIT.match(c))]
+        below = (SCALE[bare[0][0]], bool(EXCEPT_SHARES.search(bare[0][1]))) if bare else below
     return below if below[0] is not None else units(st.context[: st.title_at])
 
 
-def _heading_lines(st: Statement) -> list[str]:
-    return [" ".join(c.text for c in h if c.text) for i, t in enumerate(st.tables) for h in rows_of(t, i)[1]]
+def _last_table(st: Statement) -> int:
+    """The last of a statement's tables that holds one of its own lines (OWN_LINES)."""
+    picks = PICKS[st.kind](statement_rows(st))
+    return max((p.row.table for name, p in picks.items() if name in OWN_LINES), default=0)
 
 
 def another_company(report_date: date, first_filed: date, renamed: list[date], shell_ended: list[date]) -> bool:
@@ -1808,7 +1876,7 @@ def figures(st: Statement, form: str, report_date: date, scale: float, shares_wh
         heads = carried + heads if not any(YEAR.search(c.text) for h in heads for c in h) else heads
         carried = []
         current_cols.append(current(columns(heads, rows, st.context, st.kind), form, st.kind, report_date))
-    picks = {"balance": pick_balance, "income": pick_income, "cash": pick_cash}[st.kind](all_rows)
+    picks = PICKS[st.kind](all_rows)
     out = []
     if "_common" in picks:
         out += _printed_count(picks.pop("_common"), st, form, report_date)

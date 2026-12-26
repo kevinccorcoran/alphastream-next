@@ -277,6 +277,194 @@ def test_share_counts_with_no_earnings_per_share_to_settle_their_unit_are_left_b
     assert ("shares_basic_average", *quarter) not in got
 
 
+DEC_2009 = (date(2009, 12, 31), 0)
+
+
+def test_add_000_is_thousands():
+    # Martin Marietta heads its statements of 2009 "(add 000)": its balance sheet "Assets (add 000)"
+    page = "<p>CONSOLIDATED BALANCE SHEETS at December 31</p>" + _table(
+        ["Assets (add 000)", "2009", "2008"],
+        ["Cash and cash equivalents", "$ 263,591", "$ 37,794"],
+        ["Total Current Assets", "856,860", "665,031"],
+        ["Total Assets", "$ 3,239,283", "$ 3,032,502"],
+        ["Liabilities and Equity (add 000, except parenthetical share data)", "", ""],
+        ["Total Current Liabilities", "373,553", "348,639"],
+        ["Total Liabilities", "1,832,872", "1,965,242"],
+        ["Retained earnings", "1,058,698", "1,044,417"],
+        ["Total Shareholders' Equity", "1,365,240", "1,021,704"],
+        ["Noncontrolling interests", "41,171", "45,556"],
+        ["Total Equity", "1,406,411", "1,067,260"],
+        ["Total Liabilities and Equity", "$ 3,239,283", "$ 3,032,502"],
+    )
+    got = _figures(page, "10-K", date(2009, 12, 31))
+    assert got[("total_assets", *DEC_2009)] == 3_239_283_000
+    assert got[("cash", *DEC_2009)] == 263_591_000
+
+
+AVISTA_BALANCE = (
+    ["", "2006", "2005"],
+    ["Cash and cash equivalents", "$ 28,242", "$ 25,917"],
+    ["Total current assets", "1,032,274", "1,770,368"],
+    ["Total assets", "$4,056,508", "$4,948,494"],
+    ["Total current liabilities", "945,209", "1,729,888"],
+    ["Total liabilities", "3,139,662", "4,177,366"],
+    ["Retained earnings", "219,192", "173,829"],
+    ["Total stockholders' equity", "916,846", "771,128"],
+    ["Total liabilities and stockholders' equity", "$4,056,508", "$4,948,494"],
+)
+
+
+def test_a_unit_below_a_title_set_in_a_table_of_its_own_is_the_statements_unit():
+    # Avista sets its balance sheet's title in a table of its own, then "Dollars in thousands" above the figures
+    page = (
+        _table(["CONSOLIDATED BALANCE SHEETS"], ["Avista Corporation"])
+        + "<p>As of December 31</p><p>Dollars in thousands</p>"
+        + _table(*AVISTA_BALANCE)
+    )
+    got = _figures(page, "10-K", date(2006, 12, 31))
+    assert got[("total_assets", date(2006, 12, 31), 0)] == 4_056_508_000
+
+
+def test_a_unit_above_the_figures_counts_when_the_title_reads_as_none():
+    # Knoll prints its title of March 2011 "BALANCE SH EETS", which reads as no title: the statement starts at the
+    # table of contents above it, and its unit is in the lines just above its figures
+    page = (
+        "<p>KNOLL, INC.</p><p>TABLE OF CONTENTS FOR FORM 10-Q</p>"
+        + _table(
+            ["Item", "Page"],
+            ["PART I — FINANCIAL INFORMATION", ""],
+            ["1. Condensed Consolidated Financial Statements:", ""],
+            ["Condensed Consolidated Balance Sheets at March 31, 2011 and December 31, 2010", "3"],
+            ["Condensed Consolidated Statements of Operations for the three months ended March 31, 2011 and 2010", "4"],
+        )
+        + "<p>KNOLL, INC.</p><p>CONDENSED CONSOLIDATED BALANCE SH EETS</p><p>(Unaudited)</p>"
+        "<p>(in thousands, except share and per share data)</p>"
+        + _table(
+            ["", "March 31, 2011", "December 31, 2010"],
+            ["Cash and cash equivalents", "$ 4,590", "$ 26,935"],
+            ["Total current assets", "257,049", "261,160"],
+            ["Total Assets", "$ 682,450", "$ 687,432"],
+            ["Total current liabilities", "170,598", "191,918"],
+            ["Total liabilities", "540,918", "561,046"],
+            ["Retained earnings", "121,322", "114,990"],
+            ["Total stockholders' equity", "141,532", "126,386"],
+            ["Total Liabilities and Stockholders' Equity", "$ 682,450", "$ 687,432"],
+        )
+    )
+    got = _figures(page, "10-Q", date(2011, 3, 31))
+    assert got[("total_assets", date(2011, 3, 31), 0)] == 682_450_000
+
+
+def test_a_table_after_the_statements_figures_is_no_part_of_its_unit():
+    # Canterbury Park sets its notes of March 2011 in tables, so its cash flow statement runs on into them, one "(in
+    # 000's)". The statement prints whole dollars
+    page = (
+        _table(
+            ["CANTERBURY PARK HOLDING CORPORATION AND SUBSIDIARIES"],
+            ["CONDENSED CONSOLIDATED STATEMENTS OF CASH FLOWS"],
+            ["PERIODS ENDED MARCH 31, 2011 AND 2010 (Unaudited)"],
+        )
+        + _table(
+            ["", "Three Months Ended March 31,", ""],
+            ["", "2011", "2010"],
+            ["Net income (loss)", "$ 210,555", "$ (639,641)"],
+            ["Depreciation", "460,500", "491,700"],
+            ["Net cash provided by operating activities", "1,655,368", "1,234,639"],
+            ["Net cash used in investing activities", "(162,725)", "(794,931)"],
+            ["Net cash provided by financing activities", "31,166", "9,999"],
+            ["Cash at end of period", "$ 6,975,271", "$ 5,190,904"],
+        )
+        + _table(["6. OPERATING SEGMENTS"], ["During the first three months of 2011 and 2010 ..."])
+        + _table(["The following tables provide information about the Company's operating segments (in 000's):"])
+        + _table(
+            ["", "Three Months Ended March 31, 2011", "", ""],
+            ["", "Horse Racing", "Card Casino", "Total"],
+            ["Net revenues from external customers", "$ 1,982", "$ 5,601", "$ 8,308"],
+            ["Depreciation", "286", "135", "461"],
+        )
+    )
+    got = _figures(page, "10-Q", date(2011, 3, 31))
+    assert got[("operating_cash_flow", date(2011, 3, 31), 91)] == 1_655_368
+
+
+def test_a_statement_set_over_two_pages_takes_its_unit_from_the_part_with_its_title():
+    # Advocat's cash flow statement of 2006 goes on over a second page headed "(in thousands)": both print whole dollars
+    heads = (["", "Year Ended December 31,", "", ""], ["", "2006", "2005", "2004"])
+    first = "<p>ADVOCAT INC. AND SUBSIDIARIES</p><p>CONSOLIDATED STATEMENTS OF CASH FLOWS</p>" + _table(
+        *heads,
+        ["CASH FLOWS FROM OPERATING ACTIVITIES:", "", "", ""],
+        ["Net income", "$ 21,944,000", "$ 25,302,000", "$ 2,781,000"],
+        ["Depreciation", "3,650,000", "3,337,000", "3,180,000"],
+        ["Net cash provided by operating activities", "15,318,000", "8,991,000", "7,544,000"],
+    )
+    rest = (
+        "<p>The accompanying notes are an integral part of these consolidated financial statements.</p>"
+        "<p>ADVOCAT INC. AND SUBSIDIARIES</p><p>CONSOLIDATED STATEMENTS OF CASH FLOWS</p><p>(in thousands)</p>"
+        "<p>(Continued)</p>"
+        + _table(
+            *heads,
+            ["CASH FLOWS FROM INVESTING ACTIVITIES:", "", "", ""],
+            ["Net cash provided (used) in investing activities", "6,311,000", "(9,171,000)", "1,525,000"],
+            ["Net cash provided by (used for) financing activities", "(16,355,000)", "1,421,000", "(8,057,000)"],
+            ["CASH AND CASH EQUIVALENTS, end of period", "$ 12,344,000", "$ 7,070,000", "$ 5,829,000"],
+        )
+    )
+    got = _figures(first + rest, "10-K", date(2006, 12, 31))
+    year = (date(2006, 12, 31), 365)
+    assert got[("operating_cash_flow", *year)] == 15_318_000
+    assert got[("financing_cash_flow", *year)] == -16_355_000
+
+
+STREAMLINE = (
+    "<p>Results of Operations</p><p>Statement of Operations for the fiscal years ended</p>"
+    "<p>January 31, 2011 and 2010, amounts in thousands:</p>"
+    + _table(
+        ["", "2010", "2009", "Change", "% Change"],
+        ["Total revenues", "17,606", "18,208", "(602)", "(3)%"],
+        ["Total operating expenses", "19,457", "16,855", "2,602", "15%"],
+        ["Net earnings(loss)", "$ (2,951)", "$ 1,288", "$ (4,239)", "(329)%"],
+    )
+    + "<p>CONSOLIDATED</p><p>BALANCE SHEETS</p>"
+    + _table(
+        ["", "January 31,", ""],
+        ["", "2011", "2010"],
+        ["ASSETS", "", ""],
+        ["Cash and cash equivalents", "$ 1,403,949", "$ 1,025,173"],
+        ["Total current assets", "5,938,415", "5,866,373"],
+        ["", "$ 16,015,422", "$ 17,524,547"],
+        ["LIABILITIES AND STOCKHOLDERS' EQUITY", "", ""],
+        ["Total current liabilities", "8,159,949", "7,129,279"],
+        ["Total liabilities", "9,420,983", "8,793,184"],
+        ["Accumulated (deficit)", "(30,479,368)", "(27,528,751)"],
+        ["Total stockholders' equity", "6,594,439", "8,731,363"],
+        ["", "$ 16,015,422", "$ 17,524,547"],
+    )
+    + "<p>See accompanying notes.</p><p>CONSOLIDATED</p><p>STATEMENTS OF CASH FLOWS</p>"
+    + _table(
+        ["", "Fiscal Year", ""],
+        ["", "2010", "2009"],
+        ["Net earnings (loss)", "$ (2,950,617)", "$ 1,288,108"],
+        ["Net cash provided by operating activities", "3,393,784", "2,133,782"],
+        ["Net cash used in investing activities", "(3,228,812)", "(4,403,310)"],
+        ["Net cash provided by financing activities", "213,804", "165,900"],
+        ["Cash and cash equivalents at beginning of year", "1,025,173", "3,128,801"],
+        ["Cash and cash equivalents at end of year", "$ 1,403,949", "$ 1,025,173"],
+    )
+)
+
+
+def test_a_balance_sheet_that_names_no_unit_prints_its_cash_in_the_cash_flow_statements_unit():
+    # Streamline Health's report of January 2011 gives its results first in a table of its discussion, in thousands,
+    # then its statements in whole dollars, naming no unit: the balance sheet's cash, 1,403,949, is the cash the cash
+    # flow statement ends the year with
+    got = _figures(STREAMLINE, "10-K", date(2011, 1, 31))
+    year = (date(2011, 1, 31), 365)
+    assert got[("revenue", *year)] == 17_606_000
+    assert got[("operating_cash_flow", *year)] == 3_393_784
+    assert got[("total_assets", date(2011, 1, 31), 0)] == 16_015_422
+    assert got[("cash", date(2011, 1, 31), 0)] == 1_403_949
+
+
 def _filed(page, form, report_date, filed):
     found = old_pages.read([page], form, report_date, filed)
     return {(f.figure, f.end, f.days): f.val for f in found}
