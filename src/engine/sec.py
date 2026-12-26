@@ -22,7 +22,10 @@ A report whose figures the SEC's tables hold none of, though it came with a data
 Only for a report filed since 2012, and when no other report the tables hold figures of gives its date. Each file stays
 whole on disk. A report the tables hold whose balance sheet there gives equity and no retained earnings, at a company
 that gives it by the standard name before and after, has its file fetched too, whatever its year. Only its retained
-earnings under a name of the company's own are kept, as Microsoft's from December 2010 to June 2012.
+earnings under a name of the company's own are kept, as Microsoft's from December 2010 to June 2012. So does a report
+whose statements there give an EPS and no weighted average share count on the same basis, for its longest period
+ending on its date: only its average share counts under names of the company's own are kept, as Hudson Pacific's in
+2013. Several files are fetched at once (FETCHERS), and every request still waits its turn (SPACING).
 
 Before each company's first report with figures in the SEC's tables, its 10-Ks and 10-Qs print their figures only on
 the page people read. Those pages, fetched once, sit in their own folder (config.old_pages_dir), and sec-load-old-pages
@@ -34,11 +37,12 @@ import hashlib
 import json
 import multiprocessing
 import shutil
+import threading
 import time
 import urllib.error
 import urllib.request
 import zipfile
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -82,6 +86,7 @@ BATCH = 500_000
 SPACING = 0.12  # seconds between requests, to stay under the SEC's 10 a second
 BUSY = (429, 500, 502, 503, 504)  # a server too busy or failing for now: asked again after a wait
 _last_request = 0.0
+_turn = threading.Lock()  # requests from several threads take their turns, so the spacing holds across them
 
 FACTS = pa.schema(
     [
@@ -285,10 +290,11 @@ def download(url: str, dest: Path, notes: Path = None, opener=None) -> dict:
 
 
 def _open(url: str):
-    """One request, spaced to stay under the SEC's limit."""
+    """One request, spaced to stay under the SEC's limit, from any thread: each starts SPACING after the one before."""
     global _last_request
-    time.sleep(max(0.0, _last_request + SPACING - time.monotonic()))
-    _last_request = time.monotonic()
+    with _turn:
+        time.sleep(max(0.0, _last_request + SPACING - time.monotonic()))
+        _last_request = time.monotonic()
     return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": user_agent()}), timeout=60)
 
 
@@ -505,7 +511,7 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
         pull_pages(con)
     except Exception as e:  # tomorrow's run fetches what is missing: a page never stops the day's numbers
         print(f"report pages: stopped, the rest wait for the next run. {type(e).__name__}: {e}", flush=True)
-    try:  # the data files of reports the SEC's tables hold no figures or no retained earnings of, new ones only
+    try:  # the data files of reports the SEC's tables hold no figures, retained earnings or average count of, new ones
         pull_files(con)
     except Exception as e:  # tomorrow's run fetches what is missing: a data file never stops the day's numbers
         print(f"data files: stopped, the rest wait for the next run. {type(e).__name__}: {e}", flush=True)
@@ -1034,7 +1040,12 @@ def share_files_to_read(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, 
         order by all""").fetchall()
 
 
-def pull_files(con: duckdb.DuckDBPyConnection) -> int:
+# Data files fetched at once. Each request still waits its turn (SPACING): one at a time, a request's own time on the
+# line set the pace, about 1.5 hours for 3,138 reports; eight at once fetched 120 reports' 240 files in 37 seconds
+FETCHERS = 8
+
+
+def pull_files(con: duckdb.DuckDBPyConnection, fetchers: int = FETCHERS) -> int:
     """Fetch each report's data file to read, exactly as received, with its folder's list of files, and keep in
     raw.sec_file_facts every figure of a report whose figures the SEC's tables hold none of (files_to_read), only
     the retained earnings under a name of the company's own of a report whose balance sheet there gives none
@@ -1042,35 +1053,53 @@ def pull_files(con: duckdb.DuckDBPyConnection) -> int:
     statements there give an EPS and no count (share_files_to_read). A report never changes, so each is fetched once,
     and a file read before for one of these is read again from the disk. One whose folder holds no data file, or that
     the SEC does not have, is noted as read, with no figures. One the SEC is too busy to send is left for the next run.
-    Returns how many data files were read."""
+    fetchers: how many reports are fetched at once. They are read in turn, in order. Returns how many data files were
+    read."""
     todo = [(*report, None) for report in files_to_read(con)]
     todo += [(*report, data_files.RETAINED) for report in retained_files_to_read(con)]
     todo += [(*report, data_files.AVERAGE_SHARES) for report in share_files_to_read(con)]
     if todo:
         _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
-    read = none = later = 0
+    reports = {}  # each report once, with each reading it is listed for
     for cik, accn, form, filed, own in todo:
-        folder, url = config.raw_dir("sec") / "files" / accn, FOLDER.format(cik=cik, folder=accn.replace("-", ""))
-        listing = folder / "index.json.gz"
-        try:
-            if not listing.exists():
-                download(url + "index.json", listing)
-            items = json.loads(gzip.decompress(listing.read_bytes()))["directory"]["item"]
-            document = data_files.data_file([item["name"] for item in items])
-            path = folder / f"{document}.gz" if document else None
-            if path is not None and not path.exists():
-                download(url + document, path)
-        except urllib.error.HTTPError as e:
-            if e.code in BUSY:  # still busy after the download's own retries: the next run asks again
-                later += 1
+        reports.setdefault((cik, accn), []).append((form, filed, own))
+    read = none = later = 0
+    fetching = ThreadPoolExecutor(fetchers)
+    try:
+        for (cik, accn), fetched in zip(reports, fetching.map(lambda r: _fetch_file(*r), reports), strict=True):
+            if fetched is None:  # still busy after the download's own retries: the next run asks again
+                later += len(reports[cik, accn])
                 continue
-            if e.code != 404:
-                raise
-            document = path = None
-        load_file(con, cik, accn, form, filed, document, path, own)
-        read, none = read + (path is not None), none + (path is None)
+            document, path = fetched
+            for form, filed, own in reports[cik, accn]:
+                load_file(con, cik, accn, form, filed, document, path, own)
+                read, none = read + (path is not None), none + (path is None)
+    finally:  # a fetch that fails stops the rest
+        fetching.shutdown(cancel_futures=True)
     print(f"data files: {read:,} read, {none:,} reports with none at the SEC, {later:,} for the next run", flush=True)
     return read
+
+
+def _fetch_file(cik: int, accn: str) -> tuple[str | None, Path | None] | None:
+    """A report's data file on disk, with its folder's list of files: each fetched unless there already. Its name and
+    path, both None when its folder holds no data file or the SEC does not have it, or None when the SEC is too busy."""
+    folder, url = config.raw_dir("sec") / "files" / accn, FOLDER.format(cik=cik, folder=accn.replace("-", ""))
+    listing = folder / "index.json.gz"
+    try:
+        if not listing.exists():
+            download(url + "index.json", listing)
+        items = json.loads(gzip.decompress(listing.read_bytes()))["directory"]["item"]
+        document = data_files.data_file([item["name"] for item in items])
+        path = folder / f"{document}.gz" if document else None
+        if path is not None and not path.exists():
+            download(url + document, path)
+    except urllib.error.HTTPError as e:
+        if e.code in BUSY:
+            return None
+        if e.code != 404:
+            raise
+        return None, None
+    return document, path
 
 
 def load_file(
