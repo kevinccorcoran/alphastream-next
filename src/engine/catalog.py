@@ -51,6 +51,8 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "gave with the other sign. Line 0 says the page was read. The pages stay whole on disk.",
     "raw.sec_file_facts": "The figures of a report's own data file, one row per figure: only for reports whose "
     "figures the SEC's tables hold none of, and only figures with no dimension, in dollars, shares or dollars per share. "
+    "For a report the tables hold whose balance sheet there gives equity and no retained earnings, only its retained "
+    "earnings under a name of the company's own, its taxonomy the company's prefix, such as msft. "
     "A row with no tag says the report was read, and names its data file. The files stay whole on disk.",
     "raw.sec_old_page_figures": "The figures an old report's printed page gives, one row per figure: the core "
     "figures, such as revenue, net income and total assets, and the other lines of its income statement, balance sheet "
