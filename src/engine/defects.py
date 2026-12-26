@@ -661,6 +661,22 @@ PROBLEMS = {
             having bool_and(b.since is null or b.since > r.public_at))""",
         reads=("clean.concepts", "clean.pool", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
     ),
+    226: Problem(
+        "A quarter with no retained earnings, though its old report's printed page gives it by a name the reader "
+        'learned later, as "Accumulated (deficit)" or "Earnings reinvested in the business".',
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """retained_earnings is null and exists (
+            select 1
+            from raw.sec_old_page_figures g
+            join raw.sec_filings s on s.cik = g.cik and s.accession_number = g.accession_number
+            -- the page's figure for the quarter's last day, in a report public by the row's version
+            where g.cik = fundamentals.cik and s.report_date = fundamentals.quarter_end
+              and g.figure = 'retained_earnings' and g.how = 'name learned later'
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+        )""",
+        reads=("raw.sec_filings", "raw.sec_old_page_figures"),
+    ),
 }
 
 

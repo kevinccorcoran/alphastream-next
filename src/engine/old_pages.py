@@ -84,8 +84,8 @@ CASH_LINES = (
 LATER_LINES = INCOME_LINES + BALANCE_LINES + CASH_LINES
 # The core figures the reader learned more names of after the pages were first loaded, on 26 December 2026, and how a
 # figure read by one of them says it was read (Figure.how). sec-load-old-page-names reads every page loaded before
-# that gave none of them again, and adds the rows read by those names alone. The clean layer reads such a row only
-# once its reading test passes (clean.page_facts)
+# that gave none of them again, and adds the rows read by those names alone. The clean layer reads them since they
+# passed their reading test (docs/old_pages_reading_test_6.md)
 LATER_NAMES = ("retained_earnings",)
 LATER_NAME = "name learned later"
 # Payments, which the clean layer holds as what was paid: a page prints them in brackets or not

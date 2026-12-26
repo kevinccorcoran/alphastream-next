@@ -2804,9 +2804,9 @@ def test_an_old_report_s_printed_page_fills_its_quarter_from_when_it_was_filed(t
     assert rows[(date(2024, 12, 31), 1)] == [130, None, "2025-02-15"]  # the year less the page's nine months
 
 
-def test_a_page_s_retained_earnings_by_a_name_learned_later_waits_for_its_reading_test(tmp_path, pages_of_2024):
+def test_a_page_s_retained_earnings_by_a_name_learned_later_fills_as_one_by_a_name_known_first(tmp_path, pages_of_2024):
     # Microsoft's "Retained deficit, including accumulated other comprehensive income": read by a name the reader
-    # learned later, it fills nothing until its reading test passes. The one read by a name known first fills
+    # learned later, it fills its quarter as one read by a name known first, since its reading test passed
     facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
     con = _warehouse(tmp_path, facts)
     later = old_pages.LATER_NAME
@@ -2814,7 +2814,7 @@ def test_a_page_s_retained_earnings_by_a_name_learned_later_waits_for_its_readin
     _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("retained_earnings", "2024-06-30", 0, -400)])
     clean.build(con)
     got = {q: rest for q, v, *rest in _quarters(con, "retained_earnings")}
-    assert got[date(2024, 3, 31)] == [None]
+    assert got[date(2024, 3, 31)] == [-500]
     assert got[date(2024, 6, 30)] == [-400]
 
 
