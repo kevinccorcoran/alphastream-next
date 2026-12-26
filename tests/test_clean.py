@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 import duckdb
 import pytest
 
-from engine import catalog, checks, clean, old_pages, pool, price_index, report, sec
+from engine import catalog, checks, clean, data_files, defects, old_pages, pool, price_index, report, sec
 
 FETCHED = datetime(2026, 11, 3, tzinfo=UTC)
 # A company with a calendar fiscal year: three quarterly reports, the annual report, then a corrected Q2.
@@ -2767,6 +2767,90 @@ def test_a_data_file_gives_only_the_period_its_report_covers(tmp_path):
     assert rows[(date(2024, 3, 31), 1)] == [100, "2024-05-01"]  # as its own report gave it
     assert date(2024, 3, 31) not in {q for (q, v) in rows if v > 1}  # and no version from the data file
     assert rows[(date(2024, 9, 30), 1)] == [120, "2024-11-01"]
+
+
+OWN_COUNT = "WeightedAverageNumberSharesOutstandingBasicAndDiluted"
+QUARTER = {"A1": ("2024-01-01", "2024-03-31"), "A2": ("2024-04-01", "2024-06-30"), "A3": ("2024-07-01", "2024-09-30")}
+
+
+def _own_counts(con, accn, rows):
+    """Acme's report accn as its data file gives its average share counts under names of its own, read for them: one
+    row saying so, then each (name, start, end, value), under the company's prefix, acme."""
+    con.execute(f"create table if not exists raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")
+    form, filed, fp = next((form, at[:10], fp) for a, form, _, at, fp in FILINGS if a == accn)
+    for tag, start, end, val in [(None, None, None, None), *rows]:
+        con.execute(
+            "insert into raw.sec_file_facts values (1, ?, 'acme_htm.xml', ?, ?, ?, ?, ?, ?, '0', 2024, ?, ?, ?, ?)",
+            [accn, "acme" if tag else data_files.AVERAGE_SHARES, tag, tag and "shares", start, end, val, fp, form,
+             filed, FETCHED],
+        )  # fmt: skip
+
+
+def _counts_by_own_names(tmp_path, income=(1000, 1100, 1200), eps=(1.0, 1.1, 1.2)):
+    """Acme's statements give net income and an EPS for basic and diluted at once each quarter, and an average count
+    only for March. Its data files give counts under names of its own: March's another one, June's the one its EPS is
+    worked on, and September's one it is not, and one with its participating securities."""
+    gaap = {
+        "NetIncomeLoss": {
+            "units": {"USD": _entries([(a, *QUARTER[a], v) for a, v in zip(QUARTER, income, strict=True)])}
+        },
+        "EarningsPerShareBasicAndDiluted": {
+            "units": {"USD/shares": _entries([(a, *QUARTER[a], v) for a, v in zip(QUARTER, eps, strict=True)])}
+        },
+        BOTH: {"units": {"shares": _entries([("A1", *QUARTER["A1"], 1000)])}},
+    }
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
+    _own_counts(con, "A1", [(OWN_COUNT, *QUARTER["A1"], 999)])
+    _own_counts(con, "A2", [(OWN_COUNT, *QUARTER["A2"], 1000)])
+    participating = "WeightedAverageNumberOfSharesIncludingParticipatingSecuritiesBasic"
+    _own_counts(con, "A3", [(OWN_COUNT, *QUARTER["A3"], 2000), (participating, *QUARTER["A3"], 1000)])
+    return con
+
+
+def test_a_report_s_average_count_under_a_name_of_the_company_s_own_fills_its_quarter_where_it_gives_the_eps(tmp_path):
+    # Hudson Pacific's 10-Q for its quarter to June 2013 gave its count, 56,075,747, only as
+    # hpp:WeightedAverageNumberSharesOutstandingBasicAndDiluted
+    con = _counts_by_own_names(tmp_path)
+    clean.build(con)
+    columns = "shares_basic_average, shares_diluted_average, strftime(public_at, '%Y-%m-%d')"
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, columns)}
+    assert rows[(date(2024, 6, 30), 1)] == [1000, 1000, "2024-08-01"]  # net income over it gives the EPS: both bases
+    assert rows[(date(2024, 3, 31), 1)] == [1000, 1000, "2024-05-01"]  # the statements give a count: not read
+    # net income over it gives half the EPS, and a count with participating securities is one EPS is not worked on
+    assert rows[(date(2024, 9, 30), 1)] == [None, None, "2024-11-01"]
+
+
+def test_an_average_count_under_a_name_of_the_company_s_own_is_not_read_beside_an_eps_too_coarse_to_check_it(tmp_path):
+    # to the cent, an EPS of 0.05 gives a count back only within 10%
+    con = _counts_by_own_names(tmp_path, income=(1000, 50, 1200), eps=(1.0, 0.05, 1.2))
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "shares_basic_average, shares_diluted_average")}
+    assert rows[(date(2024, 6, 30), 1)] == [None, None]
+
+
+def test_a_count_for_the_year_so_far_under_a_name_of_the_company_s_own_gives_its_quarter_as_a_standard_one_does(
+    tmp_path,
+):
+    half = ("2024-01-01", "2024-06-30")
+    gaap = {
+        "NetIncomeLoss": {"units": {"USD": _entries([("A1", *QUARTER["A1"], 100), ("A2", *half, 212)])}},
+        "EarningsPerShareBasic": {"units": {"USD/shares": _entries([("A1", *QUARTER["A1"], 1.0), ("A2", *half, 2.1)])}},
+        BASIC: {"units": {"shares": _entries([("A1", *QUARTER["A1"], 100)])}},
+    }
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
+    _own_counts(con, "A2", [("WeightedAverageNumberOfSharesOutstandingBasic", *half, 101)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "shares_basic_average, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 6, 30), 1)] == [pytest.approx((101 * 182 - 100 * 91) / 91), "2024-08-01"]
+
+
+def test_286_s_problem_is_a_blank_average_count_its_report_s_data_file_gives_under_the_company_s_own_name(tmp_path):
+    con = _counts_by_own_names(tmp_path)
+    clean.build(con)
+    found = f"select quarter_end, version from clean.fundamentals where {defects.PROBLEMS[286].where}"
+    assert con.execute(found).fetchall() == []  # built with the fix, none
+    con.execute("update clean.fundamentals set shares_basic_average = null where quarter_end = '2024-06-30'")
+    assert con.execute(found).fetchall() == [(date(2024, 6, 30), 1)]  # as before it: June's blank, and only June's
 
 
 def _page_figures(con, accn, rows):

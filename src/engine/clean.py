@@ -6,7 +6,10 @@ version that was public on its decision date. Rules built in:
   - a report whose figures the SEC's tables hold none of is read from its own data file, when it came with one
     (raw.sec_file_facts): Clorox's annual report of August 2026 is one. Only the period the report covers is read,
     ending on its own date: its earlier years stay as the reports that gave them before. A report the tables hold any
-    figure of is read from the tables alone
+    figure of is read from the tables alone, but for its weighted average share counts under names of the company's
+    own where its statements give an EPS and no count: Hudson Pacific's 10-Q for its quarter to June 2013 gave its
+    count only so. Such a count is read from the report's data file only where net income over it gives the report's
+    EPS (own_shares)
   - a 10-K or 10-Q from before a company's first report with figures in the SEC's tables is read from its printed
     page (raw.sec_old_page_figures, src/engine/old_pages.py): fourteen core figures, such as revenue, net income and
     total assets, and the other lines of its income statement, balance sheet and cash flow statement, such as cost of
@@ -135,7 +138,7 @@ version that was public on its decision date. Rules built in:
 
 import duckdb
 
-from . import checks, faulty, old_pages, pool, price_index, targets
+from . import checks, data_files, faulty, old_pages, pool, price_index, sec, targets
 
 
 def _gaap(*tags):
@@ -1053,7 +1056,8 @@ def file_facts() -> str:
     up to the day it was filed, that both a flow and a balance of the file end. Its figures for earlier periods are
     left as the reports that gave them before: a file's copy of an earlier year can be restated, or turned, as Stardust
     Power's of May 2024 gave its financing for the first quarter of 2023 above zero, where its own report gave it
-    below. The cover's share count (dei) is the report's own too."""
+    below. The cover's share count (dei) is the report's own too. And each report's weighted average share counts
+    under names of the company's own (own_shares)."""
     return f"""
         with ends as (   -- each day a data file's figures end, up to the day it was filed, and whether a flow and a
                          -- balance both end that day
@@ -1074,7 +1078,107 @@ def file_facts() -> str:
           -- rule: Reads a report's own data file only when the SEC's tables hold none of its figures
           and f.accession_number not in (select distinct accn from raw.sec_facts)
           -- rule: Reads only the period the report covers, ending on its own date, and its cover
-          and (f.period_end = o.day or f.taxonomy = 'dei')"""
+          and (f.period_end = o.day or f.taxonomy = 'dei')
+        union all
+        select * from ({own_shares()})"""
+
+
+# Net income, as a weighted average share count under a name of the company's own is checked by it: net income over
+# the count gives the report's EPS on its basis (own_shares)
+OWN_COUNT_INCOME = {
+    "basic": ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"),
+    "diluted": (
+        "NetIncomeLoss",
+        "NetIncomeLossAvailableToCommonStockholdersBasic",
+        "NetIncomeLossAvailableToCommonStockholdersDiluted",
+    ),
+}
+# Words in a company's own name for an average count that mark one its EPS is not worked on: Marine Products'
+# mpx:WeightedAverageNumberOfSharesIncludingParticipatingSecuritiesOutstandingDiluted counts restricted shares its EPS
+# leaves out
+NOT_ITS_EPS = ("antidilut", "participat")
+
+
+def own_shares() -> str:
+    """Each report's weighted average share counts under names of the company's own, from its data file, as SQL in
+    raw.sec_facts' columns: under the standard name for its basis, filed when its report was. The data file is read for
+    these alone where the report's statements give an EPS and no average count (sec.share_files_to_read). Hudson
+    Pacific's 10-Q for its quarter to June 2013 gave its count, 56,075,747, only as
+    hpp:WeightedAverageNumberSharesOutstandingBasicAndDiluted. A count is read only in shares, over a quarter or the
+    year so far ending on the report's own date (sec.PERIOD_DAYS), and only on the basis its name says: Basic, Dilut or
+    both, and none if it says one its EPS is not worked on (NOT_ITS_EPS). Only where the report's statements give no
+    average count on that basis for that period (sec.AVERAGE_COUNTS), and give an EPS on that basis fine enough to check
+    it (sec.PINS), which net income over the count gives within half its last digit (OWN_COUNT_INCOME). And only the
+    one value that passes for its basis and period. Its statements are its lines in the SEC's tables, or in its own
+    data file where they hold none of its figures. A count for the year so far gives a quarter as one under the
+    standard name does (SHARES_EPS). Each count so taken equals its printed income statement's line
+    (docs/own_share_counts_test.md: 43 of 43)."""
+
+    def names(*groups):
+        return ", ".join(sorted({f"'{name}'" for group in groups for name in group}))
+
+    def by_basis(group, row):
+        return f"(case {row}.basis when 'basic' then [{names(group['basic'])}] else [{names(group['diluted'])}] end)"
+
+    every = names(*sec.AVERAGE_COUNTS.values(), *sec.PER_SHARE.values(), *OWN_COUNT_INCOME.values())
+    standard = names(name for _, name in data_files.TAXONOMIES)
+    basic, diluted = (CONCEPTS[f"shares_{basis}_average"][2][0].split(":")[1] for basis in ("basic", "diluted"))
+    return f"""
+        with statements as (   -- each report's lines that check a count: in the SEC's tables, or in its own data file
+                               -- where they hold none of its figures
+            select cik, accn, tag, unit, period_start, period_end, val from raw.sec_facts
+            where taxonomy = 'us-gaap' and period_start is not null and tag in ({every})
+            union all
+            select cik, accession_number, tag, unit, period_start, period_end, val from {FILE_FACTS}
+            where taxonomy = 'us-gaap' and period_start is not null and tag in ({every})
+              and accession_number not in (select distinct accn from raw.sec_facts)
+        ),
+        lines as (
+            select f.*, b.basis
+            from {FILE_FACTS} f
+            join (select distinct cik, accession_number, report_date from raw.sec_filings) s
+              on s.cik = f.cik and s.accession_number = f.accession_number
+            -- rule: Reads a count on the basis its name says: Basic, Dilut or both
+            join (values ('basic', 'basic'), ('diluted', 'dilut')) b(basis, word) on contains(lower(f.tag), b.word)
+            -- rule: Reads a name of the company's own for a weighted average share count
+            where f.taxonomy not in ({standard}) and starts_with(f.tag, '{data_files.AVERAGE_SHARES}')
+              -- rule: And none whose name says its EPS is not worked on it
+              and not regexp_matches(lower(f.tag), '{"|".join(NOT_ITS_EPS)}')
+              -- rule: Only in shares, over a quarter or the year so far ending on the report's own date
+              and f.unit = 'shares' and f.period_end = s.report_date
+              and date_diff('day', f.period_start, f.period_end) between {sec.PERIOD_DAYS[0]} and {sec.PERIOD_DAYS[1]}
+        ),
+        checked as (
+            select l.*,
+                   count(distinct l.val) over (partition by l.cik, l.accession_number, l.basis, l.period_start,
+                                                            l.period_end) as values_passing
+            from lines l
+            -- rule: Only where the report's statements give no average count on that basis for that period
+            where not exists (
+                select 1 from statements x
+                where x.cik = l.cik and x.accn = l.accession_number and x.period_start = l.period_start
+                  and x.period_end = l.period_end and list_contains({by_basis(sec.AVERAGE_COUNTS, "l")}, x.tag))
+              -- rule: Only where net income over it gives their EPS on that basis within half its last digit, an
+              -- EPS fine enough to check it
+              and exists (
+                select 1
+                from statements e
+                join statements i on i.cik = e.cik and i.accn = e.accn and i.period_start = e.period_start
+                                 and i.period_end = e.period_end
+                where e.cik = l.cik and e.accn = l.accession_number and e.period_start = l.period_start
+                  and e.period_end = l.period_end
+                  and e.unit = 'USD/shares' and list_contains({by_basis(sec.PER_SHARE, "l")}, e.tag)
+                  and {sec.half_digit("e.val")} <= {sec.PINS} * abs(e.val)
+                  and i.unit = 'USD' and list_contains({by_basis(OWN_COUNT_INCOME, "l")}, i.tag)
+                  and abs(i.val / l.val - e.val) <= {sec.half_digit("e.val")} + 1e-9)
+        )
+        select cik, 'us-gaap' as taxonomy, case basis when 'basic' then '{basic}' else '{diluted}' end as tag, unit,
+               period_start, period_end, val, accession_number as accn, fy, fp, form, filed, null::varchar as frame,
+               fetched_at
+        from checked
+        -- rule: Only the one value that passes for its basis and period, read once
+        where values_passing = 1
+        qualify row_number() over (partition by cik, accession_number, basis, period_start, period_end order by tag) = 1"""
 
 
 def pages_held(con: duckdb.DuckDBPyConnection) -> bool:

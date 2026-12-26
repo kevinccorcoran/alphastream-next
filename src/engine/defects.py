@@ -25,6 +25,7 @@ from .clean import (
     cost_agrees,
     file_facts,
     joint_reports,
+    own_shares,
     read_facts,
     report_dates,
 )
@@ -46,6 +47,8 @@ class Problem:
     reads: tuple[str, ...] = ()  # any other table the where reads, listed with the problem when it is kept
 
 
+# The name a basic count under a company's own name is read as (clean.own_shares), its diluted one the other: #286
+BASIC_AVERAGE = "WeightedAverageNumberOfSharesOutstandingBasic"
 # The payments #181's and #235's problems are about, with their statement's anchor: the lines clean.ANCHORS held when
 # they were kept, so their rows stay the problem as it was
 PAYMENTS = ("dividends_paid", "buybacks")
@@ -676,6 +679,23 @@ PROBLEMS = {
               and s.acceptance_datetime::timestamptz <= fundamentals.public_at
         )""",
         reads=("raw.sec_filings", "raw.sec_old_page_figures"),
+    ),
+    286: Problem(
+        "A quarter with no weighted average share count, basic or diluted, though its own report's data file gives it "
+        "under a name of the company's own, as Hudson Pacific's quarter to June 2013 does.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join ({own_shares()}) o on o.cik = f.cik and o.period_end = f.quarter_end
+            join raw.sec_filings s on s.cik = o.cik and s.accession_number = o.accn
+            -- the report's own count for a period ending on the quarter's last day, in a report public by the row's
+            -- version, on a basis the row gives none for
+            where s.acceptance_datetime::timestamptz <= f.public_at
+              and case o.tag when '{BASIC_AVERAGE}' then f.shares_basic_average
+                             else f.shares_diluted_average end is null)""",
+        reads=("raw.sec_file_facts", "raw.sec_filings", "raw.sec_facts"),
     ),
 }
 
