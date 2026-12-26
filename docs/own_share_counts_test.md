@@ -79,4 +79,29 @@ That list is written to a file and its sha256 noted before any count taken is lo
 
 ## Result
 
-Not read yet.
+### First reading: fail, 40 of 41
+
+Read on 27 December 2026.
+- All 120 data files were fetched and read. The SEC answered one of them, Fonar's, with an error twice, and sent it on
+  the third request. Their files kept 82 lines in 24 reports.
+- The rule took 41 counts, in 15 reports at 13 companies. Coverage: 15 of the 120 reports.
+- The page lines were written down at 00:06, and their sha256 noted, before any count taken was seen
+  (`own_share_counts_test/printed.tsv`).
+- 40 of the 41 counts are equal to their printed line, to the share or to the printed thousand.
+- The miss is Marine Products' 10-Q for 30 June 2024 (0001558370-24-010165). The count taken for the quarter is
+  34,708,000 diluted shares, under `mpx:WeightedAverageNumberOfSharesIncludingParticipatingSecuritiesOutstandingDiluted`.
+  Its income statement prints no count. Its note on earnings per share prints that number on the line "Weighted
+  average shares outstanding (including participating securities)", and then the line its EPS is worked on: "Shares
+  used in calculating basic and diluted earnings per share", 33,822,000. Restricted shares that take part in
+  dividends are left out of that one. Net income to common stockholders, 4,866 thousand dollars, over either count
+  gives 0.14: an EPS to the cent pins a count of this size only within 3.6%, and the two counts are 2.6% apart.
+
+### The narrowing
+
+A name with `Participat` in it, in any case, is neither basic nor diluted, and is not taken: such a line counts
+securities that EPS leaves out. Every other condition stays. The reader does not change: it keeps every line as
+received, and the clean layer takes only the names the narrowing allows.
+
+The narrowed rule is now checked on the next 120 reports in the same order. Their data files and the main documents
+of those with a count taken by the first rule were fetched in the same window as the first 120, at 00:02 and 00:03,
+and none of their counts has been seen.
