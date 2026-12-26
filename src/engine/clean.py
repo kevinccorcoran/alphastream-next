@@ -455,6 +455,12 @@ STAND_INS = {
     # total beside it on half the filing dates giving both, so it only fills a date (FILLS_ONLY)
     "short_term_investments": _gaap("AvailableForSaleSecuritiesCurrent"),
     "receivables": _gaap("AccountsReceivableNet"),
+    # An airline's fuel, parts and supplies, all the inventory Delta, American and SkyWest file. Graded 2026-12-26 on
+    # the copy beside companies' own inventory in the same filing: within 1% 20 times of 26 (77%), all 20 at
+    # StandardAero and Enlightify. The misses were Neonode's, whose touch sensors are no airline's, and United's, whose
+    # 10-K for 2015 gave its own inventory as 7 million beside 738 million under this name: the company test drops it
+    # at both. Short of 90%, it is read on Kevin's choice of 2026-12-26, and only fills a date (FILLS_ONLY_NAMES)
+    "inventory": _gaap("AirlineRelatedInventoryNet"),
     # the name since 2019 when the equipment line includes finance leases
     "property_plant_equipment": _gaap(
         "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization"
@@ -494,6 +500,7 @@ FILLS_ONLY_NAMES = {
     "total_assets": _gaap(LIABILITIES_AND_EQUITY),
     **{concept: _gaap(name) for concept, name in PER_UNIT.items()},
     "dividends_paid": _gaap("PaymentsOfOrdinaryDividends"),
+    "inventory": _gaap("AirlineRelatedInventoryNet"),
 }
 # Stand-ins a company reads only once it has shown they agree: it gave one beside its own figure for the same period,
 # that figure above zero, and they agreed (STAND_IN_AGREEMENT). A company that never gave the two together reads none.
