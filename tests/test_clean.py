@@ -2818,11 +2818,9 @@ def test_a_page_s_retained_earnings_by_a_name_learned_later_fills_as_one_by_a_na
     assert got[date(2024, 6, 30)] == [-400]
 
 
-def test_a_page_read_again_in_another_unit_is_read_as_it_was_until_the_pages_so_read_pass_their_check(
-    tmp_path, pages_of_2024
-):
+def test_a_page_read_again_in_another_unit_is_read_as_it_was_until_a_trial_shows_the_change(tmp_path, pages_of_2024):
     # sec-load-old-page-units replaces a page it now reads in another unit, as Martin Marietta's "(add 000)", and
-    # keeps its rows as they were: the clean layer reads those until the pages so read pass their check
+    # keeps its rows as they were: the clean layer reads those until a later pull request, whose trial shows the change
     facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
     con = _warehouse(tmp_path, facts)
     _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("total_assets", "2024-03-31", 0, 1000)])
