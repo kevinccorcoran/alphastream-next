@@ -635,3 +635,54 @@ def test_a_page_that_gave_no_retained_earnings_is_read_again_for_the_names_learn
     assert set(before) <= set(after)
     assert sec.load_old_page_names(con, workers=1) == 1  # it can run again, as when the reader learns more names
     assert con.execute(rows).fetchall() == after
+
+
+OLD_UNITS = (  # Martin Marietta's "(add 000)": a unit the reader learned to read later
+    "<p>ACME CORP</p><p>CONSOLIDATED BALANCE SHEETS</p><table>"
+    "<tr><td>Assets (add 000)</td><td>September 30, 2008</td><td>June 30, 2008</td></tr>"
+    "<tr><td>Cash and cash equivalents</td><td>$ 263,591</td><td>$ 37,794</td></tr>"
+    "<tr><td>Total Assets</td><td>$ 3,239,283</td><td>$ 3,032,502</td></tr>"
+    "<tr><td>Total Liabilities</td><td>1,832,872</td><td>1,965,242</td></tr>"
+    "<tr><td>Retained earnings</td><td>1,058,698</td><td>1,044,417</td></tr>"
+    "<tr><td>Total Equity</td><td>1,406,411</td><td>1,067,260</td></tr>"
+    "<tr><td>Total Liabilities and Equity</td><td>$ 3,239,283</td><td>$ 3,032,502</td></tr></table>"
+)
+
+
+def test_a_page_the_reader_now_reads_in_another_unit_is_replaced_and_its_rows_kept_as_they_were(
+    tmp_path, con, monkeypatch
+):
+    reports = [("P", "2008-09-30"), ("Q", "2008-06-30")]
+    recent = {
+        "accessionNumber": [accn for accn, _ in reports],
+        "form": ["10-Q"] * 2,
+        "reportDate": [day for _, day in reports],
+        "filingDate": ["2008-11-05", "2008-08-05"],
+        "acceptanceDateTime": ["2008-11-05T20:00:00.000Z", "2008-08-05T20:00:00.000Z"],
+    }
+    company = {"cik": "1", "name": "Acme", "filings": {"recent": recent, "files": []}}
+    sec.load_submissions(con, _zip(tmp_path / "submissions.zip", {"CIK0000000001.json": company}), FETCHED, {1})
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path / "data")
+    _old_page("P", gzip.compress(OLD_UNITS.encode()))
+    _old_page(
+        "Q",
+        gzip.compress(
+            OLD_BALANCE.replace("September 30, 2008</td><td>June 30", "June 30, 2008</td><td>March 31").encode()
+        ),
+    )
+    assert sec.load_old_pages(con, workers=1) == 2
+    rows = "select * from raw.sec_old_page_figures order by all"
+    now = con.execute(rows).fetchall()
+    assert ("total_assets", 3_239_283_000.0, 1000.0) in [(r[3], r[4], r[7]) for r in now]
+    # P as loaded before the reader read "(add 000)": in whole dollars
+    con.execute(
+        "update raw.sec_old_page_figures set val = val / 1000, unit = 1 where accession_number = 'P' and unit = 1000"
+    )
+    first = con.execute(rows).fetchall()
+    assert sec.load_old_page_units(con, workers=1) == 1  # P alone
+    assert con.execute(rows).fetchall() == now  # P as read now, Q row for row as it was
+    kept = "select * exclude (replaced_at) from raw.sec_old_page_replaced order by all"
+    assert con.execute(kept).fetchall() == [r for r in first if r[1] == "P"]  # every row of P, as it was
+    assert sec.load_old_page_units(con, workers=1) == 0  # it can run again: a page read as it is kept changes nothing
+    assert con.execute(rows).fetchall() == now
+    assert con.execute(kept).fetchall() == [r for r in first if r[1] == "P"]

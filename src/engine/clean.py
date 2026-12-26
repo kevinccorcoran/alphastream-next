@@ -711,6 +711,9 @@ PASSES = 4
 FILE_FACTS = "raw.sec_file_facts"  # each data file's figures, held once the first one is fetched (src/engine/sec.py)
 # each old report page's figures, held once the first page is read (sec-load-old-pages, src/engine/sec.py)
 PAGE_FIGURES = "raw.sec_old_page_figures"
+# The rows of each page sec-load-old-page-units replaced, as they were: the pages it read in another unit (#283). Read
+# in place of the page's rows now, until those pass their check (docs/old_pages_units_check.md)
+PAGE_REPLACED = "raw.sec_old_page_replaced"
 # The figures read from an old report's page: the core ones, and the other lines of its statements, each set checked on
 # 30 fresh pages on 25 December 2026: the income statement's (docs/old_pages_reading_test_3.md), and the balance
 # sheet's and the cash flow statement's (docs/old_pages_reading_test_4.md), and retained earnings by the names the
@@ -1087,6 +1090,29 @@ def pages_held(con: duckdb.DuckDBPyConnection) -> bool:
     )
 
 
+def replaced_held(con: duckdb.DuckDBPyConnection) -> bool:
+    """Whether the warehouse holds pages replaced as read again: from the first run of sec-load-old-page-units on."""
+    return bool(
+        con.execute(
+            "select count(*) from duckdb_tables() where database_name = current_database() "
+            f"and schema_name = 'raw' and table_name = '{PAGE_REPLACED.split('.')[1]}'"
+        ).fetchone()[0]
+    )
+
+
+def _page_rows(replaced: bool) -> str:
+    """The old report pages' rows the clean layer reads, as SQL: raw.sec_old_page_figures, with each page
+    sec-load-old-page-units replaced as it was (PAGE_REPLACED). replaced: whether the warehouse holds such pages."""
+    if not replaced:
+        return PAGE_FIGURES
+    return f"""(select * from {PAGE_FIGURES} g
+               -- rule: Reads a page read again in another unit as it was, until those pages pass a check
+               where not exists (select 1 from {PAGE_REPLACED} r
+                                 where r.cik = g.cik and r.accession_number = g.accession_number)
+               union all
+               select * exclude (replaced_at) from {PAGE_REPLACED})"""
+
+
 def _page_names() -> str:
     """Each figure read from an old report's page (PAGE_LINES) with the best name of the number it stands for
     (CONCEPTS), as SQL rows: figure, taxonomy, tag and unit."""
@@ -1097,7 +1123,7 @@ def _page_names() -> str:
     )
 
 
-def page_facts(files: bool = True, worked: bool = False) -> str:
+def page_facts(files: bool = True, worked: bool = False, replaced: bool = False) -> str:
     """The figures each old report's printed page gives, as SQL, in raw.sec_facts' columns: each under the best name
     of the number it stands for, filed when its report was, with the period's start the page leaves unsaid. Only a page
     of a report the SEC's tables hold none of the figures of, nor its own data file, of a 10-K or 10-Q filed before
@@ -1113,7 +1139,9 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
     bottom line less equity, one row each: cik, accn, period_end and val. They only fill, as the clean layer's own
     worked-out ones (_worked_liabilities): later reports seldom print the total again, so a page's would stand over
     each later balance sheet. The figure read from Abbott's page for 2007, 1.0 billion, stood over the 21.9 billion
-    its later reports work out."""
+    its later reports work out. replaced: whether the warehouse holds pages replaced as read again (replaced_held):
+    each is read as it was (_page_rows)."""
+    rows = _page_rows(replaced)
     data_files = (
         f"""
           -- rule: Nor one whose own data file is read
@@ -1148,11 +1176,11 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
         assets as (   -- each company's total assets for each day, as the SEC's tables or a page gave them
             select cik, period_end, val from raw.sec_facts where tag = 'Assets' and taxonomy = 'us-gaap'
             union
-            select cik, period_end, val from {PAGE_FIGURES} where figure = 'total_assets'
+            select cik, period_end, val from {rows} where figure = 'total_assets'
         ),
         pages as (   -- each page read, with its filing
             select f.*
-            from (select distinct cik, accession_number from {PAGE_FIGURES} where figure is not null) p
+            from (select distinct cik, accession_number from {rows} where figure is not null) p
             join filings f on f.cik = p.cik and f.accession_number = p.accession_number
             -- rule: Reads a report's printed page only when the SEC's tables hold none of its figures
             where p.accession_number not in (select distinct accn from raw.sec_facts){data_files}
@@ -1162,7 +1190,7 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
               and p.accession_number not in (select accession_number from raw.sec_filings
                                              group by all having count(distinct cik) > 1)
               -- rule: Nor one whose total assets a company it files with gave for that day: it printed theirs
-              and not exists (select 1 from {PAGE_FIGURES} a
+              and not exists (select 1 from {rows} a
                                join (select distinct one, other from pairs) j on j.one = a.cik
                                join assets o on o.cik = j.other and o.period_end = a.period_end and o.val = a.val
                                where a.cik = p.cik and a.accession_number = p.accession_number
@@ -1181,7 +1209,7 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
             -- rule: Dates each figure the report's own date: a page gives only the period its report covers
             select g.cik, g.accession_number, g.figure, g.val, p.report_date as period_end, g.days, g.fetched_at,
                    g.how, n.taxonomy, n.tag, n.unit, p.form, p.filing_date
-            from {PAGE_FIGURES} g
+            from {rows} g
             join pages p on p.cik = g.cik and p.accession_number = g.accession_number
             -- rule: Reads each figure under the best name of the number it stands for
             join names n on n.figure = g.figure
@@ -1270,12 +1298,13 @@ def _joint_reports(con) -> None:
     if pages_held(con):
         con.execute(f"""
             create or replace temp table page_figures as
-            select * from ({page_facts(files_held(con))})
+            select * from ({page_facts(files_held(con), replaced=replaced_held(con))})
             -- rule: Reads no printed page's figures under a company the pool leaves out
             where cik not in ({outside})""")
         con.execute(f"""
             create or replace temp table page_liabilities as
-            select * from ({page_facts(files_held(con), worked=True)}) where cik not in ({outside})""")
+            select * from ({page_facts(files_held(con), worked=True, replaced=replaced_held(con))})
+            where cik not in ({outside})""")
     _filings(con, outside)
 
 
