@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 import duckdb
 import pytest
 
-from engine import catalog, checks, clean, pool, price_index, report, sec
+from engine import catalog, checks, clean, old_pages, pool, price_index, report, sec
 
 FETCHED = datetime(2026, 11, 3, tzinfo=UTC)
 # A company with a calendar fiscal year: three quarterly reports, the annual report, then a corrected Q2.
@@ -2802,6 +2802,20 @@ def test_an_old_report_s_printed_page_fills_its_quarter_from_when_it_was_filed(t
     assert rows[(date(2024, 6, 30), 2)] == [105, None, "2025-03-01"]  # a later report takes over from its own time
     assert rows[(date(2024, 9, 30), 1)] == [120, None, "2024-11-01"]
     assert rows[(date(2024, 12, 31), 1)] == [130, None, "2025-02-15"]  # the year less the page's nine months
+
+
+def test_a_page_s_retained_earnings_by_a_name_learned_later_fills_as_one_by_a_name_known_first(tmp_path, pages_of_2024):
+    # Microsoft's "Retained deficit, including accumulated other comprehensive income": read by a name the reader
+    # learned later, it fills its quarter as one read by a name known first, since its reading test passed
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    later = old_pages.LATER_NAME
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("retained_earnings", "2024-03-31", 0, -500, later)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("retained_earnings", "2024-06-30", 0, -400)])
+    clean.build(con)
+    got = {q: rest for q, v, *rest in _quarters(con, "retained_earnings")}
+    assert got[date(2024, 3, 31)] == [-500]
+    assert got[date(2024, 6, 30)] == [-400]
 
 
 def test_a_quarter_its_first_report_leaves_unnamed_is_named_from_the_company_s_year_end(tmp_path, pages_of_2024):

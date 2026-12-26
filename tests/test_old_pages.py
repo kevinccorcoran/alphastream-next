@@ -158,6 +158,46 @@ def test_total_liabilities_with_no_line_of_its_own_is_the_bottom_line_less_equit
     assert got[("cash", end, 0)] == 10_337_000_000
 
 
+def test_retained_earnings_by_a_name_learned_later_is_read_where_the_page_prints_no_other():
+    # Microsoft's quarters of 2006 to 2008 named its line with the other comprehensive income it holds, as its data
+    # files of 2009 and 2010 give its retained earnings
+    named = BALANCE.replace(
+        "Retained deficit<", "Retained deficit, including accumulated other comprehensive income of $1,364 and $1,229<"
+    )
+    found = {f.figure: f for f in old_pages.read([named], "10-Q", date(2008, 9, 30)) if f.end == date(2008, 9, 30)}
+    assert found["retained_earnings"].val == -27_890_000_000
+    assert found["retained_earnings"].how == old_pages.LATER_NAME
+    assert found["equity"].how == "equity"
+    # a deficit printed with no brackets is one by its name
+    staged = BALANCE.replace("Retained deficit<", "Deficit accumulated during the exploration stage<").replace(
+        "(27,890</td><td>)", "27,890</td><td>"
+    )
+    assert _figures(staged, "10-Q", date(2008, 9, 30))[("retained_earnings", date(2008, 9, 30), 0)] == -27_890_000_000
+    # a name the reader knew first is read as before
+    assert {f.how for f in old_pages.read([BALANCE], "10-Q", date(2008, 9, 30)) if f.figure == "retained_earnings"} == {
+        "retained_earnings"
+    }
+
+
+def test_a_line_by_a_name_learned_later_beside_another_part_gives_no_retained_earnings():
+    # a deficit before the exploration stage and one during it: neither line alone is the company's
+    parts = BALANCE.replace(
+        "<tr><td>Retained deficit</td>",
+        "<tr><td>Deficit accumulated prior to the exploration stage</td><td>(1,000</td><td>)</td><td>(1,000</td><td>)"
+        "</td></tr><tr><td>Deficit accumulated during the exploration stage</td>",
+    ).replace("(27,890</td>", "(26,890</td>")
+    got = _figures(parts, "10-Q", date(2008, 9, 30))
+    assert ("retained_earnings", date(2008, 9, 30), 0) not in got
+    assert got[("equity", date(2008, 9, 30), 0)] == 34_701_000_000
+    # Arbitron's retained earnings were its earnings since its spin-off less what it paid its parent before
+    spun = BALANCE.replace(
+        "<tr><td>Retained deficit</td>",
+        "<tr><td>Net distributions to parent prior to March 30, 2001 spin-off</td><td>(1,000</td><td>)</td>"
+        "<td>(1,000</td><td>)</td></tr><tr><td>Retained earnings subsequent to spin-off</td>",
+    ).replace("(27,890</td>", "(26,890</td>")
+    assert ("retained_earnings", date(2008, 9, 30), 0) not in _figures(spun, "10-Q", date(2008, 9, 30))
+
+
 def test_a_balance_sheet_that_does_not_balance_gives_nothing():
     page = BALANCE.replace("$ 66,224</td><td>$ 72,793</td></tr></table>", "$ 66,000</td><td>$ 72,793</td></tr></table>")
     got = _figures(page, "10-Q", date(2008, 9, 30))

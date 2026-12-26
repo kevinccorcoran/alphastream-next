@@ -22,7 +22,7 @@ image alike. Change packages only with `uv add` or `uv lock`, and commit the loc
                                                 # and the status page at http://localhost:8060
     docker compose run --rm engine status       # one job by hand
 
-The SEC history loads once with `sec-fetch-history`. After that `sec-fetch-daily` adds each day's new filings. `sec-fetch-pages` reads, once, the report pages that show the right sign of a net income figure filed with both; each daily run reads the new ones. `sec-fetch-files` reads, once, the data file of each report filed since 2012 whose figures the SEC's tables hold none of; each daily run reads the new ones. `sec-load-old-pages` reads the old report pages kept in `data/old_pages`, the 10-Ks and 10-Qs filed before each company's first report with figures in the SEC's tables; run it again when more pages are there. When the reader learns more lines, `sec-load-old-page-lines` reads each page read already again for those alone. Both fetch nothing.
+The SEC history loads once with `sec-fetch-history`. After that `sec-fetch-daily` adds each day's new filings. `sec-fetch-pages` reads, once, the report pages that show the right sign of a net income figure filed with both; each daily run reads the new ones. `sec-fetch-files` reads, once, the data file of each report filed since 2012 whose figures the SEC's tables hold none of; each daily run reads the new ones. `sec-load-old-pages` reads the old report pages kept in `data/old_pages`, the 10-Ks and 10-Qs filed before each company's first report with figures in the SEC's tables; run it again when more pages are there. When the reader learns more lines, `sec-load-old-page-lines` reads each page read already again for those alone. When it learns more names of a core figure, `sec-load-old-page-names` reads each page that gave none of it again for those names alone. They fetch nothing.
 Every job runs this way. Each one that writes ends by refreshing the copy at `data/warehouse.duckdb`.
 DBeaver opens that copy. Reconnect it to see the latest run.
 After a change is merged, deploy it from main with `make deploy`. Jobs run whatever was built last.
@@ -62,6 +62,7 @@ The daily run, at 13:00, runs the six marked daily.
 | sec-fetch-files | Fetches the data file of every report filed since 2012 whose figures the SEC's tables hold none of, the first time. The daily fetch adds the new ones. |
 | sec-load-old-pages | Reads each old report page kept on disk and not read yet, and keeps the figures it prints. Fetches nothing. |
 | sec-load-old-page-lines | Reads each old report page read already again, for the lines the reader learned since, and adds their rows. Once each time the reader learns more lines. Fetches nothing. |
+| sec-load-old-page-names | Reads each old report page read already that gave no retained earnings again, for the names of it the reader learned since, and adds their rows. Once each time the reader learns more names. Fetches nothing. |
 | clean-build | Daily. Builds the clean layer and the report views again from the raw tables. |
 | features-build | Daily. Builds the features layer again from the clean one. |
 | backup | Daily, in production only. Sends the raw files and the map's versions off site. |

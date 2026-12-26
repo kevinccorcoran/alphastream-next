@@ -721,8 +721,9 @@ FILE_FACTS = "raw.sec_file_facts"  # each data file's figures, held once the fir
 PAGE_FIGURES = "raw.sec_old_page_figures"
 # The figures read from an old report's page: the core ones, and the other lines of its statements, each set checked on
 # 30 fresh pages on 25 December 2026: the income statement's (docs/old_pages_reading_test_3.md), and the balance
-# sheet's and the cash flow statement's (docs/old_pages_reading_test_4.md). A line the reader learns later is read here
-# only once its own reading test passes
+# sheet's and the cash flow statement's (docs/old_pages_reading_test_4.md), and retained earnings by the names the
+# reader learned later (old_pages.LATER_NAMES) on 30 fresh pages on 26 December 2026 (docs/old_pages_reading_test_6.md).
+# A line or name the reader learns later is read here only once its own reading test passes
 PAGE_LINES = old_pages.FIGURES + old_pages.INCOME_LINES + old_pages.BALANCE_LINES + old_pages.CASH_LINES
 # A page's line that the clean layer works out from others (DERIVED) gives way once a filing first gives one of those
 # others for its quarter: from then it is worked out, as it was before the page gave it, and the quarter adds up.
