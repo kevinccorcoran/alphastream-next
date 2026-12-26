@@ -2842,6 +2842,18 @@ def test_a_page_s_cost_of_revenue_gives_way_once_a_filing_gives_the_quarter_s_gr
     assert rows[(date(2024, 6, 30), 2)] == [110, 60, 50, "2025-03-01"]  # not the page's 65 beside 50
 
 
+def test_a_company_whose_filings_never_give_gross_profit_works_out_cost_from_its_pages(tmp_path, pages_of_2024):
+    # MIPS Technologies' filings never gave revenue and gross profit for one quarter, so they alone could not decide
+    # whether its cost is worked out. Its pages give both, and no cost: with them it never gave all three, so its cost
+    # is revenue less gross profit
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("gross_profit", "2024-03-31", 91, 40)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, gross_profit, cost_of_revenue")}
+    assert rows[(date(2024, 3, 31), 1)] == [100, 40, 60]
+
+
 def test_a_printed_page_is_read_only_for_a_report_nothing_else_gives_the_figures_of(con, tmp_path, pages_of_2024):
     _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 999), ("total_assets", "2024-09-30", 0, 5)])
     clean.build(con)

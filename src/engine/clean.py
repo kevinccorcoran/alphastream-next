@@ -2747,7 +2747,8 @@ def _worked_liabilities(con, pages: bool = False) -> None:
 def cost_agrees() -> str:
     """The companies that keep cost of revenue worked out from revenue and gross profit (DERIVED), one row each. As a
     stand-in: one whose revenue less gross profit agreed with the cost it filed beside them (STAND_IN_AGREEMENT), or
-    that never gave all three for one quarter. Decided from each quarter's figures as last known."""
+    that never gave all three for one quarter. Decided from each quarter's figures as last known: from the filings',
+    then once the old report pages fill, those the pages' quarters keep are added (_fill_from_pages)."""
     return f"""
         with latest as (
             -- rule: Reads each quarter's revenue, cost of revenue and gross profit as last known
@@ -2938,7 +2939,8 @@ def _fill_from_pages(con) -> None:
     build first gives that figure for that quarter, or where it never does. From then the filings' stands, as a later
     report's takes over from its own time. A figure clean works out from others ends where a filing first gives one of
     them (PAGE_GIVES_WAY): from then it is worked out. faulty judges only the versions the pages added. The pages' total
-    liabilities join the worked-out ones, which only fill. Then clean.fundamentals takes each cell from the filings'
+    liabilities join the worked-out ones, which only fill, and the companies whose cost of revenue is worked out
+    gain those the pages' quarters keep (cost_agrees). Then clean.fundamentals takes each cell from the filings'
     build wherever it is not blank at that moment, and from the build with the pages only where it is."""
     _page_misreads(con)
     con.execute("create or replace temp table filed_counts as select * from own_year_counts")
@@ -2989,6 +2991,10 @@ def _fill_from_pages(con) -> None:
         group by k.cik, k.concept, k.q_end, f.first_at
         having f.first_at is null or min(o.first_at) < f.first_at""")
     _worked_liabilities(con, pages=True)
+    # The pages' quarters add the companies whose cost of revenue they keep worked out: one whose filings never gave
+    # revenue and gross profit for one quarter, as MIPS Technologies', is decided by its pages. They take none away: a
+    # page's cost beside a gross profit restated a year on disagrees only by the mix. The filings' build keeps its own
+    con.execute(f"insert into worked_cost select cik from ({cost_agrees()}) except select cik from worked_cost")
     _fundamentals(con, into="temp table page_fundamentals")
     _fill_fundamentals(con)
     for table in (
