@@ -37,8 +37,12 @@ its printed page. They fall in four groups:
 
 ## The reader
 
-Frozen at commit a49e211, `src/engine/old_pages.py` with sha256
-`78db815500489e9bdf89501d26950d562cc075add97201feedc38bc8327a7f71`. It does not change during the check.
+Frozen for each run, and unchanged during it:
+
+- First run: commit a49e211, `src/engine/old_pages.py` with sha256
+  `78db815500489e9bdf89501d26950d562cc075add97201feedc38bc8327a7f71`.
+- Second run, after the first failed: commit 5d9f0f1, sha256
+  `665108d4daa8a8628479f3d6b12b61094c0b7f72b3ee8d59aa080131c3295cd9`.
 
 ## The pages
 
@@ -77,5 +81,30 @@ For each page, and each of its statements whose figures move:
   and every page it replaces is checked again. The readout says so.
 
 ## Result
+
+### First run: fail
+
+Run on 26 December 2026 from 21:46 to 23:00 UTC, on a copy of production's copy taken at 16:25 UTC that day.
+
+- Read again: 70,079 pages. The other 168, at 11 companies, were not read: their filing is no longer in
+  `raw.sec_filings`. The clean layer reads none of them.
+- Replaced: 75 pages at 29 companies, 63 of them pages the clean layer reads. No other page's rows changed.
+- Checked by hand: 75 pages. 71 right, 4 wrong, each loaded right and now read wrong:
+  - Atrion, 10-Q of September 2009: net income for nine months read 13,251, loaded 13,251,000. The statement prints
+    "(in thousands, except per share amounts)" in its heading. Its title is also a line of the table of contents, and
+    the reader took that line and the statement as one statement set over two pages, with the unit of the part with
+    the title, which names none.
+  - Innovo Group (now Centric Brands), 10-Ks of November 2005 and November 2006: total assets read 27,596 and 11,794,
+    loaded 27,596,000 and 11,794,000. Each balance sheet prints "(in thousands)" under its title. The same cause: its
+    title is also a line of the index to the statements.
+  - Shire, 10-Q of March 2008: total assets read 4,322, loaded 4,322,100,000, and its other two statements the same.
+    It heads its columns "March 31, 2008 $'M", which the reader did not know as millions. It had read millions in a
+    later table set with the statement of operations, which the rule that a statement's tables end at the last that
+    holds its lines now leaves out.
+- Fixed in the reader, each with a test from its page: a statement set over two pages takes its unit from the part
+  with its title only where that part holds the statement's lines, and "$'M" is millions. The job runs again on a
+  fresh copy with the second reader, and every page it replaces is checked again.
+
+### Second run
 
 Not read yet.
