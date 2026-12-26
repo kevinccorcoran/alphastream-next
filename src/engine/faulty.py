@@ -71,10 +71,8 @@ Each blank figure of a quarter's newest version is put down to one cause, the fi
   - never filed, before first filed: a figure the company never gives, or one blank before it first gives it
   - missing between: net income or cash from operations blank between two quarters that have it
   - left out, no statement: a line a filed statement leaves out, or a quarter with no statement for the figure
-Whatever its cause, a blank is fixable only where an approved fix's own rule fills it (FIXES): a basic average share
-count and basic EPS worked out from the year so far, within clean.AVERAGE_STEP of the months before's; a second or
-third quarter's buybacks or dividends paid worked out from the year so far; or cost of revenue as revenue less gross
-profit, at a company whose own cost agreed with it."""
+Whatever its cause, a blank is fixable only where the rule of an approved fix not yet in the numbers fills it (FIXES).
+None waits now."""
 
 from dataclasses import dataclass
 
@@ -161,21 +159,15 @@ PER_UNIT = tuple(OTHER_NAMES)
 QUARTER = (80, 100)
 YEAR_TO_DATE = (101, 300)
 YEAR = (301, 380)
-# The approved fixes not yet in the numbers, each by the ticket it mends. A blank is fixable only where a fix's own rule
-# fills it, and once the fix is in, it is filled and leaves the table. Whatever a fix leaves blank is a record removed:
-#   - average shares from the year so far: a quarter's basic average share count, as its year so far's count times
-#     its days less the months before's, over its own days, and its basic EPS as its net income over that count
-#   - payments from the year so far: a second or third quarter's buybacks or dividends paid, as its six or nine months
-#     less the quarters before, one that filed its cash flow but left the payment out counting as nothing
-#   - revenue less gross profit: cost of revenue, above zero, at a company whose own cost agreed with it
-FIXES = {
-    "average shares from the year so far": 178,
-    "payments from the year so far": 181,
-    "revenue less gross profit": 174,
-}
-# The payments that fix works out. The year so far gives other lines the same way (clean.ANCHORS), but as part of the
-# build, with no fix of their own to wait for
-PAYMENTS = ("dividends_paid", "buybacks")
+# The approved fixes not yet in the numbers, each by the ticket it mends, with its own rule in build (mended). A blank
+# is fixable only where such a rule fills it, and once the fix is in, it is filled and leaves the table. Whatever a fix
+# leaves blank is a record removed, or expected, by its cause. None waits now: the three before are in, and their rules
+# went with them. They worked out average shares from the year so far (#178), payments from the year so far (#181) and
+# cost of revenue as revenue less gross profit (#174). On the copy of 2026-12-26 their rules still marked 1,213 blanks
+# fixable that the numbers leave blank: 938 basic average share counts and EPS, 934 of them emptied once a later report
+# gave the year again, and 275 costs at companies kept only once the old pages' quarters count, which the clean layer
+# now adds
+FIXES: dict[str, int] = {}
 # Names like each figure's, in its unit, which the clean layer may not read. Any company's own names count
 SIMILAR_NAMES = {
     "revenue": ["%Revenue%", "%SalesRevenue%", "%NetSales%"],
@@ -920,64 +912,15 @@ def _fourth_quarters(con: duckdb.DuckDBPyConnection) -> None:
                           and n.kind = 'flow' and n.nq = 3 and n.period_start = y.period_start)""")
 
 
-def _fixes(con: duckdb.DuckDBPyConnection) -> None:
-    """The blanks each approved fix's own rule fills (FIXES): the temp tables worked_counts, the quarters whose basic
-    average share count it works out; worked_payments, the buybacks and dividends paid it works out, out of
-    year_so_far, each sum's quarter that its year so far would give were the quarters before that left it out counted
-    as nothing, with whether each such quarter's own report filed its statement (clean.OWN_REPORT_DAYS), as the clean
-    build requires; and cost_agrees, the companies whose cost of revenue it works out as revenue less gross profit.
-    Reads report_dates, the clean build's dates of each report."""
+def _worked_out(con: duckdb.DuckDBPyConnection) -> None:
+    """What the blanks' causes read of what the clean layer works out: the temp tables year_so_far, each sum's quarter
+    that its year so far would give were the quarters before that left it out counted as nothing, with whether each
+    such quarter's own report filed its statement (clean.OWN_REPORT_DAYS); and cost_agrees, the companies whose cost of
+    revenue the clean layer works out as revenue less gross profit. Reads report_dates, the clean build's dates of each
+    report."""
     from . import clean
 
     days = clean.QUARTER_DAYS
-    con.execute(f"""
-        create or replace temp table worked_counts as
-        with spans as (
-            select cik, period_start as s, period_end as e, nq, val,
-                   date_diff('day', period_start, period_end) + 1 as days
-            from clean.reported
-            -- rule: Reads each basic average share count from its own year's reports, as last known
-            where concept = 'shares_basic_average' and years_later = 0
-            qualify row_number() over (partition by cik, period_start, period_end order by public_at desc) = 1
-        ),
-        targets as (
-            select y.* from spans y
-            -- rule: Works out a quarter's count from its year so far only when no filing gives its own
-            where y.nq between 2 and 4
-              and not exists (select 1 from clean.reported q where q.cik = y.cik and q.concept = 'shares_basic_average'
-                                and q.nq = 1 and q.period_end = y.e)
-        ),
-        ways as (   -- the months before each: their own figure (1), or each quarter before, one by one (2)
-            select t.cik, t.s, t.e, 1 as way, p.s as ps, p.e as pe, p.days, p.val
-            from targets t
-            join spans p on p.cik = t.cik and p.s = t.s and p.nq = t.nq - 1
-            union all
-            select t.cik, t.s, t.e, 2 as way, q.s, q.e, q.days, q.val
-            from targets t
-            join spans q on q.cik = t.cik and q.nq = 1 and q.s >= t.s and q.e < t.e
-        ),
-        tiled as (
-            select cik, s, e, way, max(pe) as prev_e, sum(days) as before_days,
-                   -- rule: Waits until each piece of the months before is known
-                   case when count(val) = count(*) then sum(val * days) end as share_days
-            from ways
-            group by cik, s, e, way
-            -- rule: Takes months before that run from the year's start to a quarter before, with no gap
-            having min(ps) = s and sum(days) = date_diff('day', s, max(pe)) + 1 and count(*) = count(distinct ps)
-               and abs(date_diff('day', max(pe), e) - {days}) <= 30
-            -- rule: Takes the months before's own figure over the quarters before
-            qualify row_number() over (partition by cik, e order by way, s desc) = 1
-        ),
-        worked as (
-            -- rule: Works out the count from the year so far's and the months before's, times their days
-            select t.cik, t.e as quarter_end, (y.val * y.days - t.share_days) / date_diff('day', t.prev_e, t.e) as val,
-                   t.share_days / t.before_days as before_average
-            from tiled t
-            join targets y on y.cik = t.cik and y.s = t.s and y.e = t.e
-        )
-        select distinct cik, quarter_end from worked
-        -- rule: Leaves it blank further than AVERAGE_STEP from the months before's count: a split
-        where val between before_average / {clean.AVERAGE_STEP} and before_average * {clean.AVERAGE_STEP}""")
     # each sum with its statement's anchor, the line that shows its quarter's statement was filed
     anchors = ", ".join(f"('{f}', '{_given(f)}')" for f in SUMS if f not in ("net_income", "operating_cash_flow"))
     own = clean.OWN_REPORT_DAYS
@@ -1034,14 +977,6 @@ def _fixes(con: duckdb.DuckDBPyConnection) -> None:
           and not exists (select 1 from clean.quarter_values v where v.cik = d.cik and v.concept = d.concept
                           and v.q_end = d.period_end)
         group by d.cik, d.period_end, d.concept, d.val""")
-    con.execute(f"""
-        create or replace temp table worked_payments as
-        select distinct cik, quarter_end, figure
-        from year_so_far
-        -- rule: Only buybacks and dividends paid, and never where the quarter comes out below zero
-        where figure in {_listed(PAYMENTS)} and not below_zero
-          -- rule: Only where each quarter before gave the payment, or its own report filed its cash flow
-          and own_filed""")
     con.execute(f"create or replace temp table cost_agrees as {clean.cost_agrees()}")
 
 
@@ -1186,7 +1121,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         -- rule: Finds a figure the checks on the filings emptied, as it stands
         qualify row_number() over (partition by cik, concept, q_end order by public_at desc) = 1 and val is null""")
     _fourth_quarters(con)
-    _fixes(con)
+    _worked_out(con)
     con.execute(f"""
         create or replace temp table only_yearly as
         select distinct p.cik, p.fiscal_year, p.figure
@@ -1211,7 +1146,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         from newest n
         -- rule: Finds cost of revenue blank beside revenue and gross profit
         where n.cost_of_revenue is null and n.revenue is not null and n.gross_profit is not null
-          -- rule: Leaves a quarter that revenue less gross profit fills to that fix
+          -- rule: Leaves a quarter whose cost clean works out as revenue less gross profit (cost_agrees)
           and not (n.revenue > n.gross_profit and n.cik in (select cik from cost_agrees))""")
     con.execute(f"""
         create or replace temp table blank_figures as
@@ -1269,21 +1204,10 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         ),
         mended as (
             select c.*, k.no_sales,
-                   case
-                       -- rule: Fixable only where an approved fix's own rule fills it
-                       when c.figure = 'shares_basic_average' and w.cik is not null
-                            or (c.figure = 'eps_basic' and w.cik is not null and n.net_income is not null)
-                            then 'average shares from the year so far'
-                       when pf.cik is not null then 'payments from the year so far'
-                       when c.figure = 'cost_of_revenue' and n.revenue > n.gross_profit and g.cik is not null
-                            then 'revenue less gross profit'
-                   end as fix
+                   -- rule: Fixable only where the rule of an approved fix not yet in fills it: none waits (FIXES)
+                   null::varchar as fix
             from causes c
-            join newest n on n.cik = c.cik and n.quarter_end = c.quarter_end
             join companies k on k.cik = c.cik
-            left join worked_counts w on w.cik = c.cik and w.quarter_end = c.quarter_end
-            left join worked_payments pf on pf.cik = c.cik and pf.quarter_end = c.quarter_end and pf.figure = c.figure
-            left join cost_agrees g on g.cik = c.cik
         )
         select m.cik, m.quarter_end, m.version, m.public_at, m.figure, m.found_by, m.fix, s.name as similar_name,
                case
@@ -1318,7 +1242,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         create or replace temp table fixes as
         select fix::varchar as fix, ticket::integer as ticket
         -- rule: Lists the ticket of each fix that can fill a blank
-        from (values {_rows(list(FIXES.items()))}) f(fix, ticket)""")
+        from (values {_rows(list(FIXES.items())) or "(null, null)"}) f(fix, ticket)
+        where fix is not null""")
     con.execute(f"""
         create or replace table {TABLE} as
         with found as (

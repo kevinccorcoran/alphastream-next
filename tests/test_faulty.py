@@ -172,7 +172,8 @@ def test_each_faulty_blank_is_kept_with_its_cause_ticket_and_action_and_an_expec
         **{("capex", n): 1e5 for n in (1, 2, 3)},
     }
     # a fourth quarter's basic count and EPS from its year's count, less the three quarters before; and a six months'
-    # buybacks after a first quarter whose cash flow left them out
+    # buybacks after a first quarter whose cash flow left them out. The clean layer works each out, so one left blank
+    # waits on no fix: it is a record removed
     counts = {("shares_basic_average", 4): None, ("eps_basic", 4): None}
     split = {("shares_basic_average", 4): None}  # its year's count is on a new basis: four times the quarters
     # a company with no figures for seven of its core figures
@@ -203,21 +204,22 @@ def test_each_faulty_blank_is_kept_with_its_cause_ticket_and_action_and_an_expec
     rows = _blanks({1: acme, 2: bare, 3: counts, 4: split}, facts, reported)
     assert rows[(1, "revenue", 2)] == ["left out", 189, "remove record", None, None, False]
     assert rows[(1, "net_income", 3)] == ["missing between", 77, "remove record", None, None, False]
-    assert rows[(1, "cost_of_revenue", 4)] == ["left out", 190, "fixable", 174, None, False]
     assert rows[(1, "operating_cash_flow", 1)] == ["before first filed", 204, "remove record", None, None, False]
     # no fix works out cash from operations from its year so far
     assert rows[(1, "operating_cash_flow", 2)] == ["year to date", 204, "remove record", None, None, False]
     # the clean layer reads the bottom line as total assets' own name, so it is no like name to look at
     assert rows[(1, "total_assets", 4)] == ["liabilities and equity", 220, "remove record", None, None, False]
     assert rows[(1, "capex", 4)] == ["fourth quarter", 111, "remove record", None, None, False]
-    assert rows[(3, "shares_basic_average", 4)] == ["per share", 202, "fixable", 178, None, False]
-    assert rows[(3, "eps_basic", 4)] == ["left out", 200, "fixable", 178, None, False]
-    assert rows[(3, "buybacks", 2)] == ["year to date", 211, "fixable", 181, None, False]
+    assert rows[(3, "shares_basic_average", 4)] == ["per share", 202, "remove record", None, None, False]
+    assert rows[(3, "eps_basic", 4)] == ["left out", 200, "remove record", None, None, False]
+    assert rows[(3, "buybacks", 2)] == ["year to date", 211, "remove record", None, None, False]
     # a count worked out far above the quarters before it is a split: the fix leaves it blank
     assert rows[(4, "shares_basic_average", 4)] == ["per share", 202, "remove record", None, None, False]
     assert rows[(1, "shares", 3)] == ["left out", 228, "look", None, "acme:SharesOutstandingClassA", False]
-    # a figure beyond the core that the company never gives, and one its filed statement leaves out, are expected
+    # a figure beyond the core that the company never gives, and one its filed statement leaves out, are expected: so
+    # is cost of revenue left out beside revenue above gross profit, which the clean layer works out as their difference
     assert (1, "inventory", 1) not in rows and (1, "cost_of_revenue", 2) not in rows
+    assert (1, "cost_of_revenue", 4) not in rows
     assert rows[(2, "eps_basic", 1)] == ["never filed", 200, "remove record", None, None, True]
 
 
