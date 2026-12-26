@@ -64,4 +64,32 @@ That list is written to a file and its sha256 noted before any figure taken is l
 
 ## Result
 
-Not read yet.
+Read on 26 December 2026. **Fail** at the first reading: 10 of the 12 figures are equal. The narrowed rule then
+**passes**: 10 of its 10 figures are equal.
+
+- All 3,138 data files were fetched and read. They kept 24 lines, in 12 reports at 3 companies. 12 are balances on
+  the report's own date, the other 12 on the year end before it, the balance sheet's other column, and are not taken.
+- So 12 figures were taken: Microsoft's 7, Corcept Therapeutics' 3 and Gain Therapeutics' 2. Coverage: 12 of the
+  3,138 reports.
+- The page lines were written down, and their sha256 noted, at 21:35, before any figure taken was seen.
+- The two misses are Gain Therapeutics' 10-Qs for 30 June 2023 (0001558370-23-014499) and 30 September 2023
+  (0001558370-23-019014). The figure taken is -38,516,197 dollars, under
+  `ganx:RetainedEarningsAccumulatedDeficitExcludingCurrentPeriodEarningsLoss`, the number printed on the line
+  "Accumulated deficit". But the balance sheet prints a second part of retained earnings beside it, "Loss for the
+  period": (12,825,288) and (17,543,551). Its retained earnings are the sum, -51,341,485 and -56,059,748 dollars. The
+  line taken is a part.
+- The narrowing: a figure is taken only where its name is the standard one, `RetainedEarningsAccumulatedDeficit`, or
+  the standard one followed by `And` and another line, as Microsoft's
+  `RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax`. Any other ending names a
+  part, as Gain's does. The other conditions stay, and "the only such line" still counts every line kept on that
+  date. The reader does not change: it keeps every line as received, and the clean layer takes only the names the
+  narrowing allows.
+- The narrowed rule takes Microsoft's 7 figures and Corcept's 3. Each equals its printed line to the unit. Coverage:
+  10 of the 3,138 reports, at 2 companies.
+- Microsoft's 10-Q/A for 31 December 2011 (0001193125-12-026864) was filed to add its data file alone. Its balance
+  sheet is printed in the 10-Q it amends (0001193125-12-017029), and that page was read.
+- The lines taken hold more than retained earnings, as the scoring allows: Microsoft's include accumulated other
+  comprehensive income, $826 million at 31 December 2011, and Corcept's 10-Qs print "Accumulated deficit and
+  comprehensive loss". Each is the line its page prints for retained earnings.
+- The files, in `docs/retained_own_names_test/`: the page lines (`printed.tsv`, with its sha256), the figures taken
+  at the first reading (`taken.tsv`) and every line kept (`kept.tsv`).
