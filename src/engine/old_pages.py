@@ -23,6 +23,7 @@ which statement to read, so the core figures stay as they were.
 from __future__ import annotations
 
 import html
+import math
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -1735,18 +1736,16 @@ def read(documents: list[str], form: str, report_date: date, filed: date | None 
 
 
 def _scale_by_cash(sheet: list[Figure], flows: list[Figure]) -> float | None:
-    """The scale a balance sheet's dollars are printed in, by its cash: the cash the cash flow statement ends the
-    period with, as read, is the same figure, within the rounding of each. None when the two give no cash for one day,
-    or no one scale fits."""
+    """The scale a balance sheet's dollars are printed in, by its cash: where the cash flow statement prints the cash it
+    ends the period with as the same number, the scale that statement is read in. None when they print no cash for one
+    day, or not the same number: EnerJex printed its cash of June 2010 "92.799" on the one and 92,799 on the other."""
     fits = set()
     for b in sheet:
         if b.figure != "cash" or b.days or not b.val:
             continue
         for e in flows:
             if e.figure == "_end_cash" and e.end == b.end:
-                printed, step = b.val / b.unit, e.unit * 10.0**-e.decimals
-                ok = [s for s in (1.0, 1e3, 1e6) if abs(printed * s - e.val) <= 0.5 * max(s * 10.0**-b.decimals, step)]
-                fits.add(ok[0] if len(ok) == 1 else None)
+                fits.add(e.unit if math.isclose(b.val / b.unit, e.val / e.unit, rel_tol=1e-12) else None)
     return fits.pop() if len(fits) == 1 else None
 
 

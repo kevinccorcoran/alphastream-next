@@ -465,6 +465,38 @@ def test_a_balance_sheet_that_names_no_unit_prints_its_cash_in_the_cash_flow_sta
     assert got[("cash", date(2011, 1, 31), 0)] == 1_403_949
 
 
+def test_a_balance_sheet_whose_cash_is_printed_otherwise_than_on_the_cash_flow_statement_keeps_its_unit():
+    # EnerJex printed its cash of June 2010 "92.799" on its balance sheet and 92,799 on its cash flow statement, both
+    # in whole dollars: a thousand times the first is the second, but no unit of the balance sheet's follows from that
+    page = (
+        "<p>Condensed</p><p>Consolidated Balance Sheets</p>"
+        + _table(
+            ["", "June 30, 2010", "March 31, 2010"],
+            ["Cash", "$ 92.799", "$ 169,163"],
+            ["Total current assets", "506,750", "665,683"],
+            ["Total assets", "$ 6,261,965", "$ 6,809,017"],
+            ["Total current liabilities", "10,988,018", "11,686,510"],
+            ["Total liabilities", "13,302,580", "14,977,607"],
+            ["Total stockholders' equity (deficit)", "(7,040,615)", "(8,168,590)"],
+            ["Total liabilities and stockholders' equity", "$ 6,261,965", "$ 6,809,017"],
+        )
+        + "<p>Condensed</p><p>Consolidated Statements of Cash Flows</p>"
+        + _table(
+            ["", "For the Three Months Ended June 30", ""],
+            ["", "2010", "2009"],
+            ["Net income", "$ 1,048,492", "$ 436,194"],
+            ["Net cash (used in) / provided from operating activities", "(145,175)", "789,859"],
+            ["Net cash (used in) / provided from investing activities", "88,178", "(127,479)"],
+            ["Net cash used in financing activities", "(19,367)", "(739,982)"],
+            ["Cash - beginning", "169,163", "127,585"],
+            ["Cash - ending", "$ 92,799", "$ 49,983"],
+        )
+    )
+    got = _figures(page, "10-Q", date(2010, 6, 30))
+    assert got[("total_assets", date(2010, 6, 30), 0)] == 6_261_965
+    assert got[("operating_cash_flow", date(2010, 6, 30), 91)] == -145_175
+
+
 def _filed(page, form, report_date, filed):
     found = old_pages.read([page], form, report_date, filed)
     return {(f.figure, f.end, f.days): f.val for f in found}
