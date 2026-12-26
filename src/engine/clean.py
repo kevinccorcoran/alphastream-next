@@ -571,6 +571,14 @@ DERIVED = {
     ),
 }
 QUARTER_DAYS = 91.31
+# A quarter its first report leaves unnamed ends whole quarters before the end of its fiscal year, give or take this
+# many days: a year of 52 or 53 weeks drifts a few days, and a 16 week quarter, as PepsiCo's, ends three weeks off. A
+# fiscal year ends on an annual report's own date (#277)
+OFF_QUARTER = 25
+# Such a quarter's fiscal year is numbered as the company numbers this many of its named quarters nearest it, the most
+# of them deciding: Microsoft names the year to 30 June 2010 its fiscal 2010, Home Depot the one to 31 January 2010 its
+# fiscal 2009, and some companies change how they number it
+NAMED_NEAREST = 8
 # A year of three 12 week quarters and one of 16, as PepsiCo's and Costco's, gives a nine months of 36 weeks: 251 days
 # from its first day to its last, 23 short of three quarters. It counts as three
 NINE_MONTHS_OF_WEEKS = 36 * 7 - 1
@@ -2774,6 +2782,90 @@ def cost_agrees() -> str:
         select cik from trust where beside = 0 or agreed >= {STAND_IN_AGREEMENT} * beside"""
 
 
+def _name_from_year_ends(con) -> None:
+    """Names each quarter its first report leaves unnamed (#277), as one filed before the company's first data file:
+    Microsoft's to 30 September 2006 is the first quarter of its fiscal 2007. Its place is counted in whole quarters
+    back from the end of the fiscal year it falls in, an annual report's own date (OFF_QUARTER), or on from the year
+    before where no annual report ends its year. Its year is numbered as the company numbers its nearest named quarters
+    (NAMED_NEAREST), or at a company with none, as most do whose year ends in that month. A quarter no fiscal year end
+    places stays unnamed. Rewrites the temp table quarter_ends, and reads report_dates."""
+    con.execute(f"""
+        create or replace temp table quarter_ends as
+        with year_ends as (
+            -- rule: Takes each annual report's own date as the end of a fiscal year
+            select distinct cik, report_date as year_end from report_dates where form = '10-K' and report_date is not null
+        ),
+        after as (
+            select q.*, e.year_end as next_end
+            from quarter_ends q
+            -- rule: Finds the first fiscal year end on or after the quarter's end, give or take OFF_QUARTER
+            asof left join year_ends e on e.cik = q.cik and e.year_end >= q.q_end - {OFF_QUARTER}
+        ),
+        around as (
+            select a.*, e.year_end as prev_end,
+                   round(date_diff('day', a.q_end, a.next_end) / {QUARTER_DAYS}) as before_end,
+                   round(date_diff('day', e.year_end, a.q_end) / {QUARTER_DAYS}) as after_end,
+                   abs(date_diff('day', a.q_end, a.next_end) - before_end * {QUARTER_DAYS}) <= {OFF_QUARTER} as on_end,
+                   abs(date_diff('day', e.year_end, a.q_end) - after_end * {QUARTER_DAYS}) <= {OFF_QUARTER} as on_prev
+            from after a
+            -- rule: And the fiscal year end before it, for a year no annual report ends
+            asof left join year_ends e on e.cik = a.cik and e.year_end < a.q_end - {OFF_QUARTER}
+        ),
+        placed as (
+            select cik, q_end, fiscal_year, fiscal_quarter,
+                   case
+                       -- rule: Places a quarter whole quarters before the end of the fiscal year it falls in
+                       when on_end and before_end between 0 and 3 then 4 - before_end
+                       -- rule: Else whole quarters after the fiscal year before ends
+                       when on_prev and after_end between 1 and 4 then after_end
+                   end::integer as place,
+                   case
+                       when on_end and before_end between 0 and 3 then next_end
+                       when on_prev and after_end between 1 and 4 then (prev_end + interval 1 year)::date
+                   end as fiscal_end
+            from around
+        ),
+        counted as (   -- each fiscal year counted in years from the company's last, so a year of 52 weeks counts one
+            select p.*, round(date_diff('day', l.last_end, p.fiscal_end) / 365.25)::integer as years_on
+            from placed p
+            left join (select cik, max(year_end) as last_end from year_ends group by cik) l on l.cik = p.cik
+        ),
+        named as (
+            select * from counted where fiscal_year is not null and fiscal_quarter in ('Q1', 'Q2', 'Q3', 'Q4')
+        ),
+        nearest as (
+            select u.cik, u.q_end, n.fiscal_year - n.years_on as numbering
+            from counted u
+            join named n on n.cik = u.cik and n.years_on is not null
+            where u.fiscal_year is null and u.fiscal_quarter is null and u.years_on is not null
+            -- rule: Numbers its fiscal year as the company numbers its NAMED_NEAREST nearest named quarters
+            qualify row_number() over (partition by u.cik, u.q_end
+                                       order by abs(date_diff('day', u.q_end, n.q_end)), n.q_end) <= {NAMED_NEAREST}
+        ),
+        numbered as (select cik, q_end, mode(numbering) as numbering from nearest group by all),
+        by_month as (   -- how most companies number a fiscal year that ends in each month
+            select month(fiscal_end) as month, mode(fiscal_year - year(fiscal_end)) as numbering
+            from named
+            where fiscal_end is not null
+            group by all
+        ),
+        worked as (
+            select c.*,
+                   -- rule: A company with no named quarter numbers it as most do whose year ends that month
+                   coalesce(c.years_on + u.numbering, year(c.fiscal_end) + m.numbering)::integer as year_worked
+            from counted c
+            left join numbered u on u.cik = c.cik and u.q_end = c.q_end
+            left join by_month m on m.month = month(c.fiscal_end)
+        )
+        select cik, q_end,
+               -- rule: Keeps the fiscal names the quarter's first report gives, else the worked out ones
+               case when fiscal_year is null and fiscal_quarter is null then year_worked else fiscal_year end
+                   as fiscal_year,
+               case when fiscal_year is null and fiscal_quarter is null and year_worked is not null
+                    then 'Q' || place::varchar else fiscal_quarter end as fiscal_quarter
+        from worked""")
+
+
 def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
     """One row per company, per quarter, per version, with every number as known at that version's public_at. into: the
     table written, as SQL creates it."""
@@ -2792,6 +2884,7 @@ def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
         from firsts q
         left join {FACTS} f on f.cik = q.cik and f.accn = q.accn
         group by all""")
+    _name_from_year_ends(con)
     joins = "\n        ".join(
         [
             f"asof left join (select * from kept_values where concept = '{c}') {c} "

@@ -661,6 +661,13 @@ PROBLEMS = {
             having bool_and(b.since is null or b.since > r.public_at))""",
         reads=("clean.concepts", "clean.pool", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
     ),
+    277: Problem(
+        "A quarter with no fiscal year or quarter: its first report came before the company's first data file, so the "
+        "SEC's data names it nothing.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        "fiscal_year is null or fiscal_quarter is null",
+    ),
 }
 
 

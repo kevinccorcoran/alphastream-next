@@ -2804,6 +2804,38 @@ def test_an_old_report_s_printed_page_fills_its_quarter_from_when_it_was_filed(t
     assert rows[(date(2024, 12, 31), 1)] == [130, None, "2025-02-15"]  # the year less the page's nine months
 
 
+def test_a_quarter_its_first_report_leaves_unnamed_is_named_from_the_company_s_year_end(tmp_path, pages_of_2024):
+    # Microsoft's quarters before its first data file came only on printed pages, so the SEC names them nothing. Each
+    # one's place is counted back from the end of its fiscal year, the annual report's date, and the year is numbered
+    # as the company's named quarters number theirs: here the annual report's, fiscal 2024
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 120)])
+    clean.build(con)
+    names = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter")}
+    assert names == {
+        date(2024, 3, 31): [2024, "Q1"],
+        date(2024, 6, 30): [2024, "Q2"],
+        date(2024, 9, 30): [2024, "Q3"],
+        date(2024, 12, 31): [2024, "Q4"],
+    }
+
+
+def test_an_unnamed_quarter_s_year_is_numbered_as_the_company_numbers_its_named_quarters(tmp_path, pages_of_2024):
+    # Home Depot names the year to 31 January 2010 its fiscal 2009. A company that names its year by the one before,
+    # here the year to 31 December 2024 as 2023, has its unnamed quarters numbered the same way
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    for entry in facts["facts"]["us-gaap"]["Revenues"]["units"]["USD"]:
+        entry["fy"] = 2023
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+    clean.build(con)
+    names = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter")}
+    assert names[date(2024, 3, 31)] == [2023, "Q1"]
+
+
 def test_a_page_s_other_income_statement_lines_fill_as_its_core_figures_do(tmp_path, pages_of_2024):
     # each fills its quarter from the page's filing until a filing first gives it, and gross profit and operating
     # expenses are worked out from them as from a filing's lines
