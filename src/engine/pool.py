@@ -19,7 +19,9 @@ layer reads US dollars only, so its money figures would be blank. Canadian Pacif
 in Canadian dollars.
 
 A dead company counts as once listed when it filed a form that only exchange listings file: a registration
-(8-A12B, 10-12B) or a removal (25-NSE, 25, 15-12B). A member's years start at its first report or its first
+(8-A12B, 10-12B) or a removal (25-NSE, 25, 15-12B). A registration counts only when filed by the company's last
+report: GlobalTech registered for an exchange on 23 December 2026, after its last report, while it still traded over
+the counter, so none of its reports was a listed company's. A member's years start at its first report or its first
 registration, whichever came first: big companies also register bonds on an exchange, decades after their shares. One that left none of them is left out. Exchanges have
 filed removals online since 2005 and the numbers start in 2009, so few are missed. The price source closes the gap.
 
@@ -121,7 +123,8 @@ def decide(con: duckdb.DuckDBPyConnection, companies: str, filings: str, tickers
                         when cik in ({_ciks(targets.POOL_OTHER_CURRENCY)}) then '{OTHER_CURRENCY}'
                         when exchange in {_sql(EXCHANGES)} then 'trades on Nasdaq or NYSE'
                         when exchange <> 'OTC' then 'trades on another exchange'
-                        when registered is not null or removed is not null then 'delisted, once on an exchange'
+                        -- rule: Once listed: a removal, or a registration filed by the company's last report
+                        when removed is not null or registered <= last_report then 'delisted, once on an exchange'
                         when exchange = 'OTC' then 'over the counter, never on an exchange'
                         else 'never on an exchange' end as listing
             from typed
