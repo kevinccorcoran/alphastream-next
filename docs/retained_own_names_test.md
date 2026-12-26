@@ -93,3 +93,5 @@ Read on 26 December 2026. **Fail** at the first reading: 10 of the 12 figures ar
   comprehensive loss". Each is the line its page prints for retained earnings.
 - The files, in `docs/retained_own_names_test/`: the page lines (`printed.tsv`, with its sha256), the figures taken
   at the first reading (`taken.tsv`) and every line kept (`kept.tsv`).
+- Since the test, `src/engine/data_files.py` has not changed. `src/engine/sec.py` changed only in its docs and in how
+  fast `sec.retained_files_to_read` runs: on the same copy it lists the same 3,138 reports.
