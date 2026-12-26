@@ -105,3 +105,27 @@ received, and the clean layer takes only the names the narrowing allows.
 The narrowed rule is now checked on the next 120 reports in the same order. Their data files and the main documents
 of those with a count taken by the first rule were fetched in the same window as the first 120, at 00:02 and 00:03,
 and none of their counts has been seen.
+
+### Second reading: pass, 43 of 43
+
+Read on 27 December 2026, with the narrowed rule. This reading decides.
+- All 120 data files were read. Their files kept 85 lines in 28 reports.
+- The rule took 43 counts, in 17 reports at 17 companies. Coverage: 17 of the 120 reports. Dermata's basic count for
+  its quarter is under two of its names with the same value: one count, on two lines.
+- The page lines were written down at 00:11, and their sha256 noted, before any count taken was seen
+  (`own_share_counts_test/printed2.tsv`).
+- All 43 counts are equal to their printed line: to the share, to the printed thousand, or, for Enbridge Energy
+  Management and Fortune Brands Home & Security, to the printed tenth of a million.
+- Lines with a basis in their name, over the report's period, not taken: net income over the count is not the EPS, 5
+  lines in 3 reports; the EPS is too coarse, 4 in 2; no net income, 3 in 2; the statements give a count, 3 in 2; no
+  EPS, 2 in 1.
+
+One count shows where the check stops. Calpine's `cpn:WeightedAverageNumberOfSharesOutstandingBasicAndDiluted` holds
+its basic count alone, 486,088 thousand for the quarter. Its diluted count, 487,443 thousand, is in the SEC's tables,
+so only the basic side was taken. Had that diluted count been missing, the diluted side would have been taken too,
+0.3% low: 217 million dollars over either count gives 0.45. An EPS tells two counts apart only when they differ by
+more than half its last digit.
+
+### Verdict
+
+The narrowed rule passes. The clean layer may fill weighted average share counts from a company's own names by it.
