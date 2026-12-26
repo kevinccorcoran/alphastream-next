@@ -148,6 +148,13 @@ def sec_load_old_page_lines() -> None:
     run(sec.load_old_page_lines)
 
 
+def sec_load_old_page_names() -> None:
+    """Read each old report page loaded already that gave no retained earnings again, for the names of it the reader
+    learned since alone, and add their rows. The rows kept already stay as they are. Run it once each time the reader
+    learns more names. Nothing is fetched. A few minutes: only those pages are read."""
+    run(sec.load_old_page_names)
+
+
 def clean_build() -> None:
     """Rebuild the clean layer from the raw SEC tables: each company's quarters, every version as it went public.
     Then the report views that show it."""
@@ -258,6 +265,7 @@ JOBS = {
     "sec-fetch-files": sec_fetch_files,
     "sec-load-old-pages": sec_load_old_pages,
     "sec-load-old-page-lines": sec_load_old_page_lines,
+    "sec-load-old-page-names": sec_load_old_page_names,
     "clean-build": clean_build,
     "features-build": features_build,
     "models-build": models_build,
