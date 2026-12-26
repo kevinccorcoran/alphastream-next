@@ -678,6 +678,13 @@ PROBLEMS = {
         )""",
         reads=("raw.sec_filings", "raw.sec_old_page_figures"),
     ),
+    277: Problem(
+        "A quarter with no fiscal year or quarter: its first report came before the company's first data file, so the "
+        "SEC's data names it nothing.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        "fiscal_year is null or fiscal_quarter is null",
+    ),
     282: Problem(
         "A quarter with no retained earnings, though its own report's data file gives it under a name of the "
         "company's own, as Microsoft's quarters from December 2010 to March 2012 do.",
