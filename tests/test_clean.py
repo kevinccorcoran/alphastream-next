@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 import duckdb
 import pytest
 
-from engine import catalog, checks, clean, old_pages, pool, price_index, report, sec
+from engine import catalog, checks, clean, defects, old_pages, pool, price_index, report, sec
 
 FETCHED = datetime(2026, 11, 3, tzinfo=UTC)
 # A company with a calendar fiscal year: three quarterly reports, the annual report, then a corrected Q2.
@@ -2767,6 +2767,60 @@ def test_a_data_file_gives_only_the_period_its_report_covers(tmp_path):
     assert rows[(date(2024, 3, 31), 1)] == [100, "2024-05-01"]  # as its own report gave it
     assert date(2024, 3, 31) not in {q for (q, v) in rows if v > 1}  # and no version from the data file
     assert rows[(date(2024, 9, 30), 1)] == [120, "2024-11-01"]
+
+
+OWN_RETAINED = "RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax"
+
+
+def _own_retained(con, accn, rows):
+    """Acme's report accn as its data file gives its retained earnings under names of its own, read: one row saying so,
+    then each (name, end, value), under the company's prefix, acme."""
+    con.execute(f"create table if not exists raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")
+    form, filed, fp = next((form, at[:10], fp) for a, form, _, at, fp in FILINGS if a == accn)
+    for tag, end, val in [(None, None, None), *rows]:
+        con.execute(
+            "insert into raw.sec_file_facts values (1, ?, 'acme_htm.xml', ?, ?, 'USD', null, ?, ?, '-3', 2024, ?, ?, ?, ?)",
+            [accn, tag and "acme", tag, end, val, fp, form, filed, FETCHED],
+        )
+
+
+def _retained_by_own_names(tmp_path):
+    """Acme's balance sheets give equity each quarter, and retained earnings by the standard name in March and
+    December. Its data files give it under names of its own: June's on its own date and March's, September's twice
+    on its own date, December's beside the standard name, and the corrected June's only the part before the period's
+    loss, as Gain Therapeutics' did."""
+    equity = [(accn, None, end, 900) for accn, _, end, *_ in FILINGS[:4]]
+    retained = [("A1", None, "2024-03-31", -500), ("A4", None, "2024-12-31", -300)]
+    con = _warehouse(tmp_path, _us_gaap(StockholdersEquity=equity, RetainedEarningsAccumulatedDeficit=retained))
+    _own_retained(con, "A2", [(OWN_RETAINED, "2024-06-30", -410), (OWN_RETAINED, "2024-03-31", -999)])
+    _own_retained(con, "A3", [(OWN_RETAINED, "2024-09-30", -380), (f"{OWN_RETAINED}Other", "2024-09-30", -1)])
+    _own_retained(con, "A4", [(OWN_RETAINED, "2024-12-31", -999)])
+    _own_retained(
+        con, "A5", [("RetainedEarningsAccumulatedDeficitExcludingCurrentPeriodEarningsLoss", "2024-06-30", -9)]
+    )
+    return con
+
+
+def test_a_report_s_retained_earnings_under_a_name_of_the_company_s_own_fills_its_quarter_from_its_data_file(tmp_path):
+    # Microsoft's 10-Q for its quarter to September 2011 gave its retained deficit only as
+    # msft:RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax
+    con = _retained_by_own_names(tmp_path)
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "retained_earnings, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 6, 30), 1)] == [-410, "2024-08-01"]  # public when its report was
+    assert rows[(date(2024, 3, 31), 1)] == [-500, "2024-05-01"]  # a day not its report's own: not read
+    assert rows[(date(2024, 9, 30), 1)] == [None, "2024-11-01"]  # two such lines that day: neither is read
+    assert rows[(date(2024, 12, 31), 1)] == [-300, "2025-02-15"]  # the standard name given: the own name is not read
+    assert (date(2024, 6, 30), 2) not in rows  # a name for a part of it, the deficit before the period's loss: not read
+
+
+def test_282_s_problem_is_a_blank_retained_earnings_its_report_s_data_file_gives_under_the_company_s_own_name(tmp_path):
+    con = _retained_by_own_names(tmp_path)
+    clean.build(con)
+    found = f"select quarter_end, version from clean.fundamentals where {defects.PROBLEMS[282].where}"
+    assert con.execute(found).fetchall() == []  # built with the fix, none
+    con.execute("update clean.fundamentals set retained_earnings = null where quarter_end = '2024-06-30'")
+    assert con.execute(found).fetchall() == [(date(2024, 6, 30), 1)]  # as before it: June's blank, and only June's
 
 
 def _page_figures(con, accn, rows):
