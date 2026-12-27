@@ -9,7 +9,10 @@ version that was public on its decision date. Rules built in:
     figure of is read from the tables alone, but for its retained earnings under a name of the company's own where its
     balance sheet there gives none: Microsoft's reports from December 2010 to June 2012 gave its retained deficit only
     so. That line is read from the report's data file, on its own date, only where it is the one such line the file
-    gives that day (own_retained)
+    gives that day (own_retained). And for its weighted average share counts under names of the company's own where
+    its statements give an EPS and no count: Hudson Pacific's 10-Q for its quarter to June 2013 gave its count only
+    so. Such a count is read from the report's data file only where net income over it gives the report's EPS
+    (own_shares)
   - a 10-K or 10-Q from before a company's first report with figures in the SEC's tables is read from its printed
     page (raw.sec_old_page_figures, src/engine/old_pages.py): fourteen core figures, such as revenue, net income and
     total assets, and the other lines of its income statement, balance sheet and cash flow statement, such as cost of
@@ -55,11 +58,14 @@ version that was public on its decision date. Rules built in:
     year per share and the fourth quarter per unit, and the year leaves the quarter to fill. A stand-in in SHOWN,
     such as debt's other names or revenue's other industry names, is read only at a company that gave it beside its
     own figure and agreed within 1%, and only where its filing gives no other such name with another figure for the
-    period: two lines are two parts, such as notes beside loans. For current debt only the names the company reads
-    at that moment count as a second part (PARTS_READ_ONLY). One in EVERYWHERE, the average count for basic and
-    diluted at once, is read at every company, as the EPS for both at once is. It too only fills a date, and is never
-    read from a filing that shows it is no such figure: another figure than the company's own counts for the same
-    quarters, or on another share basis
+    period: two lines are two parts, such as notes beside loans. A balance's like name, such as a utility's net
+    equipment, is read the same way once it has agreed at least twice, beside the company's own figure for the same
+    date in any filing, from when both were public (LIKE_NAMES). It only fills a blank: never a date another of the
+    number's names gave by then, nor one an old report's page gives (paged_dates). For current debt only the names
+    the company reads at that moment count as a second part (PARTS_READ_ONLY). One in EVERYWHERE, the average count
+    for basic and diluted at once, is read at every company, as the EPS for both at once is. It too only fills a date,
+    and is never read from a filing that shows it is no such figure: another figure than the company's own counts for
+    the same quarters, or on another share basis
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
@@ -138,7 +144,7 @@ version that was public on its decision date. Rules built in:
 
 import duckdb
 
-from . import checks, data_files, faulty, old_pages, pool, price_index, targets
+from . import checks, data_files, faulty, old_pages, pool, price_index, sec, targets
 
 
 def _gaap(*tags):
@@ -476,6 +482,25 @@ STAND_INS = {
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
 }
+# Like names (faulty.SIMILAR_NAMES) for a balance that hold the whole figure at some companies and another line at
+# most. Over all companies each came within 1% of the figure beside it too rarely to read: a utility's net equipment
+# on 20% of 1,289 dates (2026-12-27). At NiSource it agreed on 17 of 18. So a company reads one as SHOWN's are read,
+# once it has shown it agrees, and only from LIKE_AGREED dates on. Its own figure for the same date counts in any
+# filing, from when both were public: NiSource's 10-Ks give both names, its 10-Qs only the utility's. Each names the
+# whole figure. A flow's like name, as costs and expenses or interest and debt expense, is left to a look: its
+# quarter is often worked out from the year so far, and one figure in ten that costs and expenses or a cost before
+# depreciation gave was off its statement's totals. So is a name for a part, such as finished goods, and three the
+# owner decides (#315). A like name only fills a blank. It never changes or empties a figure that stands: not one
+# another of the number's names gave, nor a page's. Vitro Biopharma's page for October 2010 printed its payables,
+# 44,429. A later annual report gave 23,031 under a like name, and the related parties' 21,398 apart
+LIKE_NAMES = {
+    "receivables": _gaap("AccountsAndOtherReceivablesNetCurrent"),
+    "inventory": _gaap("RetailRelatedInventoryMerchandise", "PublicUtilitiesInventory"),
+    "property_plant_equipment": _gaap("PublicUtilitiesPropertyPlantAndEquipmentNet"),
+    "accounts_payable": _gaap("AccountsPayableCurrentAndNoncurrent", "AccountsPayable"),
+}
+STAND_INS |= {concept: [*STAND_INS.get(concept, []), *names] for concept, names in LIKE_NAMES.items()}
+LIKE_AGREED = 2
 # A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
 # filing dates where that company gave both in one filing
 STAND_IN_TOLERANCE = 0.01
@@ -513,6 +538,7 @@ SHOWN = {
     "revenue": _gaap(*REVENUE_SHOWN),
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
+    **LIKE_NAMES,
 }
 # SHOWN's numbers where only the names a company reads count as a second part: a name it agreed on is read beside one
 # it never tested or that disagreed. Graded 2026-12-23 on the copy, on the filings that gave such a pair. Beside the
@@ -866,6 +892,31 @@ def _shown(row: str) -> str:
     return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
 
 
+def _like(row: str) -> str:
+    """SQL for whether the row's name is one in LIKE_NAMES."""
+    named = ", ".join(f"'{c}:{name}'" for c, names in LIKE_NAMES.items() for name in names)
+    return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def like_numbers() -> str:
+    """The numbers with a name in LIKE_NAMES, as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in LIKE_NAMES) + ")"
+
+
+def paged_dates(pages: bool = True) -> str:
+    """SQL: each date an old report's page gives one of the numbers with like names for, read or not: cik, concept and
+    period_end, the page's report date. A like name never fills such a date, so the page's figure stands as it did.
+    pages: whether the warehouse holds the pages (pages_held)."""
+    if not pages:
+        return "select null::integer as cik, null::varchar as concept, null::date as period_end where false"
+    return f"""
+        select distinct g.cik, g.figure as concept, s.report_date as period_end
+        from {PAGE_FIGURES} g
+        join raw.sec_filings s on s.cik = g.cik and s.accession_number = g.accession_number
+        where g.figure in {like_numbers()} and g.val is not null
+          and s.form in {forms()} and s.filing_date < date '{PAGES_BEFORE}'"""
+
+
 def _shown_numbers() -> str:
     """The numbers with a name in SHOWN, as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in SHOWN) + ")"
@@ -1072,7 +1123,8 @@ def file_facts() -> str:
     left as the reports that gave them before: a file's copy of an earlier year can be restated, or turned, as Stardust
     Power's of May 2024 gave its financing for the first quarter of 2023 above zero, where its own report gave it
     below. The cover's share count (dei) is the report's own too. And each report's retained earnings under a name of
-    the company's own (own_retained), a report the SEC's tables hold."""
+    the company's own (own_retained), a report the SEC's tables hold, and its weighted average share counts under
+    names of the company's own (own_shares)."""
     return f"""
         with ends as (   -- each day a data file's figures end, up to the day it was filed, and whether a flow and a
                          -- balance both end that day
@@ -1095,7 +1147,9 @@ def file_facts() -> str:
           -- rule: Reads only the period the report covers, ending on its own date, and its cover
           and (f.period_end = o.day or f.taxonomy = 'dei')
         union all
-        select * from ({own_retained()})"""
+        select * from ({own_retained()})
+        union all
+        select * from ({own_shares()})"""
 
 
 def own_retained() -> str:
@@ -1133,6 +1187,132 @@ def own_retained() -> str:
         )
         -- rule: Only the standard name, or it and another line after it: any other ending names a part
         where tag = '{retained}' or starts_with(tag, '{retained}And')"""
+
+
+# Net income, as a weighted average share count under a name of the company's own is checked by it: net income over
+# the count gives the report's EPS on its basis (own_shares)
+OWN_COUNT_INCOME = {
+    "basic": ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"),
+    "diluted": (
+        "NetIncomeLoss",
+        "NetIncomeLossAvailableToCommonStockholdersBasic",
+        "NetIncomeLossAvailableToCommonStockholdersDiluted",
+    ),
+}
+# Words in a company's own name for an average count that mark one its EPS is not worked on: Marine Products'
+# mpx:WeightedAverageNumberOfSharesIncludingParticipatingSecuritiesOutstandingDiluted counts restricted shares its EPS
+# leaves out
+NOT_ITS_EPS = ("antidilut", "participat")
+
+
+def own_shares() -> str:
+    """Each report's weighted average share counts under names of the company's own, from its data file, as SQL in
+    raw.sec_facts' columns: under the standard name for its basis, filed when its report was. The data file is read for
+    these alone where the report's statements give an EPS and no average count (sec.share_files_to_read). Hudson
+    Pacific's 10-Q for its quarter to June 2013 gave its count, 56,075,747, only as
+    hpp:WeightedAverageNumberSharesOutstandingBasicAndDiluted. A count is read only in shares, over a quarter or the
+    year so far ending on the report's own date (sec.PERIOD_DAYS), and only on the basis its name says: Basic, Dilut or
+    both, and none if it says one its EPS is not worked on (NOT_ITS_EPS). Only where the report's statements give no
+    average count on that basis for that period (sec.AVERAGE_COUNTS), and give an EPS on that basis fine enough to check
+    it (sec.PINS), which net income over the count gives within half its last digit (OWN_COUNT_INCOME). Not where any
+    report gives that period a count on that basis more than 1% apart (STAND_IN_TOLERANCE): another share basis, as
+    after a split. Read, one on the old basis would turn away every count a later report gives for basic and diluted
+    at once (EVERYWHERE), its own year's too. And only the one value that passes for its basis and period. Its
+    statements are its lines in the SEC's tables, or in its own data file where they hold none of its figures. A count
+    for the year so far gives a quarter as one under the standard name does (SHARES_EPS). It names no fiscal year or
+    quarter: a data file's fiscal year can be a year later than the SEC's tables give for the same report, as at 26 of
+    487 companies. In the test, each count so taken equaled its printed income statement's line
+    (docs/own_share_counts_test.md: 43 of 43)."""
+
+    def names(*groups):
+        return ", ".join(sorted({f"'{name}'" for group in groups for name in group}))
+
+    def by_basis(group, row):
+        return f"(case {row}.basis when 'basic' then [{names(group['basic'])}] else [{names(group['diluted'])}] end)"
+
+    every = names(*sec.AVERAGE_COUNTS.values(), *sec.PER_SHARE.values(), *OWN_COUNT_INCOME.values())
+    counts = names(*sec.AVERAGE_COUNTS.values())
+    standard = names(name for _, name in data_files.TAXONOMIES)
+    basic, diluted = (CONCEPTS[f"shares_{basis}_average"][2][0].split(":")[1] for basis in ("basic", "diluted"))
+    return f"""
+        with own as (   -- each line under a name of the company's own for a weighted average share count
+            select * from {FILE_FACTS}
+            -- rule: Reads a name of the company's own for a weighted average share count
+            where taxonomy not in ({standard}) and starts_with(tag, '{data_files.AVERAGE_SHARES}')
+        ),
+        statements as (   -- the lines that check such a count, of each report that gives one: in the SEC's
+                          -- tables, or in its own data file where they hold none of its figures
+            select cik, accn, tag, unit, period_start, period_end, val from raw.sec_facts
+            where taxonomy = 'us-gaap' and period_start is not null and tag in ({every})
+              and accn in (select accession_number from own)
+            union all
+            select cik, accession_number, tag, unit, period_start, period_end, val from {FILE_FACTS}
+            where taxonomy = 'us-gaap' and period_start is not null and tag in ({every})
+              and accession_number in (select accession_number from own)
+              and accession_number not in (select distinct accn from raw.sec_facts)
+        ),
+        counts as (   -- each count the SEC's tables give the company under the names the clean layer reads, any
+                      -- report's, or a data file's where they hold none of its figures
+            select cik, tag, period_start, period_end, val from raw.sec_facts
+            where taxonomy = 'us-gaap' and unit = 'shares' and tag in ({counts})
+              and cik in (select cik from own)
+            union all
+            select cik, tag, period_start, period_end, val from {FILE_FACTS}
+            where taxonomy = 'us-gaap' and unit = 'shares' and tag in ({counts})
+              and cik in (select cik from own) and accession_number not in (select distinct accn from raw.sec_facts)
+        ),
+        lines as (
+            select f.*, b.basis
+            from own f
+            join (select distinct cik, accession_number, report_date from raw.sec_filings) s
+              on s.cik = f.cik and s.accession_number = f.accession_number
+            -- rule: Reads a count on the basis its name says: Basic, Dilut or both
+            join (values ('basic', 'basic'), ('diluted', 'dilut')) b(basis, word) on contains(lower(f.tag), b.word)
+            -- rule: And none whose name says its EPS is not worked on it
+            where not regexp_matches(lower(f.tag), '{"|".join(NOT_ITS_EPS)}')
+              -- rule: Only in shares, over a quarter or the year so far ending on the report's own date
+              and f.unit = 'shares' and f.period_end = s.report_date
+              and date_diff('day', f.period_start, f.period_end) between {sec.PERIOD_DAYS[0]} and {sec.PERIOD_DAYS[1]}
+        ),
+        checked as (
+            select l.*,
+                   count(distinct l.val) over (partition by l.cik, l.accession_number, l.basis, l.period_start,
+                                                            l.period_end) as values_passing
+            from lines l
+            -- rule: Only where the report's statements give no average count on that basis for that period
+            where not exists (
+                select 1 from statements x
+                where x.cik = l.cik and x.accn = l.accession_number and x.period_start = l.period_start
+                  and x.period_end = l.period_end and list_contains({by_basis(sec.AVERAGE_COUNTS, "l")}, x.tag))
+              -- rule: Only where no report gives the period a count on that basis 1% apart: another share basis
+              and not exists (
+                select 1 from counts x
+                where x.cik = l.cik and x.period_start = l.period_start and x.period_end = l.period_end
+                  and list_contains({by_basis(sec.AVERAGE_COUNTS, "l")}, x.tag)
+                  and abs(x.val - l.val) > {STAND_IN_TOLERANCE} * abs(l.val))
+              -- rule: Only where net income over it gives their EPS on that basis within half its last digit, an
+              -- EPS fine enough to check it
+              and exists (
+                select 1
+                from statements e
+                join statements i on i.cik = e.cik and i.accn = e.accn and i.period_start = e.period_start
+                                 and i.period_end = e.period_end
+                where e.cik = l.cik and e.accn = l.accession_number and e.period_start = l.period_start
+                  and e.period_end = l.period_end
+                  and e.unit = 'USD/shares' and list_contains({by_basis(sec.PER_SHARE, "l")}, e.tag)
+                  and {sec.half_digit("e.val")} <= {sec.PINS} * abs(e.val)
+                  and i.unit = 'USD' and list_contains({by_basis(OWN_COUNT_INCOME, "l")}, i.tag)
+                  and abs(i.val / l.val - e.val) <= {sec.half_digit("e.val")} + 1e-9)
+        )
+        select cik, 'us-gaap' as taxonomy, case basis when 'basic' then '{basic}' else '{diluted}' end as tag, unit,
+               period_start, period_end, val, accession_number as accn,
+               -- rule: Leaves the quarter's fiscal year and quarter to the report's other lines
+               null::integer as fy, null::varchar as fp,
+               form, filed, null::varchar as frame, fetched_at
+        from checked
+        -- rule: Only the one value that passes for its basis and period, read once
+        where values_passing = 1
+        qualify row_number() over (partition by cik, accession_number, basis, period_start, period_end order by tag) = 1"""
 
 
 def pages_held(con: duckdb.DuckDBPyConnection) -> bool:
@@ -1457,10 +1637,11 @@ def _trusted(t: str, row: str = "") -> str:
     """SQL: whether a stand-in is kept by how its company's figures agreed by then, t a row of read_trust (beside,
     agreed, near), row the stand-in's (its concept, taxonomy and name, t's by default): it agreed with the total nearly
     always, or it never met one and is not in SHOWN, or it is a revenue name not in SHOWN that came within 2% nearly
-    always."""
+    always. A like name must have agreed on at least LIKE_AGREED dates too."""
     row = row or t
     return (
         f"(case when coalesce({t}.beside, 0) = 0 then not {_shown(row)} "
+        f"when {_like(row)} then {t}.agreed >= {STAND_IN_AGREEMENT} * {t}.beside and {t}.agreed >= {LIKE_AGREED} "
         f"else {t}.agreed >= {STAND_IN_AGREEMENT} * {t}.beside "
         f"or ({row}.concept in {_near_fills()} and {t}.near >= {STAND_IN_AGREEMENT} * {t}.beside "
         f"and not {_shown(row)}) end)"
@@ -1561,11 +1742,12 @@ def _reported(con) -> None:
         from (select cik, concept, name, since, count(*) as seen, count(*) filter (where small) as small
               from seen group by all)
         window w as (partition by cik, concept, name order by since)""")
-        con.execute("""
+        con.execute(f"""
         create or replace temp table read_beside as   -- each stand-in next to the total its filing gives under the
                                                      -- number's own names ranked above it, from its filing on and
                                                      -- again each moment one of those names became or stopped being
-                                                     -- only a part
+                                                     -- only a part. A like name next to the total any filing gives,
+                                                     -- from when both were public
         with turns as (   -- each moment a revenue name became only a part, or stopped being one
             select cik, concept, name, since
             from read_parts
@@ -1574,27 +1756,37 @@ def _reported(con) -> None:
         ),
         pairs as (   -- each stand-in beside each of the number's own names ranked above it, in one filing and period
             select s.cik, s.concept, s.taxonomy, s.name, s.accn, s.period_start, s.period_end, s.val, s.since,
-                   m.name as total_name, m.priority as total_priority, m.val as total
+                   s.since as known, m.name as total_name, m.priority as total_priority, m.val as total
             from read_candidates s
             join read_candidates m on m.cik = s.cik and m.concept = s.concept and m.accn = s.accn
                                   and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
                                   and not m.stand_in and m.priority < s.priority
             where s.stand_in
+            union all
+            -- rule: Holds a like name against the company's own figure for its period in any other filing too
+            select s.cik, s.concept, s.taxonomy, s.name, s.accn, s.period_start, s.period_end, s.val, s.since,
+                   greatest(s.since, m.since), m.name, m.priority, m.val
+            from read_candidates s
+            join read_candidates m on m.cik = s.cik and m.concept = s.concept and m.accn <> s.accn
+                                  and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
+                                  and not m.stand_in and m.priority < s.priority
+            where s.stand_in and {_like("s")}
         ),
         moments as (
-            select distinct cik, concept, taxonomy, name, accn, period_start, period_end, val, since as moment from pairs
+            select distinct cik, concept, taxonomy, name, accn, period_start, period_end, val, known as moment from pairs
             union
             select p.cik, p.concept, p.taxonomy, p.name, p.accn, p.period_start, p.period_end, p.val, t.since
             from pairs p
             join turns t on t.cik = p.cik and t.concept = p.concept and t.name = p.total_name and t.since > p.since
         )
         select m.cik, m.concept, m.taxonomy, m.name, m.accn, m.period_start, m.period_end, m.val, m.moment,
-               -- rule: Tests a stand-in against no name that is only a part at that moment
-               first(p.total order by p.total_priority, p.total) filter (where not coalesce(x.part, false)) as total
+               -- rule: Tests a stand-in against no name only a part at that moment, the newest public then
+               first(p.total order by p.total_priority, p.known desc, p.total)
+                   filter (where not coalesce(x.part, false)) as total
         from moments m
         join pairs p on p.cik = m.cik and p.concept = m.concept and p.taxonomy = m.taxonomy and p.name = m.name
                     and p.accn = m.accn and p.period_start is not distinct from m.period_start
-                    and p.period_end = m.period_end and p.val = m.val
+                    and p.period_end = m.period_end and p.val = m.val and p.known <= m.moment
         asof left join read_parts x on x.cik = p.cik and x.concept = p.concept and x.name = p.total_name
                                    and x.since <= m.moment
         group by all""")
@@ -1842,6 +2034,16 @@ def _reported(con) -> None:
               and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
             group by all
         ),
+        given_other as (
+            -- rule: Notes when another name of a number with like names first gave each date
+            select n.cik, n.concept, n.period_end, min(s.acceptance_datetime::timestamptz) as public_at
+            from read_candidates n
+            join report_dates s on s.cik = n.cik and s.accession_number = n.accn
+            where n.concept in {like_numbers()} and not {_like("n")} and s.form in {forms(amended=True)}
+              and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
+            group by all
+        ),
+        paged as ({paged_dates(pages_held(con))}),   -- each date a page gives such a number for
         sold as (   -- the periods each filing shows a business sold, closed or up for sale in
             select distinct cik, accn, period_end
             from {facts}
@@ -1856,6 +2058,9 @@ def _reported(con) -> None:
                    n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at, s.report_date,
                    -- rule: Reads a stand-in that only fills a date until the number's own names give it
                    (g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
+                   -- rule: Reads a like name only until another name gives the date, and never where a page does
+                   and (not {_like("n")} or ((o.public_at is null or o.public_at > s.acceptance_datetime::timestamptz)
+                                             and p.cik is null))
                    -- rule: Reads such a stand-in only above zero, never for a day after it went public
                    and (n.val > 0
                         -- rule: Reads one of a per share figure below zero too, as a loss gives it
@@ -1865,6 +2070,8 @@ def _reported(con) -> None:
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             left join given g on g.cik = n.cik and g.concept = n.concept and g.period_end = n.period_end
                              and g.quarters is not distinct from {_length("n")}
+            left join given_other o on o.cik = n.cik and o.concept = n.concept and o.period_end = n.period_end
+            left join paged p on p.cik = n.cik and p.concept = n.concept and p.period_end = n.period_end
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
