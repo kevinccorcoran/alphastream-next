@@ -237,3 +237,29 @@ Against other counts:
   apart as treasury stock. Less those, 30,057 thousand, of which the cover's 30,083,709 is 1.001 times.
 - The SEC's tables: 10 companies of the sample have a cover count there within 120 days after the page's. All 10 are
   within 0.823 to 1.027 times it.
+
+## What changed, and the fourth check, the last
+
+What changed in the reader, for the causes the third check found:
+- A count after "of which" is left out only where a count comes before it, as a part of that one: "40,000,000 shares
+  outstanding, of which 2,000,000 are held by". Coeur d'Alene Mines' "Common stock, par value $1.00, of which
+  551,917,299 shares were issued and outstanding" is read.
+- A date set apart may stand in any of the three cells after the count, not only the two after it: IntriCon's.
+- Not in a cell that says "ended": that is the report's own period, as "For the period ended September 30, 2007" under
+  Ball Corporation's cover, not the count's day.
+
+On the 2,000 compared, the reader before and after differ on 1: Coeur d'Alene Mines' 10-Q for 2008-09-30, worded as
+its 10-Q for 2008-06-30, now gives 551,335,009 at 2008-10-28. On the 740 pages looked at, 663 of them in the frame,
+they differ on the third check's 2, now right. Both readers are given each page's filing date and report date.
+
+The fourth check, written on 27 December 2026 at 15:20 CET, before its sample is drawn, is the last. Its result is
+reported as it stands, pass or fail, with the three before: drawing samples until one passes would make a pass likelier
+by chance alone.
+- The same frame, the same reading by hand, the same scoring and the same win. The reader scored is
+  `src/engine/old_pages.py` as committed with this, given each page's filing date and report date.
+- Passed over: the 740 pages looked at, the 2,000 compared, and each page of a company in the first three samples.
+- The sample: 100 pages, each of another company. The order: the md5 of `cover-check-317-fourth-2026-12-27:` followed
+  by the accession number, lowest first.
+- In `old_pages_cover_check/drawn_4.tsv`, `hand_4.tsv`, committed before the reader's figures are seen, and
+  `scored_4.tsv`.
+- Against other counts: as in the first check.
