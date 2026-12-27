@@ -44,3 +44,11 @@ before any figure drawn is looked at.
 
 - Once, when the 50 are checked: pass or fail, the count as n of 50, and every miss with its page and cause.
 - The figures are kept in `docs/page_liabilities_test_3/drawn.tsv`.
+
+## Result
+
+Read on 2026-12-27 at 12:43. The page list's sha256 is in `docs/page_liabilities_test_3/printed_sha256.txt`, noted
+before any figure drawn was looked at.
+
+Pass: 50 of 50 equal. Each is the number on the page's total liabilities line, within half a printed unit. One of the
+50, Benihana's 10-K of 2008, prints its balance sheet in its EX-13, and its figure is that exhibit's line.
