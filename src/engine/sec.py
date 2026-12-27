@@ -1040,8 +1040,8 @@ def share_files_to_read(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, 
         order by all""").fetchall()
 
 
-# Data files fetched at once. Each request still waits its turn (SPACING): one at a time, a request's own time on the
-# line set the pace, about 1.5 hours for 3,138 reports; eight at once fetched 120 reports' 240 files in 37 seconds
+# Data files fetched at once. Each request still waits its turn (SPACING). One at a time, a request's own time on the
+# line sets the pace: 3,138 reports took 36 minutes on production. Eight at once fetched 7,717 in 45 minutes
 FETCHERS = 8
 
 
