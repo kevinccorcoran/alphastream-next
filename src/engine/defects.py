@@ -16,10 +16,12 @@ import duckdb
 
 from . import faulty, pool
 from .clean import (
+    CONTINUING,
     CURRENT_DEBT,
     NEVER_NEGATIVE,
     NONCURRENT_DEBT,
     OWN_REPORT_DAYS,
+    PER_UNIT_OTHER,
     QUARTER_DAYS,
     SHOWN,
     cost_agrees,
@@ -845,6 +847,33 @@ PROBLEMS = {
             "raw.sec_old_page_figures",
             "raw.sec_old_page_replaced",
         ),
+    ),
+    323: Problem(
+        "A quarter's basic or diluted EPS left blank while its report gives it from continuing operations, with no "
+        "business sold, or under a partnership's other names per unit.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            -- the quarter's own EPS under one of those names for a figure left blank, in a report public by the row's
+            -- version
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.taxonomy = 'us-gaap'
+              and f.unit = 'USD/shares' and abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}) <= 20
+              and ((fundamentals.eps_basic is null
+                    and f.tag in ({", ".join(f"'{n}'" for n in (*PER_UNIT_OTHER["eps_basic"], *CONTINUING["eps_basic"]))}))
+                   or (fundamentals.eps_diluted is null
+                       and f.tag in ({", ".join(f"'{n}'" for n in (*PER_UNIT_OTHER["eps_diluted"], *CONTINUING["eps_diluted"]))})))
+              and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+              -- and, from continuing operations, only where the report shows no business sold for the quarter
+              and not (f.tag in ({", ".join(sorted({f"'{n}'" for ns in CONTINUING.values() for n in ns}))})
+                       and exists (select 1 from raw.sec_facts d where d.cik = f.cik and d.accn = f.accn
+                                     and d.period_end = f.period_end and d.tag ilike '%DiscontinuedOperation%'
+                                     and d.val <> 0))
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
     ),
 }
 

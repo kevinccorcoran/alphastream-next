@@ -1052,6 +1052,58 @@ def test_a_year_per_share_leaves_its_fourth_quarter_per_unit_to_fill(tmp_path):
     assert found[date(2024, 12, 31)] == [(-1.57, -1.57, None)]
 
 
+def test_eps_from_continuing_operations_fills_a_quarter_whose_report_shows_no_business_sold(tmp_path):
+    # VeriSign's 10-Q for its quarter to June 2020 gives its EPS only from continuing operations. Beside a business sold
+    # that is not the company's EPS, so there it stays blank
+    found = _per_unit(
+        tmp_path,
+        Revenues=("USD", [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 110)]),
+        IncomeLossFromContinuingOperationsPerBasicShare=(
+            "USD/shares",
+            [("A1", "2024-01-01", "2024-03-31", 1.32), ("A2", "2024-04-01", "2024-06-30", 0.50)],
+        ),
+        IncomeLossFromContinuingOperationsPerDilutedShare=("USD/shares", [("A1", "2024-01-01", "2024-03-31", 1.30)]),
+        IncomeLossFromDiscontinuedOperationsNetOfTaxPerBasicShare=(
+            "USD/shares",
+            [("A2", "2024-04-01", "2024-06-30", 0.10)],
+        ),
+    )
+    assert found[Q1_END] == [(1.32, 1.30, None)]
+    assert found[Q2_END] == [(None, None, None)]
+
+
+def test_a_partnership_s_eps_per_unit_for_basic_and_diluted_at_once_fills_both(tmp_path):
+    # Natural Resource Partners gives its EPS per limited and general partner unit, for basic and diluted at once
+    found = _per_unit(
+        tmp_path,
+        NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted=(
+            "USD/shares",
+            [("A1", "2024-01-01", "2024-03-31", 0.32)],
+        ),
+    )
+    assert found[Q1_END] == [(0.32, 0.32, None)]
+
+
+def test_eps_s_own_names_stand_and_eps_from_continuing_operations_fills_only_where_they_agreed(tmp_path):
+    def eps(continuing_in_q1):
+        return _per_unit(
+            tmp_path,
+            Revenues=("USD", [("A2", "2024-04-01", "2024-06-30", 110)]),  # so Q2 has a row
+            EarningsPerShareBasic=("USD/shares", [("A1", "2024-01-01", "2024-03-31", 1.00)]),
+            IncomeLossFromContinuingOperationsPerBasicShare=(
+                "USD/shares",
+                [("A1", "2024-01-01", "2024-03-31", continuing_in_q1), ("A2", "2024-04-01", "2024-06-30", 0.90)],
+            ),
+        )
+
+    agreed = eps(continuing_in_q1=1.00)
+    assert agreed[Q1_END] == [(1.00, None, None)]
+    assert agreed[Q2_END] == [(0.90, None, None)]
+    disagreed = eps(continuing_in_q1=1.10)  # net of preferred dividends, say, in one and not the other
+    assert disagreed[Q1_END] == [(1.00, None, None)]
+    assert disagreed[Q2_END] == [(None, None, None)]
+
+
 def _investments(tmp_path, **names):
     """Short-term investments in each version of each quarter, for a company filing these names beside its assets."""
     assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
@@ -1728,7 +1780,10 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert [stand_in for _, stand_in in clean.names("revenue")][-3:] == [True, True, True]
     assert clean.names("short_term_investments")[-1] == ("us-gaap:AvailableForSaleSecuritiesCurrent", True)
     assert clean.names("total_assets")[-1] == ("us-gaap:LiabilitiesAndStockholdersEquity", True)
-    assert all(clean.names(c)[-1] == (f"us-gaap:{name}", True) for c, name in clean.PER_UNIT.items())
+    assert clean.names("shares_basic_average")[-1] == (f"us-gaap:{clean.PER_UNIT['shares_basic_average']}", True)
+    # EPS's first stand-in is #179's per unit name, then its other names per unit, then from continuing operations
+    assert all(clean.names(c)[2] == (f"us-gaap:{clean.PER_UNIT[c]}", True) for c in clean.CONTINUING)
+    assert all(clean.names(c)[-1] == (f"us-gaap:{clean.CONTINUING[c][-1]}", True) for c in clean.CONTINUING)
     assert set(clean.FILLS_BELOW_ZERO) <= set(clean.FILLS_ONLY_NAMES)
     assert all(clean.CONCEPTS[c][0] == "stock" and c in clean.STAND_INS for c in clean.FILLS_ONLY)
     assert all(name in clean.STAND_INS[c] for c, names in clean.FILLS_ONLY_NAMES.items() for name in names)

@@ -323,6 +323,37 @@ PER_UNIT = {
     "eps_diluted": "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted",
     "shares_basic_average": "WeightedAverageLimitedPartnershipUnitsOutstanding",
 }
+# A partnership's other names for its EPS per unit, each for basic or diluted or both at once (#323): Natural Resource
+# Partners gives its quarter to September 2013 only so
+PER_UNIT_OTHER = {
+    "eps_basic": (
+        "NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted",
+        "NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasic",
+    ),
+    "eps_diluted": (
+        "NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted",
+        "NetIncomeLossPerOutstandingLimitedPartnershipUnitDiluted",
+    ),
+}
+# EPS from continuing operations, per share or per unit, each for basic or diluted or both at once (#323). A company
+# with no business sold, closed or up for sale gives its EPS so: VeriSign's 10-Q for its quarter to June 2020 gives
+# 1.32 only under these names. So each is read only for a period its filing shows no such business in
+CONTINUING = {
+    "eps_basic": (
+        "IncomeLossFromContinuingOperationsPerBasicShare",
+        "IncomeLossFromContinuingOperationsPerBasicAndDilutedShare",
+        "IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipUnitBasicNetOfTax",
+        "IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasic",
+        "IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted",
+    ),
+    "eps_diluted": (
+        "IncomeLossFromContinuingOperationsPerDilutedShare",
+        "IncomeLossFromContinuingOperationsPerBasicAndDilutedShare",
+        "IncomeLossFromContinuingOperationsNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted",
+        "IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipUnitDiluted",
+        "IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted",
+    ),
+}
 # The average share count filed for basic and diluted at once, by a company whose two counts are the same, as a loss
 # makes them. Graded 2026-12-23 on the copy beside each company's own count for the same period in the same filing:
 # within 1% of the basic count on 13,713 of the 15,514 periods giving both (88%), and of the diluted on 12,046 of
@@ -444,8 +475,9 @@ STAND_INS = {
     # A partnership's earnings and average units per unit, which it files in place of per share: Enterprise Products
     # Partners files only them. Tested 2026-12-22 on the copy, on the quarters giving both: within 1% of basic
     # earnings per share on 147 of 155, of diluted on 111 of 118, and of basic average shares on 114 of 124
-    "eps_basic": _gaap(PER_UNIT["eps_basic"]),
-    "eps_diluted": _gaap(PER_UNIT["eps_diluted"]),
+    # Then its other names per unit, and EPS from continuing operations, read only where no business was sold (#323)
+    "eps_basic": _gaap(PER_UNIT["eps_basic"], *PER_UNIT_OTHER["eps_basic"], *CONTINUING["eps_basic"]),
+    "eps_diluted": _gaap(PER_UNIT["eps_diluted"], *PER_UNIT_OTHER["eps_diluted"], *CONTINUING["eps_diluted"]),
     # and the average count for basic and diluted at once, read at every company (EVERYWHERE)
     "shares_basic_average": _gaap(BASIC_AND_DILUTED, PER_UNIT["shares_basic_average"]),
     "shares_diluted_average": _gaap(BASIC_AND_DILUTED),
@@ -502,6 +534,8 @@ FILLS_ONLY_NAMES = {
     ),
     "total_assets": _gaap(LIABILITIES_AND_EQUITY),
     **{concept: _gaap(name) for concept, name in PER_UNIT.items()},
+    # and every stand-in of EPS (#323)
+    **{concept: STAND_INS[concept] for concept in CONTINUING},
     "dividends_paid": _gaap("PaymentsOfOrdinaryDividends"),
     "inventory": _gaap("AirlineRelatedInventoryNet"),
 }
@@ -858,6 +892,12 @@ def _length(row: str) -> str:
 def _near_fills() -> str:
     """NEAR_FILLS as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in NEAR_FILLS) + ")"
+
+
+def _continuing(row: str) -> str:
+    """SQL for whether the row's name is one in CONTINUING for its number: EPS from continuing operations."""
+    named = ", ".join(f"'{c}:{name}'" for c, names in CONTINUING.items() for name in _gaap(*names))
+    return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
 
 
 def _shown(row: str) -> str:
@@ -1772,6 +1812,9 @@ def _reported(con) -> None:
             left join given g on g.cik = n.cik and g.concept = n.concept and g.period_end = n.period_end
                              and g.quarters is not distinct from {_length("n")}
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
+              -- rule: Reads EPS from continuing operations only for a period its filing shows no business sold in
+              and not ({_continuing("n")} and exists (select 1 from sold x where x.cik = n.cik and x.accn = n.accn
+                                                       and x.period_end = n.period_end))
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
                                                    and l.accn = n.accn and l.period_end = n.period_end
