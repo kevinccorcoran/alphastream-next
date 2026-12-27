@@ -393,3 +393,24 @@ was read by hand, as `old_pages_cover_check/run_in.tsv` lists:
 - One count is right at a wrong day: Northern Oil and Gas' "As of August 4 th , 2008" is not read as a date, so the
   count takes the date set apart below it, June 30, 2008, the report's own. The clean layer dates a cover's count at
   the report's date in any case.
+
+## Shares in treasury, a day in numbers, and their check
+
+Written on 27 December 2026 at 17:06 CET, before it runs. The next pull request's fresh read check failed by two
+covers: Wolverine World Wide's 10-Q for its quarter to 2007-03-24, "There were 60,906,690 shares of Common Stock, $1
+par value, outstanding as of April 27, 2007, of which 6,445,827 shares are held as Treasury Stock", gave 60,906,690,
+its shares in treasury counted in; and Thor Industries' "Outstanding at 01/31/2010" gave none, its day written in
+numbers. Looking for "treasury" in the 7,318 cover counts of the 400 companies' builds found two more wrong: Comfort
+Systems' 10-Ks for 2009 and 2010, "37,915,511 shares ... were outstanding (excluding treasury shares of 3,207,854)",
+gave 3,207,854; and Keynote Systems' two covers of late 2006, "19,132,786 including 2,000,000 treasury shares", gave
+the shares in treasury counted in.
+
+What changed in the reader:
+- The shares in treasury a count holds, "of which" or "including" them, come off it: Wolverine's 54,460,863.
+- A count after "excluding treasury shares of" is left out, as one after "excluding".
+- A day written in numbers, its month first, as "01/31/2010", is read, and one with "th" after it, as "August 4 th ,
+  2008".
+
+How the change is checked, written before it is run: as the checks above, on the same 2,000 compared, 740 looked at
+and 7,735 pages of the 400 companies, the reader as committed with the run-in fix beside this one. Every page whose
+count or day changes is read by hand. The change stands if none of the counts after is wrong.

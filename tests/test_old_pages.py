@@ -1134,6 +1134,38 @@ def test_a_count_split_by_a_stray_space_is_one_count():
     )
 
 
+def test_shares_held_in_treasury_are_not_outstanding():
+    wolverine = (
+        "There were 60,906,690 shares of Common Stock, $1 par value, outstanding as of April 27, 2007, of which "
+        "6,445,827 shares are held as Treasury Stock."
+    )
+    assert _cover(QUESTION, wolverine) == (54_460_863, date(2007, 4, 27), "")  # those in treasury come off
+    keynote = (
+        "The number of shares of the Registrant's common stock outstanding as of December 08, 2006 was 19,132,786 "
+        "including 2,000,000 treasury shares."
+    )
+    assert _cover(keynote) == (17_132_786, date(2006, 12, 8), "")
+    comfort = (
+        "As of February 26, 2010, 37,915,511 shares of the registrant's common stock were outstanding (excluding "
+        "treasury shares of 3,207,854)."
+    )
+    assert _cover(comfort) == (37_915_511, date(2010, 2, 26), "")  # not the count in treasury
+    asbury = (
+        "The number of shares of common stock outstanding as of May 5, 2006, was 33,053,611 (net of 1,586,587 "
+        "treasury shares)."
+    )
+    assert _cover(QUESTION, asbury) == (33_053_611, date(2006, 5, 5), "")  # net of them already
+
+
+def test_a_day_written_in_numbers_or_with_its_th_is_read():
+    thor = [["Class", "Outstanding at 01/31/2010"], ["Common stock, par value $ .10 per share", "51,460,924 shares"]]
+    assert _cover(QUESTION, thor) == (51_460_924, date(2010, 1, 31), "")
+    northern = (
+        "As of August 4 th , 2008, there were 34,014,431 shares of our common stock, par value $0.001, outstanding."
+    )
+    assert _cover(northern, "For the quarter ended June 30, 2008") == (34_014_431, date(2008, 8, 4), "")
+
+
 def test_two_classes_counted_in_cells_after_their_names_are_not_paired():
     phi = [
         ["Class", "Outstanding at November 3, 2006"],

@@ -2184,13 +2184,28 @@ ABBREVIATED = re.compile(
 )
 SENTENCE_END = re.compile(r"(?<=[.;])\s+(?=[A-Z(\d])")
 SHARES_SAID = re.compile(r"\boutstanding\b", re.I)
-COVER_DATE = re.compile(r"\b" + MONTH + r"\s*,?\s*(\d{1,2})\s*,?\s*((?:19|20)\d\d)\b", re.I)
+# a cover's full date, as "August 7, 2006" or "August 4 th , 2008", or in numbers, its month first, as "01/31/2010"
+COVER_DATE = re.compile(r"\b" + MONTH + r"\s*,?\s*(\d{1,2})(?:\s*(?:st|nd|rd|th)\b)?\s*,?\s*((?:19|20)\d\d)\b", re.I)
+COVER_DATE_IN_NUMBERS = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})/((?:19|20)\d\d)(?![\d/])")
 # a count on the cover: digits with thousands commas, or plain ones, apart from the words beside it
 COVER_COUNT = re.compile(r"(?<![\w.,$/-])(\d{1,3}(?:,\d{3})+|\d+)(?![\w/-]|[.,]\d)")
 ALONE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\s+shares)?", re.I)  # a count alone in its cell
 SHARES_AFTER = re.compile(r"^\s*(?:shares|common\s+shares|ordinary\s+shares)\b", re.I)
-# a count a sentence leaves out, within the one it counts or apart from it: "excluding 43,637 shares held in treasury"
-LEFT_OUT = re.compile(r"(?:including|includes?|excluding|excludes?|exclusive\s+of|net\s+of|plus|less)\W*$", re.I)
+# a count a sentence leaves out, within the one it counts or apart from it: "excluding 43,637 shares held in treasury",
+# or "(excluding treasury shares of 3,207,854)"
+LEFT_OUT = re.compile(
+    r"(?:including|includes?|excluding|excludes?|exclusive\s+of|net\s+of|plus|less)"
+    r"(?:\s+treasury\s+(?:shares|stock)\s+of)?\W*$",
+    re.I,
+)
+# shares in treasury within the count a sentence calls outstanding, which they are not: "60,906,690 shares ...
+# outstanding ..., of which 6,445,827 shares are held as Treasury Stock", or "19,132,786 including 2,000,000 treasury
+# shares"
+TREASURY_IN = re.compile(
+    r"[^|]*?\b(?:of\s+which|including|includes?)\s+(\d{1,3}(?:,\d{3})+)\s+(?:shares\s+)?(?:of\s+)?"
+    r"(?:(?:are|were|is)\s+)?(?:held\s+(?:as|in)\s+)?treasury\b",
+    re.I,
+)
 PART_OF = re.compile(r"\bof\s+which\W*$", re.I)  # after a count, a part of it: "40,000,000 shares, of which 2,000"
 AUTHORIZED = re.compile(r"\bauthori[sz]ed(?:\s+to\s+issue)?(?:\s+up\s+to)?\W*$", re.I)  # "authorized to issue up to"
 # a count split by a stray space, as "16, 652,016" or "3,703 ,520": joined
@@ -2273,7 +2288,7 @@ def _counts(sentence: str) -> list[re.Match]:
         digits = m.group(1)
         if MONEY.search(masked[max(0, m.start() - 3) : m.start()]):
             continue
-        if LEFT_OUT.search(masked[: m.start()][-25:]) or AUTHORIZED.search(masked[: m.start()][-40:]):
+        if LEFT_OUT.search(masked[: m.start()][-45:]) or AUTHORIZED.search(masked[: m.start()][-40:]):
             continue
         if "," not in digits and not (SHARES_AFTER.match(masked[m.end() :]) and int(digits) > 0):
             continue
@@ -2296,11 +2311,17 @@ def _val(count: re.Match) -> float:
 
 
 def _day(text: str, at: int = 0) -> date | None:
-    """The full date a cover's sentence gives nearest a place in it."""
+    """The full date a cover's sentence gives nearest a place in it: "August 7, 2006", or Thor Industries'
+    "Outstanding at 01/31/2010"."""
     days = []
     for m in COVER_DATE.finditer(text):
         try:
             days.append((abs(m.start() - at), date(int(m.group(3)), MONTHS[m.group(1).lower()], int(m.group(2)))))
+        except ValueError:
+            continue
+    for m in COVER_DATE_IN_NUMBERS.finditer(text):
+        try:
+            days.append((abs(m.start() - at), date(int(m.group(3)), int(m.group(1)), int(m.group(2)))))
         except ValueError:
             continue
     return min(days)[1] if days else None
@@ -2394,9 +2415,10 @@ def _clauses(said: str, counts: list[re.Match], after: bool) -> list[str]:
 
 def _counted(said: str, counts: list[re.Match], cover: str, counted: str, day: date) -> list[Figure]:
     """The cover's figure from the sentence that gives its counts: one count, or each class's summed. Each count's
-    words read first as those after it where shares follow it, else as those before it. cover: the cover's words,
-    for the classes it names; counted: its sentences that count shares outstanding, for the classes they count. See
-    cover_shares."""
+    words read first as those after it where shares follow it, else as those before it. The shares in treasury a
+    count holds come off it: Wolverine World Wide's 60,906,690 "of which 6,445,827 shares are held as Treasury Stock"
+    are 54,460,863 outstanding. cover: the cover's words, for the classes it names; counted: its sentences that count
+    shares outstanding, for the classes they count. See cover_shares."""
     if UNITS.search(said) or (len(counts) > 1 and RESPECTIVELY.search(said)):
         return []  # units, or counts listed respectively after "of which": not paired with their classes
     after = bool(SHARES_AFTER.match(said[counts[0].end() :]))
@@ -2426,6 +2448,11 @@ def _counted(said: str, counts: list[re.Match], cover: str, counted: str, day: d
         if _classes(counted, LETTER) - named:
             continue  # a class the cover counts elsewhere, as a row of its own
         val = sum(_val(m) for m, _ in kept)
+        treasury = TREASURY_IN.match(said, kept[0][0].end()) if len(kept) == 1 else None
+        if treasury:
+            val -= float(treasury.group(1).replace(",", ""))
+            if val <= 0:
+                return []
         how = f"{len(kept)} classes summed" if len(kept) > 1 else ""
         return [Figure(COVER_SHARES, val, day, 0, 1.0, 0, said[:200], "cover", how)]
     return []
