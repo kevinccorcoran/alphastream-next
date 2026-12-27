@@ -117,3 +117,35 @@ Written on 2026-12-27 at 14:00, before the second sample is drawn.
   the reader's figures are seen (`renames_spelling_check/hand_2.tsv`). Scored as the first, with the same win.
 - Against the SEC's tables: the first comparison, counted again on this frame.
 - Readout once, when the 30 pages are checked.
+
+## The second check's result
+
+Read out on 27 December 2026 at 14:10 CET, on production's copy of 13:06. **Pass**: every page is the company's own,
+and no figure is read wrong.
+
+The 30 pages, by hand (`renames_spelling_check/hand_2.tsv`, committed before the reader's figures were seen; scored in
+`scored_2.tsv`):
+- Every cover names the company of its CIK, under the name before the rename.
+- 118 figures the pages print: 106 right, none wrong, 12 not read.
+- Not read: 12 lines the page prints and the reader misses (#314). Equity with no label (Antares Pharma, SunOpta),
+  named for partners or members (Sunoco Logistics, Dorchester Minerals, Eagle Rock Energy Partners), or printed as
+  "Stockholders' equity" with no "Total" (Omnicell). Total assets with no label (SunOpta) or as "TOTAL" (Eagle Rock).
+  Milestone Scientific's net income, printed only as "applicable to common stockholders". Xfone's equity, revenue and
+  net income: the reader gives only its total assets.
+- Not counted: 2 revenues printed in parts with no total. PURE Bioscience's year prints product sales of 478,263 and
+  license revenue of 250,000; Avanir's quarter prints five revenue lines, each beside its cost, 5,851,979 in all. The
+  reader gives the first line, product sales, as the revenue: 478,263 and 3,829,111. So the clean layer's revenue
+  leaves out the rest for such a page (#314).
+
+Against the SEC's tables (`sec_companies_2.tsv`, and each figure more than 1% off in `sec_off_2.tsv`):
+- 65 of the 107 companies have figures the tables give for the same day: 429 figures, 381 within 1%, 385 within 1%
+  of some version the tables hold.
+- The 48 more than 1% off are the first check's 66, less Apogee's 12 and Alpha Natural Resources' 6. None is new:
+  24 at 17 companies a later report gives otherwise, restated or reclassified; 14 at 11 companies where the later
+  report's equity holds the minority interest; 8 at TaoWeave (then Glowpoint), where the tables' figure is a thousand
+  times too small; and 2 at PURE Bioscience, a page that prints no total revenue, read as above. The first check put
+  those 2 down as restated.
+- 6 companies have fewer than half within 1%, each looked at by hand. None is another company's pages. Snap-on, Radio
+  One, Time Warner and iHeartMedia: one equity each, the minority interest, as in the first check. TransAtlantic
+  Petroleum: one equity, restated. TaoWeave: 6 of 14 within 1%, now that its page dated at its filing stays barred;
+  its 8 off are the tables' figure a thousand times too small.
