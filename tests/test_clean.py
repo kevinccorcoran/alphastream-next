@@ -3197,6 +3197,8 @@ def test_a_page_s_printed_total_liabilities_fills_where_the_company_s_worked_out
         "A2",
         [("total_assets", "2024-06-30", 0, 1100), ("total_liabilities", "2024-06-30", 0, 650, "worked out")],
     )
+    # the third quarter's page prints a balance sheet of a month and a half before the date its report is filed under
+    _page_figures(con, "A3", [("total_assets", "2024-08-15", 0, 1150), ("total_liabilities", "2024-08-15", 0, 640)])
     clean.build(con)
     liabilities = {}
     for q, _, v in _quarters(con, "total_liabilities"):
@@ -3204,6 +3206,7 @@ def test_a_page_s_printed_total_liabilities_fills_where_the_company_s_worked_out
     # its worked-out totals agreed with its filed ones on no date: 550 against 700, 600 against 800
     assert liabilities[date(2024, 3, 31)] == [600, 700]  # printed, it fills until the filed total comes
     assert liabilities[date(2024, 6, 30)] == [None, 800]  # worked out from the page, the test drops it
+    assert set(liabilities[date(2024, 9, 30)]) == {None}  # printed for another date, the test drops it too
 
 
 def test_a_10_q_page_s_cash_flow_is_read_only_over_its_year_so_far(tmp_path, pages_of_2024):

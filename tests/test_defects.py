@@ -175,6 +175,8 @@ def test_325_finds_a_version_with_no_total_liabilities_whose_own_page_printed_it
         "A2",
         [("total_assets", "2024-06-30", 0, 1100), ("total_liabilities", "2024-06-30", 0, 650, "worked out")],
     )
+    # nor one printed for a balance sheet a month and a half before the date its report is filed under (#335)
+    _page_figures(con, "A3", [("total_assets", "2024-08-15", 0, 1150), ("total_liabilities", "2024-08-15", 0, 640)])
     clean.build(con)
     found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[325].where}"
     assert con.execute(found).fetchall() == []

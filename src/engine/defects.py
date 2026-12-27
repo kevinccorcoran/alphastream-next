@@ -851,15 +851,16 @@ PROBLEMS = {
         "total: the test meant for worked-out totals dropped it with them, as Emmis's for August 2010.",
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
-        """(cik, quarter_end, version) in (
+        f"""(cik, quarter_end, version) in (
             select f.cik, f.quarter_end, f.version
             from clean.fundamentals f
             join raw.sec_old_page_figures g on g.cik = f.cik
             join raw.sec_filings s on s.cik = g.cik and s.accession_number = g.accession_number
-            -- the total the quarter's own page prints, not one worked out from its bottom line, of a page the clean
-            -- layer reads, public by the row's version
+            -- the total the quarter's own page prints, not one worked out from its bottom line, for a balance sheet of
+            -- the report's own date, of a page the clean layer reads, public by the row's version
             where f.total_liabilities is null
               and g.figure = 'total_liabilities' and g.days = 0 and g.how is distinct from 'worked out' and g.val > 0
+              and abs(date_diff('day', g.period_end, s.report_date)) <= {OWN_REPORT_DAYS}
               and s.report_date = f.quarter_end and s.acceptance_datetime::timestamptz <= f.public_at
               and g.accession_number in (select accn from clean.reported))""",
         reads=("clean.reported", "raw.sec_filings", "raw.sec_old_page_figures"),
