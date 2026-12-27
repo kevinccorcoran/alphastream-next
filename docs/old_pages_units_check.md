@@ -89,7 +89,8 @@ Run on 26 December 2026 from 21:46 to 23:00 UTC, on a copy of production's copy 
 - Read again: 70,079 pages. The other 168, at 11 companies, were not read: their filing is no longer in
   `raw.sec_filings`. The clean layer reads none of them.
 - Replaced: 75 pages at 29 companies, 63 of them pages the clean layer reads. No other page's rows changed.
-- Checked by hand: 75 pages. 71 right, 4 wrong, each loaded right and now read wrong:
+- Checked by hand: 75 pages, 129 statements. 123 statements right and 6 wrong, on 4 pages, each loaded right and now
+  read wrong:
   - Atrion, 10-Q of September 2009: net income for nine months read 13,251, loaded 13,251,000. The statement prints
     "(in thousands, except per share amounts)" in its heading. Its title is also a line of the table of contents, and
     the reader took that line and the statement as one statement set over two pages, with the unit of the part with
@@ -105,6 +106,45 @@ Run on 26 December 2026 from 21:46 to 23:00 UTC, on a copy of production's copy 
   with its title only where that part holds the statement's lines, and "$'M" is millions. The job runs again on a
   fresh copy with the second reader, and every page it replaces is checked again.
 
-### Second run
+### Second run: pass, on the pages most likely to change
 
-Not read yet.
+Run on 27 December 2026 with the second reader, on a fresh copy of the same copy of production's warehouse.
+
+- Read again: 859 pages at 52 companies, by the job's own steps, one page at a time. They are the 75 pages the first
+  run replaced, the 35 others whose text holds "$'M", and the 749 other pages of Shire and of the companies with a
+  page the first run replaced or filing a report with one.
+- Not read again: the other 69,220. The job's run over every page, two pages at once, was stopped after 30,000 pages,
+  before it replaced any, to leave the machine to other work. The first run read each of them and replaced none. The
+  second reader reads a page otherwise than the first in two ways only. "$'M" is millions: a search of every page's
+  text as the reader sees it finds it on none of the other pages. And a statement set over two pages takes its unit
+  from the part with its title only where that part holds the statement's lines: only reading a page shows where
+  that applies. So this run does not show that no other page changes. The job on production reads every page, and
+  the clean layer reads the pages read again only once the pages it replaced there are the 81 below. Any other is
+  checked by hand first.
+- Replaced: 81 pages at 27 companies, 64 of them pages the clean layer reads. No other page read changed.
+- Beside the first run: the 4 pages it read wrong now read as loaded, so they are not replaced. The other 71 are
+  replaced as in the first run, row for row. And 10 more: Shire's quarterly reports of March 2006 to June 2009, all
+  but March 2008's, each heading its columns "$'M", and each loaded in whole dollars, a million times too small. Its
+  10-Q of June 2009 prints total assets of 4,221.3: loaded as 4,221.3, read now as 4,221,300,000. Its 10-Q of March
+  2008 was loaded in millions from a later table, and is read now in millions from "$'M", so it is not replaced. Its
+  annual reports of 2006 to 2008 print "(In millions of US dollars" and were read right.
+- Checked by hand: 81 pages, 153 statements. All right. Each is in `docs/old_pages_units_check/hand.tsv`: the unit it
+  prints and where, the figure as printed, as loaded, as read now, and by hand. A statement that prints no unit is
+  judged by its page and by size: what its other statements print, the balance sheet's cash beside the cash the cash
+  flow statement ends with, and its figure beside the same figure on the company's other pages and in the SEC's
+  tables. Each such figure is whole dollars.
+- A second look, sharing no code with the reader, found each figure as printed in the page's own text and the
+  nearest words before it that name a unit. It agrees on 152 of the 153 statements. The other is Chesapeake
+  Utilities' cash flow statement of September 2008, which prints no unit: the nearest such words, "(In thousands,
+  except percentages)", head the table of long-term debt before it. Its operating cash flow, 13,423,114 for nine
+  months, is whole dollars beside its balance sheet's total assets of 400,272,132.
+- Share counts: 39 on 17 pages change with the pages, each in `docs/old_pages_units_check/shares.tsv`. 28 change
+  with their statement's unit, and each of the 26 beside a printed earnings per share now comes within a factor of two
+  of net income over it, the reader's own check. 7 are new, read now that the dollars' unit is known: Chesapeake
+  Utilities' two average counts of September 2008, printed whole; Fibrocell's two of March 2009; and the shares
+  outstanding on three balance sheets of Digital Turbine and Martin Marietta. 4 go, each read whole before while
+  printed in thousands: Briggs & Stratton's diluted counts of 2008 and 2009, beside no basic count, and Digital
+  Turbine's two counts of June 2010, beside no earnings per share. With nothing to settle their scale, the reader
+  leaves them out.
+- Pass, on the pages read. Whether the job replaces any other page shows on production.
+
