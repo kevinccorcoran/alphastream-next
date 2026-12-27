@@ -107,3 +107,40 @@ Read out on 27 December 2026, once the builds ended. They ran from 16:35 to 16:3
   and 15 after, at 9 companies. Each is a later version of a quarter that a later filing gives a count for in
   thousands, as Belden's 46,660 for 2009-12-31 in its 10-K for 2010. The clean layer's check leaves that count out as
   too small, and the cover's count gave way to the filing's, so shares stays blank from then.
+
+## The fresh check, after the reader reads a count run into its word
+
+Written on 27 December 2026 at 16:49 CET, before its sample is drawn. The check above failed by TSS's cover, whose count
+runs into its word: "13,361,763shares". The reader now reads such a count, and its fix was checked
+(`docs/old_pages_cover_check.md`). So a fresh sample is drawn, as #317's Done when asks: "In a drawn sample of 100 page
+quarters whose cover gives one class's count, shares equals the cover's count every time." The check above stays as it
+failed.
+
+### The pages
+- The frame: each page of the four checks' frame, every page the clean layer reads on production's copy of 13:06 CET,
+  whose quarter is one of #317's rows on that copy: its quarter's newest version has a faulty record for shares.
+- Passed over: the 740 pages looked at, the 2,000 compared, and every page of the 400 companies of the four checks'
+  samples, among them every page whose reading the fixes changed.
+- The order: the md5 of `read-check-317-fresh-2026-12-27:` followed by the accession number, lowest first. One page
+  per company: a page whose company came before is passed over.
+- Each page is read by hand in that order, its cover alone, until 100 covers that print one class's count are read.
+  Each page read is written down in `docs/old_pages_cover_check/hand_5.tsv` as in the four checks: what its cover
+  prints, its counts and their day, and the count expected. Committed before any build runs. The 100 are the sample.
+
+### The builds
+Each company of the pages read built small with this branch's code as committed with the hand values, from production's
+copy of 13:06 CET, its pages read only: once as the copy holds its rows, and once after `sec-load-old-page-covers` read
+its pages' covers. In parts of 50 companies. The reader is `src/engine/old_pages.py` as committed with this (sha256
+`ba7b0d886eaef2724ca1dc0fdbd0ea61b6e596e16fbf828075d77ae06f819d7d`).
+
+### What is checked, and how it is scored
+For each page of the sample, the newest version of its quarter in the build with the covers:
+- Right: shares equals the count its cover prints.
+- Wrong: shares another count.
+- Blank: no shares, with its cause: the reader did not read the cover, or the clean layer left its count out.
+
+Win: all 100 right. One wrong or one blank fails. The pages read of other kinds, classes, units or none, are reported
+apart and do not count for the win.
+
+### Readout
+Pass or fail, each wrong and each blank with its page and cause, and the same measures between the two builds as above.
