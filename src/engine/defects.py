@@ -175,6 +175,9 @@ _LIKE_FIGURE = "case g.figure " + " ".join(f"when '{c}' then f.{c}" for c in LIK
 _LIKE_FACTS = f"""(select * from raw.sec_facts where period_start is null
           and (tag in (select tag from clean.concepts where concept in {_LIKE_NUMBERS})
                or tag in ({", ".join(f"'{n.split(':')[1]}'" for names in LIKE_NAMES.values() for n in names)})))"""
+# revenue's like names, as SQL rows, and the names looked at and found to be another line, as SQL reads a list
+_REVENUE_LIKE = ", ".join(f"('{pattern}')" for pattern in faulty.SIMILAR_NAMES["revenue"])
+_REVENUE_ANOTHER_LINE = "(" + ", ".join(f"'{name}'" for name in faulty.ANOTHER_LINE["revenue"]) + ")"
 
 
 # One entry per ticket, added with its fix and never removed, so its kept rows keep their problem
@@ -1049,6 +1052,55 @@ PROBLEMS = {
             "raw.sec_filings",
             "raw.sec_old_page_figures",
         ),
+    ),
+    324: Problem(
+        "A quarter with no revenue at a company counted as having no sales yet, though it files revenue for the "
+        "quarter under a name the clean layer does not read, as TC Pipelines' 91 million for September 2016.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with newest as (select * from clean.fundamentals
+                            qualify version = max(version) over (partition by cik, quarter_end)),
+            no_sales as (   -- net income and never revenue, cost or gross profit, in each quarter's newest version
+                select cik from newest group by cik
+                having count(revenue) = 0 and count(cost_of_revenue) = 0 and count(gross_profit) = 0
+                   and count(net_income) > 0
+            ),
+            named as (   -- a name like revenue's, or total investment income, filed for a period ending a quarter
+                select distinct f.cik, f.period_end
+                from raw.sec_facts f
+                join (values {_REVENUE_LIKE}) p(pattern) on f.taxonomy || ':' || f.tag ilike p.pattern
+                where f.cik in (select cik from no_sales) and f.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+                  and f.unit = 'USD' and f.period_start is not null and f.val <> 0
+                  and f.taxonomy || ':' || f.tag not in (select taxonomy || ':' || tag from clean.concepts)
+                  and f.taxonomy || ':' || f.tag not in {_REVENUE_ANOTHER_LINE}
+                  and not regexp_matches(f.tag, '(?i)({faulty.NOT_SIMILAR})') and f.tag not ilike '%Payments%'
+            ),
+            yearly as (   -- a fiscal year whose annual report gives revenue under the clean layer's own names, and
+                          -- no report its fourth quarter: its blanks are a sum only the annual report gives
+                select n.cik, n.fiscal_year
+                from newest n
+                join raw.sec_facts f on f.cik = n.cik and f.period_end = n.quarter_end and f.period_start is not null
+                join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
+                                     and c.concept = 'revenue'
+                where n.fiscal_quarter = 'Q4' and n.revenue is null
+                  and f.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+                group by all
+                having bool_or(date_diff('day', f.period_start, f.period_end) between {faulty.YEAR[0]} and {faulty.YEAR[1]})
+                   and not bool_or(date_diff('day', f.period_start, f.period_end)
+                                   between {faulty.QUARTER[0]} and {faulty.QUARTER[1]})
+            )
+            select n.cik, n.quarter_end, n.version
+            from newest n
+            join named x on x.cik = n.cik and x.period_end = n.quarter_end
+            anti join yearly y on y.cik = n.cik and y.fiscal_year = n.fiscal_year
+            where n.revenue is null
+              -- put down to no sales yet: expected, or a record of a figure never filed, not yet looked at as what
+              -- it is
+              and not exists (select 1 from clean.faulty_records r
+                              where r.cik = n.cik and r.quarter_end = n.quarter_end and r.version = n.version
+                                and r.figure = 'revenue' and r.found_by <> 'never filed'))""",
+        reads=("clean.concepts", "clean.faulty_records", "raw.sec_facts"),
     ),
 }
 

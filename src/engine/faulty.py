@@ -18,10 +18,10 @@ quarters for at least half the core figures (CORE). No company leaves the ranks 
 RANKS_TAKEN_OUT in targets.py lists each he confirmed, and each keeps its figures.
 
 A blank that is the company as it is, is expected, never faulty, and gets no row: a sum the year's annual report gives
-and none of its quarterly reports do, revenue a company with no sales yet never gives, cost of revenue where gross
-profit equals revenue, which leaves no cost, and outside the core figures a line the company never gives, such as a
-bank's inventory, one its filed statement leaves out because it held nothing, or one blank before the company first
-gives it, beside its filed statement.
+and none of its quarterly reports do, revenue a company with no sales yet never gives under any name, cost of revenue
+where gross profit equals revenue, which leaves no cost, and outside the core figures a line the company never gives,
+such as a bank's inventory, one its filed statement leaves out because it held nothing, or one blank before the
+company first gives it, beside its filed statement.
 
 A wrong figure is judged only by what was public when it went public, and is emptied from that version on, unless the
 company's own figures show how far off it is: then it is corrected. An emptied one's record sits in that version, and
@@ -75,6 +75,9 @@ Each blank figure of a quarter's newest version is put down to one cause, the fi
   - only yearly: a sum the year's annual report gives and none of its quarterly reports do
   - year to date: a sum whose year so far is filed and not its quarter
   - never filed, before first filed: a figure the company never gives, or one blank before it first gives it
+  - investment income, unread name: revenue a company with no sales yet files for the quarter only as its total
+    investment income, as a business development company does, or only under another name the clean layer does not
+    read. Its blank is looked at, never expected
   - missing between: net income or cash from operations blank between two quarters that have it
   - left out, no statement: a line a filed statement leaves out, or a quarter with no statement for the figure
 Whatever its cause, a blank is fixable only where the rule of an approved fix not yet in the numbers fills it (FIXES).
@@ -174,9 +177,13 @@ YEAR = (301, 380)
 # gave the year again, and 275 costs at companies kept only once the old pages' quarters count, which the clean layer
 # now adds
 FIXES: dict[str, int] = {}
+# A business development company's total investment income, which heads its income statement where others give
+# revenue: Prospect Capital's 10-Q for September 2026 gives 151,741,000. Whether it is revenue is the owner's
+# decision, so it is a like name, to look at (#324)
+INVESTMENT_INCOME = "us-gaap:GrossInvestmentIncomeOperating"
 # Names like each figure's, in its unit, which the clean layer may not read. Any company's own names count
 SIMILAR_NAMES = {
-    "revenue": ["%Revenue%", "%SalesRevenue%", "%NetSales%"],
+    "revenue": ["%Revenue%", "%SalesRevenue%", "%NetSales%", INVESTMENT_INCOME],
     "cost_of_revenue": [
         "%CostOfRevenue%",
         "%CostOfGoods%",
@@ -532,6 +539,15 @@ CHECKS = {
     "fourth quarter": Check("A sum's fourth quarter blank though its year and three quarters are filed.", SUMS),
     "year to date": Check("A sum whose year so far is filed, not its quarter.", SUMS),
     "never filed": Check("A figure the company never gives.", FIGURES),
+    "investment income": Check(
+        "Revenue a company with no sales yet files for the quarter only as its total investment income, which the "
+        "clean layer does not read as revenue.",
+        ("revenue",),
+    ),
+    "unread name": Check(
+        "Revenue a company with no sales yet files for the quarter only under a name the clean layer does not read.",
+        ("revenue",),
+    ),
     "before first filed": Check("A figure blank before the company first gives it.", FIGURES),
     "missing between": Check(
         "Net income or cash from operations blank between two quarters that have it.",
@@ -1129,40 +1145,40 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     patterns = _rows([(figure, pattern) for figure, names in SIMILAR_NAMES.items() for pattern in names])
     looked_at = _rows([(figure, name) for figure, names in ANOTHER_LINE.items() for name in names])
     con.execute(f"""
-        create or replace temp table similar_names as
+        create or replace temp table like_names as
         with names as (
             select distinct taxonomy, tag, taxonomy || ':' || tag as name, unit, period_start is null as instant
             from {facts}
             where form in {forms}
         ),
         kinds as (select concept as figure, any_value(kind) as kind, any_value(unit) as unit
-                  from clean.concepts group by all),
-        alike as (
-            select distinct n.taxonomy, n.tag, n.name, k.figure, k.kind
-            from names n
-            -- rule: Finds the names like each figure's, in its unit, for a date or a period as the figure is
-            join (values {patterns}) p(figure, pattern) on n.name ilike p.pattern
-            join kinds k on k.figure = p.figure and k.unit = n.unit and (k.kind = 'stock') = n.instant
-            -- rule: Takes only the names the clean layer never reads, or reads only where they agree
-            anti join clean.concepts c on c.taxonomy = n.taxonomy and c.tag = n.tag
-                                      and k.figure || ':' || n.name not in {_listed(_like_names())}
-            -- rule: Leaves out a name looked at and found to be another line, or a part of one
-            anti join (values {looked_at}) x(figure, name) on x.figure = k.figure and x.name = n.name
-            -- rule: Leaves out a name for a change, a payment, a gain or a total of two figures
-            where not (regexp_matches(n.name, '(?i)({NOT_SIMILAR})')
-                       or (n.name ilike '%Payments%' and k.figure not in {_listed(PAID)}))
-               or (k.figure = 'total_assets' and n.name ilike '%LiabilitiesAnd%')
-        ),
-        filed as (
+                  from clean.concepts group by all)
+        select distinct n.taxonomy, n.tag, n.name, k.figure, k.kind
+        from names n
+        -- rule: Finds the names like each figure's, in its unit, for a date or a period as the figure is
+        join (values {patterns}) p(figure, pattern) on n.name ilike p.pattern
+        join kinds k on k.figure = p.figure and k.unit = n.unit and (k.kind = 'stock') = n.instant
+        -- rule: Takes only the names the clean layer never reads, or reads only where they agree
+        anti join clean.concepts c on c.taxonomy = n.taxonomy and c.tag = n.tag
+                                  and k.figure || ':' || n.name not in {_listed(_like_names())}
+        -- rule: Leaves out a name looked at and found to be another line, or a part of one
+        anti join (values {looked_at}) x(figure, name) on x.figure = k.figure and x.name = n.name
+        -- rule: Leaves out a name for a change, a payment, a gain or a total of two figures
+        where not (regexp_matches(n.name, '(?i)({NOT_SIMILAR})')
+                   or (n.name ilike '%Payments%' and k.figure not in {_listed(PAID)}))
+           or (k.figure = 'total_assets' and n.name ilike '%LiabilitiesAnd%')""")
+    con.execute(f"""
+        create or replace temp table similar_names as
+        with filed as (
             select distinct f.cik, f.taxonomy, f.tag, f.period_start, f.period_end, f.val
             from {facts} f
-            semi join alike a on a.taxonomy = f.taxonomy and a.tag = f.tag
+            semi join like_names a on a.taxonomy = f.taxonomy and a.tag = f.tag
             where f.form in {forms}
         ),
         at_company as (
             select f.cik, a.taxonomy, a.tag, a.figure, count(*) as pairs,
                    count(*) filter (where abs(f.val - p.val) <= {SIMILAR_SAME} * abs(p.val)) as agreed
-            from alike a
+            from like_names a
             join filed f on f.taxonomy = a.taxonomy and f.tag = a.tag
             -- rule: Holds each like name against the figure filed beside it, for a date or a quarter
             join figure_places p on p.cik = f.cik and p.quarter_end = f.period_end and p.figure = a.figure
@@ -1179,12 +1195,12 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         )
         -- rule: Keeps every other name for every company
         select null as cik, a.*
-        from alike a
+        from like_names a
         anti join dropped d on d.taxonomy = a.taxonomy and d.tag = a.tag and d.figure = a.figure
         union all
         -- rule: Keeps a dropped name where its company's own figure nearly always agreed, twice at least
         select c.cik, a.*
-        from alike a
+        from like_names a
         join dropped d on d.taxonomy = a.taxonomy and d.tag = a.tag and d.figure = a.figure
         join at_company c on c.taxonomy = a.taxonomy and c.tag = a.tag and c.figure = a.figure
                          and c.agreed >= {SIMILAR_AT_COMPANY} and c.agreed >= {SIMILAR_AGREES} * c.pairs""")
@@ -1197,6 +1213,18 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                             and (s.cik is null or s.cik = f.cik)
         {quarters}
         where f.form in {forms}
+        group by all""")
+    con.execute(f"""
+        create or replace temp table unread_revenue as
+        select f.cik, f.period_end, bool_or(l.name = '{INVESTMENT_INCOME}') as investment,
+               case when investment then '{INVESTMENT_INCOME}' else min(l.name) end as name
+        from {facts} f
+        -- rule: Finds a name like revenue's filed for the quarter, or a period ending then, dropped or not
+        join like_names l on l.taxonomy = f.taxonomy and l.tag = f.tag and l.figure = 'revenue'
+        {quarters}
+        -- rule: Takes only a company with no sales yet
+        semi join companies k on k.cik = f.cik and k.no_sales
+        where f.form in {forms} and f.period_start is not null and f.val <> 0
         group by all""")
     con.execute("""
         create or replace temp table emptied as
@@ -1318,16 +1346,29 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             where p.val is null
         ),
         mended as (
-            select c.*, k.no_sales,
+            select c.* replace (
+                       case
+                           -- rule: Revenue a company with no sales yet files only as its total investment income
+                           when u.investment then 'investment income'
+                           -- rule: Or only under a name the clean layer does not read
+                           when u.cik is not null then 'unread name'
+                           else c.found_by
+                       end as found_by),
+                   k.no_sales, u.name as unread,
                    -- rule: Fixable only where the rule of an approved fix not yet in fills it: none waits (FIXES)
                    null::varchar as fix
             from causes c
             join companies k on k.cik = c.cik
+            left join unread_revenue u on c.figure = 'revenue' and c.found_by = 'never filed'
+                                      and u.cik = c.cik and u.period_end = c.quarter_end
         )
-        select m.cik, m.quarter_end, m.version, m.public_at, m.figure, m.found_by, m.fix, s.name as similar_name,
+        select m.cik, m.quarter_end, m.version, m.public_at, m.figure, m.found_by, m.fix,
+               coalesce(s.name, m.unread) as similar_name,
                case
                    -- rule: A fix can fill it
                    when m.fix is not null then 'fixable'
+                   -- rule: Revenue filed under a name the clean layer does not read: faulty until looked at
+                   when m.unread is not null then 'look'
                    -- rule: A name like the figure's is filed for the quarter: faulty until looked at
                    when s.name is not null and (m.found_by in {_listed(LOOKED_AT)}
                                                 or (m.found_by = 'missing between' and m.given)) then 'look'

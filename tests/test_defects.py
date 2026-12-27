@@ -286,3 +286,28 @@ def test_315_finds_each_version_a_like_name_fills_and_no_other(tmp_path, monkeyp
     found, changed = _like_filled(tmp_path, monkeypatch, facts)
     assert found == changed
     assert {q for q, _ in found} == {date(2024, 9, 30)}
+
+
+def test_324_finds_each_newest_version_whose_revenue_blank_is_now_looked_at_as_what_it_is(tmp_path):
+    # Prospect Capital gives no revenue, only its total investment income: 151,741,000 for the quarter to September
+    # 2026. Its net income made it a company with no sales yet, and its revenue blanks expected. Before the fix no
+    # record says what they are, and #324 finds the quarter that files the income; once the fix holds, none
+    quarters = [
+        ("A1", "2024-01-01", "2024-03-31"),
+        ("A2", "2024-04-01", "2024-06-30"),
+        ("A3", "2024-07-01", "2024-09-30"),
+    ]
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            NetIncomeLoss=[(*q, -21_555.0) for q in quarters],
+            GrossInvestmentIncomeOperating=[("A3", "2024-07-01", "2024-09-30", 151_741.0)],
+        ),
+    )
+    where = f"select quarter_end, version from clean.fundamentals where {defects.PROBLEMS[324].where}"
+    assert con.execute(where).fetchall() == []
+    recorded = con.execute(
+        "select quarter_end, version from clean.faulty_records where found_by in ('investment income', 'unread name')"
+    ).fetchall()
+    con.execute("delete from clean.faulty_records where found_by in ('investment income', 'unread name')")
+    assert sorted(con.execute(where).fetchall()) == sorted(recorded) == [(date(2024, 9, 30), 1)]
