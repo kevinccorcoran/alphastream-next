@@ -324,6 +324,10 @@ PARTNERS_EQUITY = {
     "PartnersCapital": "PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest",
     "MembersEquity": "LimitedLiabilityCompanyLlcMembersEquityIncludingPortionAttributableToNoncontrollingInterest",
 }
+# An older name for either's equity, which has no such twin
+PARTNERS_EQUITY_OLD = "LimitedLiabilityCompanyLlcOrLimitedPartnershipLpMembersOrPartnersEquity"
+# All of them, in the order they rank: the owners' share, the older name, then the twins
+PARTNERS_NAMES = (*PARTNERS_EQUITY, PARTNERS_EQUITY_OLD, *PARTNERS_EQUITY.values())
 # and the same sets of lines under them, after equity's own
 EQUITY_LINES += [
     [
@@ -491,9 +495,10 @@ STAND_INS = {
     # The balance sheet's bottom line, which always equals total assets: CPS Technologies and Fonar file only it.
     # Tested 2026-12-22 on the copy: it agreed within 1% with total assets on 235,876 of the 237,061 dates giving both
     "total_assets": _gaap(LIABILITIES_AND_EQUITY),
-    # A partnership's partners' capital and an LLC's members' equity, the owners' share, then each with its minority
-    # holders', as equity's own names rank (#322). Each only fills a date (FILLS_ONLY_NAMES), below zero too
-    "equity": _gaap(*PARTNERS_EQUITY, *PARTNERS_EQUITY.values()),
+    # A partnership's partners' capital and an LLC's members' equity, the owners' share, then the older name for
+    # either, then each with its minority holders', as equity's own names rank (#322). Each only fills a date
+    # (FILLS_ONLY_NAMES), below zero too
+    "equity": _gaap(*PARTNERS_NAMES),
     # debt's other names, read only where a company has shown they agree (SHOWN)
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
@@ -526,7 +531,7 @@ FILLS_ONLY_NAMES = {
     **{concept: _gaap(name) for concept, name in PER_UNIT.items()},
     "dividends_paid": _gaap("PaymentsOfOrdinaryDividends"),
     "inventory": _gaap("AirlineRelatedInventoryNet"),
-    "equity": _gaap(*PARTNERS_EQUITY, *PARTNERS_EQUITY.values()),
+    "equity": _gaap(*PARTNERS_NAMES),
 }
 # Stand-ins a company reads only once it has shown they agree: it gave one beside its own figure for the same period,
 # that figure above zero, and they agreed (STAND_IN_AGREEMENT). A company that never gave the two together reads none.

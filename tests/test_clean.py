@@ -1526,6 +1526,14 @@ def test_an_llc_s_members_equity_is_its_equity(tmp_path):
     assert found[Q1_END] == [(400, 600)]
 
 
+def test_the_older_name_for_a_partnership_s_or_an_llc_s_equity_is_its_equity_too(tmp_path):
+    found = _equity(
+        tmp_path,
+        LimitedLiabilityCompanyLlcOrLimitedPartnershipLpMembersOrPartnersEquity=[("A1", None, "2024-03-31", 400)],
+    )
+    assert found[Q1_END] == [(400, None)]
+
+
 def test_a_company_s_own_equity_stands_and_partners_capital_beside_it_fills_only_where_they_agreed(tmp_path):
     def equity(capital_in_q1):
         return _equity(
@@ -1789,7 +1797,7 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert clean.names("short_term_investments")[-1] == ("us-gaap:AvailableForSaleSecuritiesCurrent", True)
     assert clean.names("total_assets")[-1] == ("us-gaap:LiabilitiesAndStockholdersEquity", True)
     assert all(clean.names(c)[-1] == (f"us-gaap:{name}", True) for c, name in clean.PER_UNIT.items())
-    assert [stand_in for _, stand_in in clean.names("equity")] == [False, False, True, True, True, True]
+    assert [stand_in for _, stand_in in clean.names("equity")] == [False, False, True, True, True, True, True]
     assert set(clean.FILLS_BELOW_ZERO) <= set(clean.FILLS_ONLY_NAMES)
     assert all(clean.CONCEPTS[c][0] == "stock" and c in clean.STAND_INS for c in clean.FILLS_ONLY)
     assert all(name in clean.STAND_INS[c] for c, names in clean.FILLS_ONLY_NAMES.items() for name in names)

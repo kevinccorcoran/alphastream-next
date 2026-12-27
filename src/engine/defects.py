@@ -20,7 +20,7 @@ from .clean import (
     NEVER_NEGATIVE,
     NONCURRENT_DEBT,
     OWN_REPORT_DAYS,
-    PARTNERS_EQUITY,
+    PARTNERS_NAMES,
     QUARTER_DAYS,
     SHOWN,
     cost_agrees,
@@ -859,7 +859,7 @@ PROBLEMS = {
             -- the quarter's own date under one of those names, in a report public by the row's version
             where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.period_start is null
               and f.taxonomy = 'us-gaap' and f.unit = 'USD'
-              and f.tag in ({", ".join(f"'{name}'" for name in (*PARTNERS_EQUITY, *PARTNERS_EQUITY.values()))})
+              and f.tag in ({", ".join(f"'{name}'" for name in PARTNERS_NAMES)})
               and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
               and s.acceptance_datetime::timestamptz <= fundamentals.public_at
         )""",
