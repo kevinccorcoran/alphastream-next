@@ -463,6 +463,42 @@ def test_dollars_headed_with_an_m_are_millions():
     assert got[("cash", date(2008, 3, 31), 0)] == 790_600_000
 
 
+def test_a_unit_the_figures_are_rounded_to_is_whole_dollars():
+    # Xenonics heads its statements of June 2010 "Rounded in thousands" over figures printed whole: cash of $ 502,000
+    sheet = "<p>CONDENSED CONSOLIDATED BALANCE SHEETS</p>" + _table(
+        ["", "June 30,", "September 30,"],
+        ["", "2010", "2009"],
+        ["Rounded in thousands, except par value", "(unaudited)", ""],
+        ["Cash", "$ 502,000", "$ 126,000"],
+        ["Total Current Assets", "4,017,000", "3,948,000"],
+        ["Total Assets", "$ 4,681,000", "$ 4,453,000"],
+        ["Total Current Liabilities", "752,000", "1,512,000"],
+        ["Total Liabilities", "1,107,000", "1,804,000"],
+        ["Accumulated deficit", "(23,087,000 )", "(21,543,000 )"],
+        ["Total Shareholders' Equity", "3,574,000", "2,649,000"],
+        ["Total Liabilities and Shareholders' Equity", "$ 4,681,000", "$ 4,453,000"],
+    )
+    income = "<p>CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS</p>" + _table(
+        ["", "Three months ended June 30,", "", "Nine months ended June 30,", ""],
+        ["", "2010", "2009", "2010", "2009"],
+        ["Rounded in thousands, except per share amounts", "(unaudited)", "", "(unaudited)", ""],
+        ["Revenues", "$ 1,421,000", "$ 2,132,000", "$ 2,786,000", "$ 5,288,000"],
+        ["Gross profit", "729,000", "990,000", "1,353,000", "2,370,000"],
+        ["Net loss", "$ (188,000 )", "$ (240,000 )", "$ (1,544,000 )", "$ (1,797,000 )"],
+        ["Net loss per share:", "", "", "", ""],
+        ["Basic and fully-diluted", "$ (0.01 )", "$ (0.01 )", "$ (0.07 )", "$ (0.09 )"],
+        ["Weighted average number of common shares outstanding:", "", "", "", ""],
+        ["Basic and fully-diluted", "24,719,000", "20,459,000", "22,247,000", "20,387,000"],
+    )
+    got = _figures(sheet + income, "10-Q", date(2010, 6, 30))
+    quarter = (date(2010, 6, 30), 91)
+    assert got[("total_assets", date(2010, 6, 30), 0)] == 4_681_000
+    assert got[("cash", date(2010, 6, 30), 0)] == 502_000
+    assert got[("revenue", *quarter)] == 1_421_000
+    assert got[("net_income", *quarter)] == -188_000
+    assert got[("shares_basic_average", *quarter)] == 24_719_000
+
+
 def test_a_heading_cell_that_starts_with_the_unit_names_it():
     # Cummins heads its balance sheet of July 2006 "Millions (except par value)", in a cell of its own over the figures
     sheet = (
