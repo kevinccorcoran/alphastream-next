@@ -83,7 +83,7 @@ Read out once, on 2026-12-27 at 18:14.
   - 1 is a miss of the rule. Mama's Creations' blank is put down to "missing between" at its newest version. The
     SEC's tables give its 10-KT's figures under the form 10-K, and the rule found a transition report's months by the
     form its figures carry. 7 transition reports' figures carry the form 10-K or 10-Q there: 6 10-KTs and 1 10-QT.
-- Each report's row before and after: `docs/transition_reports_test/scored.tsv`.
+- Each report's row after, at the report's version: `docs/transition_reports_test/scored.tsv`.
 
 ## The narrowing
 
@@ -101,3 +101,16 @@ Written on 2026-12-27 at 18:25, before the second draw.
   with sha256 in `hand2_sha256.txt`, and their own figures in `listing2.txt`.
 - Pass, as before: at least 99% of the second draw's 60 figures match. The first draw is scored again the same way,
   reported apart.
+
+## The second draw's hand values
+
+Written on 2026-12-27 at 18:45, before the rebuild with the narrowed rule.
+
+- 30 reports, 25 10-KTs and 5 10-QTs. Net income: 18 figures and 11 blank, by the rule above. 2 reports give a figure
+  under none of the names the clean layer reads: OBH's 10-KT gives no total assets, and Kraft Heinz Foods' 10-KT neither
+  total assets nor net income. The first scoring did not foresee that. The hand writes such a figure "not given",
+  and it matches a blank at the report's version, whatever its record: its cause has nothing to do with a transition
+  period. Added after the draw, before the hand values. To see whether such a report gets a row at all, those 2 rows
+  were looked at in the first rebuild before the hand values were written; their values follow the reports' own
+  figures alone.
+- `docs/transition_reports_test/hand2.tsv`, sha256 `9a1b38b8f83b6ab366a80b9e903b4aa307d43971866dc763f4c6f8e7c675678d`.
