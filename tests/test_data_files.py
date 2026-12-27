@@ -90,6 +90,29 @@ def test_a_figure_given_twice_keeps_its_most_exact_value_and_two_just_as_exact_t
     assert read.disagree == 1
 
 
+def test_a_report_the_sec_s_tables_hold_is_read_for_its_retained_earnings_under_a_name_of_the_company_s_own_alone():
+    line = "acme:RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax"
+    read = data_files.read(
+        instance(f"""
+  <us-gaap:StockholdersEquity contextRef="now" unitRef="usd" decimals="-6">59391000000</us-gaap:StockholdersEquity>
+  <us-gaap:RetainedEarningsAccumulatedDeficit contextRef="now" unitRef="usd" decimals="-6">1000000
+  </us-gaap:RetainedEarningsAccumulatedDeficit>
+  <{line} contextRef="now" unitRef="usd" decimals="-6">-4101000000</{line}>
+  <{line} contextRef="segment" unitRef="usd" decimals="-6">-1000000</{line}>
+  <{line} contextRef="parent" unitRef="usd" decimals="-6">-2000000</{line}>
+  <{line} contextRef="now" unitRef="eur" decimals="-6">-3000000</{line}>
+  <acme:AccumulatedOtherComprehensiveIncome contextRef="now" unitRef="usd" decimals="-6">1364000000
+  </acme:AccumulatedOtherComprehensiveIncome>"""),
+        cik=1,
+        own=data_files.RETAINED,
+    )
+    assert read.figures == [
+        ("acme", line.split(":")[1], "USD", None, "2024-09-30", -4_101_000_000.0, "-6"),
+    ]  # not under a standard name, nor a segment's, nor another company's, nor in euros, nor another line of its own
+    assert (read.fy, read.fp) == (2024, "Q3")
+    assert read.other_company == 1
+
+
 def test_a_file_of_another_company_gives_none_of_its_figures():
     read = data_files.read(instance('<us-gaap:Revenues contextRef="q3" unitRef="usd">1</us-gaap:Revenues>'), cik=9)
     assert read.figures == [] and read.other_company == 1 and read.fy is None
