@@ -254,6 +254,29 @@ def test_a_blank_filed_only_under_another_name_the_clean_layer_did_not_read_is_k
     assert (4, "dividends_paid", 4) not in rows
 
 
+def test_revenue_filed_under_a_name_the_clean_layer_does_not_read_is_no_sign_of_no_sales_yet(monkeypatch):
+    # TC Pipelines' 10-Q for the quarter to 2016-09-30 gives revenue of 91 million as gas transmission revenue, a name
+    # that is a part at most companies, so it is no like name. Prospect Capital's 10-Q for the quarter to 2026-09-30
+    # gives its total investment income, 151,741,000. Neither gives revenue, cost or gross profit under a name the
+    # clean layer reads, so both were counted as having no sales yet, and their revenue blanks kept as expected
+    monkeypatch.setattr(faulty, "SIMILAR_PAIRS", 3)
+    third = (ENDS[2] - timedelta(days=91), ENDS[2])
+    gas, income = "us-gaap:GasDomesticRegulatedRevenue", "us-gaap:GrossInvestmentIncomeOperating"
+    quarters = [(end - timedelta(days=90), end) for end in ENDS]
+    facts = [
+        (1, gas, "USD", *third, 91e6),
+        (2, income, "USD", *third, 151_741_000),
+        # a utility whose own revenue is a million a quarter files gas revenue as a part of it
+        *[(4, gas, "USD", *q, 4e5) for q in quarters],
+    ]
+    none = {("revenue", n): None for n in range(1, 5)}
+    rows = _blanks({1: none, 2: none, 3: none, 4: {}}, facts)
+    assert rows[(1, "revenue", 3)] == ["unread name", 189, "look", None, gas, False]
+    assert rows[(2, "revenue", 3)] == ["investment income", 189, "look", None, income, False]
+    # a quarter that files no revenue name, and a company that files none, have no sales yet: expected
+    assert (1, "revenue", 2) not in rows and (3, "revenue", 3) not in rows
+
+
 def test_a_like_name_looked_at_and_found_to_be_another_line_leaves_its_blank_to_the_other_rules():
     # A SPAC's payment for the shares its holders redeem is no buyback, and a broker's clearing fees are one kind of
     # revenue: neither is a like name to look at (ANOTHER_LINE). Blank buybacks, beyond the core figures, are
