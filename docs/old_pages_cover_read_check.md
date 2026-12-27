@@ -291,3 +291,43 @@ sum, and no count from a cover the hand values expect none from. Each blank is c
 ### Readout
 As above: pass or fail, each wrong and each blank with its page and cause, and the same measures between the two
 builds.
+
+### Result of the third fresh check: pass
+
+Read out on 27 December 2026 at 17:50 CET. The builds ran from 17:45 to 17:48 CET with this branch's code as committed
+with the hand values. Each page's score is in `docs/old_pages_cover_check/scored_read_7.tsv`.
+
+- 118 pages were read by hand to find the 100 covers that print one class's count, all among #317's rows. None gives a
+  wrong count, so the win holds. 115 are right and 3 stay blank, each with its quarter's faulty record for shares:
+  - Exxon Mobil's 10-K for 2007, a cover of one class: "Common Stock, without par value (5,350,027,205 shares" and
+    "outstanding at January 31, 2008)" stand on two lines, the count before the word outstanding. The reader looks for
+    a count after that word, or alone in the line before it.
+  - MDC Partners' 10-Q for its quarter to 2011-03-31, of two classes: "29,912,800 Class A subordinate voting shares
+    and 2,503 Class B multiple voting shares". The reader takes the word voting for a class of its own, so each count
+    seems to name two classes.
+  - BioSante Pharmaceuticals' 10-Q for its quarter to 2008-03-31, of two classes: "26,798,607 shares of common stock
+    and 391,286 shares of class C special stock". The same: "class C special" seems to name two classes.
+- Of the 100 covers of one class, 99 give shares that equal the cover's count. Of the 9 covers of classes, 7 give the
+  classes summed, among them 2 that print a total, which is what they give. Of the 9 covers the hand values expect
+  none from, units, a count in millions, or no count, none gives a count.
+
+Also measured, between the two builds of the 118 companies:
+- The cover job adds 2,011 counts at 109 companies, 112 of them classes summed.
+- Shares: 2,246 versions gain it, at 109 companies. None loses it. One changes only by its number: in China Printing
+  & Packaging's quarter to 2010-12-31, whose versions differ, version 4 is a later filing's in one build than in the
+  other. At each moment both give the same count.
+- Faulty records for shares: 2,332 before, 711 after. Blank before the company first gives it: 1,555 to 155. Never
+  given: 94 to 22. Left out: 520 to 359, of which 68 are new, quarters the build without the covers called never given
+  (30) or blank before the company first gave it (38). No statement: 8 to 20, blanks that come after the company's
+  first count now that a cover gives it earlier. Not above zero: 150, and too small: 5, in both.
+- All faulty records: 19,134 before, 17,615 after.
+- 3 quarters come, at 3 companies, each a company's first. They bring 108 faulty records.
+- Of the 6,713 quarters both builds hold, 6,709 have the same versions. In those, shares differs in 2,242 versions, at
+  109 companies, and the basic count in 15 versions at 5 companies, and nothing else: each is a fourth quarter's count
+  the clean layer works out, now let through between the cover counts around it, as Recovery Energy's 54,092,049 for
+  2010-12-31, between its 50,783,015 of November 12, 2010 and its 60,982,425 of March 31, 2011.
+- 4 quarters' versions differ. In 3, the version at a later filing that first gave the count goes; in 1, a first
+  version comes at the report's filing, from its cover. At each moment, every other column is the same in both builds.
+- #317's problem finds 2,251 rows before the fix and 5 after, at 2 companies. In each, the quarter's cover count gave
+  way to a later filing's figure for it, which the clean layer found faulty: Power-One's for its quarter to 2011-01-02
+  too small, and Westwood One's for 2010-12-31 not above zero. Each stays blank and flagged.
