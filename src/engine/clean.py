@@ -1168,13 +1168,13 @@ def own_shares() -> str:
     average count on that basis for that period (sec.AVERAGE_COUNTS), and give an EPS on that basis fine enough to check
     it (sec.PINS), which net income over the count gives within half its last digit (OWN_COUNT_INCOME). Not where any
     report gives that period a count on that basis more than 1% apart (STAND_IN_TOLERANCE): another share basis, as
-    after a split. The clean layer reads a count from its own year's reports, so one on the old basis would stand
-    beside an EPS restated on the new one, and turn away the later reports' counts for basic and diluted at once
-    (EVERYWHERE). And only the one value that passes for its basis and period. Its statements are its lines in the
-    SEC's tables, or in its own data file where they hold none of its figures. A count for the year so far gives a
-    quarter as one under the standard name does (SHARES_EPS). It names no fiscal year or quarter: a data file's fiscal
-    year can be a year later than the SEC's tables give for the same report, as at 26 of 487 companies. Each count so
-    taken equals its printed income statement's line (docs/own_share_counts_test.md: 43 of 43)."""
+    after a split. Read, one on the old basis would turn away every count a later report gives for basic and diluted
+    at once (EVERYWHERE), its own year's too. And only the one value that passes for its basis and period. Its
+    statements are its lines in the SEC's tables, or in its own data file where they hold none of its figures. A count
+    for the year so far gives a quarter as one under the standard name does (SHARES_EPS). It names no fiscal year or
+    quarter: a data file's fiscal year can be a year later than the SEC's tables give for the same report, as at 26 of
+    487 companies. In the test, each count so taken equaled its printed income statement's line
+    (docs/own_share_counts_test.md: 43 of 43)."""
 
     def names(*groups):
         return ", ".join(sorted({f"'{name}'" for group in groups for name in group}))
