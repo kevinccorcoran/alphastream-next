@@ -393,3 +393,41 @@ was read by hand, as `old_pages_cover_check/run_in.tsv` lists:
 - One count is right at a wrong day: Northern Oil and Gas' "As of August 4 th , 2008" is not read as a date, so the
   count takes the date set apart below it, June 30, 2008, the report's own. The clean layer dates a cover's count at
   the report's date in any case.
+
+## Shares in treasury, a day in numbers, and their check
+
+Written on 27 December 2026 at 17:06 CET, before it runs. The next pull request's fresh read check failed by two
+covers: Wolverine World Wide's 10-Q for its quarter to 2007-03-24, "There were 60,906,690 shares of Common Stock, $1
+par value, outstanding as of April 27, 2007, of which 6,445,827 shares are held as Treasury Stock", gave 60,906,690,
+its shares in treasury counted in; and Thor Industries' "Outstanding at 01/31/2010" gave none, its day written in
+numbers. Looking for "treasury" in the 7,318 cover counts of the 400 companies' builds found two more wrong: Comfort
+Systems' 10-Ks for 2009 and 2010, "37,915,511 shares ... were outstanding (excluding treasury shares of 3,207,854)",
+gave 3,207,854; and Keynote Systems' two covers of late 2006, "19,132,786 including 2,000,000 treasury shares", gave
+the shares in treasury counted in.
+
+What changed in the reader:
+- The shares in treasury a count holds, "of which" or "including" them, come off it: Wolverine's 54,460,863.
+- A count after "excluding treasury shares of" is left out, as one after "excluding".
+- A day written in numbers, its month first, as "01/31/2010", is read, and one with "th" after it, as "August 4 th ,
+  2008".
+
+How the change is checked, written before it is run: as the checks above, on the same 2,000 compared, 740 looked at
+and 7,735 pages of the 400 companies, the reader as committed with the run-in fix beside this one. Every page whose
+count or day changes is read by hand. The change stands if none of the counts after is wrong.
+
+## Result of that check: none wrong
+
+Read out on 27 December 2026 at 17:11 CET. The reader before and after differ on 16 pages: 5 of the 2,000 compared,
+none of the 740 looked at, and 11 of the 7,735 pages of the 400 companies. Each was read by hand, as
+`old_pages_cover_check/treasury.tsv` lists:
+- 10 gave a wrong count before and give the right one now: Keynote Systems' 6 covers and Wolverine World Wide's 10-Q
+  for 2006, each count less the shares in treasury it holds, as Keynote's 17,132,786 of 19,132,786 "including
+  2,000,000 treasury shares", beside its quarter's basic count of 17,116,000; and Comfort Systems' 2 and U.S.
+  Concrete's 1, which gave the count in treasury, as U.S. Concrete's 307,839 for its 39,224,577.
+- 5 gave none before and give the cover's count now: 4 with "th" after the day, as PMC-Sierra's "April 30 th , 2008 -
+  218,692,094", and Watsco's two classes, "24,301,944 shares of Common stock, excluding treasury shares of 6,217,050,
+  and 3,673,424 shares of Class B common stock, excluding treasury shares of 48,263", summed.
+- Northern Oil and Gas' count is now at its own day, August 4, 2008.
+- None is wrong now, and none that was right before changed. No page of these writes its day in numbers: Thor
+  Industries' 10-Q, outside them, now gives 51,460,924 at 2010-01-31, and Wolverine World Wide's 10-Q for its quarter
+  to 2007-03-24 54,460,863. The change stands.
