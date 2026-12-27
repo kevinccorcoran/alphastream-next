@@ -2,7 +2,9 @@
 
 import gzip
 import json
+import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from unittest.mock import ANY
 
@@ -476,9 +478,9 @@ def test_each_data_file_is_fetched_once_kept_as_received_and_its_figures_kept(tm
 
     monkeypatch.setattr(sec, "download", fake)
     assert sec.pull_files(con) == 1
-    assert asked == [
-        "https://www.sec.gov/Archives/edgar/data/1/B/index.json",
+    assert sorted(asked) == [  # fetched at once, in any order
         "https://www.sec.gov/Archives/edgar/data/1/B/b_htm.xml",
+        "https://www.sec.gov/Archives/edgar/data/1/B/index.json",
         "https://www.sec.gov/Archives/edgar/data/1/C/index.json",
     ]
     assert con.execute(
@@ -521,9 +523,10 @@ RETAINED_FILE = b"""<?xml version="1.0" encoding="utf-8"?>
 </xbrli:xbrl>"""
 
 
-def _balance_sheets(tmp_path, con):
+def _balance_sheets(tmp_path, con, more=None):
     """Acme's reports for each quarter end from March 2024 to March 2025, A to E, each with its balance sheet in the
-    SEC's tables: equity and retained earnings in A and D, equity alone in B and E, total assets alone in C."""
+    SEC's tables: equity and retained earnings in A and D, equity alone in B and E, total assets alone in C. more: other
+    lines, by name."""
     reports = [  # accession number, form, report date, filed, its lines
         ("A", "10-Q", "2024-03-31", "2024-05-01", ("StockholdersEquity", "RetainedEarningsAccumulatedDeficit")),
         ("B", "10-Q", "2024-06-30", "2024-08-01", ("StockholdersEquity",)),
@@ -535,7 +538,8 @@ def _balance_sheets(tmp_path, con):
     for accn, form, day, filed, tags in reports:
         for tag in tags:
             lines.setdefault(tag, []).append({"end": day, "val": 100, "accn": accn, "form": form, "filed": filed})
-    facts = {"cik": 1, "facts": {"us-gaap": {tag: {"units": {"USD": rows}} for tag, rows in lines.items()}}}
+    sheets = {tag: {"units": {"USD": rows}} for tag, rows in lines.items()}
+    facts = {"cik": 1, "facts": {"us-gaap": sheets | (more or {})}}
     sec.load_companyfacts(con, _zip(tmp_path / "companyfacts.zip", {"CIK0000000001.json": facts}), FETCHED)
     recent = {
         "accessionNumber": [r[0] for r in reports],
@@ -591,6 +595,132 @@ def test_its_data_file_is_fetched_once_and_only_its_retained_earnings_under_the_
 
 def test_equity_s_names_are_those_the_clean_layer_reads():
     assert [f"us-gaap:{name}" for name in sec.EQUITY] == clean.CONCEPTS["equity"][2]
+
+
+def _per_share(tmp_path, con):
+    """Acme's reports, A to F, each with its income statement's per share lines in the SEC's tables."""
+    reports = [  # accession number, form, report date, filed, its lines: name, unit, period start, value
+        ("A", "10-Q", "2024-03-31", "2024-05-01", [("EarningsPerShareBasic", "USD/shares", "2024-01-01", 0.5)]),
+        ("B", "10-Q", "2024-06-30", "2024-08-01", [
+            ("EarningsPerShareBasic", "USD/shares", "2024-04-01", 0.5),
+            ("EarningsPerShareBasic", "USD/shares", "2024-01-01", 1.0),
+            ("WeightedAverageNumberOfSharesOutstandingBasic", "shares", "2024-01-01", 1e6)]),
+        ("C", "10-Q", "2024-09-30", "2024-11-01", [("EarningsPerShareBasic", "USD/shares", "2024-01-01", 0.05)]),
+        ("D", "10-K", "2024-12-31", "2025-02-15", [
+            ("EarningsPerShareBasicAndDiluted", "USD/shares", "2024-01-01", 2.0),
+            ("WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "shares", "2024-01-01", 1e6),
+            ("EarningsPerShareBasicAndDiluted", "USD/shares", "2024-10-01", 0.5)]),
+        ("E", "10-Q", "2025-03-31", "2025-05-01", [
+            ("EarningsPerShareBasic", "USD/shares", "2025-01-01", 1.25),
+            ("WeightedAverageNumberOfSharesOutstandingBasic", "shares", "2025-01-01", 1e6),
+            ("EarningsPerShareDiluted", "USD/shares", "2025-01-01", 1.2)]),
+        ("F", "8-K", "2025-03-31", "2025-04-20", [("EarningsPerShareBasic", "USD/shares", "2025-01-01", 1.25)]),
+    ]  # fmt: skip
+    lines = {}
+    for accn, form, day, filed, given in reports:
+        for tag, unit, start, val in given:
+            row = {"start": start, "end": day, "val": val, "accn": accn, "form": form, "filed": filed}
+            lines.setdefault(tag, {"units": {}})["units"].setdefault(unit, []).append(row)
+    facts = {"cik": 1, "facts": {"us-gaap": lines}}
+    sec.load_companyfacts(con, _zip(tmp_path / "companyfacts.zip", {"CIK0000000001.json": facts}), FETCHED)
+    recent = {
+        "accessionNumber": [r[0] for r in reports],
+        "form": [r[1] for r in reports],
+        "reportDate": [r[2] for r in reports],
+        "filingDate": [r[3] for r in reports],
+        "acceptanceDateTime": [f"{r[3]}T20:00:00.000Z" for r in reports],
+        "isXBRL": [1] * len(reports),
+        "isInlineXBRL": [1] * len(reports),
+    }
+    company = {"cik": "1", "name": "Acme", "filings": {"recent": recent, "files": []}}
+    sec.load_submissions(con, _zip(tmp_path / "submissions.zip", {"CIK0000000001.json": company}), FETCHED, {1})
+
+
+def test_a_report_whose_statements_give_an_eps_and_no_average_count_for_its_longest_period_is_read(tmp_path, con):
+    _per_share(tmp_path, con)
+    # A gives a basic EPS and no count, and E a diluted EPS and no diluted count. Not B nor D, whose longest period
+    # gives its count: its quarter's is worked out from it. Nor C, whose EPS is too coarse to check a count, nor F,
+    # which is no report
+    assert sec.share_files_to_read(con) == [(1, "A", "10-Q", date(2024, 5, 1)), (1, "E", "10-Q", date(2025, 5, 1))]
+
+
+SHARES_FILE = b"""<?xml version="1.0" encoding="utf-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:us-gaap="http://fasb.org/us-gaap/2024" xmlns:dei="http://xbrl.sec.gov/dei/2024"
+  xmlns:acme="http://acme.example/20240630">
+  <xbrli:context id="now"><xbrli:entity><xbrli:identifier scheme="http://www.sec.gov/CIK">0000000001</xbrli:identifier>
+    </xbrli:entity><xbrli:period><xbrli:instant>2024-06-30</xbrli:instant></xbrli:period></xbrli:context>
+  <xbrli:context id="h1"><xbrli:entity><xbrli:identifier scheme="http://www.sec.gov/CIK">0000000001</xbrli:identifier>
+    </xbrli:entity><xbrli:period><xbrli:startDate>2024-01-01</xbrli:startDate><xbrli:endDate>2024-06-30</xbrli:endDate>
+    </xbrli:period></xbrli:context>
+  <xbrli:unit id="usd"><xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unit>
+  <xbrli:unit id="shares"><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unit>
+  <dei:DocumentFiscalYearFocus contextRef="now">2024</dei:DocumentFiscalYearFocus>
+  <dei:DocumentFiscalPeriodFocus contextRef="now">Q2</dei:DocumentFiscalPeriodFocus>
+  <us-gaap:StockholdersEquity contextRef="now" unitRef="usd" decimals="-3">900000</us-gaap:StockholdersEquity>
+  <acme:RetainedEarningsAccumulatedDeficitIncludingOtherIncome contextRef="now" unitRef="usd" decimals="-3">-41000
+  </acme:RetainedEarningsAccumulatedDeficitIncludingOtherIncome>
+  <acme:WeightedAverageNumberSharesOutstandingBasicAndDiluted contextRef="h1" unitRef="shares" decimals="0">1000000
+  </acme:WeightedAverageNumberSharesOutstandingBasicAndDiluted>
+  <acme:SharesUsedInComputingEarningsPerShare contextRef="h1" unitRef="shares" decimals="0">1000000
+  </acme:SharesUsedInComputingEarningsPerShare>
+</xbrli:xbrl>"""
+
+
+def test_a_report_listed_for_retained_earnings_and_for_average_counts_is_fetched_once_and_read_for_each(
+    tmp_path, con, monkeypatch
+):
+    eps = [{"start": "2024-01-01", "end": "2024-06-30", "val": 0.5, "accn": "B", "form": "10-Q", "filed": "2024-08-01"}]
+    _balance_sheets(tmp_path, con, {"EarningsPerShareBasic": {"units": {"USD/shares": eps}}})
+    assert sec.retained_files_to_read(con) == sec.share_files_to_read(con) == [(1, "B", "10-Q", date(2024, 8, 1))]
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path / "data")
+    listing = {"directory": {"item": [{"name": n} for n in ("b.htm", "b_htm.xml", "b.xsd", "b_cal.xml")]}}
+    asked = []
+
+    def fake(url, dest, notes=None, opener=None):
+        asked.append(url)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(gzip.compress(json.dumps(listing).encode() if url.endswith("index.json") else SHARES_FILE))
+        dest.with_name(dest.name + ".json").write_text(json.dumps({"fetched_at": "2026-12-27T12:00:00+00:00"}))
+
+    monkeypatch.setattr(sec, "download", fake)
+    assert sec.pull_files(con) == 2
+    assert asked == [
+        "https://www.sec.gov/Archives/edgar/data/1/B/index.json",
+        "https://www.sec.gov/Archives/edgar/data/1/B/b_htm.xml",
+    ]
+    assert con.execute(
+        "select taxonomy, tag, period_start::varchar, period_end::varchar, val from raw.sec_file_facts "
+        "order by tag nulls first, taxonomy nulls first"
+    ).fetchall() == [
+        (None, None, None, None, None),  # it was read for its retained earnings
+        ("WeightedAv", None, None, None, None),  # and for its average counts
+        ("acme", "RetainedEarningsAccumulatedDeficitIncludingOtherIncome", None, "2024-06-30", -41_000.0),
+        ("acme", "WeightedAverageNumberSharesOutstandingBasicAndDiluted", "2024-01-01", "2024-06-30", 1_000_000.0),
+    ]
+    assert sec.retained_files_to_read(con) == sec.share_files_to_read(con) == sec.files_to_read(con) == []
+
+
+def test_the_average_counts_and_eps_names_are_those_the_clean_layer_reads():
+    for basis in ("basic", "diluted"):
+        counts, eps = f"shares_{basis}_average", f"eps_{basis}"
+        assert {f"us-gaap:{n}" for n in sec.AVERAGE_COUNTS[basis]} == {
+            *clean.CONCEPTS[counts][2],
+            *clean.STAND_INS[counts],
+        }
+        assert {f"us-gaap:{n}" for n in sec.PER_SHARE[basis]} == {*clean.CONCEPTS[eps][2], *clean.STAND_INS[eps]}
+
+
+def test_requests_from_several_threads_take_turns_and_stay_spaced(monkeypatch):
+    monkeypatch.setattr(sec, "SPACING", 0.02)
+    monkeypatch.setenv("SEC_USER_AGENT", "Test test@example.com")
+    opened = []
+    monkeypatch.setattr(sec.urllib.request, "urlopen", lambda request, timeout: opened.append(request.full_url))
+    begun = time.monotonic()
+    with ThreadPoolExecutor(8) as threads:
+        list(threads.map(sec._open, [f"https://www.sec.gov/{i}" for i in range(20)]))
+    assert len(opened) == 20
+    assert time.monotonic() - begun >= 19 * 0.02 - 0.005  # a request starts every SPACING at most, however many ask
 
 
 OLD_PAGE = (

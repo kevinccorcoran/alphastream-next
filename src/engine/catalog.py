@@ -53,7 +53,10 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "figures the SEC's tables hold none of, and only figures with no dimension, in dollars, shares or dollars per share. "
     "For a report the tables hold whose balance sheet there gives equity and no retained earnings, only its retained "
     "earnings under a name of the company's own, its taxonomy the company's prefix, such as msft. "
-    "A row with no tag says the report was read, and names its data file. The files stay whole on disk.",
+    "For a report the tables hold whose statements there give an EPS and no average share count, only its weighted "
+    "average share counts under names of the company's own, such as hpp. "
+    "A row with no tag says the report was read, and names its data file: its taxonomy WeightedAv when read for the "
+    "average share counts alone. The files stay whole on disk.",
     "raw.sec_old_page_figures": "The figures an old report's printed page gives, one row per figure: the core "
     "figures, such as revenue, net income and total assets, and the other lines of its income statement, balance sheet "
     "and cash flow statement, such as cost of revenue, inventory and capital spending, for the period the report covers. For 10-Ks and 10-Qs filed before the company's first "
@@ -172,7 +175,8 @@ BUILT_FROM = {
         "clean.pool",
     ],
     # and the old report pages' figures, which only fill where the filings give none, and the quarters a filing
-    # gives its own EPS for, which judge a share count far too small (#260)
+    # gives its own EPS for, which judge a share count far too small (#260); and what the checks on the numbers read,
+    # which correct or empty a filing's share count that only the pages' figures show too small
     "clean.fundamentals": [
         "clean.quarter_values",
         "clean.reported",
@@ -183,6 +187,9 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
+        "raw.sec_page_lines",
+        "clean.concepts",
+        "clean.bad_figures",
     ],
     # and the wrong figures among the versions the old report pages add, worked out from counts after the checks
     "clean.faulty_records": [

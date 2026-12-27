@@ -271,6 +271,43 @@ def test_a_like_name_looked_at_and_found_to_be_another_line_leaves_its_blank_to_
     assert rows[(3, "net_income", 2)] == ["missing between", 77, "look", None, ifrs, False]
 
 
+def test_a_like_name_dropped_over_all_companies_is_looked_at_where_it_agreed_with_the_company_s_own(monkeypatch):
+    # NiSource's 10-Q for the quarter to 2011-09-30 gives net property, plant and equipment of 11,548.7 million only
+    # under a utility's name for it. Over all companies that name agreed with the figure beside it on 264 of 1,289
+    # dates, so it is dropped as another line; at NiSource it agreed on 17 of 18, so there it is the company's own
+    monkeypatch.setattr(faulty, "SIMILAR_PAIRS", 3)
+    q1, q2, q3, q4 = ENDS
+    ppe, name = "property_plant_equipment", "us-gaap:PublicUtilitiesPropertyPlantAndEquipmentNet"
+    facts = [
+        (1, name, "USD", None, q1, 11_200e6),
+        (1, name, "USD", None, q2, 11_300e6),
+        (1, name, "USD", None, q3, 11_548.7e6),
+        # another company files it as a part of its equipment
+        *[(2, name, "USD", None, end, 4e6) for end in ENDS],
+    ]
+    rows = _blanks({1: {(ppe, 1): 11_200e6, (ppe, 2): 11_300e6}, 2: {(ppe, n): 9e6 for n in (1, 2, 3)}}, facts)
+    assert rows[(1, ppe, 3)] == ["left out", 217, "look", None, name, False]
+    # where it disagreed, the blank is expected, as a line the company leaves out beyond the core figures
+    assert (2, ppe, 4) not in rows
+
+
+def test_a_sum_only_the_annual_report_gives_is_looked_at_where_a_quarterly_report_gives_a_like_name():
+    # 3M's 10-Qs for 2015 give its interest as interest and debt expense, 31, 35 and 38 million, and its annual report
+    # gives the year's interest expense. Kept as only yearly, the three quarters went unlooked at
+    q1, q2, q3, q4 = ENDS
+    start = q1.replace(month=1, day=1)
+    quarters = [(end - timedelta(days=days - 1), end) for end, days in zip(ENDS[:3], (91, 91, 92), strict=True)]
+    name = "us-gaap:InterestAndDebtExpense"
+    facts = [
+        *[(1, name, "USD", s, e, v) for (s, e), v in zip(quarters, (31e6, 35e6, 38e6), strict=True)],
+        (1, "us-gaap:InterestExpense", "USD", start, q4, 140e6),
+    ]
+    rows = _blanks({1: {}}, facts, [(1, "interest_expense", start, q4, 140e6)])
+    looked = ["only yearly", 196, "look", None, name, False]
+    assert [rows[(1, "interest_expense", n)] for n in (1, 2, 3)] == [looked] * 3
+    assert (1, "interest_expense", 4) not in rows  # no like name for the fourth: still expected
+
+
 def test_an_airline_s_inventory_line_fills_where_the_company_gives_no_inventory_of_its_own(tmp_path):
     # An airline's fuel, parts and supplies, all the inventory Delta files. Beside companies' own inventory it agreed
     # 77% of the time, short of 90%, so it only fills a date the company's own names leave blank
@@ -369,6 +406,88 @@ def test_a_payment_after_a_quarter_whose_own_report_filed_no_cash_flow_is_a_reco
     reported = [(6, "operating_cash_flow", start, q1, 1e6, q2), (6, "buybacks", start, q2, 5e5)]
     rows = _blanks({6: {}}, facts, reported)
     assert rows[(6, "buybacks", 2)] == ["year to date", 211, "remove record", None, None, False]
+
+
+def test_a_fourth_quarter_whose_quarters_only_the_annual_report_gives_is_a_fourth_quarter_never_only_yearly():
+    # FTE Networks filed no quarterly report for 2019: its annual report gave the year's cash from operations and its
+    # first three quarters, and no nine months. The build works out no fourth quarter of a cash flow line from its
+    # quarters alone (clean.CASH_FLOW_LINES), so it stays blank: faulty, as #111 counts it, not the company as it is
+    q4 = ENDS[3]
+    start = ENDS[0].replace(month=1, day=1)
+    cash = "us-gaap:NetCashProvidedByUsedInOperatingActivities"
+    quarters = [(end - timedelta(days=days - 1), end) for end, days in zip(ENDS[:3], (91, 91, 92), strict=True)]
+    vals = (-1e6, -2e6, -3e6)
+    facts = [
+        *((7, cash, "USD", s, e, v) for (s, e), v in zip(quarters, vals, strict=True)),
+        (7, cash, "USD", start, q4, -4e6),
+    ]
+    reported = [
+        *((7, "operating_cash_flow", s, e, v, q4) for (s, e), v in zip(quarters, vals, strict=True)),
+        (7, "operating_cash_flow", start, q4, -4e6),
+    ]
+    rows = _blanks({7: {("operating_cash_flow", n): None for n in range(1, 5)}}, facts, reported)
+    assert rows[(7, "operating_cash_flow", 4)] == ["fourth quarter", 111, "remove record", None, None, False]
+
+
+def test_a_count_emptied_in_one_version_is_kept_in_the_quarter_s_newest_while_its_blank_stands_there(tmp_path):
+    # The second quarter's report gave its average count in thousands, a thousand times below the first quarter's: it is
+    # emptied. Its amended report changed the revenue and gave no count, so the newest version still holds the blank,
+    # and its record stands there too
+    count = [("A1", "2024-01-01", "2024-03-31", 37_118_000), ("A2", "2024-04-01", "2024-06-30", 37_208)]
+    revenue = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 110)]
+    revenue += [("A5", "2024-04-01", "2024-06-30", 105)]
+    facts = {
+        "cik": 1,
+        "facts": {
+            "us-gaap": {
+                "WeightedAverageNumberOfSharesOutstandingBasic": {"units": {"shares": _entries(count)}},
+                "Revenues": {"units": {"USD": _entries(revenue)}},
+            }
+        },
+    }
+    con = _warehouse(tmp_path, facts)
+    second = date(2024, 6, 30)
+    assert con.execute(
+        "select version, revenue, shares_basic_average from clean.fundamentals where quarter_end = ? order by version",
+        [second],
+    ).fetchall() == [(1, 110, None), (2, 105, None)]
+    assert con.execute(
+        "select version, found_by, ticket, action, val from clean.faulty_records "
+        "where quarter_end = ? and figure = 'shares_basic_average' order by version",
+        [second],
+    ).fetchall() == [(1, "too small", 260, "remove record", 37_208), (2, "too small", 260, "remove record", 37_208)]
+
+
+def test_a_filing_s_count_only_a_page_shows_in_thousands_is_corrected_where_the_filings_kept_it(
+    tmp_path, pages_of_2024
+):
+    # Provectus's report for its first quarter of 2011 printed a loss of 5.0 million dollars beside an EPS of -0.05, 100
+    # million shares, and an average count of 97,991,375. An annual report two years on gave that quarter's count as
+    # 97,991, in thousands. Nothing in the filings shows it too small, so their build kept it. The page's EPS beside its
+    # net income shows the factor, and the count is corrected from the annual report's version on
+    count = [("A4", "2024-01-01", "2024-03-31", 97_991)]
+    facts = {
+        "cik": 1,
+        "facts": {"us-gaap": {"WeightedAverageNumberOfSharesOutstandingBasic": {"units": {"shares": _entries(count)}}}},
+    }
+    con = _warehouse(tmp_path, facts)
+    first = date(2024, 3, 31)
+
+    def counts():
+        return con.execute(
+            "select version, shares_basic_average from clean.fundamentals where quarter_end = ? order by version",
+            [first],
+        ).fetchall()
+
+    assert counts() == [(1, 97_991)]
+    page = [("net_income", "2024-03-31", 91, -5_004_494), ("eps_basic", "2024-03-31", 91, -0.05)]
+    _page_figures(con, "A1", [*page, ("shares_basic_average", "2024-03-31", 91, 97_991_375)])
+    clean.build(con)
+    assert counts() == [(1, 97_991_375), (2, 97_991_000)]
+    # corrected, it is no longer wrong: no record
+    assert con.execute(
+        "select count(*) from clean.faulty_records where figure = 'shares_basic_average'"
+    ).fetchone() == (0,)
 
 
 def test_a_wrong_figure_is_emptied_in_the_numbers_and_kept_with_its_value(tmp_path):

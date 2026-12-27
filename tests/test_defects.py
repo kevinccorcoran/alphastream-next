@@ -264,3 +264,45 @@ def test_323_finds_a_version_with_no_eps_whose_report_gives_it_from_continuing_o
     assert con.execute(found).fetchall() == []
     con.execute("update clean.fundamentals set eps_basic = null")
     assert con.execute(found).fetchall() == [(date(2024, 3, 31),)]
+
+
+def _like_filled(tmp_path, monkeypatch, facts):
+    """#315's rows before the rebuild, and the versions the rebuild changes or takes away, once the clean layer reads
+    the like names (clean.LIKE_NAMES): before, it read none of them."""
+    like = {name for names in clean.LIKE_NAMES.values() for name in names}
+    rows = "select quarter_end, public_at, columns(* exclude (cik, quarter_end, version, public_at))"
+    with monkeypatch.context() as before:
+        before.setattr(
+            clean, "STAND_INS", {c: [n for n in names if n not in like] for c, names in clean.STAND_INS.items()}
+        )
+        before.setattr(clean, "SHOWN", {c: names for c, names in clean.SHOWN.items() if c not in clean.LIKE_NAMES})
+        con = _warehouse(tmp_path, facts)
+    was = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
+    con.execute("create table clean.pool as select 1 as cik, true as in_pool")  # the company is in the pool
+    con.execute(f"create table raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")  # and no data file read
+    con.execute(f"create table raw.sec_old_page_figures ({sec.TABLES['sec_old_page_figures']})")  # nor any page
+    found = f"select quarter_end, public_at from clean.fundamentals where {defects.PROBLEMS[315].where}"
+    found = set(con.execute(found).fetchall())
+    for table in ("clean.pool", "raw.sec_file_facts", "raw.sec_old_page_figures"):
+        con.execute(f"drop table {table}")
+    clean.build(con)
+    now = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
+    return found, {key for key, rest in was.items() if now.get(key) != rest}
+
+
+def test_315_finds_each_version_a_like_name_fills_and_no_other(tmp_path, monkeypatch):
+    # NiSource gives its net equipment only under a utility's name for it in its 10-Q for September 2011. Before the
+    # rebuild, #315 finds the versions that name fills once it has agreed twice with the company's own figure: the
+    # third quarter's. Interest and debt expense beside it, a flow's like name, fills nothing
+    ends = [("A1", "2024-03-31"), ("A2", "2024-06-30"), ("A3", "2024-09-30")]
+    beside = [(accn, None, end, 11_200.0) for accn, end in ends[:2]]
+    facts = _us_gaap(
+        Assets=[(accn, None, end, 20_000.0) for accn, end in ends],
+        PropertyPlantAndEquipmentNet=beside,
+        PublicUtilitiesPropertyPlantAndEquipmentNet=[*beside, ("A3", None, "2024-09-30", 11_548.7)],
+        InterestExpense=[("A1", "2024-01-01", "2024-03-31", 30.0)],
+        InterestAndDebtExpense=[("A1", "2024-01-01", "2024-03-31", 30.0), ("A3", "2024-07-01", "2024-09-30", 38.0)],
+    )
+    found, changed = _like_filled(tmp_path, monkeypatch, facts)
+    assert found == changed
+    assert {q for q, _ in found} == {date(2024, 9, 30)}
