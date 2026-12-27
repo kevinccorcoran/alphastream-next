@@ -45,3 +45,16 @@ As in the first test. Pass: all 50 are equal.
 
 - Once, when the 50 are checked: pass or fail, the count as n of 50, and every miss with its filing and cause.
 - The figures are kept in `docs/continuing_eps_test_2/drawn.tsv`.
+
+## Result
+
+Read on 2026-12-27 at 23:23. The list of printed lines and its sha256 were kept in commit b447f30, before any figure
+drawn was looked at. The 50 were drawn from 2,610 figures filled, less 28 the first test drew. The same 12 companies
+were left out.
+
+Pass: 50 of 50 equal. None was read from an amendment.
+- One statement prints a loss per share without parentheses, under a label that says loss: Brainstorm's quarter to
+  September 2011, $0.01, taken as below zero (n 7).
+
+The pull request's code is commit c5dd617 with main merged in, its new lines laid out as ruff lays them, and one rule
+line said in fewer words. The rule is the same.
