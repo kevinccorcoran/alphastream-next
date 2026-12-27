@@ -3291,8 +3291,8 @@ def test_a_page_dated_at_its_filing_stays_barred_by_a_rename_that_keeps_the_name
     tmp_path, pages_of_2024, report_date, read
 ):
     # TheStreet's 10-Q for its quarter to 2010-09-30 is dated 2010-11-03 in the SEC's list, two days before it was
-    # filed. The clean layer dates a page's figures at its report's date, so that page would make a quarter on the
-    # wrong day. Here A2 is filed on 2024-08-01
+    # filed. The bar is judged by the date the SEC's list gives, though the page is now dated by its own period
+    # (#335). Here A2 is filed on 2024-08-01
     con = _renamed_from_acme_inc(tmp_path)
     con.execute(f"update raw.sec_filings set report_date = '{report_date}' where accession_number = 'A2'")
     clean.build(con)

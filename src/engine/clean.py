@@ -1397,8 +1397,8 @@ def name_letters(name: str) -> str:
 
 # A report the SEC's list dates within this many days of its filing is dated at its filing, not at the end of the
 # period it covers: TheStreet's 10-Q for its quarter to 2010-09-30 is dated 2010-11-03, two days before it was filed.
-# The reader then takes the period from the page's own headings (old_pages.read), but the clean layer dates a page's
-# figures at its report's date, so such a page would make a quarter on the wrong day
+# A rename that keeps the name still bars such a page (page_facts), judged by the date the SEC's list gives it. The
+# clean layer now dates the page's figures by the period it gives (#335), so lifting that bar is left to a later fix
 DATED_AT_FILING = 10
 # The companies whose pages a rename that keeps the name still bars, each with why: the reader misreads their pages
 STILL_BARRED = {
@@ -1528,7 +1528,10 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
                                 -- rule: Takes no rename that keeps the name, as KFORCE  INC to KFORCE INC
                                 and (not c.same
                                      -- rule: Unless the page is dated at its filing, or its company is still barred
-                                     or date_diff('day', f.report_date, f.filing_date) <= {DATED_AT_FILING}
+                                     or exists (select 1 from raw.sec_filings x
+                                                where x.cik = f.cik and x.accession_number = f.accession_number
+                                                  and date_diff('day', x.report_date, x.filing_date)
+                                                      <= {DATED_AT_FILING})
                                      or c.cik in {still_barred()}))
         ),
         years as (   -- each day a company's fiscal year ended: its annual reports' own dates
