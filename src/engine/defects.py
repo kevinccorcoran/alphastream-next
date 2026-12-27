@@ -36,6 +36,7 @@ from .clean import (
     forms,
     joint_reports,
     own_retained,
+    own_shares,
     paged_dates,
     read_facts,
     renames,
@@ -60,6 +61,8 @@ class Problem:
     reads: tuple[str, ...] = ()  # any other table the where reads, listed with the problem when it is kept
 
 
+# The name a basic count under a company's own name is read as (clean.own_shares), its diluted one the other: #286
+BASIC_AVERAGE = "WeightedAverageNumberOfSharesOutstandingBasic"
 # The payments #181's and #235's problems are about, with their statement's anchor: the lines clean.ANCHORS held when
 # they were kept, so their rows stay the problem as it was
 PAYMENTS = ("dividends_paid", "buybacks")
@@ -725,6 +728,25 @@ PROBLEMS = {
             join raw.sec_filings s on s.cik = o.cik and s.accession_number = o.accn
             -- the report's own line for the quarter's last day, in a report public by the row's version
             where f.retained_earnings is null and s.acceptance_datetime::timestamptz <= f.public_at)""",
+        reads=("raw.sec_file_facts", "raw.sec_filings", "raw.sec_facts"),
+    ),
+    286: Problem(
+        "A quarter with no weighted average share count, basic or diluted, though its own report's data file gives "
+        "the quarter's count under a name of the company's own, as Hudson Pacific's quarter to June 2013 does.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join ({own_shares()}) o on o.cik = f.cik and o.period_end = f.quarter_end
+            join raw.sec_filings s on s.cik = o.cik and s.accession_number = o.accn
+            -- the report's own count for the quarter, in a report public by the row's version, on a basis the row
+            -- gives none for. A count for the year so far is not the quarter's: one is worked out from it only
+            -- where the months before are known
+            where s.acceptance_datetime::timestamptz <= f.public_at
+              and round(date_diff('day', o.period_start, o.period_end) / {QUARTER_DAYS}) = 1
+              and case o.tag when '{BASIC_AVERAGE}' then f.shares_basic_average
+                             else f.shares_diluted_average end is null)""",
         reads=("raw.sec_file_facts", "raw.sec_filings", "raw.sec_facts"),
     ),
     320: Problem(
