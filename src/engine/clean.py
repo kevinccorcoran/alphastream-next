@@ -1166,12 +1166,15 @@ def own_shares() -> str:
     year so far ending on the report's own date (sec.PERIOD_DAYS), and only on the basis its name says: Basic, Dilut or
     both, and none if it says one its EPS is not worked on (NOT_ITS_EPS). Only where the report's statements give no
     average count on that basis for that period (sec.AVERAGE_COUNTS), and give an EPS on that basis fine enough to check
-    it (sec.PINS), which net income over the count gives within half its last digit (OWN_COUNT_INCOME). And only the
-    one value that passes for its basis and period. Its statements are its lines in the SEC's tables, or in its own
-    data file where they hold none of its figures. A count for the year so far gives a quarter as one under the
-    standard name does (SHARES_EPS). It names no fiscal year or quarter: a data file's fiscal year can be a year later
-    than the SEC's tables give for the same report, as at 26 of 487 companies. Each count so taken equals its printed
-    income statement's line (docs/own_share_counts_test.md: 43 of 43)."""
+    it (sec.PINS), which net income over the count gives within half its last digit (OWN_COUNT_INCOME). Not where any
+    report gives that period a count on that basis more than 1% apart (STAND_IN_TOLERANCE): another share basis, as
+    after a split. The clean layer reads a count from its own year's reports, so one on the old basis would stand
+    beside an EPS restated on the new one, and turn away the later reports' counts for basic and diluted at once
+    (EVERYWHERE). And only the one value that passes for its basis and period. Its statements are its lines in the
+    SEC's tables, or in its own data file where they hold none of its figures. A count for the year so far gives a
+    quarter as one under the standard name does (SHARES_EPS). It names no fiscal year or quarter: a data file's fiscal
+    year can be a year later than the SEC's tables give for the same report, as at 26 of 487 companies. Each count so
+    taken equals its printed income statement's line (docs/own_share_counts_test.md: 43 of 43)."""
 
     def names(*groups):
         return ", ".join(sorted({f"'{name}'" for group in groups for name in group}))
@@ -1180,6 +1183,7 @@ def own_shares() -> str:
         return f"(case {row}.basis when 'basic' then [{names(group['basic'])}] else [{names(group['diluted'])}] end)"
 
     every = names(*sec.AVERAGE_COUNTS.values(), *sec.PER_SHARE.values(), *OWN_COUNT_INCOME.values())
+    counts = names(*sec.AVERAGE_COUNTS.values())
     standard = names(name for _, name in data_files.TAXONOMIES)
     basic, diluted = (CONCEPTS[f"shares_{basis}_average"][2][0].split(":")[1] for basis in ("basic", "diluted"))
     return f"""
@@ -1198,6 +1202,16 @@ def own_shares() -> str:
             where taxonomy = 'us-gaap' and period_start is not null and tag in ({every})
               and accession_number in (select accession_number from own)
               and accession_number not in (select distinct accn from raw.sec_facts)
+        ),
+        counts as (   -- each count the SEC's tables give the company under the names the clean layer reads, any
+                      -- report's, or a data file's where they hold none of its figures
+            select cik, tag, period_start, period_end, val from raw.sec_facts
+            where taxonomy = 'us-gaap' and unit = 'shares' and tag in ({counts})
+              and cik in (select cik from own)
+            union all
+            select cik, tag, period_start, period_end, val from {FILE_FACTS}
+            where taxonomy = 'us-gaap' and unit = 'shares' and tag in ({counts})
+              and cik in (select cik from own) and accession_number not in (select distinct accn from raw.sec_facts)
         ),
         lines as (
             select f.*, b.basis
@@ -1222,6 +1236,12 @@ def own_shares() -> str:
                 select 1 from statements x
                 where x.cik = l.cik and x.accn = l.accession_number and x.period_start = l.period_start
                   and x.period_end = l.period_end and list_contains({by_basis(sec.AVERAGE_COUNTS, "l")}, x.tag))
+              -- rule: Only where no report gives the period a count on that basis 1% apart: another share basis
+              and not exists (
+                select 1 from counts x
+                where x.cik = l.cik and x.period_start = l.period_start and x.period_end = l.period_end
+                  and list_contains({by_basis(sec.AVERAGE_COUNTS, "l")}, x.tag)
+                  and abs(x.val - l.val) > {STAND_IN_TOLERANCE} * abs(l.val))
               -- rule: Only where net income over it gives their EPS on that basis within half its last digit, an
               -- EPS fine enough to check it
               and exists (

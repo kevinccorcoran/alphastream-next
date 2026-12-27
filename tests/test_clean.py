@@ -2885,6 +2885,23 @@ def test_an_average_count_under_a_name_of_the_company_s_own_is_not_read_beside_a
     assert rows[(date(2024, 6, 30), 1)] == [None, None]
 
 
+def test_an_average_count_under_a_name_of_the_company_s_own_is_not_read_where_a_report_gives_another_share_basis(
+    tmp_path,
+):
+    # Valhi's data files gave its counts from before its split of 2012 under a name of its own, and its later reports
+    # gave the same quarters three times as many shares under the standard name for basic and diluted at once
+    gaap = {
+        "NetIncomeLoss": {"units": {"USD": _entries([("A2", *QUARTER["A2"], 1100)])}},
+        "EarningsPerShareBasicAndDiluted": {"units": {"USD/shares": _entries([("A2", *QUARTER["A2"], 1.1)])}},
+        BOTH: {"units": {"shares": _entries([("A5", *QUARTER["A2"], 3000)])}},
+    }
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
+    _own_counts(con, "A2", [(OWN_COUNT, *QUARTER["A2"], 1000)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "shares_basic_average, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 6, 30), 1)] == [None, "2024-08-01"]  # net income over it gives the EPS, but not read
+
+
 def test_a_count_for_the_year_so_far_under_a_name_of_the_company_s_own_gives_its_quarter_as_a_standard_one_does(
     tmp_path,
 ):
