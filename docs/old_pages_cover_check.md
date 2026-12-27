@@ -270,3 +270,41 @@ as the scoring says. A cover that counts its Class A and Class B shares and, apa
 its partnership exchangeable for its shares: `classes`, expected the two classes summed, since the units are not the
 company's shares. And a count in whole shares the cover calls approximate, "approximately 158,881,000 shares": `one`,
 the cover's count.
+
+## Result of the fourth check: fail
+
+Read out on 27 December 2026 at 15:23 CET. In `old_pages_cover_check/scored_4.tsv`.
+
+- 100 pages: 97 right, none wrong, 3 not read. Right: 96 counts, and no count at the trust's cover that gives none.
+- Classes summed: 4 covers, of the 6 that give a count for each of two classes or more.
+- Not read, a cover that prints one class's count, so the check fails: TSS's 10-K for 2009, "outstanding as of March
+  19, 2010 was 13,361,763shares". The word is joined to the count, and the reader reads a count only where it stands
+  apart from the words beside it.
+- Not read, two covers of classes, which the win does not ask for:
+  - Cumulus Media's 10-K for 2005: "59,925,324 shares of common stock consisting of (i) 47,649,694 shares of Class A
+    Common Stock; (ii) 11,630,759 shares of Class B Common Stock; and (iii) 644,871 shares of Class C". The reader
+    split the sentence at its semicolon, and the part with Class B and Class C, longer than a further row can be and
+    without "outstanding", was not read with the rest. So it had the total and Class A, with Class B and C named but
+    not counted.
+  - Emergency Medical Services' 10-Q for its quarter to 2007-09-30, which counts its Class A and Class B shares and,
+    apart, "LP exchangeable units". The reader gives none where the words it reads say units.
+
+Against other counts:
+- The sample's 96 counts: 62 beside an average basic count, 60 within a fifth. 26 beside a balance sheet count, all 26
+  within. The 2 off: Hexcel's 10-K for 2005, 1.551 times its average basic count of 60.0 million, after its convertible
+  preferred stock became common shares in August and December 2005, as the page says; its average diluted count, 93.7
+  million, is 0.993 times the cover's. And Approach Resources' 10-K for 2007, 1.879 times, after its initial public
+  offering of 8.8 million shares in November 2007; its balance sheet count is the cover's.
+- The SEC's tables: 7 companies of the sample have a cover count there within 120 days after the page's. All 7 are
+  within 0.985 to 1.000 times it.
+
+## The four checks together
+
+- None passed. The first gave a wrong count, and each left covers of one class not read: 1, 3, 2 and 1 of them.
+- Wrong: one count, in the first check, Beasley's Class A alone, whose cause was fixed. None in the three since, on
+  284 counts.
+- A cover not read leaves its page with no cover count, not a wrong one. Its causes found in the fourth check stay:
+  the word joined to the count, a total whose classes stand in a part of their own, and units counted beside classes.
+- The counts read are within a fifth of the page's average basic count on 245 of the 252 pages that give both, and
+  each of the 7 off has a reason. 29 of the 30 companies with an SEC cover count within 120 days after the page's are
+  within 0.8 to 1.25 times it. The one off, Six Flags, is said in the second check.
