@@ -379,3 +379,17 @@ put between.
 How the change is checked, written before it is run: as the fixes' check above, on the same 2,000 compared, 740 looked
 at and 7,735 pages of the 400 companies. Every page whose count changes is read by hand. The change stands if none of
 the counts after is wrong.
+
+## Result of that check: none wrong
+
+Read out on 27 December 2026 at 16:47 CET. The reader before and after differ on 13 pages: 2 of the 2,000 compared,
+none of the 740 looked at, and 12 of the 7,735 pages of the 400 companies, one of those among the 2,000 as well. Each
+was read by hand, as `old_pages_cover_check/run_in.tsv` lists:
+- 11 gave no count before and give the cover's count now, each run into its word, as TSS's 13,361,763 and Emeritus'
+  "there were29,572,008 shares".
+- 2 gave Class A's count alone before, wrong, and now sum Class A's and Class B's, whose count ran into its word:
+  International Speedway's "20,558,017shares of Class B Common Stock" and Radius Recycling's "7,351,387shares".
+- None is wrong now, and none that was right before changed. The change stands.
+- One count is right at a wrong day: Northern Oil and Gas' "As of August 4 th , 2008" is not read as a date, so the
+  count takes the date set apart below it, June 30, 2008, the report's own. The clean layer dates a cover's count at
+  the report's date in any case.
