@@ -3419,6 +3419,37 @@ def test_a_quarter_a_transition_report_names_by_its_own_period_is_named_from_the
     assert rows[date(2024, 9, 30)][:2] == [2024, "Q4"]
 
 
+def test_a_transition_report_dated_a_day_from_a_10_q_adds_no_quarter_of_its_own(tmp_path, monkeypatch):
+    # Pilgrim's Pride filed a 10-Q to 26 December 2009 and a 10-QT to the 27th on the same day, with the same figures:
+    # one quarter, not two
+    monkeypatch.setitem(
+        globals(),
+        "FILINGS",
+        [
+            ("P1", "10-K", "2024-09-28", "2024-11-20T20:00:00.000Z", "FY"),
+            ("P2", "10-Q", "2024-12-28", "2025-02-04T20:00:00.000Z", "Q1"),
+            ("P3", "10-QT", "2024-12-29", "2025-02-04T20:00:00.000Z", "Q1"),
+        ],
+    )
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[
+                ("P1", "2023-10-01", "2024-09-28", 400),
+                ("P2", "2024-09-29", "2024-12-28", 110),
+                ("P3", "2024-09-29", "2024-12-29", 110),
+            ],
+            Assets=[
+                ("P1", None, "2024-09-28", 1000),
+                ("P2", None, "2024-12-28", 1100),
+                ("P3", None, "2024-12-29", 1100),
+            ],
+        ),
+    )
+    rows = {q: rest for q, v, *rest in _quarters(con, "revenue, total_assets") if v == 1}
+    assert rows == {date(2024, 9, 28): [None, 1000], date(2024, 12, 28): [110, 1100]}
+
+
 # The SEC's tables give a few transition reports' figures under the form 10-K, as Mama's Creations' 10-KT to January 2014
 @pytest.mark.parametrize("tagged", ["10-KT", "10-K"])
 def test_a_transition_report_s_months_that_are_no_quarter_leave_its_flow_blank_for_a_cause_of_its_own(

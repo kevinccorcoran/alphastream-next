@@ -592,6 +592,9 @@ NAMED_NEAREST = 8
 # The names a transition report may give its own period, where a 10-K or 10-Q gives FY or Q1 to Q4: Genie Energy's 10-QT
 # for the quarter to 31 December 2011 names it T1. Such a quarter is left unnamed, so its company's year ends name it
 TRANSITION_PERIODS = ("T1", "T2", "T3", "T4", "CY")
+# A transition report dated this many days or fewer from a 10-K or 10-Q of the same company reports that one's quarter:
+# Pilgrim's Pride filed a 10-Q to 26 December 2009 and a 10-QT to the 27th on the same day, with the same figures
+SAME_QUARTER = 10
 # A year of three 12 week quarters and one of 16, as PepsiCo's and Costco's, gives a nine months of 36 weeks: 251 days
 # from its first day to its last, 23 short of three quarters. It counts as three
 NINE_MONTHS_OF_WEEKS = 36 * 7 - 1
@@ -3037,9 +3040,14 @@ def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
         create or replace temp table quarter_ends as   -- the quarters each company reports, with their fiscal names
         with firsts as (
             select cik, report_date as q_end, arg_min(accession_number, acceptance_datetime || accession_number) as accn
-            from report_dates
+            from report_dates r
             -- rule: Lists the quarters each company reported in a 10-K or 10-Q, or a transition report
             where form in {forms()} and report_date is not null
+                -- rule: Lists no transition report's date within SAME_QUARTER days of a 10-K's or 10-Q's
+                and not (form in {transition_forms()} and exists (
+                    select 1 from report_dates o where o.cik = r.cik and o.form in ('10-K', '10-Q')
+                    and o.report_date <> r.report_date
+                    and abs(date_diff('day', o.report_date, r.report_date)) <= {SAME_QUARTER}))
             group by all
         )
         -- rule: Names each quarter by its fiscal year and quarter, from its first filing
