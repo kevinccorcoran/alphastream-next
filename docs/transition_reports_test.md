@@ -63,3 +63,41 @@ incomes, 14 of them figures and 16 blank.
   values and its cause.
 - No change to the rule after the figures are seen. If it fails, the rule is narrowed so that it takes no miss, the
   narrowing is written here, and 30 more reports are drawn and scored the same way.
+
+## First readout
+
+Read out once, on 2026-12-27 at 18:14.
+
+- Before: the copy above. After: that copy with its clean and features layers rebuilt at commit d4148ab, whose rule
+  is the one frozen above.
+- **Fail: 49 of 60 figures (81.7%) match.** Each of the 30 reports has a row on its date at its own version. All 30
+  total assets match, and all 14 net incomes the hand found as figures. All 16 net incomes the hand found blank are
+  blank at the report's version, but 11 of them have no record "transition period" at that version:
+  - 10 because the faulty step keeps a blank's cause only on the quarter's newest version, and a later report made a
+    newer one. At 4 the newest version is still blank, with the record "transition period": Accelerate Diagnostics,
+    Quantum Fuel Systems, Oramed Pharmaceuticals and Franchise Group. At 6 a later report gives the quarter's net
+    income, so no record is kept: Global Payments (24,101,000, the three months its next 10-K gives), Marcus
+    (7,657,000), Casella Waste Systems (-8,406,000), Allied Corp (-445,312), PolarityTE (-26,588,000) and Greenpro
+    Capital (-133,900). The scoring asked for a record the faulty step does not keep. That is a fault of the test,
+    not of a figure.
+  - 1 is a miss of the rule. Mama's Creations' blank is put down to "missing between" at its newest version. The
+    SEC's tables give its 10-KT's figures under the form 10-K, and the rule found a transition report's months by the
+    form its figures carry. 7 transition reports' figures carry the form 10-K or 10-Q there: 6 10-KTs and 1 10-QT.
+- Each report's row before and after: `docs/transition_reports_test/scored.tsv`.
+
+## The narrowing
+
+Written on 2026-12-27 at 18:25, before the second draw.
+
+- The rule: a transition report's months are found by the form the SEC's index gives the report (`report_dates`),
+  not the form its figures carry. A sum or average over months that are no quarter, ending on a transition report's
+  own date, is its transition period. Commit 3341aec: `src/engine/faulty.py` with sha256
+  `ea628ce9fc5214c74994730b4f47de68510481a7506eed83433fdab0aa30f401`. `clean.py` and `targets.py` are unchanged.
+- The scoring, for the second draw: a figure matches as before. A blank matches when the row is blank at the
+  report's version, and at the quarter's newest version either the blank stands with the record "transition
+  period", or a later report gives the quarter's figure, where no record is kept.
+- 30 more reports, drawn from the 138 not drawn first: `random.Random(3290).sample(sorted(accession_numbers), 30)`.
+  Their hand values, found the same way and written before the rebuild, in `docs/transition_reports_test/hand2.tsv`,
+  with sha256 in `hand2_sha256.txt`, and their own figures in `listing2.txt`.
+- Pass, as before: at least 99% of the second draw's 60 figures match. The first draw is scored again the same way,
+  reported apart.
