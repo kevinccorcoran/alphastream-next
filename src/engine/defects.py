@@ -81,9 +81,7 @@ _OUTSIDE = "select cik from clean.pool where not in_pool"
 
 
 # The EPS names #323 reads, CONTINUING's and PER_UNIT_OTHER's, as SQL
-_EPS_NAMES = ", ".join(
-    sorted({f"'{n}'" for names in (*CONTINUING.values(), *PER_UNIT_OTHER.values()) for n in names})
-)
+_EPS_NAMES = ", ".join(sorted({f"'{n}'" for names in (*CONTINUING.values(), *PER_UNIT_OTHER.values()) for n in names}))
 
 
 def _own_statements(ciks: str, anchor: str = CASH_FLOW_ANCHOR) -> str:

@@ -949,13 +949,14 @@ def _eps_checked(row: str) -> str:
 def eps_basis(facts: str, accns: str | None = None) -> str:
     """SQL: each filing's net income and average count for each period, the first EPS_INCOME and EPS_COUNT give: cik,
     accn, period_start, period_end, income, count. accns: only the filings this SQL gives."""
+
     def first(tags, unit):
         return "coalesce(" + ", ".join(f"max(val) filter (where tag = '{t}' and unit = '{unit}')" for t in tags) + ")"
 
     tags = ", ".join(f"'{tag}'" for tag in EPS_INCOME + EPS_COUNT)
     return f"""
         select cik, accn, period_start, period_end,
-               {first(EPS_INCOME, 'USD')} as income, {first(EPS_COUNT, 'shares')} as count
+               {first(EPS_INCOME, "USD")} as income, {first(EPS_COUNT, "shares")} as count
         from {facts}
         where taxonomy = 'us-gaap' and tag in ({tags}){f" and accn in ({accns})" if accns else ""}
         group by all"""
@@ -964,9 +965,11 @@ def eps_basis(facts: str, accns: str | None = None) -> str:
 def eps_agrees(basis: str, row: str) -> str:
     """SQL for whether a filing's net income over its count (basis, as eps_basis gives it) agrees with the EPS of row:
     the same sign, within half to twice (EPS_SPAN)."""
-    return (f"({basis}.count > 0 and sign({basis}.income) = sign({row}.val)"
-            f" and abs({row}.val) * {basis}.count between abs({basis}.income) / {EPS_SPAN}"
-            f" and abs({basis}.income) * {EPS_SPAN})")
+    return (
+        f"({basis}.count > 0 and sign({basis}.income) = sign({row}.val)"
+        f" and abs({row}.val) * {basis}.count between abs({basis}.income) / {EPS_SPAN}"
+        f" and abs({basis}.income) * {EPS_SPAN})"
+    )
 
 
 def eps_dated(end: str, report_date: str) -> str:
