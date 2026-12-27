@@ -3,7 +3,7 @@
 The question: does the reader give each old report page's count of shares outstanding as its cover prints it, and
 none where the cover gives no count of common shares that can stand for the company's?
 
-Written on 27 December 2026 at 14:50 CET, before the sample is drawn.
+Written on 27 December 2026 at 14:40 CET, before the sample is drawn.
 
 ## Why
 
@@ -45,6 +45,18 @@ From the cover itself, before the reader's figure for it is seen:
 - each count, and the day it is given at.
 
 Written down in `old_pages_cover_check/hand.tsv`, and committed before the reader's figures are seen.
+
+The pages drawn are in `old_pages_cover_check/drawn.tsv`. In `hand.tsv`, `prints` is what the cover prints, `counts`
+its counts in the order printed, `day` the day they are given at, and `expected` the count the reader should give,
+blank where it should give none. Two kinds the list above did not foresee, settled before the reader's figures are
+seen:
+- `registrants`: one cover for several companies, each with its count (Allegheny Energy, Inc., Monongahela Power
+  Company and Allegheny Generating Company). Expected: the page's company's own count. It counts as a cover that
+  prints one class's count, so no count there fails the check.
+- `issued`: a count of shares issued that the cover does not call outstanding. Expected: none.
+
+The reader scored is `src/engine/old_pages.py` as committed with the hand values: last changed at 14:38, before the
+draw at 14:40 (sha256 `d89877ee91ac0c0e8c96372b7060219a93e5c9465d48d9e74d301361807cabc5`).
 
 ## How it is scored
 
