@@ -3073,6 +3073,39 @@ def test_a_printed_page_from_before_a_rename_that_keeps_the_name_is_read(tmp_pat
     assert revenue[date(2024, 6, 30)] == 110  # this one only from before ACME INC became Acme
 
 
+def _renamed_from_acme_inc(tmp_path):
+    """Acme, called "ACME  INC" with two spaces up to 2024-08-15, with its report A2's page read."""
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A3", "A4")]))
+    con.execute("""update raw.sec_companies set header = json_merge_patch(header, '{"formerNames": [
+                       {"name": "ACME  INC", "from": "2019-01-01T00:00:00.000Z", "to": "2024-08-15T00:00:00.000Z"}]}')""")
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    return con
+
+
+@pytest.mark.parametrize("report_date, read", [("2024-06-30", True), ("2024-07-30", False)])
+def test_a_page_dated_at_its_filing_stays_barred_by_a_rename_that_keeps_the_name(
+    tmp_path, pages_of_2024, report_date, read
+):
+    # TheStreet's 10-Q for its quarter to 2010-09-30 is dated 2010-11-03 in the SEC's list, two days before it was
+    # filed. The clean layer dates a page's figures at its report's date, so that page would make a quarter on the
+    # wrong day. Here A2 is filed on 2024-08-01
+    con = _renamed_from_acme_inc(tmp_path)
+    con.execute(f"update raw.sec_filings set report_date = '{report_date}' where accession_number = 'A2'")
+    clean.build(con)
+    revenue = [v for q, version, v in _quarters(con, "revenue") if version == 1]
+    assert (110 in revenue) == read
+
+
+def test_a_company_still_barred_keeps_its_pages_barred_by_a_rename_that_keeps_the_name(
+    tmp_path, pages_of_2024, monkeypatch
+):
+    # The reader takes a note's statement of Apogee's discontinued businesses for its income statement (#314)
+    monkeypatch.setattr(clean, "STILL_BARRED", {1: "Acme: the reader misreads its income statements"})
+    con = _renamed_from_acme_inc(tmp_path)
+    clean.build(con)
+    assert 110 not in [v for q, version, v in _quarters(con, "revenue") if version == 1]
+
+
 def test_only_pages_filed_in_the_years_the_reading_test_checks_are_read(tmp_path, monkeypatch):
     monkeypatch.setattr(clean, "PAGES_BEFORE", "2024-10-01")
     con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")]))
