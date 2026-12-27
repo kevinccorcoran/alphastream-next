@@ -2882,7 +2882,7 @@ def test_a_page_read_again_after_the_job_s_first_run_is_read_as_it_was_until_a_t
     facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
     con = _warehouse(tmp_path, facts)
     _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("total_assets", "2024-03-31", 0, 1000)])
-    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("total_assets", "2024-06-30", 0, 1100)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110_000), ("total_assets", "2024-06-30", 0, 1_100_000)])
     con.execute(f"create table raw.sec_old_page_replaced ({sec.TABLES['sec_old_page_replaced']})")
     for accn, at in (("A1", "2026-12-27 06:15:30+01"), ("A2", "2026-12-28 10:00:00+01")):
         con.execute(
@@ -2894,7 +2894,7 @@ def test_a_page_read_again_after_the_job_s_first_run_is_read_as_it_was_until_a_t
     clean.build(con)
     got = {q: rest for q, v, *rest in _quarters(con, "revenue, total_assets") if v == 1}
     assert got[date(2024, 3, 31)] == [100_000, 1_000_000]  # the first run's page, as read now
-    assert got[date(2024, 6, 30)] == [110, 1100]  # a later run's, as it was
+    assert got[date(2024, 6, 30)] == [110_000, 1_100_000]  # a later run's, as it was
 
 
 def test_a_quarter_its_first_report_leaves_unnamed_is_named_from_the_company_s_year_end(tmp_path, pages_of_2024):
