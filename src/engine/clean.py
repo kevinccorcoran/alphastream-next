@@ -2146,8 +2146,16 @@ def _reported(con) -> None:
             select distinct cik, accn, period_end
             from {facts}
             where tag ilike '%DiscontinuedOperation%' and val <> 0
+              and accn in (select n.accn from read_candidates n where {_continuing("n")})   -- the only ones it is for
         ),
         eps_basis as ({eps_basis(facts, f"select n.accn from read_candidates n where {_eps_checked('n')}")}),
+        eps_read as (   -- each EPS those checks are for that its filing's net income over its count agrees with
+            select distinct n.cik, n.accn, n.period_start, n.period_end, n.val
+            from read_candidates n
+            join eps_basis b on b.cik = n.cik and b.accn = n.accn and b.period_start = n.period_start
+                            and b.period_end = n.period_end
+            where {_eps_checked("n")} and {eps_agrees("b", "n")}
+        ),
         readable as (   -- each figure as it can be read, but for how the judgements behind its name stand
             -- rule: Keeps annual and quarterly reports, with when each went public
             select n.cik, n.concept, n.kind, n.priority, n.name, n.taxonomy, n.stand_in,
@@ -2179,9 +2187,9 @@ def _reported(con) -> None:
               and not ({_eps_checked("n")} and not {eps_dated("n.period_end", "s.report_date")})
               -- rule: And only where its filing's net income over its count has its sign, within half to twice
               and not ({_eps_checked("n")}
-                       and not exists (select 1 from eps_basis b
-                                       where b.cik = n.cik and b.accn = n.accn and b.period_start = n.period_start
-                                         and b.period_end = n.period_end and {eps_agrees("b", "n")}))
+                       and not exists (select 1 from eps_read k
+                                       where k.cik = n.cik and k.accn = n.accn and k.period_start = n.period_start
+                                         and k.period_end = n.period_end and k.val = n.val))
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
                                                    and l.accn = n.accn and l.period_end = n.period_end
