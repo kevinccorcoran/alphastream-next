@@ -1169,8 +1169,9 @@ def own_shares() -> str:
     it (sec.PINS), which net income over the count gives within half its last digit (OWN_COUNT_INCOME). And only the
     one value that passes for its basis and period. Its statements are its lines in the SEC's tables, or in its own
     data file where they hold none of its figures. A count for the year so far gives a quarter as one under the
-    standard name does (SHARES_EPS). Each count so taken equals its printed income statement's line
-    (docs/own_share_counts_test.md: 43 of 43)."""
+    standard name does (SHARES_EPS). It names no fiscal year or quarter: a data file's fiscal year can be a year later
+    than the SEC's tables give for the same report, as at 26 of 487 companies. Each count so taken equals its printed
+    income statement's line (docs/own_share_counts_test.md: 43 of 43)."""
 
     def names(*groups):
         return ", ".join(sorted({f"'{name}'" for group in groups for name in group}))
@@ -1236,8 +1237,10 @@ def own_shares() -> str:
                   and abs(i.val / l.val - e.val) <= {sec.half_digit("e.val")} + 1e-9)
         )
         select cik, 'us-gaap' as taxonomy, case basis when 'basic' then '{basic}' else '{diluted}' end as tag, unit,
-               period_start, period_end, val, accession_number as accn, fy, fp, form, filed, null::varchar as frame,
-               fetched_at
+               period_start, period_end, val, accession_number as accn,
+               -- rule: Leaves the quarter's fiscal year and quarter to the report's other lines
+               null::integer as fy, null::varchar as fp,
+               form, filed, null::varchar as frame, fetched_at
         from checked
         -- rule: Only the one value that passes for its basis and period, read once
         where values_passing = 1

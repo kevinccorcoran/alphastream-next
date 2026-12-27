@@ -2827,15 +2827,16 @@ OWN_COUNT = "WeightedAverageNumberSharesOutstandingBasicAndDiluted"
 QUARTER = {"A1": ("2024-01-01", "2024-03-31"), "A2": ("2024-04-01", "2024-06-30"), "A3": ("2024-07-01", "2024-09-30")}
 
 
-def _own_counts(con, accn, rows):
+def _own_counts(con, accn, rows, fy=2024):
     """Acme's report accn as its data file gives its average share counts under names of its own, read for them: one
-    row saying so, then each (name, start, end, value), under the company's prefix, acme."""
+    row saying so, then each (name, start, end, value), under the company's prefix, acme. fy: the fiscal year the data
+    file names."""
     con.execute(f"create table if not exists raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")
     form, filed, fp = next((form, at[:10], fp) for a, form, _, at, fp in FILINGS if a == accn)
     for tag, start, end, val in [(None, None, None, None), *rows]:
         con.execute(
-            "insert into raw.sec_file_facts values (1, ?, 'acme_htm.xml', ?, ?, ?, ?, ?, ?, '0', 2024, ?, ?, ?, ?)",
-            [accn, "acme" if tag else data_files.AVERAGE_SHARES, tag, tag and "shares", start, end, val, fp, form,
+            "insert into raw.sec_file_facts values (1, ?, 'acme_htm.xml', ?, ?, ?, ?, ?, ?, '0', ?, ?, ?, ?, ?)",
+            [accn, "acme" if tag else data_files.AVERAGE_SHARES, tag, tag and "shares", start, end, val, fy, fp, form,
              filed, FETCHED],
         )  # fmt: skip
 
@@ -2843,7 +2844,8 @@ def _own_counts(con, accn, rows):
 def _counts_by_own_names(tmp_path, income=(1000, 1100, 1200), eps=(1.0, 1.1, 1.2)):
     """Acme's statements give net income and an EPS for basic and diluted at once each quarter, and an average count
     only for March. Its data files give counts under names of its own: March's another one, June's the one its EPS is
-    worked on, and September's one it is not, and one with its participating securities."""
+    worked on, under a fiscal year a year later than the SEC's tables give, and September's one it is not, and one
+    with its participating securities."""
     gaap = {
         "NetIncomeLoss": {
             "units": {"USD": _entries([(a, *QUARTER[a], v) for a, v in zip(QUARTER, income, strict=True)])}
@@ -2855,7 +2857,7 @@ def _counts_by_own_names(tmp_path, income=(1000, 1100, 1200), eps=(1.0, 1.1, 1.2
     }
     con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
     _own_counts(con, "A1", [(OWN_COUNT, *QUARTER["A1"], 999)])
-    _own_counts(con, "A2", [(OWN_COUNT, *QUARTER["A2"], 1000)])
+    _own_counts(con, "A2", [(OWN_COUNT, *QUARTER["A2"], 1000)], fy=2025)
     participating = "WeightedAverageNumberOfSharesIncludingParticipatingSecuritiesBasic"
     _own_counts(con, "A3", [(OWN_COUNT, *QUARTER["A3"], 2000), (participating, *QUARTER["A3"], 1000)])
     return con
@@ -2866,12 +2868,13 @@ def test_a_report_s_average_count_under_a_name_of_the_company_s_own_fills_its_qu
     # hpp:WeightedAverageNumberSharesOutstandingBasicAndDiluted
     con = _counts_by_own_names(tmp_path)
     clean.build(con)
-    columns = "shares_basic_average, shares_diluted_average, strftime(public_at, '%Y-%m-%d')"
+    columns = "shares_basic_average, shares_diluted_average, strftime(public_at, '%Y-%m-%d'), fiscal_year"
     rows = {(q, v): rest for q, v, *rest in _quarters(con, columns)}
-    assert rows[(date(2024, 6, 30), 1)] == [1000, 1000, "2024-08-01"]  # net income over it gives the EPS: both bases
-    assert rows[(date(2024, 3, 31), 1)] == [1000, 1000, "2024-05-01"]  # the statements give a count: not read
+    # net income over it gives the EPS: both bases. The quarter keeps the fiscal year the SEC's tables give
+    assert rows[(date(2024, 6, 30), 1)] == [1000, 1000, "2024-08-01", 2024]
+    assert rows[(date(2024, 3, 31), 1)] == [1000, 1000, "2024-05-01", 2024]  # the statements give a count: not read
     # net income over it gives half the EPS, and a count with participating securities is one EPS is not worked on
-    assert rows[(date(2024, 9, 30), 1)] == [None, None, "2024-11-01"]
+    assert rows[(date(2024, 9, 30), 1)] == [None, None, "2024-11-01", 2024]
 
 
 def test_an_average_count_under_a_name_of_the_company_s_own_is_not_read_beside_an_eps_too_coarse_to_check_it(tmp_path):
@@ -2896,6 +2899,9 @@ def test_a_count_for_the_year_so_far_under_a_name_of_the_company_s_own_gives_its
     clean.build(con)
     rows = {(q, v): rest for q, v, *rest in _quarters(con, "shares_basic_average, strftime(public_at, '%Y-%m-%d')")}
     assert rows[(date(2024, 6, 30), 1)] == [pytest.approx((101 * 182 - 100 * 91) / 91), "2024-08-01"]
+    con.execute("update clean.fundamentals set shares_basic_average = null where quarter_end = '2024-06-30'")
+    found = f"select quarter_end from clean.fundamentals where {defects.PROBLEMS[286].where}"
+    assert con.execute(found).fetchall() == []  # #286's problem: the year so far's count is not the quarter's own
 
 
 def test_286_s_problem_is_a_blank_average_count_its_report_s_data_file_gives_under_the_company_s_own_name(tmp_path):
