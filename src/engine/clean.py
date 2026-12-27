@@ -13,7 +13,8 @@ version that was public on its decision date. Rules built in:
   - a 10-K or 10-Q from before a company's first report with figures in the SEC's tables is read from its printed
     page (raw.sec_old_page_figures, src/engine/old_pages.py): fourteen core figures, such as revenue, net income and
     total assets, and the other lines of its income statement, balance sheet and cash flow statement, such as cost of
-    revenue, inventory and capital spending (PAGE_LINES), for the period it covers. A 10-Q's cash flow statement is read
+    revenue, inventory and capital spending (PAGE_LINES), for the period it covers, and the count of shares outstanding
+    its cover gives, as the SEC's tables give a cover's count (PAGE_COVER). A 10-Q's cash flow statement is read
     only over its year so far, all it gives. A page only fills: its figure, and any worked out from it, stands only
     where the build from the filings alone has none at that moment, from the page's acceptance time until a filing
     first gives that figure for that quarter, or one it is worked out from (PAGE_GIVES_WAY). Everything the filings
@@ -735,6 +736,13 @@ PAGE_FIGURES = "raw.sec_old_page_figures"
 # reader learned later (old_pages.LATER_NAMES) on 30 fresh pages on 26 December 2026 (docs/old_pages_reading_test_6.md).
 # A line or name the reader learns later is read here only once its own reading test passes
 PAGE_LINES = old_pages.FIGURES + old_pages.INCOME_LINES + old_pages.BALANCE_LINES + old_pages.CASH_LINES
+# The count of shares outstanding a page's cover gives (old_pages.COVER_SHARES), read as the SEC's tables give a cover's
+# count: under dei:EntityCommonStockSharesOutstanding, which shares reads after the balance sheet's own count, at the
+# report's own date. Four samples of 100 pages checked by hand on 27 December 2026 (docs/old_pages_cover_check.md):
+# none wrong in the last three, and a cover not read, as one whose word is joined to its count, leaves shares blank.
+# Wrong counts found after them, as Tianyin's count authorized, were fixed: none of the 25 covers the fix changed is
+# wrong now
+PAGE_COVER = (old_pages.COVER_SHARES, "dei:EntityCommonStockSharesOutstanding")
 # A page's line that the clean layer works out from others (DERIVED) gives way once a filing first gives one of those
 # others for its quarter: from then it is worked out, as it was before the page gave it, and the quarter adds up.
 # AGX's page for its quarter to October 2010 printed a cost of revenue of 40,988 thousand. Its report a year on gave
@@ -800,6 +808,11 @@ def _best_name_stays() -> str:
 def _never_negative() -> str:
     """NEVER_NEGATIVE as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in NEVER_NEGATIVE) + ")"
+
+
+def page_lines() -> str:
+    """The figures read from an old report's page (PAGE_LINES), as SQL reads a list: not its cover's count (#317)."""
+    return "(" + ", ".join(f"'{line}'" for line in PAGE_LINES) + ")"
 
 
 def _cash_flow_lines() -> str:
@@ -1147,11 +1160,13 @@ def pages_held(con: duckdb.DuckDBPyConnection) -> bool:
 
 def _page_names() -> str:
     """Each figure read from an old report's page (PAGE_LINES) with the best name of the number it stands for
-    (CONCEPTS), as SQL rows: figure, taxonomy, tag and unit."""
+    (CONCEPTS), and the cover's count under the name the SEC's tables give it (PAGE_COVER), as SQL rows: figure,
+    taxonomy, tag and unit."""
+    named = [(figure, CONCEPTS[figure][2][0], CONCEPTS[figure][1]) for figure in PAGE_LINES]
+    cover, name = PAGE_COVER
+    named.append((cover, name, next(unit for _, unit, names in CONCEPTS.values() if name in names)))
     return ", ".join(
-        f"('{figure}', '{CONCEPTS[figure][2][0].split(':')[0]}', '{CONCEPTS[figure][2][0].split(':')[1]}', "
-        f"'{CONCEPTS[figure][1]}')"
-        for figure in PAGE_LINES
+        f"('{figure}', '{name.split(':')[0]}', '{name.split(':')[1]}', '{unit}')" for figure, name, unit in named
     )
 
 
@@ -1299,7 +1314,9 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
         ),
         pages as (   -- each page read, with its filing
             select f.*
-            from (select distinct cik, accession_number from {PAGE_FIGURES} where figure is not null) p
+            from (select distinct cik, accession_number from {PAGE_FIGURES}
+                  -- rule: Takes a page by the lines of its statements, not its cover's count (#317)
+                  where figure in {page_lines()}) p
             join filings f on f.cik = p.cik and f.accession_number = p.accession_number
             -- rule: Reads a report's printed page only when the SEC's tables hold none of its figures
             where p.accession_number not in (select distinct accn from raw.sec_facts){data_files}
@@ -1335,7 +1352,7 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
                    g.how, n.taxonomy, n.tag, n.unit, p.form, p.filing_date
             from {PAGE_FIGURES} g
             join pages p on p.cik = g.cik and p.accession_number = g.accession_number
-            -- rule: Reads each figure under the best name of the number it stands for
+            -- rule: Reads each figure under the best name of its number, the cover's count as the SEC's
             join names n on n.figure = g.figure
             -- rule: Reads a 10-Q's cash flow statement only over its year so far, all it gives
             where p.form <> '10-Q' or g.figure not in {_cash_flow_lines()}

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import duckdb
 
-from . import faulty, pool
+from . import faulty, old_pages, pool
 from .clean import (
     CURRENT_DEBT,
     DATED_AT_FILING,
@@ -32,6 +32,7 @@ from .clean import (
     forms,
     joint_reports,
     own_retained,
+    page_lines,
     read_facts,
     renames,
     report_dates,
@@ -770,7 +771,7 @@ PROBLEMS = {
         "another table.",
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
-        """exists (
+        f"""exists (
             with read as (   -- each figure the clean layer read from such a page, or found bad there
                 select cik, accn, concept, period_start, period_end from clean.reported
                 where accn in (select accession_number from raw.sec_old_page_replaced)
@@ -784,9 +785,9 @@ PROBLEMS = {
                 select coalesce(o.cik, n.cik) as cik, coalesce(o.figure, n.figure) as figure, s.report_date as q_end,
                        coalesce(o.days, n.days) as days, o.val as was, n.val as now,
                        min(s.acceptance_datetime::timestamptz) as public_at
-                from (select * from raw.sec_old_page_replaced where figure is not null) o
+                from (select * from raw.sec_old_page_replaced where figure in {page_lines()}) o
                 full join (select * from raw.sec_old_page_figures
-                           where figure is not null
+                           where figure in {page_lines()}
                              and accession_number in (select accession_number from raw.sec_old_page_replaced)) n
                      on n.cik = o.cik and n.accession_number = o.accession_number and n.figure = o.figure
                     and n.period_end = o.period_end and n.days = o.days
@@ -910,6 +911,25 @@ PROBLEMS = {
             "raw.sec_old_page_figures",
             "raw.sec_old_page_replaced",
         ),
+    ),
+    317: Problem(
+        "A quarter with no shares outstanding, though its old report's printed page gives the count on its cover, as "
+        "Airgas's 10-Q for its quarter to June 2006 does: \"Shares of common stock outstanding at August 7, 2006: "
+        '77,801,186 shares".',
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""shares is null and exists (
+            select 1
+            from raw.sec_old_page_figures g
+            join raw.sec_filings s on s.cik = g.cik and s.accession_number = g.accession_number
+            -- the cover's count on the page of the quarter's own report, public by the row's version
+            where g.cik = fundamentals.cik and s.report_date = fundamentals.quarter_end
+              and g.figure = '{old_pages.COVER_SHARES}' and g.val > 0
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+              -- of a page the clean layer reads: it read another of its figures
+              and exists (select 1 from clean.reported r where r.cik = g.cik and r.accn = g.accession_number)
+        )""",
+        reads=("clean.reported", "raw.sec_filings", "raw.sec_old_page_figures"),
     ),
 }
 

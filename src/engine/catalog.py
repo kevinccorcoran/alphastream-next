@@ -56,7 +56,9 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "A row with no tag says the report was read, and names its data file. The files stay whole on disk.",
     "raw.sec_old_page_figures": "The figures an old report's printed page gives, one row per figure: the core "
     "figures, such as revenue, net income and total assets, and the other lines of its income statement, balance sheet "
-    "and cash flow statement, such as cost of revenue, inventory and capital spending, for the period the report covers. For 10-Ks and 10-Qs filed before the company's first "
+    "and cash flow statement, such as cost of revenue, inventory and capital spending, for the period the report covers. "
+    "And the count of shares outstanding the cover gives, at its own day (cover_shares), which the clean layer reads "
+    "as a cover's count. For 10-Ks and 10-Qs filed before the company's first "
     "report with figures in the SEC's tables. A row with no figure says the page was read. The pages stay on disk.",
     "raw.sec_old_page_replaced": "The rows of raw.sec_old_page_figures that a page read again replaced, as they "
     "were, with when: each page whose figures the reader came to read in another unit, whole, as first read.",

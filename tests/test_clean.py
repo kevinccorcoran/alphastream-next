@@ -2890,6 +2890,25 @@ def test_a_page_read_again_in_another_unit_fills_its_quarter_as_read_now(tmp_pat
     assert got[date(2024, 6, 30)] == [110, 1100]
 
 
+def test_a_page_s_cover_count_fills_shares_as_the_sec_s_cover_count_does(tmp_path, pages_of_2024):
+    # Airgas's 10-Q for its quarter to June 2006 printed its count of shares only on its cover: "Shares of common stock
+    # outstanding at August 7, 2006: 77,801,186 shares". It is read as the SEC's tables give a cover's count (#317): at
+    # the report's own date, public when the report was, and after the balance sheet's own count
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    cover = old_pages.COVER_SHARES
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), (cover, "2024-04-30", 0, 52)])
+    _page_figures(
+        con, "A2", [("revenue", "2024-06-30", 91, 110), ("shares", "2024-06-30", 0, 50), (cover, "2024-07-31", 0, 53)]
+    )
+    _page_figures(con, "A3", [(cover, "2024-10-31", 0, 54)])  # a page whose statements gave nothing
+    clean.build(con)
+    got = {(q, v): rest for q, v, *rest in _quarters(con, "shares, strftime(public_at, '%Y-%m-%d')")}
+    assert got[(date(2024, 3, 31), 1)] == [52, "2024-05-01"]  # the cover's, at the report's own date
+    assert got[(date(2024, 6, 30), 1)] == [50, "2024-08-01"]  # the balance sheet's own count first
+    assert 54 not in [shares for shares, _ in got.values()]  # a page read for nothing else: its cover is not read
+
+
 def test_a_quarter_its_first_report_leaves_unnamed_is_named_from_the_company_s_year_end(tmp_path, pages_of_2024):
     # Microsoft's quarters before its first data file came only on printed pages, so the SEC names them nothing. Each
     # one's place is counted back from the end of its fiscal year, the annual report's date, and the year is numbered
