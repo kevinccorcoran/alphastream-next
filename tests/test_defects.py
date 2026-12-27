@@ -244,3 +244,45 @@ def test_283_takes_a_page_s_figure_until_a_later_report_gives_its_period_again(t
     ]
     a6_versions = con.execute("select count(*) from clean.fundamentals where public_at::date = '2025-11-03'").fetchone()
     assert a6_versions == (1,)  # A6's version stands, unfound
+
+
+def _replaced(con, accn, factor, at):
+    """sec-load-old-page-units' run at the moment at, reading Acme's page accn again: its rows kept as they were, its
+    figures now factor times theirs."""
+    con.execute(f"create table if not exists raw.sec_old_page_replaced ({sec.TABLES['sec_old_page_replaced']})")
+    con.execute(
+        f"insert into raw.sec_old_page_replaced select *, timestamptz '{at}' from raw.sec_old_page_figures "
+        f"where accession_number = '{accn}'"
+    )
+    con.execute(
+        f"update raw.sec_old_page_figures set val = val * {factor}, unit = unit * {factor} "
+        f"where accession_number = '{accn}' and val is not null"
+    )
+
+
+def test_340_finds_each_version_a_page_read_again_after_the_job_s_first_run_changes_and_no_other(
+    tmp_path, pages_of_2024
+):
+    # Acme's page for its first quarter was read again at the first run of sec-load-old-page-units (#283), and the
+    # clean layer reads it as read again. Its page for the second quarter heads its statements "Rounded in thousands"
+    # over whole dollars, as Xenonics' do: read a thousand times too big, and read again at a later run. Before the
+    # rebuild, #340 finds the version the second page's figures stand in, and none the first page's do
+    k = 1000
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[("A3", "2024-07-01", "2024-09-30", 120 * k)]))
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("total_assets", "2024-03-31", 0, 1000)])
+    second = [("revenue", "2024-06-30", 91, 110 * k * k), ("total_assets", "2024-06-30", 0, 1100 * k * k)]
+    _page_figures(con, "A2", second)
+    _replaced(con, "A1", k, "2026-12-27 06:15:30+01")
+    rows = "select quarter_end, public_at, columns(* exclude (cik, quarter_end, version, public_at))"
+    clean.build(con)
+    before = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
+    _replaced(con, "A2", 1 / k, "2026-12-28 10:00:00+01")
+    found = f"select quarter_end, public_at from clean.fundamentals where {defects.PROBLEMS[340].where}"
+    found = set(con.execute(found).fetchall())
+    clean.build(con)
+    after = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
+    assert found == {key for key, rest in before.items() if after.get(key) != rest}
+    assert {q for q, _ in found} == {date(2024, 6, 30)}
+    assert con.execute("select revenue from clean.fundamentals where quarter_end = '2024-06-30'").fetchall() == [
+        (110_000,)
+    ]
