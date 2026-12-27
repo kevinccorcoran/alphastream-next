@@ -93,3 +93,27 @@ Against the SEC's tables (`sec_companies.tsv`, and each figure more than 1% off 
 
 By the readout above, the reader's cause is fixed first and the check runs again on a fresh sample. That fix needs
 the reader to run again over the pages, as #340's does.
+
+## What changed after the first check
+
+Written on 2026-12-27 at 14:00, before the second sample is drawn.
+
+- Apogee's pages stay barred, as on main (`clean.STILL_BARRED`, with why), until the reader reads them right (#314).
+- A page the SEC's list dates within 10 days of its filing stays barred (`clean.DATED_AT_FILING`): its date is the
+  filing's, not its period's end, and the clean layer dates a page's figures at its report's date. So such a page
+  would make a quarter on the wrong day, as TheStreet's 10-Q for its quarter to 2010-09-30, dated 2010-11-03.
+- That takes 27 pages out of the frame: Apogee's 22, and 5 dated at their filing, at TheStreet, Glowpoint and Alpha
+  Natural Resources. Three of the first sample's pages go with them: Apogee's, TheStreet's and Alpha Natural
+  Resources'.
+
+## The second check
+
+- The frame: every page `clean.page_facts` reads with the new rule and not with main's, on the same copy: 1,021 pages
+  at 107 companies.
+- The sample: 30 pages, each of another company, none of them one the first sample checked. The order: the md5 of
+  `renames-spelling-check-2-2026-12-27:` followed by the accession number, lowest first. A page whose company is in
+  either sample already is passed over.
+- Checked as the first: the company the cover names, and the four figures written down by hand and committed before
+  the reader's figures are seen (`renames_spelling_check/hand_2.tsv`). Scored as the first, with the same win.
+- Against the SEC's tables: the first comparison, counted again on this frame.
+- Readout once, when the 30 pages are checked.
