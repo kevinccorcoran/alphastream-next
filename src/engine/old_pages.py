@@ -21,7 +21,7 @@ which statement to read, so the core figures stay as they were.
 
 The cover gives one more figure: the count of common shares outstanding, at the day it says, with each class's count
 summed where it gives every class's (cover_shares). Not a count of units or one not in whole shares. The clean layer
-does not read it yet (#317).
+reads it as the SEC's tables give a cover's count (#317).
 """
 
 from __future__ import annotations
@@ -2167,7 +2167,7 @@ def checked(figs: list[Figure]) -> list[Figure]:
 
 # ---- The cover ----
 
-# The cover's count of shares outstanding, a figure of its own. The clean layer does not read it yet (#317)
+# The cover's count of shares outstanding, a figure of its own, which the clean layer reads as a cover's count (#317)
 COVER_SHARES = "cover_shares"
 COVER = (COVER_SHARES,)
 # where the cover starts, under the company's name, and where it ends: the heading of the report's first part, its

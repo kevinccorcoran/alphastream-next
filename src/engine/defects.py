@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import duckdb
 
-from . import faulty, pool
+from . import faulty, old_pages, pool
 from .clean import (
     CURRENT_DEBT,
     NEVER_NEGATIVE,
@@ -846,6 +846,25 @@ PROBLEMS = {
             "raw.sec_old_page_figures",
             "raw.sec_old_page_replaced",
         ),
+    ),
+    317: Problem(
+        "A quarter with no shares outstanding, though its old report's printed page gives the count on its cover, as "
+        "Airgas's 10-Q for its quarter to June 2006 does: \"Shares of common stock outstanding at August 7, 2006: "
+        '77,801,186 shares".',
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""shares is null and exists (
+            select 1
+            from raw.sec_old_page_figures g
+            join raw.sec_filings s on s.cik = g.cik and s.accession_number = g.accession_number
+            -- the cover's count on the page of the quarter's own report, public by the row's version
+            where g.cik = fundamentals.cik and s.report_date = fundamentals.quarter_end
+              and g.figure = '{old_pages.COVER_SHARES}' and g.val > 0
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+              -- of a page the clean layer reads: it read another of its figures
+              and exists (select 1 from clean.reported r where r.cik = g.cik and r.accn = g.accession_number)
+        )""",
+        reads=("clean.reported", "raw.sec_filings", "raw.sec_old_page_figures"),
     ),
 }
 

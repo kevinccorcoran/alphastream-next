@@ -29,8 +29,8 @@ the page people read. Those pages, fetched once, sit in their own folder (config
 reads each one once: the figures it prints go to raw.sec_old_page_figures (src/engine/old_pages.py). Once the reader
 learns more lines, sec-load-old-page-lines reads each page again for those alone. Once it reads units in more ways,
 sec-load-old-page-units reads each page again, and replaces the pages it now reads in another unit. Each page's cover
-gives its count of shares outstanding too, a figure of its own that the clean layer does not read yet: once the reader
-reads covers in more ways, sec-load-old-page-covers reads each page's cover again for that count alone."""
+gives its count of shares outstanding too, a figure of its own: once the reader reads covers in more ways,
+sec-load-old-page-covers reads each page's cover again for that count alone."""
 
 import gzip
 import hashlib
@@ -1164,9 +1164,8 @@ def load_old_page_covers(con: duckdb.DuckDBPyConnection, workers: int | None = N
     """Read the cover of each old report page loaded already again, for its count of shares outstanding alone
     (old_pages.COVER_SHARES), and add its row to raw.sec_old_page_figures (#317): Airgas's 10-Q for its quarter to
     2006-06-30 says "Shares of common stock outstanding at August 7, 2006: 77,801,186 shares". Every other row stays as
-    it is, and the clean layer does not read these rows yet. A run first takes away the cover rows it finds, so it can
-    run again, as when the reader reads covers in more ways. workers: as load_old_pages. Returns how many pages were
-    read."""
+    it is. A run first takes away the cover rows it finds, so it can run again, as when the reader reads covers in more
+    ways. workers: as load_old_pages. Returns how many pages were read."""
     todo = old_pages_to_load(con, loaded=True)
     con.execute(
         f"""delete from raw.sec_old_page_figures

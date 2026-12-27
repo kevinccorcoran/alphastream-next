@@ -9,7 +9,7 @@ import pytest
 import test_clean
 from test_clean import _page_figures, _us_gaap, _warehouse, _year_before
 
-from engine import catalog, clean, config, defects, features, jobs, sec
+from engine import catalog, clean, config, defects, features, jobs, old_pages, sec
 
 SQL = re.compile(r"```sql\n(.*?)\n```", re.S)  # each query a ticket's comment gives
 
@@ -163,6 +163,20 @@ def test_a_printed_page_files_no_statement_for_a_problem_either(tmp_path, pages_
     ]
     found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[198].where}"
     assert con.execute(found).fetchall() == []
+
+
+def test_317_s_problem_is_a_quarter_with_no_shares_whose_page_s_cover_gives_the_count(tmp_path, pages_of_2024):
+    # Airgas's 10-Q for its quarter to June 2006 gave its count only on its cover, which the reader came to read
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in test_clean.REVENUE if r[0] in ("A4", "A5")]))
+    cover = old_pages.COVER_SHARES
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), (cover, "2024-04-30", 0, 52)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    _page_figures(con, "A3", [(cover, "2024-10-31", 0, 54)])  # a page the clean layer does not read
+    clean.build(con)
+    found = f"select quarter_end, version from clean.fundamentals where {defects.PROBLEMS[317].where}"
+    assert con.execute(found).fetchall() == []  # built with the fix, none
+    con.execute("update clean.fundamentals set shares = null where quarter_end = '2024-03-31'")
+    assert con.execute(found).fetchall() == [(date(2024, 3, 31), 1)]  # as before it: March's blank, and only March's
 
 
 def _read_again(con, accn, factor):

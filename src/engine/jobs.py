@@ -167,8 +167,8 @@ def sec_load_old_page_units() -> None:
 
 def sec_load_old_page_covers() -> None:
     """Read the cover of each old report page loaded already again, for its count of shares outstanding alone, and add
-    its row. The other rows stay as they are, and the clean layer does not read the count yet. Run it once each time
-    the reader reads covers in more ways. Nothing is fetched. Only the cover is read: shorter than the first load."""
+    its row. The other rows stay as they are. Run it once each time the reader reads covers in more ways. Nothing is
+    fetched. Only the cover is read: shorter than the first load."""
     run(sec.load_old_page_covers)
 
 
