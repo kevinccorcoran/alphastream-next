@@ -1268,6 +1268,76 @@ def test_debt_under_another_name_is_never_read_at_a_company_that_never_showed_it
     assert zeros[Q2_END] == [(None, None)]  # a zero beside a zero shows nothing
 
 
+def test_a_like_name_fills_a_quarter_only_once_the_company_has_shown_twice_it_agrees(tmp_path):
+    # NiSource's 10-Q for the quarter to 2011-09-30 gives its net property, plant and equipment, 11,548.7 million,
+    # only under a utility's name for it. Over all companies that name agreed with the figure beside it on 264 of
+    # 1,289 dates, as a part at most of them. At NiSource it agreed on 17 of 18
+    def q3(beside):
+        ends = [("A1", "2024-03-31"), ("A2", "2024-06-30"), ("A3", "2024-09-30")]
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Assets=[(accn, None, end, 20_000.0) for accn, end in ends],
+                PropertyPlantAndEquipmentNet=[(accn, None, end, 11_200.0) for accn, end, _ in beside],
+                PublicUtilitiesPropertyPlantAndEquipmentNet=[
+                    *[(accn, None, end, val) for accn, end, val in beside],
+                    ("A3", None, "2024-09-30", 11_548.7),
+                ],
+            ),
+        )
+        return {q: ppe for q, _, ppe in _quarters(con, "property_plant_equipment")}[Q3_END]
+
+    agreed = [("A1", "2024-03-31", 11_200.0), ("A2", "2024-06-30", 11_200.0)]
+    assert q3(agreed) == 11_548.7  # it came within 1% of the company's own figure twice, so it fills the quarter
+    assert q3(agreed[:1]) is None  # once shows too little
+    assert q3([("A1", "2024-03-31", 4_000.0), ("A2", "2024-06-30", 4_100.0)]) is None  # a part here: never read
+
+
+def test_a_like_name_counts_beside_the_company_s_own_figure_in_another_filing_from_when_both_are_public(tmp_path):
+    # NiSource's 10-Qs give its net equipment only under a utility's name for it, its 10-Ks under both names. A like
+    # name agrees with the company's own figure for the same date wherever it is filed, from the moment both are
+    # public: here the amended second quarter's report, in March 2025
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Assets=[(accn, None, end, 20_000.0) for accn, end in (("A1", "2024-03-31"), ("A3", "2024-09-30"))],
+            PropertyPlantAndEquipmentNet=[("A5", None, "2024-03-31", 11_200.0), ("A5", None, "2024-06-30", 11_300.0)],
+            PublicUtilitiesPropertyPlantAndEquipmentNet=[
+                ("A1", None, "2024-03-31", 11_200.0),
+                ("A2", None, "2024-06-30", 11_300.0),
+                ("A3", None, "2024-09-30", 11_548.7),
+            ],
+        ),
+    )
+    third = [(v, ppe) for q, v, ppe in _quarters(con, "property_plant_equipment") if q == Q3_END]
+    assert third == [(1, None), (2, 11_548.7)]  # blank as known in November 2024, filled from March 2025
+
+
+def test_a_like_name_only_fills_a_blank_and_never_changes_a_figure_that_stands(tmp_path, pages_of_2024):
+    # Vitro Biopharma's annual report for October 2010 printed its accounts payable, 44,429, only on its page. A later
+    # annual report gave that date 23,031 under accounts payable, a like name the company had shown agrees, and the
+    # related parties' 21,398 apart. A like name only fills a blank: the page's figure stands, in every version
+    agreed = [("A2", None, "2024-06-30", 30_000.0), ("A3", None, "2024-09-30", 31_000.0)]
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(AccountsPayableCurrent=agreed, AccountsPayable=[*agreed, ("A4", None, "2024-03-31", 23_031.0)]),
+    )
+    _page_figures(con, "A1", [("accounts_payable", "2024-03-31", 0, 44_429)])
+    clean.build(con)
+    assert [(v, ap) for q, v, ap in _quarters(con, "accounts_payable") if q == Q1_END] == [(1, 44_429)]
+    # nor does it change a figure another name of the number gave: receivables under the older name stand
+    agreed = [("A2", None, "2024-06-30", 300.0), ("A3", None, "2024-09-30", 310.0)]
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            AccountsReceivableNetCurrent=agreed,
+            AccountsAndOtherReceivablesNetCurrent=[*agreed, ("A4", None, "2024-03-31", 120.0)],
+            AccountsReceivableNet=[("A1", None, "2024-03-31", 100.0)],
+        ),
+    )
+    assert [(v, r) for q, v, r in _quarters(con, "receivables") if q == Q1_END] == [(1, 100.0)]
+
+
 def test_two_debt_lines_with_different_figures_are_two_parts_and_neither_is_read(tmp_path):
     def q2(credit_line, credit_line_in_q1=None):
         before = [("A1", None, "2024-03-31", credit_line_in_q1)] if credit_line_in_q1 is not None else []

@@ -58,11 +58,14 @@ version that was public on its decision date. Rules built in:
     year per share and the fourth quarter per unit, and the year leaves the quarter to fill. A stand-in in SHOWN,
     such as debt's other names or revenue's other industry names, is read only at a company that gave it beside its
     own figure and agreed within 1%, and only where its filing gives no other such name with another figure for the
-    period: two lines are two parts, such as notes beside loans. For current debt only the names the company reads
-    at that moment count as a second part (PARTS_READ_ONLY). One in EVERYWHERE, the average count for basic and
-    diluted at once, is read at every company, as the EPS for both at once is. It too only fills a date, and is never
-    read from a filing that shows it is no such figure: another figure than the company's own counts for the same
-    quarters, or on another share basis
+    period: two lines are two parts, such as notes beside loans. A balance's like name, such as a utility's net
+    equipment, is read the same way once it has agreed at least twice, beside the company's own figure for the same
+    date in any filing, from when both were public (LIKE_NAMES). It only fills a blank: never a date another of the
+    number's names gave by then, nor one an old report's page gives (paged_dates). For current debt only the names
+    the company reads at that moment count as a second part (PARTS_READ_ONLY). One in EVERYWHERE, the average count
+    for basic and diluted at once, is read at every company, as the EPS for both at once is. It too only fills a date,
+    and is never read from a filing that shows it is no such figure: another figure than the company's own counts for
+    the same quarters, or on another share basis
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
@@ -479,6 +482,25 @@ STAND_INS = {
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
 }
+# Like names (faulty.SIMILAR_NAMES) for a balance that hold the whole figure at some companies and another line at
+# most. Over all companies each came within 1% of the figure beside it too rarely to read: a utility's net equipment
+# on 20% of 1,289 dates (2026-12-27). At NiSource it agreed on 17 of 18. So a company reads one as SHOWN's are read,
+# once it has shown it agrees, and only from LIKE_AGREED dates on. Its own figure for the same date counts in any
+# filing, from when both were public: NiSource's 10-Ks give both names, its 10-Qs only the utility's. Each names the
+# whole figure. A flow's like name, as costs and expenses or interest and debt expense, is left to a look: its
+# quarter is often worked out from the year so far, and one figure in ten that costs and expenses or a cost before
+# depreciation gave was off its statement's totals. So is a name for a part, such as finished goods, and three the
+# owner decides (#315). A like name only fills a blank. It never changes or empties a figure that stands: not one
+# another of the number's names gave, nor a page's. Vitro Biopharma's page for October 2010 printed its payables,
+# 44,429. A later annual report gave 23,031 under a like name, and the related parties' 21,398 apart
+LIKE_NAMES = {
+    "receivables": _gaap("AccountsAndOtherReceivablesNetCurrent"),
+    "inventory": _gaap("RetailRelatedInventoryMerchandise", "PublicUtilitiesInventory"),
+    "property_plant_equipment": _gaap("PublicUtilitiesPropertyPlantAndEquipmentNet"),
+    "accounts_payable": _gaap("AccountsPayableCurrentAndNoncurrent", "AccountsPayable"),
+}
+STAND_INS |= {concept: [*STAND_INS.get(concept, []), *names] for concept, names in LIKE_NAMES.items()}
+LIKE_AGREED = 2
 # A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
 # filing dates where that company gave both in one filing
 STAND_IN_TOLERANCE = 0.01
@@ -516,6 +538,7 @@ SHOWN = {
     "revenue": _gaap(*REVENUE_SHOWN),
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
+    **LIKE_NAMES,
 }
 # SHOWN's numbers where only the names a company reads count as a second part: a name it agreed on is read beside one
 # it never tested or that disagreed. Graded 2026-12-23 on the copy, on the filings that gave such a pair. Beside the
@@ -867,6 +890,31 @@ def _shown(row: str) -> str:
     """SQL for whether the row's name is one in SHOWN."""
     named = ", ".join(f"'{c}:{name}'" for c, names in SHOWN.items() for name in names)
     return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def _like(row: str) -> str:
+    """SQL for whether the row's name is one in LIKE_NAMES."""
+    named = ", ".join(f"'{c}:{name}'" for c, names in LIKE_NAMES.items() for name in names)
+    return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def like_numbers() -> str:
+    """The numbers with a name in LIKE_NAMES, as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in LIKE_NAMES) + ")"
+
+
+def paged_dates(pages: bool = True) -> str:
+    """SQL: each date an old report's page gives one of the numbers with like names for, read or not: cik, concept and
+    period_end, the page's report date. A like name never fills such a date, so the page's figure stands as it did.
+    pages: whether the warehouse holds the pages (pages_held)."""
+    if not pages:
+        return "select null::integer as cik, null::varchar as concept, null::date as period_end where false"
+    return f"""
+        select distinct g.cik, g.figure as concept, s.report_date as period_end
+        from {PAGE_FIGURES} g
+        join raw.sec_filings s on s.cik = g.cik and s.accession_number = g.accession_number
+        where g.figure in {like_numbers()} and g.val is not null
+          and s.form in {forms()} and s.filing_date < date '{PAGES_BEFORE}'"""
 
 
 def _shown_numbers() -> str:
@@ -1594,10 +1642,11 @@ def _trusted(t: str, row: str = "") -> str:
     """SQL: whether a stand-in is kept by how its company's figures agreed by then, t a row of read_trust (beside,
     agreed, near), row the stand-in's (its concept, taxonomy and name, t's by default): it agreed with the total nearly
     always, or it never met one and is not in SHOWN, or it is a revenue name not in SHOWN that came within 2% nearly
-    always."""
+    always. A like name must have agreed on at least LIKE_AGREED dates too."""
     row = row or t
     return (
         f"(case when coalesce({t}.beside, 0) = 0 then not {_shown(row)} "
+        f"when {_like(row)} then {t}.agreed >= {STAND_IN_AGREEMENT} * {t}.beside and {t}.agreed >= {LIKE_AGREED} "
         f"else {t}.agreed >= {STAND_IN_AGREEMENT} * {t}.beside "
         f"or ({row}.concept in {_near_fills()} and {t}.near >= {STAND_IN_AGREEMENT} * {t}.beside "
         f"and not {_shown(row)}) end)"
@@ -1698,11 +1747,12 @@ def _reported(con) -> None:
         from (select cik, concept, name, since, count(*) as seen, count(*) filter (where small) as small
               from seen group by all)
         window w as (partition by cik, concept, name order by since)""")
-        con.execute("""
+        con.execute(f"""
         create or replace temp table read_beside as   -- each stand-in next to the total its filing gives under the
                                                      -- number's own names ranked above it, from its filing on and
                                                      -- again each moment one of those names became or stopped being
-                                                     -- only a part
+                                                     -- only a part. A like name next to the total any filing gives,
+                                                     -- from when both were public
         with turns as (   -- each moment a revenue name became only a part, or stopped being one
             select cik, concept, name, since
             from read_parts
@@ -1711,27 +1761,37 @@ def _reported(con) -> None:
         ),
         pairs as (   -- each stand-in beside each of the number's own names ranked above it, in one filing and period
             select s.cik, s.concept, s.taxonomy, s.name, s.accn, s.period_start, s.period_end, s.val, s.since,
-                   m.name as total_name, m.priority as total_priority, m.val as total
+                   s.since as known, m.name as total_name, m.priority as total_priority, m.val as total
             from read_candidates s
             join read_candidates m on m.cik = s.cik and m.concept = s.concept and m.accn = s.accn
                                   and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
                                   and not m.stand_in and m.priority < s.priority
             where s.stand_in
+            union all
+            -- rule: Holds a like name against the company's own figure for its period in any other filing too
+            select s.cik, s.concept, s.taxonomy, s.name, s.accn, s.period_start, s.period_end, s.val, s.since,
+                   greatest(s.since, m.since), m.name, m.priority, m.val
+            from read_candidates s
+            join read_candidates m on m.cik = s.cik and m.concept = s.concept and m.accn <> s.accn
+                                  and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
+                                  and not m.stand_in and m.priority < s.priority
+            where s.stand_in and {_like("s")}
         ),
         moments as (
-            select distinct cik, concept, taxonomy, name, accn, period_start, period_end, val, since as moment from pairs
+            select distinct cik, concept, taxonomy, name, accn, period_start, period_end, val, known as moment from pairs
             union
             select p.cik, p.concept, p.taxonomy, p.name, p.accn, p.period_start, p.period_end, p.val, t.since
             from pairs p
             join turns t on t.cik = p.cik and t.concept = p.concept and t.name = p.total_name and t.since > p.since
         )
         select m.cik, m.concept, m.taxonomy, m.name, m.accn, m.period_start, m.period_end, m.val, m.moment,
-               -- rule: Tests a stand-in against no name that is only a part at that moment
-               first(p.total order by p.total_priority, p.total) filter (where not coalesce(x.part, false)) as total
+               -- rule: Tests a stand-in against no name only a part at that moment, the newest public then
+               first(p.total order by p.total_priority, p.known desc, p.total)
+                   filter (where not coalesce(x.part, false)) as total
         from moments m
         join pairs p on p.cik = m.cik and p.concept = m.concept and p.taxonomy = m.taxonomy and p.name = m.name
                     and p.accn = m.accn and p.period_start is not distinct from m.period_start
-                    and p.period_end = m.period_end and p.val = m.val
+                    and p.period_end = m.period_end and p.val = m.val and p.known <= m.moment
         asof left join read_parts x on x.cik = p.cik and x.concept = p.concept and x.name = p.total_name
                                    and x.since <= m.moment
         group by all""")
@@ -1979,6 +2039,16 @@ def _reported(con) -> None:
               and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
             group by all
         ),
+        given_other as (
+            -- rule: Notes when another name of a number with like names first gave each date
+            select n.cik, n.concept, n.period_end, min(s.acceptance_datetime::timestamptz) as public_at
+            from read_candidates n
+            join report_dates s on s.cik = n.cik and s.accession_number = n.accn
+            where n.concept in {like_numbers()} and not {_like("n")} and s.form in {forms(amended=True)}
+              and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
+            group by all
+        ),
+        paged as ({paged_dates(pages_held(con))}),   -- each date a page gives such a number for
         sold as (   -- the periods each filing shows a business sold, closed or up for sale in
             select distinct cik, accn, period_end
             from {facts}
@@ -1993,6 +2063,9 @@ def _reported(con) -> None:
                    n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at, s.report_date,
                    -- rule: Reads a stand-in that only fills a date until the number's own names give it
                    (g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
+                   -- rule: Reads a like name only until another name gives the date, and never where a page does
+                   and (not {_like("n")} or ((o.public_at is null or o.public_at > s.acceptance_datetime::timestamptz)
+                                             and p.cik is null))
                    -- rule: Reads such a stand-in only above zero, never for a day after it went public
                    and (n.val > 0
                         -- rule: Reads one of a per share figure below zero too, as a loss gives it
@@ -2002,6 +2075,8 @@ def _reported(con) -> None:
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             left join given g on g.cik = n.cik and g.concept = n.concept and g.period_end = n.period_end
                              and g.quarters is not distinct from {_length("n")}
+            left join given_other o on o.cik = n.cik and o.concept = n.concept and o.period_end = n.period_end
+            left join paged p on p.cik = n.cik and p.concept = n.concept and p.period_end = n.period_end
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
