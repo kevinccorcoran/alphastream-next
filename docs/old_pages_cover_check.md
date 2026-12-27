@@ -451,3 +451,31 @@ What changed in the reader:
 How the change is checked, written before it is run: as the checks above, on the same 2,000 compared, 740 looked at
 and 7,735 pages of the 400 companies, the reader as committed with the treasury fix beside this one. Every page whose
 count or day changes is read by hand. The change stands if none of the counts after is wrong.
+
+## That check's first run: four wrong counts after, and what changed
+
+Read by hand on 27 December 2026 by 17:30 CET. 57 covers read differently: 13 of the 2,000 compared, none of the 740
+looked at, 44 of the 400 companies' pages. 52 now read right where the reader left them blank before, 3 of them two
+classes summed. But 4 counts after were wrong, so by the rule above the change did not stand:
+- A count in a parenthesis that leaves it out: "29,075,998 shares of the registrant's common stock outstanding
+  (excluding 247,030 shares held in treasury and 341,703 shares of restricted stock)" gave 29,417,701, the first and
+  the last summed as two classes. Before, it gave 341,703, also wrong.
+- A count's word after it: SunGame's "As of 9 May 2011 - 177,550,014 issued, 250,014 outstanding" gave the count
+  issued. It prints no date the reader knows, so it was blank before.
+- A count split within a group of its digits: "as of January 27 , 200 9, was 74,05 5,733" gave 5,733.
+- A day and a year cut short: Macy's "Outstanding at August 29, 200", with "420,548,193 shares" below it, gave 29,200.
+  The day and the year were joined as one count split by a stray space.
+
+And one count wrong before is now blank: "136,901,654 common shares outstanding, excluding amounts held in Treasury of
+43,866,613" gave 43,866,613 before.
+
+What changed in the reader, besides the change above:
+- Each count within a parenthesis that leaves out what it holds, "(excluding ... and ...)", is left out.
+- A count after "excluding amounts held in Treasury of", up to three words before "Treasury", is left out.
+- A count's words are read after it where the word issued or outstanding follows it, as they are where shares do.
+- A count split within a group of its digits, "74,05 5,733", is joined where the two parts make the group's three.
+- A month's day is not joined to the number after it as one count: "August 29, 200".
+
+How it is checked, written before it is run: again on the same 2,000 compared, 740 looked at and 7,735 pages of the
+400 companies, the reader as committed with the treasury fix beside this one. Every page whose count or day changes
+is read by hand. The change stands if none of the counts after is wrong.

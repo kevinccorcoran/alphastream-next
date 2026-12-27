@@ -1186,6 +1186,33 @@ def test_a_count_with_no_date_at_all_is_at_the_reports_filing():
     assert _cover(detroit) is None  # no filing day given: none
 
 
+def test_a_count_in_a_parenthesis_that_leaves_it_out_is_no_count():
+    restricted = (
+        "As of February 26, 2010, there were 29,075,998 shares of the registrant's common stock outstanding (excluding "
+        "247,030 shares held in treasury and 341,703 shares of restricted stock), par value $0.001"
+    )
+    assert _cover(restricted) == (29_075_998, date(2010, 2, 26), "")
+    amounts = (
+        "At April 30, 2007, there were 136,901,654 common shares outstanding, excluding amounts held in Treasury of "
+        "43,866,613."
+    )
+    assert _cover(amounts) == (136_901_654, date(2007, 4, 30), "")
+
+
+def test_the_word_after_a_count_says_what_it_counts():
+    sungame = "As of 9 May 2011 - 177,550,014 issued, 250,014 outstanding"
+    assert _cover(sungame, filed=date(2011, 5, 13)) == (250_014, date(2011, 5, 13), "")
+
+
+def test_a_count_split_within_a_group_is_one_count_but_not_a_day_and_a_year_cut_short():
+    split = "Number of shares outstanding of the issuer's common stock, as of January 27 , 200 9, was 74,05 5,733 ."
+    assert _cover(split, filed=date(2009, 2, 5)) == (74_055_733, date(2009, 2, 5), "")
+    macys = [
+        ["Class<br>Common Stock, $0.01 par value per share", "Outstanding at August 29, 200<br>420,548,193 shares"]
+    ]
+    assert _cover(QUESTION, macys, filed=date(2008, 9, 8)) == (420_548_193, date(2008, 9, 8), "")  # not 29,200
+
+
 def test_two_classes_counted_in_cells_after_their_names_are_not_paired():
     phi = [
         ["Class", "Outstanding at November 3, 2006"],
