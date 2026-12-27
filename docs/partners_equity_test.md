@@ -24,7 +24,9 @@ the minority holders' share: the twin, or minority interests apart. It does not 
 - The build of main's code is checked against production's own rows for these companies. A company whose equity or
   total liabilities differ there is left out of the draw, and counted in the result.
 - A figure: an equity or total liabilities of a quarter, blank in the build of main's code and filled in the rule's,
-  in any version. Each company, quarter, column and value is one figure, however many versions hold it.
+  in any version. Each company, quarter, column and value is one figure, however many versions hold it. The two
+  builds can number a quarter's versions apart, so each figure is taken as known at each moment either build made a
+  version: the newest version public by then. This was added at 16:24, before the draw.
 - Its filing: the first 10-K or 10-Q, by acceptance, public by the first version that holds the figure, whose facts
   for the quarter's date give that number. For equity, that is the line read. For total liabilities, it is the bottom
   line less the lines read with it.
