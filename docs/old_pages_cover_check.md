@@ -108,7 +108,7 @@ Against other counts:
   count was read from its label's second count, the year's start, "103,308,587 shares and 64,630,608 shares issued and
   outstanding". The cover's 103,448,400 is 1.001 times the first.
 - The 440 looked at: 426 counts. 247 beside an average basic count, 233 within. 107 beside a balance sheet count, 103
-  within. The 16 off: the count at the period's end, or shares sold within it, above the period's average: Eco-Trade,
+  within. The 15 off: the count at the period's end, or shares sold within it, above the period's average: Eco-Trade,
   Dune Energy, Hill International, Dogwood Therapeutics, I.D. Systems (a public offering on 15 March 2006), EnSync
   (shares sold through the year), Groove Botanicals twice (shares issued for its acquisitions). Shares issued after
   the period: Internap (its acquisition of VitalStream), Yield10 Bioscience (filed after its public offering), Agritek
