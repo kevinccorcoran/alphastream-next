@@ -2944,10 +2944,12 @@ def test_a_tie_among_an_unnamed_quarter_s_nearest_named_quarters_names_it_the_sa
         date(2024, 6, 30): [2025, "Q2"],
         date(2024, 9, 29): [2025, "Q3"],
     }
-    # #339's problem finds the tied quarter, and no named one
+    # #339's problem finds nothing once the rule names the tied quarter, and finds it named by the other numbering
     con.execute("create table clean.pool as select 1 as cik, true as in_pool")  # the company is in the pool
     con.execute(f"create table raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")  # and no data file read
     found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[339].where}"
+    assert con.execute(found).fetchall() == []
+    con.execute("update clean.fundamentals set fiscal_year = 2024 where quarter_end = '2024-06-30'")
     assert con.execute(found).fetchall() == [(date(2024, 6, 30),)]
 
 

@@ -63,11 +63,12 @@ _OUTSIDE = "select cik from clean.pool where not in_pool"
 
 
 def _fiscal_ties() -> str:
-    """#339's quarters, as SQL: cik and q_end of each quarter its first report leaves unnamed whose NAMED_NEAREST
-    nearest named quarters split evenly on how the company numbers its fiscal years. Counted as the clean build counted
-    them when #339 was found (clean._name_from_year_ends): each quarter's first report, read as the clean build reads
-    it, and the fiscal names it gives; the quarter's place in a fiscal year, from the company's annual reports' own
-    dates; and how each named quarter numbers the company's years."""
+    """#339's quarters, as SQL: cik, q_end and fiscal_year of each quarter its first report leaves unnamed whose
+    NAMED_NEAREST nearest named quarters split evenly on how the company numbers its fiscal years, once for each year
+    the tie could give it but the rule's: the nearest one's numbering, at equal distance the later one's. Counted as
+    the clean build counted them when #339 was found (clean._name_from_year_ends): each quarter's first report, read as
+    the clean build reads it, and the fiscal names it gives; the quarter's place in a fiscal year, from the company's
+    annual reports' own dates; and how each named quarter numbers the company's years."""
     figures = read_facts("joint_moved", f"({file_facts()})", "raw.sec_facts", _OUTSIDE)
     return f"""
         with joint_moved as materialized ({joint_reports(_OUTSIDE)}),
@@ -119,20 +120,25 @@ def _fiscal_ties() -> str:
             select * from counted where fiscal_year is not null and fiscal_quarter in ('Q1', 'Q2', 'Q3', 'Q4')
         ),
         nearest as (   -- each unnamed quarter's nearest named quarters, and how each numbers the company's years
-            select u.cik, u.q_end, n.fiscal_year - n.years_on as numbering
+            select u.cik, u.q_end, u.years_on, n.fiscal_year - n.years_on as numbering,
+                   abs(date_diff('day', u.q_end, n.q_end)) as distance, n.q_end as named_end
             from counted u
             join named n on n.cik = u.cik and n.years_on is not null
             where u.fiscal_year is null and u.fiscal_quarter is null and u.years_on is not null
             qualify row_number() over (partition by u.cik, u.q_end
                                        order by abs(date_diff('day', u.q_end, n.q_end)), n.q_end) <= {NAMED_NEAREST}
         ),
-        votes as (select cik, q_end, numbering, count(*) as votes from nearest group by all)
-        -- the numbering the most of them give is not one alone
-        select cik, q_end
-        from (select *, max(votes) over (partition by cik, q_end) as most from votes)
-        where votes = most
-        group by all
-        having count(*) > 1"""
+        votes as (select *, count(*) over (partition by cik, q_end, numbering) as votes from nearest),
+        ranked as (
+            select *, max(votes) over (partition by cik, q_end) as most,
+                   first_value(numbering) over (partition by cik, q_end order by votes desc, distance, named_end desc)
+                       as nearest_one
+            from votes
+        )
+        -- another numbering as many of them give as the most: the year it gives
+        select distinct cik, q_end, years_on + numbering as fiscal_year
+        from ranked
+        where votes = most and numbering <> nearest_one"""
 
 
 def _own_statements(ciks: str, anchor: str = CASH_FLOW_ANCHOR) -> str:
@@ -924,11 +930,12 @@ PROBLEMS = {
     ),
     339: Problem(
         "A quarter its first report leaves unnamed whose nearest named quarters split evenly on how the company "
-        "numbers its fiscal years, so that a build gave it one fiscal year with one or two threads and another with "
-        "four to eight, as L & L Energy's quarters.",
+        "numbers its fiscal years, given the year of a numbering other than the nearest one's, at equal distance the "
+        "later one's. On such a tie a build gave one year with one or two threads and another with four to eight, as "
+        "it did for L & L Energy.",
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
-        f"(cik, quarter_end) in ({_fiscal_ties()})",
+        f"(cik, quarter_end, fiscal_year) in ({_fiscal_ties()})",
         reads=("clean.pool", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
     ),
 }
