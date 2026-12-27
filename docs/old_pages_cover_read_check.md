@@ -215,3 +215,43 @@ wrong or one blank fails. The pages read of other kinds are reported apart and d
 ### Readout
 As above: pass or fail, each wrong and each blank with its page and cause, and the same measures between the two
 builds.
+
+### Result of the second fresh check: fail
+
+Read out on 27 December 2026 at 17:17 CET. The builds ran from 17:14 to 17:16 CET with this branch's code as committed
+with the hand values. Each page's score is in `docs/old_pages_cover_check/scored_read_6.tsv`.
+
+- 120 pages were read by hand to find the 100 covers that print one class's count, all among #317's rows. 98 of the
+  100 give shares that count. Two stay blank, so the win fails. None gives a wrong count.
+  - Detroit Edison's 10-Q for its quarter to 2009-03-31: "All of the registrant's 138,632,324 outstanding shares of
+    common stock are owned by DTE Energy Company." The cover prints no date, and the reader reads a count only at a
+    date, as for Great Northern Iron Ore in the load pull request's second check.
+  - Northern States Power's 10-Q for its quarter to 2009-06-30: "Class | Outstanding at Aug. 3, 2009 | Common Stock,
+    $0.01 par value 1,000,000 shares". The reader ends a sentence at "Aug." and so finds no date.
+- Of the 12 covers of classes, 7 give the classes summed and 4 stay blank. One gives a wrong count: John B.
+  Sanfilippo & Son's, "8,112,099 shares of the Registrant's Common Stock ..., excluding 117,900 treasury shares, and
+  2,597,426 shares of the Registrant's Class A Common Stock ... were outstanding", gives Class A's alone. The reader
+  takes the words "treasury shares" for a count not outstanding, and keeps the other. The 4 blank: Artesian
+  Resources' "Class A Non-Voting Common Stock", read as two classes; IDT's, whose Class B's name falls among the words
+  of Class A's count; a count of each class listed "respectively"; and a table that names both classes before their
+  counts. Of the 8 covers the hand values expect none from, 6 stay blank; the 2 covers of two registrants each, whose
+  own count the hand values give, stay blank too.
+
+Also measured, between the two builds of the 120 companies:
+- The cover job adds 2,046 counts at 110 companies, 186 of them classes summed.
+- Shares: 2,237 versions gain it, at 110 companies. None loses it, and none changes.
+- Faulty records for shares: 2,516 before, 913 after. Blank before the company first gives it: 1,534 to 206. Never
+  given: 303 to 20. Left out: 559 to 574, of which 317 are new, quarters the build without the covers called never
+  given (216) or blank before the company first gave it (101). No statement: 17 to 10. Not above zero: 98, and too
+  small: 5, in both.
+- All faulty records: 19,040 before, 17,689 after.
+- 7 quarters come, at 6 companies, 6 of them a company's first. They bring 253 faulty records.
+- Of the 7,320 quarters both builds hold, 7,316 have the same versions. In those, shares differs in 2,233 versions, at
+  110 companies, and the basic count in 2, and nothing else: Crimson Exploration's for 2009-12-31 and Super Micro
+  Computer's for 2007-06-30 gain the count the clean layer works out, as above.
+- 4 quarters' versions differ. In 2, the version at the filing that first gave the count goes; in 2, National Presto
+  Industries', a first version comes at the report's filing, from its cover. At each moment, every other column is the
+  same in both builds.
+- #317's problem finds 2,237 rows before the fix and none after.
+
+The check stays as it failed.
