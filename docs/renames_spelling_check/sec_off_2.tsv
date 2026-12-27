@@ -1,0 +1,49 @@
+cik	name	accession_number	figure	period_end	days	page	sec	sec_accn	cause
+1006028	PURE BIOSCIENCE, INC.	0001079973-11-000205	revenue	2011-01-31	183	81486.0	91000.0	0001079973-12-000152	the page prints no total revenue: the reader gives the first line, product sales, and the later report the total
+1006028	PURE BIOSCIENCE, INC.	0001079973-11-000205	revenue	2011-01-31	91	58401.0	68000.0	0001079973-12-000152	the page prints no total revenue: the reader gives the first line, product sales, and the later report the total
+1021162	TRIUMPH GROUP INC	0001047469-08-006990	equity	2008-03-31	0	692729000.0	706436000.0	0001047469-11-005289	the later report's equity holds the minority interest
+1021162	TRIUMPH GROUP INC	0001047469-09-005915	equity	2009-03-31	0	779650000.0	788563000.0	0001021162-12-000011	the later report's equity holds the minority interest
+1021162	TRIUMPH GROUP INC	0001047469-09-005915	net_income	2009-03-31	365	93067000.0	87996000.0	0001047469-11-005289	the later report gives it otherwise: restated or reclassified
+1041657	URBAN ONE, INC.	0001041657-09-000008	equity	2008-12-31	0	313494000.0	272052000.0	0001144204-12-048303	the later report's equity holds the minority interest
+1057058	Waste Connections US, Inc.	0001188112-08-000292	equity	2007-12-31	0	775145000.0	814620000.0	0000950123-11-010546	the later report's equity holds the minority interest
+1057058	Waste Connections US, Inc.	0001188112-09-000241	net_income	2008-12-31	365	105556000.0	102903000.0	0000950123-11-010546	the later report gives it otherwise: restated or reclassified
+1080056	THESTREET, INC.	0001144204-09-013726	equity	2008-12-31	0	153161971.0	151614612.0	0000930413-12-001399	the later report gives it otherwise: restated or reclassified
+1092289	TRANSATLANTIC PETROLEUM LTD.	0001193125-09-070777	equity	2008-12-31	0	84413000.0	74940000.0	0001193125-12-128943	the later report gives it otherwise: restated or reclassified
+1105705	WARNER MEDIA, LLC	0000950144-07-001550	equity	2006-12-31	0	60389000000.0	64428000000.0	0000950123-10-063911	the later report's equity holds the minority interest
+1130385	FOSTER WHEELER AG	0000950123-07-002808	equity	2006-12-29	0	62727000.0	92650000.0	0000950123-10-016933	the later report's equity holds the minority interest
+1130385	FOSTER WHEELER AG	0000950123-08-002110	equity	2007-12-28	0	571041000.0	602814000.0	0000950123-09-030200	the later report gives it otherwise: restated or reclassified
+1130385	FOSTER WHEELER AG	0000950123-08-008911	equity	2008-06-27	0	908617000.0	936284000.0	0000950123-09-030200	the later report gives it otherwise: restated or reclassified
+1130385	FOSTER WHEELER AG	0000950123-08-014422	equity	2008-09-26	0	951011000.0	975967000.0	0000950123-09-057515	the later report's equity holds the minority interest
+1137789	Seagate Technology Holdings plc	0001047469-09-007888	equity	2009-07-03	0	1524000000.0	1554000000.0	0001047469-12-007998	the later report gives it otherwise: restated or reclassified
+1137789	Seagate Technology Holdings plc	0001047469-09-007888	net_income	2009-07-03	365	-3086000000.0	-3125000000.0	0001047469-11-007483	the later report gives it otherwise: restated or reclassified
+1137789	Seagate Technology Holdings plc	0001193125-08-175417	equity	2008-06-27	0	4586000000.0	4667000000.0	0001047469-11-007483	the later report gives it otherwise: restated or reclassified
+1166380	QUANTUM FUEL SYSTEMS TECHNOLOGIES WORLDWIDE, INC.	0001193125-08-146125	equity	2008-04-30	0	13349193.0	1786347.0	0001193125-12-137713	the later report's equity holds the minority interest
+1325702	MAGNACHIP SEMICONDUCTOR Corp	0001193125-11-071056	equity	2010-12-31	0	162851000.0	161222000.0	0001193125-15-046730	the later report gives it otherwise: restated or reclassified
+1331427	AgFeed Industries, Inc.	0001144204-10-042318	revenue	2010-06-30	183	90521022.0	80250232.0	0001144204-11-050116	the later report gives it otherwise: restated or reclassified
+1331427	AgFeed Industries, Inc.	0001144204-10-042318	revenue	2010-06-30	91	37661955.0	33760376.0	0001144204-11-050116	the later report gives it otherwise: restated or reclassified
+1385187	Covidien plc	0001193125-07-264586	revenue	2007-09-28	365	10170000000.0	9317000000.0	0001193125-09-239236	the later report gives it otherwise: restated or reclassified
+1385187	Covidien plc	0001193125-09-097052	revenue	2009-03-27	183	5157000000.0	5362000000.0	0001193125-10-102083	the later report gives it otherwise: restated or reclassified
+1400891	iHeartMedia, Inc.	0000950134-09-004243	equity	2008-12-31	0	-3380147000.0	-2916231000.0	0001193125-12-069208	the later report's equity holds the minority interest
+1492633	Nielsen Holdings plc	0001193125-11-051229	revenue	2010-12-31	365	5126000000.0	4935000000.0	0001564590-13-000318	the later report gives it otherwise: restated or reclassified
+350698	AUTONATION, INC.	0000950144-09-001303	revenue	2008-12-31	365	14131900000.0	13238700000.0	0001193125-11-035910	the later report gives it otherwise: restated or reclassified
+38984	Elah Holdings, Inc.	0001140361-11-047313	revenue	2011-03-31	91	702000.0	1336000.0	0001193125-13-136654	the later report gives it otherwise: restated or reclassified
+716006	Yellow Corp	0001193125-10-058523	equity	2009-12-31	0	167190000.0	149386000.0	0001193125-12-083494	the later report's equity holds the minority interest
+746210	TaoWeave, Inc.	0001415889-10-000314	net_income	2010-06-30	183	-1375000.0	-1375.0	0001415889-11-000751	the SEC's figure is a thousand times too small
+746210	TaoWeave, Inc.	0001415889-10-000314	net_income	2010-06-30	91	-764000.0	-764.0	0001415889-11-000751	the SEC's figure is a thousand times too small
+746210	TaoWeave, Inc.	0001415889-10-000314	revenue	2010-06-30	183	13985000.0	13597.0	0001415889-11-000751	the SEC's figure is a thousand times too small
+746210	TaoWeave, Inc.	0001415889-10-000314	revenue	2010-06-30	91	7264000.0	7082.0	0001415889-11-000751	the SEC's figure is a thousand times too small
+746210	TaoWeave, Inc.	0001415889-11-000743	equity	2011-06-30	0	4529000.0	4529.0	0001415889-11-000751	the SEC's figure is a thousand times too small
+746210	TaoWeave, Inc.	0001415889-11-000743	revenue	2011-06-30	183	13935000.0	13935.0	0001415889-11-000751	the SEC's figure is a thousand times too small
+746210	TaoWeave, Inc.	0001415889-11-000743	revenue	2011-06-30	91	6954000.0	6954.0	0001415889-11-000751	the SEC's figure is a thousand times too small
+746210	TaoWeave, Inc.	0001415889-11-000743	total_assets	2011-06-30	0	9928000.0	9928.0	0001415889-11-000751	the SEC's figure is a thousand times too small
+805022	BUCKEYE PARTNERS, L.P.	0001047469-09-002105	net_income	2008-12-31	365	184389000.0	26477000.0	0000950123-11-049428	the later report gives it otherwise: restated or reclassified
+831967	KINETIC CONCEPTS INC	0000831967-09-000007	net_income	2008-12-31	365	173895000.0	166444000.0	0000831967-11-000010	the later report gives it otherwise: restated or reclassified
+83402	RESOURCE AMERICA, INC.	0000083402-08-000040	equity	2008-09-30	0	143733000.0	146343000.0	0001426850-11-000055	the later report's equity holds the minority interest
+84290	ROBBINS & MYERS, INC.	0000950123-10-096138	revenue	2010-08-31	365	584694000.0	478193000.0	0001193125-12-431714	the later report gives it otherwise: restated or reclassified
+84290	ROBBINS & MYERS, INC.	0000950123-11-001241	revenue	2010-11-30	91	163949000.0	140770000.0	0001193125-12-431714	the later report gives it otherwise: restated or reclassified
+882835	ROPER TECHNOLOGIES INC	0000882835-08-000008	net_income	2007-12-31	365	250033000.0	245705000.0	0000882835-10-000009	the later report gives it otherwise: restated or reclassified
+91440	Snap-on Inc	0001104659-08-011401	equity	2007-12-29	0	1280100000.0	1297400000.0	0001193125-11-038686	the later report's equity holds the minority interest
+96763	PULSE ELECTRONICS CORP	0001140361-10-008149	total_assets	2009-12-25	0	379911000.0	374800000.0	0001140361-11-013431	the later report gives it otherwise: restated or reclassified
+96763	PULSE ELECTRONICS CORP	0001169232-08-000999	equity	2007-12-28	0	561079000.0	571027000.0	0001140361-11-013431	the later report's equity holds the minority interest
+96763	PULSE ELECTRONICS CORP	0001169232-09-001142	equity	2008-12-26	0	197446000.0	208132000.0	0001140361-12-015567	the later report's equity holds the minority interest
+96763	PULSE ELECTRONICS CORP	0001169232-09-001142	revenue	2008-12-26	365	1097163000.0	626270000.0	0001140361-11-013431	the later report gives it otherwise: restated or reclassified

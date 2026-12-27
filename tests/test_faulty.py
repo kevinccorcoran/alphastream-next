@@ -271,6 +271,43 @@ def test_a_like_name_looked_at_and_found_to_be_another_line_leaves_its_blank_to_
     assert rows[(3, "net_income", 2)] == ["missing between", 77, "look", None, ifrs, False]
 
 
+def test_a_like_name_dropped_over_all_companies_is_looked_at_where_it_agreed_with_the_company_s_own(monkeypatch):
+    # NiSource's 10-Q for the quarter to 2011-09-30 gives net property, plant and equipment of 11,548.7 million only
+    # under a utility's name for it. Over all companies that name agreed with the figure beside it on 264 of 1,289
+    # dates, so it is dropped as another line; at NiSource it agreed on 17 of 18, so there it is the company's own
+    monkeypatch.setattr(faulty, "SIMILAR_PAIRS", 3)
+    q1, q2, q3, q4 = ENDS
+    ppe, name = "property_plant_equipment", "us-gaap:PublicUtilitiesPropertyPlantAndEquipmentNet"
+    facts = [
+        (1, name, "USD", None, q1, 11_200e6),
+        (1, name, "USD", None, q2, 11_300e6),
+        (1, name, "USD", None, q3, 11_548.7e6),
+        # another company files it as a part of its equipment
+        *[(2, name, "USD", None, end, 4e6) for end in ENDS],
+    ]
+    rows = _blanks({1: {(ppe, 1): 11_200e6, (ppe, 2): 11_300e6}, 2: {(ppe, n): 9e6 for n in (1, 2, 3)}}, facts)
+    assert rows[(1, ppe, 3)] == ["left out", 217, "look", None, name, False]
+    # where it disagreed, the blank is expected, as a line the company leaves out beyond the core figures
+    assert (2, ppe, 4) not in rows
+
+
+def test_a_sum_only_the_annual_report_gives_is_looked_at_where_a_quarterly_report_gives_a_like_name():
+    # 3M's 10-Qs for 2015 give its interest as interest and debt expense, 31, 35 and 38 million, and its annual report
+    # gives the year's interest expense. Kept as only yearly, the three quarters went unlooked at
+    q1, q2, q3, q4 = ENDS
+    start = q1.replace(month=1, day=1)
+    quarters = [(end - timedelta(days=days - 1), end) for end, days in zip(ENDS[:3], (91, 91, 92), strict=True)]
+    name = "us-gaap:InterestAndDebtExpense"
+    facts = [
+        *[(1, name, "USD", s, e, v) for (s, e), v in zip(quarters, (31e6, 35e6, 38e6), strict=True)],
+        (1, "us-gaap:InterestExpense", "USD", start, q4, 140e6),
+    ]
+    rows = _blanks({1: {}}, facts, [(1, "interest_expense", start, q4, 140e6)])
+    looked = ["only yearly", 196, "look", None, name, False]
+    assert [rows[(1, "interest_expense", n)] for n in (1, 2, 3)] == [looked] * 3
+    assert (1, "interest_expense", 4) not in rows  # no like name for the fourth: still expected
+
+
 def test_an_airline_s_inventory_line_fills_where_the_company_gives_no_inventory_of_its_own(tmp_path):
     # An airline's fuel, parts and supplies, all the inventory Delta files. Beside companies' own inventory it agreed
     # 77% of the time, short of 90%, so it only fills a date the company's own names leave blank
