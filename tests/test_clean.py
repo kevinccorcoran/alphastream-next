@@ -3032,6 +3032,47 @@ def test_a_printed_page_from_before_a_new_name_or_the_end_of_a_shell_is_not_read
         assert revenue[date(2024, 6, 30)] == 110  # and this one from after it
 
 
+@pytest.mark.parametrize(
+    "former, now, same",
+    [
+        ("KFORCE  INC", "KFORCE INC", True),
+        ("THESTREET COM", "THESTREET, INC.", True),
+        ("APOGEE ENTERPRISES INC", "APOGEE ENTERPRISES, INC.", True),
+        ("Shire Ltd.", "Shire plc", True),
+        ("BUCKEYE PARTNERS L P", "BUCKEYE PARTNERS, L.P.", True),
+        ("American Railcar Industries, Inc./DE", "American Railcar Industries, Inc.", True),
+        ("STREEAMLINE HEALTH SOLUTIONS INC.", "STREAMLINE HEALTH SOLUTIONS INC.", True),
+        ("BRUSH ENGINEERED MATERIALS INC", "MATERION Corp", False),
+        ("ZONAGEN INC", "REPROS THERAPEUTICS INC.", False),
+        ("DANA CORP", "DANA HOLDING CORP", False),
+    ],
+)
+def test_a_rename_only_changes_spelling_spacing_or_legal_form_when_the_letters_stay(former, now, same):
+    con = duckdb.connect()
+    con.execute("create schema raw")
+    con.execute("create table raw.sec_companies (cik integer, name varchar, header json)")
+    header = {"formerNames": [{"name": former, "from": "2001-01-01T00:00:00.000Z", "to": "2011-08-02T00:00:00.000Z"}]}
+    con.execute("insert into raw.sec_companies values (1, ?, ?)", [now, json.dumps(header)])
+    assert con.execute(f"select day, same from ({clean.renames()})").fetchall() == [(date(2011, 8, 2), same)]
+
+
+def test_a_printed_page_from_before_a_rename_that_keeps_the_name_is_read(tmp_path, pages_of_2024):
+    # Kforce's former name, "KFORCE  INC" with two spaces, ended two days before its first report in the SEC's tables
+    # and barred its pages back to 2006. A shell's new name still bars the pages from before it: here Shell became ACME
+    # INC, which then became Acme, the name it has now
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A3", "A4")])
+    con = _warehouse(tmp_path, facts)
+    con.execute("""update raw.sec_companies set header = json_merge_patch(header, '{"formerNames": [
+                       {"name": "Shell", "from": "2019-01-01T00:00:00.000Z", "to": "2024-05-15T00:00:00.000Z"},
+                       {"name": "ACME  INC", "from": "2024-05-15T00:00:00.000Z", "to": "2024-08-15T00:00:00.000Z"}]}')""")
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    clean.build(con)
+    revenue = {q: v for q, version, v in _quarters(con, "revenue") if version == 1}
+    assert date(2024, 3, 31) not in revenue  # its page is from before the new name
+    assert revenue[date(2024, 6, 30)] == 110  # this one only from before ACME INC became Acme
+
+
 def test_only_pages_filed_in_the_years_the_reading_test_checks_are_read(tmp_path, monkeypatch):
     monkeypatch.setattr(clean, "PAGES_BEFORE", "2024-10-01")
     con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")]))

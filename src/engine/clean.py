@@ -1155,6 +1155,77 @@ def _page_names() -> str:
     )
 
 
+# The words a company's name may gain or lose with no new name: its legal form, and ".com" as a word
+LEGAL_FORMS = (
+    "INC",
+    "INCORPORATED",
+    "CORP",
+    "CORPORATION",
+    "CO",
+    "COMPANY",
+    "LTD",
+    "LIMITED",
+    "PLC",
+    "P L C",
+    "LLC",
+    "L L C",
+    "LP",
+    "L P",
+    "LLP",
+    "L L P",
+    "NV",
+    "N V",
+    "SA",
+    "S A",
+    "AG",
+    "SE",
+    "BV",
+    "PTE",
+    "COM",
+)
+
+
+def name_letters(name: str) -> str:
+    """A company's name as SQL, set to its letters and digits alone: upper case, with no spaces or punctuation, no
+    legal form at its end (LEGAL_FORMS), no state tag such as /DE/, and no "The" before it. Two names that only differ
+    in spelling, spacing or legal form give the same: "KFORCE  INC" and "KFORCE INC", "THESTREET COM" and
+    "THESTREET, INC.", "Shire Ltd." and "Shire plc". name: the SQL of the name."""
+    letters = f"upper(trim({name}))"
+    letters = rf"regexp_replace({letters}, '\.COM\b', ' COM', 'g')"  # TheStreet.com: ".com" as a word
+    letters = f"replace({letters}, '&', ' AND ')"
+    letters = rf"regexp_replace({letters}, '\((NEW|OLD)\)', ' ', 'g')"
+    letters = rf"regexp_replace({letters}, '/[A-Z ]*/?\s*$', '')"  # a state tag at its end, as /DE/
+    letters = f"regexp_replace({letters}, '[.,''`\u2019]', '', 'g')"  # L.P. as LP, Kirkland's as Kirklands
+    letters = f"trim(regexp_replace({letters}, '[^A-Z0-9]+', ' ', 'g'))"
+    letters = f"regexp_replace({letters}, '( ({'|'.join(LEGAL_FORMS)}))+$', '')"
+    letters = f"regexp_replace({letters}, '^THE ', '')"
+    return f"replace({letters}, ' ', '')"
+
+
+def renames() -> str:
+    """Each former name of a company, as SQL: cik, the day it ended (day), and whether the name after it only changes
+    its spelling, spacing or legal form (same). The name after it is the next former name to end, or the name the
+    company has now. Same when the two give the same letters and digits (name_letters), or are one letter apart in a
+    name of ten or more: "KFORCE  INC" to KFORCE INC, THESTREET COM to THESTREET, INC., STREEAMLINE to STREAMLINE. Not
+    Brush Engineered Materials to Materion: a new name."""
+    a, z = name_letters("name"), name_letters("next")
+    return f"""
+            select cik, day,
+                   -- rule: A rename only changes spelling, spacing or legal form when its letters and digits stay
+                   ({a} = {z}
+                    -- rule: Or when it changes one letter of a name of ten or more, as STREEAMLINE to STREAMLINE
+                    or (levenshtein({a}, {z}) <= 1 and length({a}) >= 10)) is true as same
+            from (select cik, n.name, try_cast(left(n."to", 10) as date) as day,
+                         coalesce(lead(n.name) over (partition by cik
+                                                     order by try_cast(left(n."to", 10) as date),
+                                                              try_cast(left(n."from", 10) as date), n.name),
+                                  now) as next
+                  from (select cik, name as now,
+                               unnest(from_json(header->'formerNames',
+                                                '[{{"name": "VARCHAR", "from": "VARCHAR", "to": "VARCHAR"}}]')) as n
+                        from raw.sec_companies))"""
+
+
 def page_facts(files: bool = True, worked: bool = False) -> str:
     """The figures each old report's printed page gives, as SQL, in raw.sec_facts' columns: each under the best name
     of the number it stands for, filed when its report was, with the period's start the page leaves unsaid. Only a page
@@ -1164,7 +1235,9 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
     that company's statements first, as Spire Missouri's report of 2010 printed its parent's. And not a page from before the company changed its name, or
     reported it was no longer a shell, by its
     first report with figures in the tables: after a reverse merger its later reports give the history of the company
-    that merged in, not the shell's. A 10-Q's cash flow statement is read only over its year so far, all it gives,
+    that merged in, not the shell's. A rename that only changes the spelling, spacing or legal form of its name is no
+    change (renames): Kforce's former name, "KFORCE  INC" with two spaces, ended two days before its first report in
+    the tables, and barred its pages back to 2006. A 10-Q's cash flow statement is read only over its year so far, all it gives,
     each of its lines (CASH_FLOW_LINES): the reader took Domino's two fiscal quarters to June 2010 for three months, and
     that figure would stand as the quarter's own over every later report's year so far. files: whether the warehouse
     holds the data files' figures (files_held). worked: instead, each page's total liabilities, printed or worked out from its
@@ -1196,10 +1269,9 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
             group by all
         ),
         changed as (   -- each day a company's former name ended, or it reported it was no longer a shell (8-K 5.06)
-            select distinct cik, try_cast(left(n."to", 10) as date) as day
-            from (select cik, unnest(from_json(header->'formerNames',
-                                               '[{{"name": "VARCHAR", "from": "VARCHAR", "to": "VARCHAR"}}]')) as n
-                  from raw.sec_companies)
+            select distinct cik, day from ({renames()})
+            -- rule: Takes no rename that keeps the name, as KFORCE  INC to KFORCE INC
+            where not same
             union
             select distinct cik, filing_date from raw.sec_filings where form like '8-K%' and items like '%5.06%'
         ),
