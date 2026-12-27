@@ -165,6 +165,23 @@ def test_a_printed_page_files_no_statement_for_a_problem_either(tmp_path, pages_
     assert con.execute(found).fetchall() == []
 
 
+def test_325_finds_a_version_with_no_total_liabilities_whose_own_page_printed_it(tmp_path, pages_of_2024):
+    # the build now fills each total a page printed, so the problem finds a version only while the total is blank, as
+    # the build left it before the fix: here emptied by hand. A total worked out from a page's bottom line is no problem
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in test_clean.REVENUE if r[0] in ("A4", "A5")]))
+    _page_figures(con, "A1", [("total_assets", "2024-03-31", 0, 1000), ("total_liabilities", "2024-03-31", 0, 600)])
+    _page_figures(
+        con,
+        "A2",
+        [("total_assets", "2024-06-30", 0, 1100), ("total_liabilities", "2024-06-30", 0, 650, "worked out")],
+    )
+    clean.build(con)
+    found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[325].where}"
+    assert con.execute(found).fetchall() == []
+    con.execute("update clean.fundamentals set total_liabilities = null")
+    assert con.execute(found).fetchall() == [(date(2024, 3, 31),)]
+
+
 def _read_again(con, accn, factor):
     """#283's rows before the rebuild, and the versions the rebuild changes or takes away, once sec-load-old-page-units
     has read Acme's page accn again in another unit: its rows kept as they were, its figures now factor times theirs."""

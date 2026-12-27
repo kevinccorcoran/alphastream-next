@@ -1168,7 +1168,7 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
     each of its lines (CASH_FLOW_LINES): the reader took Domino's two fiscal quarters to June 2010 for three months, and
     that figure would stand as the quarter's own over every later report's year so far. files: whether the warehouse
     holds the data files' figures (files_held). worked: instead, each page's total liabilities, printed or worked out from its
-    bottom line less equity, one row each: cik, accn, period_end and val. They only fill, as the clean layer's own
+    bottom line less equity, one row each: cik, accn, period_end, val and printed. They only fill, as the clean layer's own
     worked-out ones (_worked_liabilities): later reports seldom print the total again, so a page's would stand over
     each later balance sheet. The figure read from Abbott's page for 2007, 1.0 billion, stood over the 21.9 billion
     its later reports work out."""
@@ -1263,7 +1263,8 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
         )"""
     if worked:
         return f"""{ctes}
-        select cik, accession_number as accn, period_end, val from figures
+        select cik, accession_number as accn, period_end, val, how is distinct from 'worked out' as printed
+        from figures
         -- rule: Takes each page's total liabilities, printed or worked out
         where figure = 'total_liabilities'"""
     return f"""{ctes}
@@ -2750,7 +2751,9 @@ def _worked_liabilities(con, pages: bool = False) -> None:
     per company, quarter end and change, like clean.quarter_values. clean.fundamentals reads it only where the
     company gave no total. Its own small step, beside the quarters: the build's largest query never reads it. pages:
     with each old report page's total liabilities too (page_liabilities), once the pages fill: no filed total stands
-    beside them, so they never count in the company's test."""
+    beside them, so they never count in the company's test. And the test judges only a total worked out: one a page
+    printed is the page's own line, so it fills whatever the company's worked-out totals did. Emmis's agreed with its
+    filed ones in 58 of 70 quarters, and the test dropped the totals its pages printed with them (#325)."""
     tags = sorted({"Liabilities", LIABILITIES_AND_EQUITY, *(t for lines in EQUITY_LINES for t in lines)})
     lines = ",\n                   ".join(f"min(val) filter (where tag = '{t}') as {t}" for t in tags)
     sets = ",\n                            ".join(" - ".join([LIABILITIES_AND_EQUITY, *ls]) for ls in EQUITY_LINES)
@@ -2758,7 +2761,7 @@ def _worked_liabilities(con, pages: bool = False) -> None:
         """
             union all
             -- rule: And each printed page's, which only fills as these do
-            select cik, accn, period_end, null, val from page_liabilities"""
+            select cik, accn, period_end, null, val, printed from page_liabilities"""
         if pages
         else ""
     )
@@ -2775,7 +2778,7 @@ def _worked_liabilities(con, pages: bool = False) -> None:
         figures as (
             -- rule: Works out total liabilities: the bottom line less the first full set of equity lines given
             select cik, accn, period_end, Liabilities as filed,
-                   coalesce({sets}) as val
+                   coalesce({sets}) as val, false as printed
             from sheet{pages}
         ),
         trust as (   -- how often each company's worked-out total agreed with the total it filed beside it
@@ -2791,7 +2794,9 @@ def _worked_liabilities(con, pages: bool = False) -> None:
             join trust t on t.cik = f.cik
             join report_dates s on s.cik = f.cik and s.accession_number = f.accn
             -- rule: Keeps it for a company whose worked-out total agreed with its own, or never met one
-            where (t.beside = 0 or t.agreed >= {STAND_IN_AGREEMENT} * t.beside)
+            where (t.beside = 0 or t.agreed >= {STAND_IN_AGREEMENT} * t.beside
+                   -- rule: And a total an old report page printed, whatever the company's worked-out ones did
+                   or f.printed)
               -- rule: Reads it from annual and quarterly reports, only above zero, never for a later day
               and s.form in {forms(amended=True)} and f.val > 0
               and f.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
