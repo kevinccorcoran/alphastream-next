@@ -686,3 +686,8 @@ def test_a_page_the_reader_now_reads_in_another_unit_is_replaced_and_its_rows_ke
     assert sec.load_old_page_units(con, workers=1) == 0  # it can run again: a page read as it is kept changes nothing
     assert con.execute(rows).fetchall() == now
     assert con.execute(kept).fetchall() == [r for r in first if r[1] == "P"]
+    # P in yet another unit, as if the reader had changed again: replaced again, and its first rows stay kept
+    con.execute("update raw.sec_old_page_figures set val = val / 1e6, unit = 0.001 where accession_number = 'P'")
+    assert sec.load_old_page_units(con, workers=1) == 1
+    assert con.execute(rows).fetchall() == now
+    assert con.execute(kept).fetchall() == [r for r in first if r[1] == "P"]
