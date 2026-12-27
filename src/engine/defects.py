@@ -938,15 +938,31 @@ PROBLEMS = {
                   and f.taxonomy || ':' || f.tag not in (select taxonomy || ':' || tag from clean.concepts)
                   and f.taxonomy || ':' || f.tag not in {_REVENUE_ANOTHER_LINE}
                   and not regexp_matches(f.tag, '(?i)({faulty.NOT_SIMILAR})') and f.tag not ilike '%Payments%'
+            ),
+            yearly as (   -- a fiscal year whose annual report gives revenue under the clean layer's own names, and
+                          -- no report its fourth quarter: its blanks are a sum only the annual report gives
+                select n.cik, n.fiscal_year
+                from newest n
+                join raw.sec_facts f on f.cik = n.cik and f.period_end = n.quarter_end and f.period_start is not null
+                join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
+                                     and c.concept = 'revenue'
+                where n.fiscal_quarter = 'Q4' and n.revenue is null
+                  and f.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+                group by all
+                having bool_or(date_diff('day', f.period_start, f.period_end) between {faulty.YEAR[0]} and {faulty.YEAR[1]})
+                   and not bool_or(date_diff('day', f.period_start, f.period_end)
+                                   between {faulty.QUARTER[0]} and {faulty.QUARTER[1]})
             )
             select n.cik, n.quarter_end, n.version
             from newest n
             join named x on x.cik = n.cik and x.period_end = n.quarter_end
+            anti join yearly y on y.cik = n.cik and y.fiscal_year = n.fiscal_year
             where n.revenue is null
-              -- not yet looked at as what it is
+              -- put down to no sales yet: expected, or a record of a figure never filed, not yet looked at as what
+              -- it is
               and not exists (select 1 from clean.faulty_records r
                               where r.cik = n.cik and r.quarter_end = n.quarter_end and r.version = n.version
-                                and r.figure = 'revenue' and r.found_by in ('investment income', 'unread name')))""",
+                                and r.figure = 'revenue' and r.found_by <> 'never filed'))""",
         reads=("clean.concepts", "clean.faulty_records", "raw.sec_facts"),
     ),
 }
