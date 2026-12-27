@@ -729,10 +729,6 @@ PASSES = 4
 FILE_FACTS = "raw.sec_file_facts"  # each data file's figures, held once the first one is fetched (src/engine/sec.py)
 # each old report page's figures, held once the first page is read (sec-load-old-pages, src/engine/sec.py)
 PAGE_FIGURES = "raw.sec_old_page_figures"
-# The rows of each page sec-load-old-page-units replaced, as they were: the pages it read in another unit (#283). Read
-# in place of the pages' rows now, so the job changes no figure of the clean layer before a trial shows what they
-# change. Every page it replaces is checked by hand against the unit it prints (docs/old_pages_units_check.md)
-PAGE_REPLACED = "raw.sec_old_page_replaced"
 # The figures read from an old report's page: the core ones, and the other lines of its statements, each set checked on
 # 30 fresh pages on 25 December 2026: the income statement's (docs/old_pages_reading_test_3.md), and the balance
 # sheet's and the cash flow statement's (docs/old_pages_reading_test_4.md), and retained earnings by the names the
@@ -1149,29 +1145,6 @@ def pages_held(con: duckdb.DuckDBPyConnection) -> bool:
     )
 
 
-def replaced_held(con: duckdb.DuckDBPyConnection) -> bool:
-    """Whether the warehouse holds pages replaced as read again: from the first run of sec-load-old-page-units on."""
-    return bool(
-        con.execute(
-            "select count(*) from duckdb_tables() where database_name = current_database() "
-            f"and schema_name = 'raw' and table_name = '{PAGE_REPLACED.split('.')[1]}'"
-        ).fetchone()[0]
-    )
-
-
-def _page_rows(replaced: bool) -> str:
-    """The old report pages' rows the clean layer reads, as SQL: raw.sec_old_page_figures, with each page
-    sec-load-old-page-units replaced as it was (PAGE_REPLACED). replaced: whether the warehouse holds such pages."""
-    if not replaced:
-        return PAGE_FIGURES
-    return f"""(select * from {PAGE_FIGURES} g
-               -- rule: Reads a page read again in another unit as it was, until a trial shows the change
-               where not exists (select 1 from {PAGE_REPLACED} r
-                                 where r.cik = g.cik and r.accession_number = g.accession_number)
-               union all
-               select * exclude (replaced_at) from {PAGE_REPLACED})"""
-
-
 def _page_names() -> str:
     """Each figure read from an old report's page (PAGE_LINES) with the best name of the number it stands for
     (CONCEPTS), as SQL rows: figure, taxonomy, tag and unit."""
@@ -1182,7 +1155,95 @@ def _page_names() -> str:
     )
 
 
-def page_facts(files: bool = True, worked: bool = False, replaced: bool = False) -> str:
+# The words a company's name may gain or lose with no new name: its legal form, and ".com" as a word
+LEGAL_FORMS = (
+    "INC",
+    "INCORPORATED",
+    "CORP",
+    "CORPORATION",
+    "CO",
+    "COMPANY",
+    "LTD",
+    "LIMITED",
+    "PLC",
+    "P L C",
+    "LLC",
+    "L L C",
+    "LP",
+    "L P",
+    "LLP",
+    "L L P",
+    "NV",
+    "N V",
+    "SA",
+    "S A",
+    "AG",
+    "SE",
+    "BV",
+    "PTE",
+    "COM",
+)
+
+
+def name_letters(name: str) -> str:
+    """A company's name as SQL, set to its letters and digits alone: upper case, with no spaces or punctuation, no
+    legal form at its end (LEGAL_FORMS), no state tag such as /DE/, and no "The" before it. Two names that only differ
+    in spelling, spacing or legal form give the same: "KFORCE  INC" and "KFORCE INC", "THESTREET COM" and
+    "THESTREET, INC.", "Shire Ltd." and "Shire plc". name: the SQL of the name."""
+    letters = f"upper(trim({name}))"
+    letters = rf"regexp_replace({letters}, '\.COM\b', ' COM', 'g')"  # TheStreet.com: ".com" as a word
+    letters = f"replace({letters}, '&', ' AND ')"
+    letters = rf"regexp_replace({letters}, '\((NEW|OLD)\)', ' ', 'g')"
+    letters = rf"regexp_replace({letters}, '/[A-Z ]*/?\s*$', '')"  # a state tag at its end, as /DE/
+    letters = f"regexp_replace({letters}, '[.,''`\u2019]', '', 'g')"  # L.P. as LP, Kirkland's as Kirklands
+    letters = f"trim(regexp_replace({letters}, '[^A-Z0-9]+', ' ', 'g'))"
+    letters = f"regexp_replace({letters}, '( ({'|'.join(LEGAL_FORMS)}))+$', '')"
+    letters = f"regexp_replace({letters}, '^THE ', '')"
+    return f"replace({letters}, ' ', '')"
+
+
+# A report the SEC's list dates within this many days of its filing is dated at its filing, not at the end of the
+# period it covers: TheStreet's 10-Q for its quarter to 2010-09-30 is dated 2010-11-03, two days before it was filed.
+# The reader then takes the period from the page's own headings (old_pages.read), but the clean layer dates a page's
+# figures at its report's date, so such a page would make a quarter on the wrong day
+DATED_AT_FILING = 10
+# The companies whose pages a rename that keeps the name still bars, each with why: the reader misreads their pages
+STILL_BARRED = {
+    6845: "Apogee: the reader takes no title Consolidated Results of Operations for an income statement, and reads a "
+    "note's statement of its discontinued businesses instead (#314)",
+}
+
+
+def still_barred() -> str:
+    """The companies of STILL_BARRED, as SQL reads a list."""
+    return "(" + (", ".join(str(cik) for cik in STILL_BARRED) or "null") + ")"
+
+
+def renames() -> str:
+    """Each former name of a company, as SQL: cik, the day it ended (day), and whether the name after it only changes
+    its spelling, spacing or legal form (same). The name after it is the next former name to end, or the name the
+    company has now. Same when the two give the same letters and digits (name_letters), or are one letter apart in a
+    name of ten or more: "KFORCE  INC" to KFORCE INC, THESTREET COM to THESTREET, INC., STREEAMLINE to STREAMLINE. Not
+    Brush Engineered Materials to Materion: a new name."""
+    a, z = name_letters("name"), name_letters("next")
+    return f"""
+            select cik, day,
+                   -- rule: A rename only changes spelling, spacing or legal form when its letters and digits stay
+                   ({a} = {z}
+                    -- rule: Or when it changes one letter of a name of ten or more, as STREEAMLINE to STREAMLINE
+                    or (levenshtein({a}, {z}) <= 1 and length({a}) >= 10)) is true as same
+            from (select cik, n.name, try_cast(left(n."to", 10) as date) as day,
+                         coalesce(lead(n.name) over (partition by cik
+                                                     order by try_cast(left(n."to", 10) as date),
+                                                              try_cast(left(n."from", 10) as date), n.name),
+                                  now) as next
+                  from (select cik, name as now,
+                               unnest(from_json(header->'formerNames',
+                                                '[{{"name": "VARCHAR", "from": "VARCHAR", "to": "VARCHAR"}}]')) as n
+                        from raw.sec_companies))"""
+
+
+def page_facts(files: bool = True, worked: bool = False) -> str:
     """The figures each old report's printed page gives, as SQL, in raw.sec_facts' columns: each under the best name
     of the number it stands for, filed when its report was, with the period's start the page leaves unsaid. Only a page
     of a report the SEC's tables hold none of the figures of, nor its own data file, of a 10-K or 10-Q filed before
@@ -1191,16 +1252,17 @@ def page_facts(files: bool = True, worked: bool = False, replaced: bool = False)
     that company's statements first, as Spire Missouri's report of 2010 printed its parent's. And not a page from before the company changed its name, or
     reported it was no longer a shell, by its
     first report with figures in the tables: after a reverse merger its later reports give the history of the company
-    that merged in, not the shell's. A 10-Q's cash flow statement is read only over its year so far, all it gives,
+    that merged in, not the shell's. A rename that only changes the spelling, spacing or legal form of its name is no
+    change (renames): Kforce's former name, "KFORCE  INC" with two spaces, ended two days before its first report in
+    the tables, and barred its pages back to 2006. Such a rename still bars a page dated at its filing (DATED_AT_FILING)
+    and the pages of a company the reader misreads (STILL_BARRED). A 10-Q's cash flow statement is read only over its year so far, all it gives,
     each of its lines (CASH_FLOW_LINES): the reader took Domino's two fiscal quarters to June 2010 for three months, and
     that figure would stand as the quarter's own over every later report's year so far. files: whether the warehouse
     holds the data files' figures (files_held). worked: instead, each page's total liabilities, printed or worked out from its
     bottom line less equity, one row each: cik, accn, period_end and val. They only fill, as the clean layer's own
     worked-out ones (_worked_liabilities): later reports seldom print the total again, so a page's would stand over
     each later balance sheet. The figure read from Abbott's page for 2007, 1.0 billion, stood over the 21.9 billion
-    its later reports work out. replaced: whether the warehouse holds pages replaced as read again (replaced_held):
-    each is read as it was (_page_rows)."""
-    rows = _page_rows(replaced)
+    its later reports work out."""
     data_files = (
         f"""
           -- rule: Nor one whose own data file is read
@@ -1224,22 +1286,20 @@ def page_facts(files: bool = True, worked: bool = False, replaced: bool = False)
               and accession_number in ({read_from if files else "select accn from raw.sec_facts"})
             group by all
         ),
-        changed as (   -- each day a company's former name ended, or it reported it was no longer a shell (8-K 5.06)
-            select distinct cik, try_cast(left(n."to", 10) as date) as day
-            from (select cik, unnest(from_json(header->'formerNames',
-                                               '[{{"name": "VARCHAR", "from": "VARCHAR", "to": "VARCHAR"}}]')) as n
-                  from raw.sec_companies)
+        changed as (   -- each day a company's former name ended, and whether the name stayed (renames), or it
+                       -- reported it was no longer a shell (8-K 5.06)
+            select distinct cik, day, same from ({renames()})
             union
-            select distinct cik, filing_date from raw.sec_filings where form like '8-K%' and items like '%5.06%'
+            select distinct cik, filing_date, false from raw.sec_filings where form like '8-K%' and items like '%5.06%'
         ),
         assets as (   -- each company's total assets for each day, as the SEC's tables or a page gave them
             select cik, period_end, val from raw.sec_facts where tag = 'Assets' and taxonomy = 'us-gaap'
             union
-            select cik, period_end, val from {rows} where figure = 'total_assets'
+            select cik, period_end, val from {PAGE_FIGURES} where figure = 'total_assets'
         ),
         pages as (   -- each page read, with its filing
             select f.*
-            from (select distinct cik, accession_number from {rows} where figure is not null) p
+            from (select distinct cik, accession_number from {PAGE_FIGURES} where figure is not null) p
             join filings f on f.cik = p.cik and f.accession_number = p.accession_number
             -- rule: Reads a report's printed page only when the SEC's tables hold none of its figures
             where p.accession_number not in (select distinct accn from raw.sec_facts){data_files}
@@ -1249,7 +1309,7 @@ def page_facts(files: bool = True, worked: bool = False, replaced: bool = False)
               and p.accession_number not in (select accession_number from raw.sec_filings
                                              group by all having count(distinct cik) > 1)
               -- rule: Nor one whose total assets a company it files with gave for that day: it printed theirs
-              and not exists (select 1 from {rows} a
+              and not exists (select 1 from {PAGE_FIGURES} a
                                join (select distinct one, other from pairs) j on j.one = a.cik
                                join assets o on o.cik = j.other and o.period_end = a.period_end and o.val = a.val
                                where a.cik = p.cik and a.accession_number = p.accession_number
@@ -1258,7 +1318,12 @@ def page_facts(files: bool = True, worked: bool = False, replaced: bool = False)
                                  and not exists (select 1 from usual u where u.one = j.other and u.other = j.one))
               -- rule: Reads no page from before the company changed its name or ended as a shell
               and not exists (select 1 from changed c join first_filed m on m.cik = c.cik
-                              where c.cik = p.cik and c.day > f.report_date and c.day <= m.day)
+                              where c.cik = p.cik and c.day > f.report_date and c.day <= m.day
+                                -- rule: Takes no rename that keeps the name, as KFORCE  INC to KFORCE INC
+                                and (not c.same
+                                     -- rule: Unless the page is dated at its filing, or its company is still barred
+                                     or date_diff('day', f.report_date, f.filing_date) <= {DATED_AT_FILING}
+                                     or c.cik in {still_barred()}))
         ),
         years as (   -- each day a company's fiscal year ended: its annual reports' dates
             select cik, report_date as day from raw.sec_filings
@@ -1268,7 +1333,7 @@ def page_facts(files: bool = True, worked: bool = False, replaced: bool = False)
             -- rule: Dates each figure the report's own date: a page gives only the period its report covers
             select g.cik, g.accession_number, g.figure, g.val, p.report_date as period_end, g.days, g.fetched_at,
                    g.how, n.taxonomy, n.tag, n.unit, p.form, p.filing_date
-            from {rows} g
+            from {PAGE_FIGURES} g
             join pages p on p.cik = g.cik and p.accession_number = g.accession_number
             -- rule: Reads each figure under the best name of the number it stands for
             join names n on n.figure = g.figure
@@ -1357,13 +1422,12 @@ def _joint_reports(con) -> None:
     if pages_held(con):
         con.execute(f"""
             create or replace temp table page_figures as
-            select * from ({page_facts(files_held(con), replaced=replaced_held(con))})
+            select * from ({page_facts(files_held(con))})
             -- rule: Reads no printed page's figures under a company the pool leaves out
             where cik not in ({outside})""")
         con.execute(f"""
             create or replace temp table page_liabilities as
-            select * from ({page_facts(files_held(con), worked=True, replaced=replaced_held(con))})
-            where cik not in ({outside})""")
+            select * from ({page_facts(files_held(con), worked=True)}) where cik not in ({outside})""")
     _filings(con, outside)
 
 
@@ -3106,16 +3170,18 @@ def _fill_from_pages(con) -> None:
     """Fills the blanks of the filings' build from the old report pages (page_figures), once their misreads are left
     out (_page_misreads): each page's figure, and any worked out from it, only where the filings' build has none at that
     moment. Every row the filings' build made in clean.reported, clean.bad_figures and clean.quarter_values stays as
-    it made it, and every cell of clean.fundamentals it filled at any moment. The pages are read alone, as the filings
-    are (_reported, checks.find, _leave_out): a page is held only against pages. Their rows join the filings' in
-    clean.reported and clean.bad_figures, and their counts the filings' own year's counts. The quarters are then
-    worked out again from both (_quarter_values): a version that comes from the pages is taken only before the filings'
-    build first gives that figure for that quarter, or where it never does. From then the filings' stands, as a later
-    report's takes over from its own time. A figure clean works out from others ends where a filing first gives one of
-    them (PAGE_GIVES_WAY): from then it is worked out. faulty judges only the versions the pages added. The pages' total
-    liabilities join the worked-out ones, which only fill, and the companies whose cost of revenue is worked out
-    gain those the pages' quarters keep (cost_agrees). Then clean.fundamentals takes each cell from the filings'
-    build wherever it is not blank at that moment, and from the build with the pages only where it is."""
+    it made it, and every cell of clean.fundamentals it filled at any moment, but a share count, or EPS over one, that
+    only the pages' figures show too small: corrected or emptied (faulty.leave_out_wrong_of). The pages are read alone,
+    as the filings are (_reported, checks.find, _leave_out): a page is held only against pages. Their rows join the
+    filings' in clean.reported and clean.bad_figures, and their counts the filings' own year's counts. The quarters are
+    then worked out again from both (_quarter_values): a version that comes from the pages is taken only before the
+    filings' build first gives that figure for that quarter, or where it never does. From then the filings' stands, as
+    a later report's takes over from its own time. A figure clean works out from others ends where a filing first gives
+    one of them (PAGE_GIVES_WAY): from then it is worked out. faulty judges the versions the pages added, and of the
+    filings' only that count. The pages' total liabilities join the worked-out ones, which only fill, and the companies
+    whose cost of revenue is worked out gain those the pages' quarters keep (cost_agrees). Then clean.fundamentals
+    takes each cell from the filings' build wherever it is not blank at that moment, and from the build with the pages
+    only where it is."""
     _page_misreads(con)
     con.execute("create or replace temp table filed_counts as select * from own_year_counts")
     print("old report pages, read alone:", flush=True)
@@ -3187,7 +3253,9 @@ def _fill_from_pages(con) -> None:
 def _fill_fundamentals(con) -> None:
     """clean.fundamentals once the pages fill: at each moment either build has a version at, each cell as the filings'
     build (clean.fundamentals) gave it then, and as the build with the pages (page_fundamentals) gave it only where
-    that is blank. A version that changes no cell is dropped, unless the filings' build kept it so."""
+    that is blank. A version that changes no cell is dropped, unless the filings' build kept it so. In the filings'
+    build a share count, or EPS over one, only the pages show too small is corrected or emptied first
+    (faulty.leave_out_wrong_of), as its check would have done without them."""
     columns = [
         c
         for (c,) in con.execute(
@@ -3201,23 +3269,27 @@ def _fill_fundamentals(con) -> None:
     number = "row_number() over (partition by cik, quarter_end order by public_at)::integer as version"
     numbered = ", ".join(number if c == "version" else c for c in columns)
     con.execute(f"""
+        create or replace temp table filed_fundamentals as   -- the filings' build, with what only the pages show
+                                                             -- wrong corrected or emptied
+        {faulty.shown_figures("clean.fundamentals")}""")
+    con.execute(f"""
         create or replace temp table filled_fundamentals as
         with moments as (
-            select cik, quarter_end, public_at from clean.fundamentals
+            select cik, quarter_end, public_at from filed_fundamentals
             union
             select cik, quarter_end, public_at from page_fundamentals
         ),
         known as (   -- each build's version as known at each moment
             select m.*, f.public_at as filed_at, p.public_at as page_at
             from moments m
-            asof left join (select cik, quarter_end, public_at from clean.fundamentals) f
+            asof left join (select cik, quarter_end, public_at from filed_fundamentals) f
                  on f.cik = m.cik and f.quarter_end = m.quarter_end and f.public_at <= m.public_at
             asof left join (select cik, quarter_end, public_at from page_fundamentals) p
                  on p.cik = m.cik and p.quarter_end = m.quarter_end and p.public_at <= m.public_at
         ),
         filed_same as (   -- a version of the filings' build that repeats the one before it
             select cik, quarter_end, public_at
-            from clean.fundamentals
+            from filed_fundamentals
             qualify {row} is not distinct from lag({row}) over (partition by cik, quarter_end order by public_at)
         ),
         filled as (
@@ -3225,7 +3297,7 @@ def _fill_fundamentals(con) -> None:
                    -- rule: Takes each cell as the filings' build gave it, the pages' only where that is blank
                    {cells}
             from known a
-            left join clean.fundamentals f on f.cik = a.cik and f.quarter_end = a.quarter_end and f.public_at = a.filed_at
+            left join filed_fundamentals f on f.cik = a.cik and f.quarter_end = a.quarter_end and f.public_at = a.filed_at
             left join page_fundamentals p on p.cik = a.cik and p.quarter_end = a.quarter_end and p.public_at = a.page_at
             left join filed_same s on s.cik = a.cik and s.quarter_end = a.quarter_end and s.public_at = a.public_at
         ),
@@ -3237,3 +3309,4 @@ def _fill_fundamentals(con) -> None:
         select {numbered} from changed""")
     con.execute("create or replace table clean.fundamentals as select * from filled_fundamentals")
     con.execute("drop table filled_fundamentals")
+    con.execute("drop table filed_fundamentals")
