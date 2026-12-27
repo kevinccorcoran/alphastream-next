@@ -113,6 +113,30 @@ def test_a_report_the_sec_s_tables_hold_is_read_for_its_retained_earnings_under_
     assert read.other_company == 1
 
 
+def test_a_report_the_sec_s_tables_hold_is_read_for_its_average_share_counts_under_names_of_the_company_s_own_alone():
+    spelled, short = "WeightedAverageNumberSharesOutstandingBasicAndDiluted", "WeightedAvgSharesDiluted"
+    read = data_files.read(
+        instance(f"""
+  <us-gaap:EarningsPerShareBasicAndDiluted contextRef="q3" unitRef="usdPerShare" decimals="2">0.42
+  </us-gaap:EarningsPerShareBasicAndDiluted>
+  <us-gaap:WeightedAverageNumberOfSharesOutstandingBasic contextRef="q3" unitRef="shares" decimals="-3">1000
+  </us-gaap:WeightedAverageNumberOfSharesOutstandingBasic>
+  <acme:{spelled} contextRef="q3" unitRef="shares" decimals="0">56075747</acme:{spelled}>
+  <acme:{spelled} contextRef="segment" unitRef="shares" decimals="0">1</acme:{spelled}>
+  <acme:{spelled} contextRef="parent" unitRef="shares" decimals="0">2</acme:{spelled}>
+  <acme:{short} contextRef="q3" unitRef="shares" decimals="-3">56100000</acme:{short}>
+  <acme:SharesUsedInComputingNetIncomePerShare contextRef="q3" unitRef="shares" decimals="0">3
+  </acme:SharesUsedInComputingNetIncomePerShare>"""),
+        cik=1,
+        own=data_files.AVERAGE_SHARES,
+    )
+    assert read.figures == [
+        ("acme", spelled, "shares", "2024-07-01", "2024-09-30", 56_075_747.0, "0"),
+        ("acme", short, "shares", "2024-07-01", "2024-09-30", 56_100_000.0, "-3"),
+    ]  # not under a standard name, nor a segment's, nor another company's, nor another line of its own
+    assert (read.fy, read.fp) == (2024, "Q3")
+
+
 def test_a_file_of_another_company_gives_none_of_its_figures():
     read = data_files.read(instance('<us-gaap:Revenues contextRef="q3" unitRef="usd">1</us-gaap:Revenues>'), cik=9)
     assert read.figures == [] and read.other_company == 1 and read.fy is None
