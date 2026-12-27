@@ -1182,26 +1182,31 @@ def own_shares() -> str:
     standard = names(name for _, name in data_files.TAXONOMIES)
     basic, diluted = (CONCEPTS[f"shares_{basis}_average"][2][0].split(":")[1] for basis in ("basic", "diluted"))
     return f"""
-        with statements as (   -- each report's lines that check a count: in the SEC's tables, or in its own data file
-                               -- where they hold none of its figures
+        with own as (   -- each line under a name of the company's own for a weighted average share count
+            select * from {FILE_FACTS}
+            -- rule: Reads a name of the company's own for a weighted average share count
+            where taxonomy not in ({standard}) and starts_with(tag, '{data_files.AVERAGE_SHARES}')
+        ),
+        statements as (   -- the lines that check such a count, of each report that gives one: in the SEC's
+                          -- tables, or in its own data file where they hold none of its figures
             select cik, accn, tag, unit, period_start, period_end, val from raw.sec_facts
             where taxonomy = 'us-gaap' and period_start is not null and tag in ({every})
+              and accn in (select accession_number from own)
             union all
             select cik, accession_number, tag, unit, period_start, period_end, val from {FILE_FACTS}
             where taxonomy = 'us-gaap' and period_start is not null and tag in ({every})
+              and accession_number in (select accession_number from own)
               and accession_number not in (select distinct accn from raw.sec_facts)
         ),
         lines as (
             select f.*, b.basis
-            from {FILE_FACTS} f
+            from own f
             join (select distinct cik, accession_number, report_date from raw.sec_filings) s
               on s.cik = f.cik and s.accession_number = f.accession_number
             -- rule: Reads a count on the basis its name says: Basic, Dilut or both
             join (values ('basic', 'basic'), ('diluted', 'dilut')) b(basis, word) on contains(lower(f.tag), b.word)
-            -- rule: Reads a name of the company's own for a weighted average share count
-            where f.taxonomy not in ({standard}) and starts_with(f.tag, '{data_files.AVERAGE_SHARES}')
-              -- rule: And none whose name says its EPS is not worked on it
-              and not regexp_matches(lower(f.tag), '{"|".join(NOT_ITS_EPS)}')
+            -- rule: And none whose name says its EPS is not worked on it
+            where not regexp_matches(lower(f.tag), '{"|".join(NOT_ITS_EPS)}')
               -- rule: Only in shares, over a quarter or the year so far ending on the report's own date
               and f.unit = 'shares' and f.period_end = s.report_date
               and date_diff('day', f.period_start, f.period_end) between {sec.PERIOD_DAYS[0]} and {sec.PERIOD_DAYS[1]}
