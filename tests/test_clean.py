@@ -3286,3 +3286,72 @@ def test_a_share_count_in_thousands_is_corrected_and_one_with_no_eps_beside_it_e
         ("eps_basic", date(2024, 12, 31), 260),
         ("shares_basic_average", date(2024, 12, 31), 260),
     ]
+
+
+def test_a_10_kt_s_quarter_has_a_row_with_its_balance_sheet_and_the_months_its_10_q_leaves(tmp_path, monkeypatch):
+    # the company moves its year end from June to December: a 10-Q for July to September, then a 10-KT for the six
+    # months to December, which give the quarter to December less the 10-Q's three months
+    monkeypatch.setitem(
+        globals(),
+        "FILINGS",
+        [
+            ("B1", "10-K", "2024-06-30", "2024-08-20T20:00:00.000Z", "FY"),
+            ("B2", "10-Q", "2024-09-30", "2024-11-01T20:00:00.000Z", "Q1"),
+            ("B3", "10-KT", "2024-12-31", "2025-03-01T20:00:00.000Z", "FY"),
+        ],
+    )
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[
+                ("B1", "2023-07-01", "2024-06-30", 400),
+                ("B2", "2024-07-01", "2024-09-30", 100),
+                ("B3", "2024-07-01", "2024-12-31", 230),
+            ],
+            Assets=[
+                ("B1", None, "2024-06-30", 1000),
+                ("B2", None, "2024-09-30", 1100),
+                ("B3", None, "2024-12-31", 1200),
+            ],
+        ),
+    )
+    rows = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter, revenue, total_assets") if v == 1}
+    assert rows[date(2024, 12, 31)] == [2024, "Q4", 130, 1200]
+    assert rows[date(2024, 9, 30)] == [2024, "Q1", 100, 1100]
+
+
+def test_a_transition_report_s_months_that_are_no_quarter_leave_its_flow_blank_for_a_cause_of_its_own(
+    tmp_path, monkeypatch
+):
+    # Mosaic moved its year end from May to December: its 10-KT gives seven months, which less its 10-Q's three months
+    # to August leave four, no quarter
+    monkeypatch.setitem(
+        globals(),
+        "FILINGS",
+        [
+            ("C1", "10-K", "2024-05-31", "2024-07-20T20:00:00.000Z", "FY"),
+            ("C2", "10-Q", "2024-08-31", "2024-10-01T20:00:00.000Z", "Q1"),
+            ("C3", "10-KT", "2024-12-31", "2025-02-20T20:00:00.000Z", "FY"),
+        ],
+    )
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            NetIncomeLoss=[
+                ("C1", "2023-06-01", "2024-05-31", 400),
+                ("C2", "2024-06-01", "2024-08-31", 100),
+                ("C3", "2024-06-01", "2024-12-31", 240),
+            ],
+            Assets=[
+                ("C1", None, "2024-05-31", 1000),
+                ("C2", None, "2024-08-31", 1100),
+                ("C3", None, "2024-12-31", 1200),
+            ],
+        ),
+    )
+    rows = {q: rest for q, v, *rest in _quarters(con, "net_income, total_assets") if v == 1}
+    assert rows[date(2024, 12, 31)] == [None, 1200]
+    found = con.execute(
+        "select found_by, ticket from clean.faulty_records where quarter_end = '2024-12-31' and figure = 'net_income'"
+    ).fetchall()
+    assert found == [("transition period", 329)]

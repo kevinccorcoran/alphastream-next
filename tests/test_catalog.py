@@ -350,6 +350,7 @@ def test_the_map_says_each_filter_as_a_where_on_its_table_with_the_value_behind_
     assert [(where, variable) for where, variable, *_ in said["clean.reported"]] == [
         ("where number in our list", "CONCEPTS"),
         ("where form = 10-K, 10-Q, 10-K/A or 10-Q/A", "REPORT_FORMS"),
+        ("or form = 10-KT, 10-QT, 10-KT/A or 10-QT/A", "TRANSITION_FORMS"),
     ]
     assert said["clean.fundamentals"][0][:3] == ("where form = 10-K or 10-Q", "REPORT_FORMS", '("10-K", "10-Q")')
     applies = dict(con.execute("select variable, applies from main.filters").fetchall())
@@ -433,15 +434,19 @@ def test_the_ranks_say_who_they_leave_out_and_count_a_rank_that_should_be_gone(c
 def test_the_code_that_applies_a_filter_reads_its_value_from_targets(con, monkeypatch):
     monkeypatch.setattr(targets, "POOL_TYPES", ("ordinary", "reit"))
     monkeypatch.setattr(targets, "REPORT_FORMS", ("10-K",))
+    monkeypatch.setattr(targets, "TRANSITION_FORMS", ("10-KT",))
     decide = lambda: pool.decide(con, "raw.sec_companies", "raw.sec_filings", "raw.sec_tickers")  # noqa: E731
     code = "\n".join(_ran(con, lambda: (decide(), clean.build(con))))
     assert "type not in ('ordinary', 'reit')" in code  # the pool's rule
-    assert "s.form in ('10-K', '10-K/A')" in code and "where form in ('10-K')" in code  # the clean layer's
+    assert "s.form in ('10-K', '10-KT', '10-K/A', '10-KT/A')" in code  # the clean layer's
+    assert "where form in ('10-K', '10-KT')" in code
     catalog.save(con)
     said = _filters(con)
     assert said["clean.pool"][0][:3] == ("where type = ordinary or reit", "POOL_TYPES", '("ordinary", "reit")')
     assert said["clean.reported"][1][0] == "where form = 10-K or 10-K/A"
+    assert said["clean.reported"][2][0] == "or form = 10-KT or 10-KT/A"
     assert said["clean.fundamentals"][0][0] == "where form = 10-K"
+    assert said["clean.fundamentals"][1][0] == "or form = 10-KT"
 
 
 def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsys, monkeypatch):

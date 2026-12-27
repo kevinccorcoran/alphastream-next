@@ -487,6 +487,8 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
                 )
             )
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
+    transition = [*targets.TRANSITION_FORMS, *(f"{form}/A" for form in targets.TRANSITION_FORMS)]
+    reports = [*targets.REPORT_FORMS, *targets.TRANSITION_FORMS]  # the reports a quarter is listed from
     duplicates = list(targets.POOL_DUPLICATES)
     taken_out = list(targets.RANKS_TAKEN_OUT)
     other_currency = list(targets.POOL_OTHER_CURRENCY)
@@ -546,7 +548,16 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "value": _written(targets.REPORT_FORMS) + ", and their amendments",
             "set_in": TARGETS,
             "applies": AT_BUILD,
-            "breaks": f"select count(*) from clean.reported where form not in {_sql(forms)}",
+            "breaks": f"select count(*) from clean.reported where form not in {_sql(forms + transition)}",
+        },
+        {
+            "name": "clean.reported",
+            "condition": f"or form = {_said(transition)}",
+            "variable": "TRANSITION_FORMS",
+            "value": _written(targets.TRANSITION_FORMS) + ", and their amendments",
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            "breaks": f"select count(*) from clean.reported where form not in {_sql(forms + transition)}",
         },
         {
             "name": "clean.fundamentals",
@@ -560,7 +571,20 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "breaks": f"with joint_moved as materialized ({clean.joint_reports(outside)}) "
             "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
             f"where not exists (select 1 from ({clean.report_dates('(' + read + ')')}) s "
-            f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",
+            f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(reports)})",
+        },
+        {
+            "name": "clean.fundamentals",
+            "condition": f"or form = {_said(targets.TRANSITION_FORMS)}",
+            "variable": "TRANSITION_FORMS",
+            "value": _written(targets.TRANSITION_FORMS),
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            # the same quarters as the row before: a quarter's report is one of either list
+            "breaks": f"with joint_moved as materialized ({clean.joint_reports(outside)}) "
+            "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
+            f"where not exists (select 1 from ({clean.report_dates('(' + read + ')')}) s "
+            f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(reports)})",
         },
         {
             "name": "features.ranks",

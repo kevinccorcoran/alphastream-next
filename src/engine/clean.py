@@ -752,8 +752,16 @@ PAGES_BEFORE = "2012-01-01"
 
 
 def forms(amended: bool = False) -> str:
-    """The reports numbers are read from (targets.REPORT_FORMS), as SQL reads a list. amended: their amendments too."""
-    chosen = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS if amended)]
+    """The reports numbers are read from (targets.REPORT_FORMS), and the transition reports a company files when it
+    moves its year end (targets.TRANSITION_FORMS), as SQL reads a list. amended: their amendments too."""
+    read = [*targets.REPORT_FORMS, *targets.TRANSITION_FORMS]
+    chosen = [*read, *(f"{form}/A" for form in read if amended)]
+    return "(" + ", ".join(f"'{form}'" for form in chosen) + ")"
+
+
+def transition_forms() -> str:
+    """The transition reports and their amendments (targets.TRANSITION_FORMS), as SQL reads a list."""
+    chosen = [*targets.TRANSITION_FORMS, *(f"{form}/A" for form in targets.TRANSITION_FORMS)]
     return "(" + ", ".join(f"'{form}'" for form in chosen) + ")"
 
 
@@ -2837,15 +2845,17 @@ def cost_agrees() -> str:
 def _name_from_year_ends(con) -> None:
     """Names each quarter its first report leaves unnamed (#277), as one filed before the company's first data file:
     Microsoft's to 30 September 2006 is the first quarter of its fiscal 2007. Its place is counted in whole quarters
-    back from the end of the fiscal year it falls in, an annual report's own date (OFF_QUARTER), or on from the year
-    before where no annual report ends its year. Its year is numbered as the company numbers its nearest named quarters
-    (NAMED_NEAREST), or at a company with none, as most do whose year ends in that month. A quarter no fiscal year end
-    places stays unnamed. Rewrites the temp table quarter_ends, and reads report_dates."""
+    back from the end of the fiscal year it falls in, an annual report's own date or a 10-KT's, the new year end a
+    change of year end brings (OFF_QUARTER), or on from the year before where no annual report ends its year. Its year
+    is numbered as the company numbers its nearest named quarters (NAMED_NEAREST), or at a company with none, as most
+    do whose year ends in that month. A quarter no fiscal year end places stays unnamed. Rewrites the temp table
+    quarter_ends, and reads report_dates."""
     con.execute(f"""
         create or replace temp table quarter_ends as
         with year_ends as (
-            -- rule: Takes each annual report's own date as the end of a fiscal year
-            select distinct cik, report_date as year_end from report_dates where form = '10-K' and report_date is not null
+            -- rule: Takes each annual report's own date as the end of a fiscal year, a 10-KT's too
+            select distinct cik, report_date as year_end from report_dates
+            where form in ('10-K', '10-KT') and report_date is not null
         ),
         after as (
             select q.*, e.year_end as next_end
@@ -2926,7 +2936,7 @@ def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
         with firsts as (
             select cik, report_date as q_end, arg_min(accession_number, acceptance_datetime || accession_number) as accn
             from report_dates
-            -- rule: Lists the quarters each company reported in a 10-K or 10-Q
+            -- rule: Lists the quarters each company reported in a 10-K or 10-Q, or a transition report
             where form in {forms()} and report_date is not null
             group by all
         )
