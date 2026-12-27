@@ -2922,51 +2922,79 @@ def test_an_unnamed_quarter_s_year_is_numbered_as_the_company_numbers_its_named_
     assert names[date(2024, 3, 31)] == [2023, "Q1"]
 
 
-def test_a_tie_among_an_unnamed_quarter_s_nearest_named_quarters_names_it_the_same_at_any_thread_count(
+def _beta(con, fy):
+    """A second company, Beta: Acme's reports and figures, each report naming its fiscal year fy."""
+    con.execute("insert into raw.sec_companies select * replace (2 as cik, 'Beta' as name) from raw.sec_companies")
+    con.execute("""insert into raw.sec_filings
+                   select * replace (2 as cik, 'B' || accession_number[2:] as accession_number) from raw.sec_filings""")
+    con.execute(
+        f"insert into raw.sec_facts select * replace (2 as cik, 'B' || accn[2:] as accn, {fy} as fy) from raw.sec_facts"
+    )
+
+
+def _acme_names(con, threads):
+    """Acme's fiscal names, built with this many threads."""
+    con.execute(f"set threads = {threads}")
+    clean.build(con)
+    return con.execute(
+        "select distinct quarter_end, fiscal_year, fiscal_quarter from clean.fundamentals where cik = 1 order by 1"
+    ).fetchall()
+
+
+def test_a_tie_among_an_unnamed_quarter_s_nearest_named_quarters_goes_as_most_companies_number_such_a_year(
     tmp_path, pages_of_2024
 ):
-    # #339: the named quarters either side of the unnamed one, 91 days away each, number the year two ways, 2024 and
-    # 2025. The vote ties, so the nearest decides, and at equal distance the later one, with 1 thread or 8
-    facts = _us_gaap(Revenues=[("A1", "2024-01-01", "2024-03-31", 100), ("A3", "2024-07-01", "2024-09-29", 120)])
+    # #339: Acme's named quarters either side of an unnamed one number the year to December 2024 two ways: its first
+    # quarter, the nearest, as 2024, and its third as 2023, as Beta numbers its own. Most companies here number such a
+    # year as the one before, so the tie goes that way, with 1 thread or 8
+    facts = _us_gaap(Revenues=[("A1", "2024-01-01", "2024-03-31", 100), ("A3", "2024-07-01", "2024-09-30", 120)])
     for entry in facts["facts"]["us-gaap"]["Revenues"]["units"]["USD"]:
-        entry["fy"] = 2025 if entry["accn"] == "A3" else 2024
+        entry["fy"] = 2023 if entry["accn"] == "A3" else 2024
     con = _warehouse(tmp_path, facts)
-    con.execute("update raw.sec_filings set report_date = '2024-09-29' where accession_number = 'A3'")
     _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
-    names = {}
-    for threads in (1, 8):
-        con.execute(f"set threads = {threads}")
-        clean.build(con)
-        names[threads] = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter")}
+    _beta(con, 2023)
+    names = {threads: _acme_names(con, threads) for threads in (1, 8)}
     assert names[1] == names[8]
-    assert names[8] == {
-        date(2024, 3, 31): [2024, "Q1"],
-        date(2024, 6, 30): [2025, "Q2"],
-        date(2024, 9, 29): [2025, "Q3"],
-    }
-    # #339's problem finds nothing once the rule names the tied quarter, and finds it named by the other numbering
-    con.execute("create table clean.pool as select 1 as cik, true as in_pool")  # the company is in the pool
+    assert names[8] == [
+        (date(2024, 3, 31), 2024, "Q1"),
+        (date(2024, 6, 30), 2023, "Q2"),
+        (date(2024, 9, 30), 2023, "Q3"),
+    ]
+    # #339's problem finds nothing once the rule names the tied quarter, and finds it named the other way
+    con.execute("create table clean.pool as select unnest([1, 2]) as cik, true as in_pool")  # both in the pool
     con.execute(f"create table raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")  # and no data file read
-    found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[339].where}"
+    found = f"select distinct cik, quarter_end from clean.fundamentals where {defects.PROBLEMS[339].where}"
     assert con.execute(found).fetchall() == []
-    con.execute("update clean.fundamentals set fiscal_year = 2024 where quarter_end = '2024-06-30'")
-    assert con.execute(found).fetchall() == [(date(2024, 6, 30),)]
+    con.execute("update clean.fundamentals set fiscal_year = 2024 where cik = 1 and quarter_end = '2024-06-30'")
+    assert con.execute(found).fetchall() == [(1, date(2024, 6, 30))]
 
 
-def test_where_one_numbering_has_the_most_of_the_nearest_named_quarters_it_decides_though_the_nearest_differs(
+def test_where_companies_split_evenly_on_how_they_number_a_year_the_year_it_ends_in_decides(tmp_path, pages_of_2024):
+    # Acme alone: its first quarter numbers the year to December 2024 as 2025, its third as 2024. Its named quarters
+    # split evenly on how such a year is numbered, so the year it ends in decides, with 1 thread or 8
+    facts = _us_gaap(Revenues=[("A1", "2024-01-01", "2024-03-31", 100), ("A3", "2024-07-01", "2024-09-30", 120)])
+    for entry in facts["facts"]["us-gaap"]["Revenues"]["units"]["USD"]:
+        entry["fy"] = 2025 if entry["accn"] == "A1" else 2024
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    names = {threads: _acme_names(con, threads) for threads in (1, 8)}
+    assert names[1] == names[8]
+    assert names[8][1] == (date(2024, 6, 30), 2024, "Q2")
+
+
+def test_where_one_numbering_has_the_most_of_the_nearest_named_quarters_it_decides_though_most_companies_differ(
     tmp_path, pages_of_2024
 ):
-    # the tie rule decides only a tie: the annual report's 2024 joins the first quarter's, two against one
-    revenue = [("A1", "2024-01-01", "2024-03-31", 100), ("A3", "2024-07-01", "2024-09-29", 120)]
+    # the tie rule decides only a tie: Acme's first quarter and annual report number its year 2025, two against its
+    # third quarter's 2024, though Beta numbers its own 2024
+    revenue = [("A1", "2024-01-01", "2024-03-31", 100), ("A3", "2024-07-01", "2024-09-30", 120)]
     facts = _us_gaap(Revenues=[*revenue, ("A4", "2024-01-01", "2024-12-31", 460)])
     for entry in facts["facts"]["us-gaap"]["Revenues"]["units"]["USD"]:
-        entry["fy"] = 2025 if entry["accn"] == "A3" else 2024
+        entry["fy"] = 2024 if entry["accn"] == "A3" else 2025
     con = _warehouse(tmp_path, facts)
-    con.execute("update raw.sec_filings set report_date = '2024-09-29' where accession_number = 'A3'")
     _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
-    clean.build(con)
-    names = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter")}
-    assert names[date(2024, 6, 30)] == [2024, "Q2"]
+    _beta(con, 2024)
+    assert _acme_names(con, 8)[1] == (date(2024, 6, 30), 2025, "Q2")
 
 
 def test_a_page_s_other_income_statement_lines_fill_as_its_core_figures_do(tmp_path, pages_of_2024):

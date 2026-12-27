@@ -65,10 +65,11 @@ _OUTSIDE = "select cik from clean.pool where not in_pool"
 def _fiscal_ties() -> str:
     """#339's quarters, as SQL: cik, q_end and fiscal_year of each quarter its first report leaves unnamed whose
     NAMED_NEAREST nearest named quarters split evenly on how the company numbers its fiscal years, once for each year
-    the tie could give it but the rule's: the nearest one's numbering, at equal distance the later one's. Counted as
-    the clean build counted them when #339 was found (clean._name_from_year_ends): each quarter's first report, read as
-    the clean build reads it, and the fiscal names it gives; the quarter's place in a fiscal year, from the company's
-    annual reports' own dates; and how each named quarter numbers the company's years."""
+    the tie could give it but the rule's: the year most companies give a fiscal year ending in that month, or the
+    nearest to it, the later of two. Counted as the clean build counted them when #339 was found
+    (clean._name_from_year_ends): each quarter's first report, read as the clean build reads it, and the fiscal names
+    it gives; the quarter's place in a fiscal year, from the company's annual reports' own dates; and how each named
+    quarter numbers the company's years."""
     figures = read_facts("joint_moved", f"({file_facts()})", "raw.sec_facts", _OUTSIDE)
     return f"""
         with joint_moved as materialized ({joint_reports(_OUTSIDE)}),
@@ -120,25 +121,37 @@ def _fiscal_ties() -> str:
             select * from counted where fiscal_year is not null and fiscal_quarter in ('Q1', 'Q2', 'Q3', 'Q4')
         ),
         nearest as (   -- each unnamed quarter's nearest named quarters, and how each numbers the company's years
-            select u.cik, u.q_end, u.years_on, n.fiscal_year - n.years_on as numbering,
-                   abs(date_diff('day', u.q_end, n.q_end)) as distance, n.q_end as named_end
+            select u.cik, u.q_end, u.years_on, u.fiscal_end, n.fiscal_year - n.years_on as numbering
             from counted u
             join named n on n.cik = u.cik and n.years_on is not null
             where u.fiscal_year is null and u.fiscal_quarter is null and u.years_on is not null
             qualify row_number() over (partition by u.cik, u.q_end
                                        order by abs(date_diff('day', u.q_end, n.q_end)), n.q_end) <= {NAMED_NEAREST}
         ),
-        votes as (select *, count(*) over (partition by cik, q_end, numbering) as votes from nearest),
+        by_month as (   -- how most companies number a fiscal year that ends in each month, a tie broken as the build does
+            select month, numbering
+            from (select month(fiscal_end) as month, fiscal_year - year(fiscal_end) as numbering, count(*) as quarters
+                  from named
+                  where fiscal_end is not null
+                  group by all)
+            qualify row_number() over (partition by month order by quarters desc, abs(numbering), numbering desc) = 1
+        ),
+        votes as (
+            select n.*, count(*) over (partition by n.cik, n.q_end, n.numbering) as votes,
+                   abs(n.years_on + n.numbering - year(n.fiscal_end) - m.numbering) as off_usual
+            from nearest n
+            left join by_month m on m.month = month(n.fiscal_end)
+        ),
         ranked as (
             select *, max(votes) over (partition by cik, q_end) as most,
-                   first_value(numbering) over (partition by cik, q_end order by votes desc, distance, named_end desc)
-                       as nearest_one
+                   first_value(numbering) over (partition by cik, q_end order by votes desc, off_usual, numbering desc)
+                       as kept
             from votes
         )
         -- another numbering as many of them give as the most: the year it gives
         select distinct cik, q_end, years_on + numbering as fiscal_year
         from ranked
-        where votes = most and numbering <> nearest_one"""
+        where votes = most and numbering <> kept"""
 
 
 def _own_statements(ciks: str, anchor: str = CASH_FLOW_ANCHOR) -> str:
@@ -930,9 +943,9 @@ PROBLEMS = {
     ),
     339: Problem(
         "A quarter its first report leaves unnamed whose nearest named quarters split evenly on how the company "
-        "numbers its fiscal years, given the year of a numbering other than the nearest one's, at equal distance the "
-        "later one's. On such a tie a build gave one year with one or two threads and another with four to eight, as "
-        "it did for L & L Energy.",
+        "numbers its fiscal years, given another year than the one most companies give a fiscal year ending in that "
+        "month. On such a tie a build gave one year with one or two threads and another with four to eight, as it did "
+        "for L & L Energy.",
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         f"(cik, quarter_end, fiscal_year) in ({_fiscal_ties()})",

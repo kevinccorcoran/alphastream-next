@@ -587,9 +587,9 @@ QUARTER_DAYS = 91.31
 OFF_QUARTER = 25
 # Such a quarter's fiscal year is numbered as the company numbers this many of its named quarters nearest it, the most
 # of them deciding: Microsoft names the year to 30 June 2010 its fiscal 2010, Home Depot the one to 31 January 2010 its
-# fiscal 2009, and some companies change how they number it. On a tie the nearest of them decides, and at equal
-# distance the later one: left to the vote alone, a tie gave one year with one or two threads and another with four to
-# eight (#339)
+# fiscal 2009, and some companies change how they number it. A tie goes to the year most companies give a fiscal year
+# ending in that month, or the nearest to it, the later of two: left to the vote alone, a tie gave one year with one or
+# two threads and another with four to eight (#339)
 NAMED_NEAREST = 8
 # A year of three 12 week quarters and one of 16, as PepsiCo's and Costco's, gives a nine months of 36 weeks: 251 days
 # from its first day to its last, 23 short of three quarters. It counts as three
@@ -2841,8 +2841,9 @@ def _name_from_year_ends(con) -> None:
     Microsoft's to 30 September 2006 is the first quarter of its fiscal 2007. Its place is counted in whole quarters
     back from the end of the fiscal year it falls in, an annual report's own date (OFF_QUARTER), or on from the year
     before where no annual report ends its year. Its year is numbered as the company numbers its nearest named quarters
-    (NAMED_NEAREST), or at a company with none, as most do whose year ends in that month. A quarter no fiscal year end
-    places stays unnamed. Rewrites the temp table quarter_ends, and reads report_dates."""
+    (NAMED_NEAREST), a tie going as most companies number a year ending in that month, or at a company with none, as
+    most do. A quarter no fiscal year end places stays unnamed. Rewrites the temp table quarter_ends, and reads
+    report_dates."""
     con.execute(f"""
         create or replace temp table quarter_ends as
         with year_ends as (
@@ -2888,8 +2889,7 @@ def _name_from_year_ends(con) -> None:
             select * from counted where fiscal_year is not null and fiscal_quarter in ('Q1', 'Q2', 'Q3', 'Q4')
         ),
         nearest as (
-            select u.cik, u.q_end, n.fiscal_year - n.years_on as numbering,
-                   abs(date_diff('day', u.q_end, n.q_end)) as distance, n.q_end as named_end
+            select u.cik, u.q_end, u.years_on, u.fiscal_end, n.fiscal_year - n.years_on as numbering
             from counted u
             join named n on n.cik = u.cik and n.years_on is not null
             where u.fiscal_year is null and u.fiscal_quarter is null and u.years_on is not null
@@ -2897,17 +2897,23 @@ def _name_from_year_ends(con) -> None:
             qualify row_number() over (partition by u.cik, u.q_end
                                        order by abs(date_diff('day', u.q_end, n.q_end)), n.q_end) <= {NAMED_NEAREST}
         ),
+        by_month as (   -- how most companies number a fiscal year that ends in each month
+            select month, numbering
+            from (select month(fiscal_end) as month, fiscal_year - year(fiscal_end) as numbering, count(*) as quarters
+                  from named
+                  where fiscal_end is not null
+                  group by all)
+            -- rule: Breaks a tie by the year the fiscal year ends in, or the nearest to it, the later of two
+            qualify row_number() over (partition by month order by quarters desc, abs(numbering), numbering desc) = 1
+        ),
         numbered as (   -- the numbering most of them give
             select cik, q_end, numbering
-            from (select *, count(*) over (partition by cik, q_end, numbering) as votes from nearest)
-            -- rule: Breaks a tie by the nearest one's numbering, at equal distance the later one's
-            qualify row_number() over (partition by cik, q_end order by votes desc, distance, named_end desc) = 1
-        ),
-        by_month as (   -- how most companies number a fiscal year that ends in each month
-            select month(fiscal_end) as month, mode(fiscal_year - year(fiscal_end)) as numbering
-            from named
-            where fiscal_end is not null
-            group by all
+            from (select n.*, count(*) over (partition by n.cik, n.q_end, n.numbering) as votes,
+                         abs(n.years_on + n.numbering - year(n.fiscal_end) - m.numbering) as off_usual
+                  from nearest n
+                  left join by_month m on m.month = month(n.fiscal_end))
+            -- rule: Breaks a tie by the year most companies give a year ending that month, or the nearest year
+            qualify row_number() over (partition by cik, q_end order by votes desc, off_usual, numbering desc) = 1
         ),
         worked as (
             select c.*,
