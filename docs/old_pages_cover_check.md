@@ -211,3 +211,29 @@ Three kinds the first two samples did not hold, settled before the reader's figu
 cover gives as held by a parent, "all 1,000 common shares ... were held by Utility Holding, LLC", which it does not
 call outstanding, expected none, as the first check's `issued`; `rounded`, "72.8 million shares", and `fractional`,
 "87,222,564.7 shares", not in whole shares, expected none, and none scored as not read.
+
+## Result of the third check: fail
+
+Read out on 27 December 2026 at 15:07 CET. In `old_pages_cover_check/scored_3.tsv`.
+
+- 100 pages: 96 right, none wrong, 4 not read. Right: 94 counts, and no count at the cover that counts units and the
+  one whose shares are all held by its parent.
+- Classes summed: 3 covers, each of the 3 that give a count for each of two classes or more.
+- Not read, two not in whole shares, as settled before: Plains Exploration & Production's 10-Q for its quarter to
+  2007-09-30, "72.8 million shares", and West Corporation's 10-K for 2007, whose Class A and Class L shares are each
+  counted in fractions of a share.
+- Not read, each a cover that prints one class's count, so the check fails:
+  - IntriCon's 10-Q for its quarter to 2006-09-30: "5,161,314 (net of 515,754 | CLASS | treasury shares) |
+    OUTSTANDING AT October 23, 2006". The date stands in the third cell after the count, and the reader looks for a
+    date set apart in the two after it.
+  - Coeur d'Alene Mines' 10-Q for 2008-06-30: "Common stock, par value $1.00, of which 551,917,299 shares were issued
+    and outstanding". The reader took the count after "of which" for a part of a count before it, and none comes
+    before.
+
+Against other counts:
+- The sample's 94 counts: 65 beside an average basic count, all 65 within a fifth. 27 beside a balance sheet count, 26
+  within. The one off, CACI International's 10-Q for its quarter to 2007-12-31, at 0.775 times: its balance sheet's
+  "38,810 and 38,750 shares issued and outstanding, respectively", in thousands, holds the 8,753 thousand it lists
+  apart as treasury stock. Less those, 30,057 thousand, of which the cover's 30,083,709 is 1.001 times.
+- The SEC's tables: 10 companies of the sample have a cover count there within 120 days after the page's. All 10 are
+  within 0.823 to 1.027 times it.
