@@ -172,7 +172,8 @@ def test_each_faulty_blank_is_kept_with_its_cause_ticket_and_action_and_an_expec
         **{("capex", n): 1e5 for n in (1, 2, 3)},
     }
     # a fourth quarter's basic count and EPS from its year's count, less the three quarters before; and a six months'
-    # buybacks after a first quarter whose cash flow left them out
+    # buybacks after a first quarter whose cash flow left them out. The clean layer works each out, so one left blank
+    # waits on no fix: it is a record removed
     counts = {("shares_basic_average", 4): None, ("eps_basic", 4): None}
     split = {("shares_basic_average", 4): None}  # its year's count is on a new basis: four times the quarters
     # a company with no figures for seven of its core figures
@@ -203,21 +204,22 @@ def test_each_faulty_blank_is_kept_with_its_cause_ticket_and_action_and_an_expec
     rows = _blanks({1: acme, 2: bare, 3: counts, 4: split}, facts, reported)
     assert rows[(1, "revenue", 2)] == ["left out", 189, "remove record", None, None, False]
     assert rows[(1, "net_income", 3)] == ["missing between", 77, "remove record", None, None, False]
-    assert rows[(1, "cost_of_revenue", 4)] == ["left out", 190, "fixable", 174, None, False]
     assert rows[(1, "operating_cash_flow", 1)] == ["before first filed", 204, "remove record", None, None, False]
     # no fix works out cash from operations from its year so far
     assert rows[(1, "operating_cash_flow", 2)] == ["year to date", 204, "remove record", None, None, False]
     # the clean layer reads the bottom line as total assets' own name, so it is no like name to look at
     assert rows[(1, "total_assets", 4)] == ["liabilities and equity", 220, "remove record", None, None, False]
     assert rows[(1, "capex", 4)] == ["fourth quarter", 111, "remove record", None, None, False]
-    assert rows[(3, "shares_basic_average", 4)] == ["per share", 202, "fixable", 178, None, False]
-    assert rows[(3, "eps_basic", 4)] == ["left out", 200, "fixable", 178, None, False]
-    assert rows[(3, "buybacks", 2)] == ["year to date", 211, "fixable", 181, None, False]
+    assert rows[(3, "shares_basic_average", 4)] == ["per share", 202, "remove record", None, None, False]
+    assert rows[(3, "eps_basic", 4)] == ["left out", 200, "remove record", None, None, False]
+    assert rows[(3, "buybacks", 2)] == ["year to date", 211, "remove record", None, None, False]
     # a count worked out far above the quarters before it is a split: the fix leaves it blank
     assert rows[(4, "shares_basic_average", 4)] == ["per share", 202, "remove record", None, None, False]
     assert rows[(1, "shares", 3)] == ["left out", 228, "look", None, "acme:SharesOutstandingClassA", False]
-    # a figure beyond the core that the company never gives, and one its filed statement leaves out, are expected
+    # a figure beyond the core that the company never gives, and one its filed statement leaves out, are expected: so
+    # is cost of revenue left out beside revenue above gross profit, which the clean layer works out as their difference
     assert (1, "inventory", 1) not in rows and (1, "cost_of_revenue", 2) not in rows
+    assert (1, "cost_of_revenue", 4) not in rows
     assert rows[(2, "eps_basic", 1)] == ["never filed", 200, "remove record", None, None, True]
 
 
@@ -269,28 +271,38 @@ def test_a_like_name_looked_at_and_found_to_be_another_line_leaves_its_blank_to_
     assert rows[(3, "net_income", 2)] == ["missing between", 77, "look", None, ifrs, False]
 
 
-def test_an_airline_s_inventory_line_failed_its_grading_so_it_is_neither_read_nor_looked_at(tmp_path):
-    # An airline's fuel, parts and supplies, which may be all its inventory. Beside companies' own inventory it agreed
-    # too rarely to be read (faulty.ANOTHER_LINE): the quarters it alone gives stay blank, expected beyond the core
-    # figures, with no record to look at, and the company's own figure stands where it gives one
+def test_an_airline_s_inventory_line_fills_where_the_company_gives_no_inventory_of_its_own(tmp_path):
+    # An airline's fuel, parts and supplies, all the inventory Delta files. Beside companies' own inventory it agreed
+    # 77% of the time, short of 90%, so it only fills a date the company's own names leave blank
     airline = [("A1", None, "2024-03-31", 300), ("A2", None, "2024-06-30", 320), ("A4", None, "2024-12-31", 350)]
-    facts = {
-        "cik": 1,
-        "facts": {
-            "us-gaap": {
-                "Assets": {"units": {"USD": _entries([(accn, None, end, 1000) for accn, _, end, _ in airline])}},
-                "AirlineRelatedInventoryNet": {"units": {"USD": _entries(airline)}},
-                "InventoryNet": {"units": {"USD": _entries([("A2", None, "2024-06-30", 310)])}},
-            }
-        },
+    names = {
+        "Assets": {"units": {"USD": _entries([(accn, None, end, 1000) for accn, _, end, _ in airline])}},
+        "AirlineRelatedInventoryNet": {"units": {"USD": _entries(airline)}},
     }
-    con = _warehouse(tmp_path, facts)
-    assert con.execute("select quarter_end, inventory from clean.fundamentals order by all").fetchall() == [
-        (date(2024, 3, 31), None),
-        (date(2024, 6, 30), 310),
-        (date(2024, 12, 31), None),
-    ]
-    assert con.execute("select * from clean.faulty_records where figure = 'inventory'").fetchall() == []
+
+    def inventory(name, own):
+        (tmp_path / name).mkdir()
+        given = {"InventoryNet": {"units": {"USD": _entries(own)}}} if own else {}
+        con = _warehouse(tmp_path / name, {"cik": 1, "facts": {"us-gaap": names | given}})
+        found = con.execute("select inventory from clean.fundamentals order by quarter_end, version").fetchall()
+        records = con.execute(
+            "select quarter_end, found_by, action, ticket from clean.faulty_records where figure = 'inventory' "
+            "order by all"
+        ).fetchall()
+        return [v for (v,) in found], records
+
+    # a company that gives no inventory of its own reads it on every date, with no faulty record
+    assert inventory("alone", []) == ([300, 320, 350], [])
+    # United's own inventory beside it disagreed: the company test drops it from that filing on, and the company's own
+    # figure stands. The quarter it filled before gets a version then with that figure emptied, and the quarter it
+    # alone gives after stays blank, faulty, as one another name gives
+    assert inventory("beside", [("A2", None, "2024-06-30", 310)]) == (
+        [300, None, 310, None],
+        [
+            (date(2024, 3, 31), "emptied", "remove record", 215),
+            (date(2024, 12, 31), "other name", "remove record", 215),
+        ],
+    )
 
 
 def test_cost_of_revenue_blank_beside_revenue_and_gross_profit_is_kept_with_its_reason_or_expected():
