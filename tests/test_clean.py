@@ -3320,8 +3320,10 @@ def test_a_10_kt_s_quarter_has_a_row_with_its_balance_sheet_and_the_months_its_1
     assert rows[date(2024, 9, 30)] == [2024, "Q1", 100, 1100]
 
 
+# The SEC's tables give a few transition reports' figures under the form 10-K, as Mama's Creations' 10-KT to January 2014
+@pytest.mark.parametrize("tagged", ["10-KT", "10-K"])
 def test_a_transition_report_s_months_that_are_no_quarter_leave_its_flow_blank_for_a_cause_of_its_own(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, tagged
 ):
     # Mosaic moved its year end from May to December: its 10-KT gives seven months, which less its 10-Q's three months
     # to August leave four, no quarter
@@ -3334,21 +3336,22 @@ def test_a_transition_report_s_months_that_are_no_quarter_leave_its_flow_blank_f
             ("C3", "10-KT", "2024-12-31", "2025-02-20T20:00:00.000Z", "FY"),
         ],
     )
-    con = _warehouse(
-        tmp_path,
-        _us_gaap(
-            NetIncomeLoss=[
-                ("C1", "2023-06-01", "2024-05-31", 400),
-                ("C2", "2024-06-01", "2024-08-31", 100),
-                ("C3", "2024-06-01", "2024-12-31", 240),
-            ],
-            Assets=[
-                ("C1", None, "2024-05-31", 1000),
-                ("C2", None, "2024-08-31", 1100),
-                ("C3", None, "2024-12-31", 1200),
-            ],
-        ),
+    facts = _us_gaap(
+        NetIncomeLoss=[
+            ("C1", "2023-06-01", "2024-05-31", 400),
+            ("C2", "2024-06-01", "2024-08-31", 100),
+            ("C3", "2024-06-01", "2024-12-31", 240),
+        ],
+        Assets=[
+            ("C1", None, "2024-05-31", 1000),
+            ("C2", None, "2024-08-31", 1100),
+            ("C3", None, "2024-12-31", 1200),
+        ],
     )
+    for tag in facts["facts"]["us-gaap"].values():
+        for entry in tag["units"]["USD"]:
+            entry["form"] = tagged if entry["accn"] == "C3" else entry["form"]
+    con = _warehouse(tmp_path, facts)
     rows = {q: rest for q, v, *rest in _quarters(con, "net_income, total_assets") if v == 1}
     assert rows[date(2024, 12, 31)] == [None, 1200]
     found = con.execute(

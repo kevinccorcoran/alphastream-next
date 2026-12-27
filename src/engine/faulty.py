@@ -1097,16 +1097,17 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         group by all""")
     con.execute(f"""
         create or replace temp table transition_periods as
-        with balance_days as (   -- each day a transition report gives a balance for, its own date among them
-            select distinct cik, period_end from {facts} where form in {transition} and period_start is null
+        with own_days as (   -- each transition report's own date, by the form the SEC's index gives the report: the
+                             -- SEC's tables give a few such reports' figures under the form 10-K or 10-Q
+            select distinct cik, report_date as period_end from report_dates
+            where form in {transition} and report_date is not null
         )
         select distinct f.cik, f.period_end, c.concept as figure
         from {facts} f
-        join balance_days b on b.cik = f.cik and b.period_end = f.period_end
+        join own_days d on d.cik = f.cik and d.period_end = f.period_end
         join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit and c.kind <> 'stock'
-        -- a period ending on a day the report gives a balance for: its months from the old year end to the new
-        -- rule: Finds a sum or average a transition report gives over months that are no quarter
-        where f.form in {transition} and f.period_start is not null and not {_days(QUARTER)}""")
+        -- rule: Finds a sum or average over months that are no quarter, to a transition report's date
+        where f.form in {forms} and f.period_start is not null and not {_days(QUARTER)}""")
     con.execute(f"""
         create or replace temp table other_names as
         select distinct f.cik, f.period_end, n.figure
