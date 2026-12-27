@@ -408,6 +408,88 @@ def test_a_payment_after_a_quarter_whose_own_report_filed_no_cash_flow_is_a_reco
     assert rows[(6, "buybacks", 2)] == ["year to date", 211, "remove record", None, None, False]
 
 
+def test_a_fourth_quarter_whose_quarters_only_the_annual_report_gives_is_a_fourth_quarter_never_only_yearly():
+    # FTE Networks filed no quarterly report for 2019: its annual report gave the year's cash from operations and its
+    # first three quarters, and no nine months. The build works out no fourth quarter of a cash flow line from its
+    # quarters alone (clean.CASH_FLOW_LINES), so it stays blank: faulty, as #111 counts it, not the company as it is
+    q4 = ENDS[3]
+    start = ENDS[0].replace(month=1, day=1)
+    cash = "us-gaap:NetCashProvidedByUsedInOperatingActivities"
+    quarters = [(end - timedelta(days=days - 1), end) for end, days in zip(ENDS[:3], (91, 91, 92), strict=True)]
+    vals = (-1e6, -2e6, -3e6)
+    facts = [
+        *((7, cash, "USD", s, e, v) for (s, e), v in zip(quarters, vals, strict=True)),
+        (7, cash, "USD", start, q4, -4e6),
+    ]
+    reported = [
+        *((7, "operating_cash_flow", s, e, v, q4) for (s, e), v in zip(quarters, vals, strict=True)),
+        (7, "operating_cash_flow", start, q4, -4e6),
+    ]
+    rows = _blanks({7: {("operating_cash_flow", n): None for n in range(1, 5)}}, facts, reported)
+    assert rows[(7, "operating_cash_flow", 4)] == ["fourth quarter", 111, "remove record", None, None, False]
+
+
+def test_a_count_emptied_in_one_version_is_kept_in_the_quarter_s_newest_while_its_blank_stands_there(tmp_path):
+    # The second quarter's report gave its average count in thousands, a thousand times below the first quarter's: it is
+    # emptied. Its amended report changed the revenue and gave no count, so the newest version still holds the blank,
+    # and its record stands there too
+    count = [("A1", "2024-01-01", "2024-03-31", 37_118_000), ("A2", "2024-04-01", "2024-06-30", 37_208)]
+    revenue = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 110)]
+    revenue += [("A5", "2024-04-01", "2024-06-30", 105)]
+    facts = {
+        "cik": 1,
+        "facts": {
+            "us-gaap": {
+                "WeightedAverageNumberOfSharesOutstandingBasic": {"units": {"shares": _entries(count)}},
+                "Revenues": {"units": {"USD": _entries(revenue)}},
+            }
+        },
+    }
+    con = _warehouse(tmp_path, facts)
+    second = date(2024, 6, 30)
+    assert con.execute(
+        "select version, revenue, shares_basic_average from clean.fundamentals where quarter_end = ? order by version",
+        [second],
+    ).fetchall() == [(1, 110, None), (2, 105, None)]
+    assert con.execute(
+        "select version, found_by, ticket, action, val from clean.faulty_records "
+        "where quarter_end = ? and figure = 'shares_basic_average' order by version",
+        [second],
+    ).fetchall() == [(1, "too small", 260, "remove record", 37_208), (2, "too small", 260, "remove record", 37_208)]
+
+
+def test_a_filing_s_count_only_a_page_shows_in_thousands_is_corrected_where_the_filings_kept_it(
+    tmp_path, pages_of_2024
+):
+    # Provectus's report for its first quarter of 2011 printed a loss of 5.0 million dollars beside an EPS of -0.05, 100
+    # million shares, and an average count of 97,991,375. An annual report two years on gave that quarter's count as
+    # 97,991, in thousands. Nothing in the filings shows it too small, so their build kept it. The page's EPS beside its
+    # net income shows the factor, and the count is corrected from the annual report's version on
+    count = [("A4", "2024-01-01", "2024-03-31", 97_991)]
+    facts = {
+        "cik": 1,
+        "facts": {"us-gaap": {"WeightedAverageNumberOfSharesOutstandingBasic": {"units": {"shares": _entries(count)}}}},
+    }
+    con = _warehouse(tmp_path, facts)
+    first = date(2024, 3, 31)
+
+    def counts():
+        return con.execute(
+            "select version, shares_basic_average from clean.fundamentals where quarter_end = ? order by version",
+            [first],
+        ).fetchall()
+
+    assert counts() == [(1, 97_991)]
+    page = [("net_income", "2024-03-31", 91, -5_004_494), ("eps_basic", "2024-03-31", 91, -0.05)]
+    _page_figures(con, "A1", [*page, ("shares_basic_average", "2024-03-31", 91, 97_991_375)])
+    clean.build(con)
+    assert counts() == [(1, 97_991_375), (2, 97_991_000)]
+    # corrected, it is no longer wrong: no record
+    assert con.execute(
+        "select count(*) from clean.faulty_records where figure = 'shares_basic_average'"
+    ).fetchone() == (0,)
+
+
 def test_a_wrong_figure_is_emptied_in_the_numbers_and_kept_with_its_value(tmp_path):
     rows = [
         ("A1", "2024-01-01", "2024-03-31", 1e6),

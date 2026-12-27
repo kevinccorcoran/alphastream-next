@@ -3125,16 +3125,18 @@ def _fill_from_pages(con) -> None:
     """Fills the blanks of the filings' build from the old report pages (page_figures), once their misreads are left
     out (_page_misreads): each page's figure, and any worked out from it, only where the filings' build has none at that
     moment. Every row the filings' build made in clean.reported, clean.bad_figures and clean.quarter_values stays as
-    it made it, and every cell of clean.fundamentals it filled at any moment. The pages are read alone, as the filings
-    are (_reported, checks.find, _leave_out): a page is held only against pages. Their rows join the filings' in
-    clean.reported and clean.bad_figures, and their counts the filings' own year's counts. The quarters are then
-    worked out again from both (_quarter_values): a version that comes from the pages is taken only before the filings'
-    build first gives that figure for that quarter, or where it never does. From then the filings' stands, as a later
-    report's takes over from its own time. A figure clean works out from others ends where a filing first gives one of
-    them (PAGE_GIVES_WAY): from then it is worked out. faulty judges only the versions the pages added. The pages' total
-    liabilities join the worked-out ones, which only fill, and the companies whose cost of revenue is worked out
-    gain those the pages' quarters keep (cost_agrees). Then clean.fundamentals takes each cell from the filings'
-    build wherever it is not blank at that moment, and from the build with the pages only where it is."""
+    it made it, and every cell of clean.fundamentals it filled at any moment, but a share count, or EPS over one, that
+    only the pages' figures show too small: corrected or emptied (faulty.leave_out_wrong_of). The pages are read alone,
+    as the filings are (_reported, checks.find, _leave_out): a page is held only against pages. Their rows join the
+    filings' in clean.reported and clean.bad_figures, and their counts the filings' own year's counts. The quarters are
+    then worked out again from both (_quarter_values): a version that comes from the pages is taken only before the
+    filings' build first gives that figure for that quarter, or where it never does. From then the filings' stands, as
+    a later report's takes over from its own time. A figure clean works out from others ends where a filing first gives
+    one of them (PAGE_GIVES_WAY): from then it is worked out. faulty judges the versions the pages added, and of the
+    filings' only that count. The pages' total liabilities join the worked-out ones, which only fill, and the companies
+    whose cost of revenue is worked out gain those the pages' quarters keep (cost_agrees). Then clean.fundamentals
+    takes each cell from the filings' build wherever it is not blank at that moment, and from the build with the pages
+    only where it is."""
     _page_misreads(con)
     con.execute("create or replace temp table filed_counts as select * from own_year_counts")
     print("old report pages, read alone:", flush=True)
@@ -3206,7 +3208,9 @@ def _fill_from_pages(con) -> None:
 def _fill_fundamentals(con) -> None:
     """clean.fundamentals once the pages fill: at each moment either build has a version at, each cell as the filings'
     build (clean.fundamentals) gave it then, and as the build with the pages (page_fundamentals) gave it only where
-    that is blank. A version that changes no cell is dropped, unless the filings' build kept it so."""
+    that is blank. A version that changes no cell is dropped, unless the filings' build kept it so. In the filings'
+    build a share count, or EPS over one, only the pages show too small is corrected or emptied first
+    (faulty.leave_out_wrong_of), as its check would have done without them."""
     columns = [
         c
         for (c,) in con.execute(
@@ -3220,23 +3224,27 @@ def _fill_fundamentals(con) -> None:
     number = "row_number() over (partition by cik, quarter_end order by public_at)::integer as version"
     numbered = ", ".join(number if c == "version" else c for c in columns)
     con.execute(f"""
+        create or replace temp table filed_fundamentals as   -- the filings' build, with what only the pages show
+                                                             -- wrong corrected or emptied
+        {faulty.shown_figures("clean.fundamentals")}""")
+    con.execute(f"""
         create or replace temp table filled_fundamentals as
         with moments as (
-            select cik, quarter_end, public_at from clean.fundamentals
+            select cik, quarter_end, public_at from filed_fundamentals
             union
             select cik, quarter_end, public_at from page_fundamentals
         ),
         known as (   -- each build's version as known at each moment
             select m.*, f.public_at as filed_at, p.public_at as page_at
             from moments m
-            asof left join (select cik, quarter_end, public_at from clean.fundamentals) f
+            asof left join (select cik, quarter_end, public_at from filed_fundamentals) f
                  on f.cik = m.cik and f.quarter_end = m.quarter_end and f.public_at <= m.public_at
             asof left join (select cik, quarter_end, public_at from page_fundamentals) p
                  on p.cik = m.cik and p.quarter_end = m.quarter_end and p.public_at <= m.public_at
         ),
         filed_same as (   -- a version of the filings' build that repeats the one before it
             select cik, quarter_end, public_at
-            from clean.fundamentals
+            from filed_fundamentals
             qualify {row} is not distinct from lag({row}) over (partition by cik, quarter_end order by public_at)
         ),
         filled as (
@@ -3244,7 +3252,7 @@ def _fill_fundamentals(con) -> None:
                    -- rule: Takes each cell as the filings' build gave it, the pages' only where that is blank
                    {cells}
             from known a
-            left join clean.fundamentals f on f.cik = a.cik and f.quarter_end = a.quarter_end and f.public_at = a.filed_at
+            left join filed_fundamentals f on f.cik = a.cik and f.quarter_end = a.quarter_end and f.public_at = a.filed_at
             left join page_fundamentals p on p.cik = a.cik and p.quarter_end = a.quarter_end and p.public_at = a.page_at
             left join filed_same s on s.cik = a.cik and s.quarter_end = a.quarter_end and s.public_at = a.public_at
         ),
@@ -3256,3 +3264,4 @@ def _fill_fundamentals(con) -> None:
         select {numbered} from changed""")
     con.execute("create or replace table clean.fundamentals as select * from filled_fundamentals")
     con.execute("drop table filled_fundamentals")
+    con.execute("drop table filed_fundamentals")
