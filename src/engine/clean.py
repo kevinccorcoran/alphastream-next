@@ -6,7 +6,10 @@ version that was public on its decision date. Rules built in:
   - a report whose figures the SEC's tables hold none of is read from its own data file, when it came with one
     (raw.sec_file_facts): Clorox's annual report of August 2026 is one. Only the period the report covers is read,
     ending on its own date: its earlier years stay as the reports that gave them before. A report the tables hold any
-    figure of is read from the tables alone
+    figure of is read from the tables alone, but for its retained earnings under a name of the company's own where its
+    balance sheet there gives none: Microsoft's reports from December 2010 to June 2012 gave its retained deficit only
+    so. That line is read from the report's data file, on its own date, only where it is the one such line the file
+    gives that day (own_retained)
   - a 10-K or 10-Q from before a company's first report with figures in the SEC's tables is read from its printed
     page (raw.sec_old_page_figures, src/engine/old_pages.py): fourteen core figures, such as revenue, net income and
     total assets, and the other lines of its income statement, balance sheet and cash flow statement, such as cost of
@@ -135,7 +138,7 @@ version that was public on its decision date. Rules built in:
 
 import duckdb
 
-from . import checks, faulty, old_pages, pool, price_index, targets
+from . import checks, data_files, faulty, old_pages, pool, price_index, targets
 
 
 def _gaap(*tags):
@@ -1068,7 +1071,8 @@ def file_facts() -> str:
     up to the day it was filed, that both a flow and a balance of the file end. Its figures for earlier periods are
     left as the reports that gave them before: a file's copy of an earlier year can be restated, or turned, as Stardust
     Power's of May 2024 gave its financing for the first quarter of 2023 above zero, where its own report gave it
-    below. The cover's share count (dei) is the report's own too."""
+    below. The cover's share count (dei) is the report's own too. And each report's retained earnings under a name of
+    the company's own (own_retained), a report the SEC's tables hold."""
     return f"""
         with ends as (   -- each day a data file's figures end, up to the day it was filed, and whether a flow and a
                          -- balance both end that day
@@ -1089,7 +1093,46 @@ def file_facts() -> str:
           -- rule: Reads a report's own data file only when the SEC's tables hold none of its figures
           and f.accession_number not in (select distinct accn from raw.sec_facts)
           -- rule: Reads only the period the report covers, ending on its own date, and its cover
-          and (f.period_end = o.day or f.taxonomy = 'dei')"""
+          and (f.period_end = o.day or f.taxonomy = 'dei')
+        union all
+        select * from ({own_retained()})"""
+
+
+def own_retained() -> str:
+    """Each report's retained earnings under a name of the company's own, from its data file, as SQL in raw.sec_facts'
+    columns: under the standard name, filed when its report was. The data file of a report the SEC's tables hold is
+    read for this alone, where its balance sheet there gives no retained earnings (sec.retained_files_to_read).
+    Microsoft's 10-Q for its quarter to September 2011 gave its retained deficit of 4,101 million only as
+    msft:RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax. Only a balance on the
+    report's own date, the only such line its file gives that day, where the tables give that report no retained
+    earnings by the standard name for that day. And only a name that is the standard one, or the standard one and
+    another line after it, as Microsoft's adds its other comprehensive income. Any other ending names a part:
+    Gain Therapeutics' ganx:RetainedEarningsAccumulatedDeficitExcludingCurrentPeriodEarningsLoss is its deficit
+    before the period's loss, which its balance sheet prints beside it. Each figure so taken equals its printed
+    balance sheet's line (docs/retained_own_names_test.md)."""
+    retained = CONCEPTS["retained_earnings"][2][0].split(":")[1]
+    standard = ", ".join(f"'{name}'" for _, name in data_files.TAXONOMIES)
+    return f"""
+        select cik, 'us-gaap' as taxonomy, '{retained}' as tag, unit, period_start, period_end, val,
+               accession_number as accn, fy, fp, form, filed, null::varchar as frame, fetched_at
+        from (
+            select f.*
+            from {FILE_FACTS} f
+            join (select distinct cik, accession_number, report_date from raw.sec_filings) s
+              on s.cik = f.cik and s.accession_number = f.accession_number
+            -- rule: Reads a name of the company's own for retained earnings, as the standard name
+            where f.taxonomy not in ({standard}) and starts_with(f.tag, '{retained}')
+              -- rule: Only in dollars, and a balance on the report's own date
+              and f.unit = 'USD' and f.period_start is null and f.period_end = s.report_date
+              -- rule: Only where the SEC's tables give the report no retained earnings that day
+              and not exists (select 1 from raw.sec_facts x
+                              where x.cik = f.cik and x.accn = f.accession_number and x.period_end = f.period_end
+                                and x.taxonomy = 'us-gaap' and x.tag = '{retained}' and x.period_start is null)
+            -- rule: Only the one such line its file gives that day
+            qualify count(*) over (partition by f.cik, f.accession_number, f.period_end) = 1
+        )
+        -- rule: Only the standard name, or it and another line after it: any other ending names a part
+        where tag = '{retained}' or starts_with(tag, '{retained}And')"""
 
 
 def pages_held(con: duckdb.DuckDBPyConnection) -> bool:
