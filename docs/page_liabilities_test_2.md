@@ -44,3 +44,20 @@ path and report date. The list goes to `docs/page_liabilities_test_2/printed.tsv
 
 - Once, when the 50 are checked: pass or fail, the count as n of 50, and every miss with its page and cause.
 - The figures are kept in `docs/page_liabilities_test_2/drawn.tsv`.
+
+## Result
+
+Read on 2026-12-27 at 12:30. The page list's sha256 is in `docs/page_liabilities_test_2/printed_sha256.txt`, noted
+before any figure drawn was looked at.
+
+Fail: 49 of 50 equal. Each of the 49 is the number on the page's total liabilities line, within half a printed unit.
+
+The miss: the 10-K 0001188112-09-001537, of the company numbered 935226, for 29 March 2009. Its main document has no
+balance sheet: it takes its statements from its annual report, filed with it as exhibit 13.01. The reader reads a
+main document together with any EX-13 and names each figure by the main document, but this test gave the reader of
+the pages only the main document, so it found no such line. Read after the count, the exhibit's balance sheet, in
+thousands, prints total liabilities of 85,154 for 29 March 2009: the figure drawn, to the dollar. So the miss is the
+test's, not the rule's, and the rule does not change.
+
+A third test, written before it runs, gives the reader of the pages each page's EX-13 as well:
+`docs/page_liabilities_test_3.md`.
