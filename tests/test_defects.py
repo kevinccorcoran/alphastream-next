@@ -6,7 +6,8 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from test_clean import _page_figures, _us_gaap, _warehouse
+import test_clean
+from test_clean import _page_figures, _us_gaap, _warehouse, _year_before
 
 from engine import catalog, clean, config, defects, features, jobs, sec
 
@@ -215,3 +216,31 @@ def test_283_finds_a_version_that_goes_into_the_one_before_once_its_page_is_read
     found, changed = _read_again(con, "A2", 1 / k)
     assert found == changed
     assert sorted(at.date() for _, at in found) == [date(2024, 8, 1), date(2025, 3, 1)]
+
+
+def test_283_takes_a_page_s_figure_until_a_later_report_gives_its_period_again(tmp_path, pages_of_2024, monkeypatch):
+    # Acme's page for its second quarter was read in whole dollars, though it prints thousands. A5, the amended second
+    # quarter, gives its six months of cash from operations again: from then the third quarter's is its nine months
+    # less A5's, not the page's, and A5's version of it goes once the page is read again. A6, a year on, gives the
+    # third quarter again with its revenue restated: its version holds the same either way, so #283 leaves it
+    k = 1000
+    a6 = ("A6", "10-Q", "2025-09-30", "2025-11-03T20:00:00.000Z", "Q3")
+    monkeypatch.setattr(test_clean, "FILINGS", [*test_clean.FILINGS, a6])
+    revenue = [("A3", "2024-07-01", "2024-09-30", 120 * k), ("A3", "2024-01-01", "2024-09-30", 330 * k)]
+    revenue += [("A6", "2024-07-01", "2024-09-30", 125 * k), ("A6", "2024-01-01", "2024-09-30", 335 * k)]
+    cash = [("A3", "2024-01-01", "2024-09-30", 45 * k), ("A5", "2024-01-01", "2024-06-30", 25 * k)]
+    cash += [("A6", "2024-01-01", "2024-09-30", 45 * k)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=revenue, NetCashProvidedByUsedInOperatingActivities=cash))
+    _year_before(con)
+    second = [("revenue", 91, 110), ("revenue", 182, 210), ("operating_cash_flow", 182, 25), ("total_assets", 0, 1100)]
+    _page_figures(con, "A2", [(figure, "2024-06-30", days, val) for figure, days, val in second])
+    found, changed = _read_again(con, "A2", 1000)
+    assert found == changed
+    q2, q3 = date(2024, 6, 30), date(2024, 9, 30)
+    assert sorted((q, at.date()) for q, at in found) == [
+        (q2, date(2024, 8, 1)),
+        (q3, date(2024, 11, 1)),
+        (q3, date(2025, 3, 1)),
+    ]
+    a6_versions = con.execute("select count(*) from clean.fundamentals where public_at::date = '2025-11-03'").fetchone()
+    assert a6_versions == (1,)  # A6's version stands, unfound
