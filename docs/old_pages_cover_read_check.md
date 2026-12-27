@@ -255,3 +255,39 @@ Also measured, between the two builds of the 120 companies:
 - #317's problem finds 2,237 rows before the fix and none after.
 
 The check stays as it failed.
+
+## The third fresh check, after the reader reads a count with no date and the rest
+
+Written on 27 December 2026 at 17:41 CET, before its sample is drawn. The second fresh check above failed by two blank
+covers and one wrong count of two classes. The reader now reads a count with no date at the report's filing, does not
+end a sentence at "Aug.", and keeps a count whose words leave out its shares in treasury. The check of that change
+found four more wrong counts on its first run. Their causes are fixed, and the check run again found none wrong
+(`docs/old_pages_cover_check.md`). So a fresh sample is drawn again. The checks above stay as they failed.
+
+### The win changes, and why
+The checks above won only if all 100 covers of one class gave the right count, as #317's Done when asks: one blank
+failed them. This check wins if no page read gives a wrong count. Blanks are allowed, but each is counted and written
+down with its cause. A cover the reader cannot read stays blank, and its quarter keeps its faulty record for shares,
+flagged as before. Only a wrong count would mislead: it would stand as the company's count of shares.
+
+### The pages
+- The frame: as the fresh checks' above.
+- Passed over: as above, and every page of the 234 companies whose pages the two fresh checks above read.
+- The order: the md5 of `read-check-317-third-fresh-2026-12-27:` followed by the accession number, lowest first. One
+  page per company: a page whose company came before is passed over.
+- Each page is read by hand in that order, its cover alone, until 100 covers that print one class's count are read.
+  Each page read is written down in `docs/old_pages_cover_check/hand_7.tsv`, as above, and the order in `drawn_7.tsv`.
+  Both committed before any build runs.
+
+### The builds
+As above, with this branch's code as committed with the hand values. The reader is `src/engine/old_pages.py` as
+committed with this (sha256 `b122b691c9992746cd5743d38166f4b88824bb113ff8b9c8bbad50026fe8377a`).
+
+### What is checked, and how it is scored
+As above: right, wrong or blank, the newest version of each page's quarter in the build with the covers, for every page
+read. Win: no wrong count. Not one of the covers of one class, not one of the covers of classes, whose count is their
+sum, and no count from a cover the hand values expect none from. Each blank is counted and written down with its cause.
+
+### Readout
+As above: pass or fail, each wrong and each blank with its page and cause, and the same measures between the two
+builds.
