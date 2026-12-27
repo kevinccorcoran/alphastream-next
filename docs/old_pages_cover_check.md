@@ -479,3 +479,20 @@ What changed in the reader, besides the change above:
 How it is checked, written before it is run: again on the same 2,000 compared, 740 looked at and 7,735 pages of the
 400 companies, the reader as committed with the treasury fix beside this one. Every page whose count or day changes
 is read by hand. The change stands if none of the counts after is wrong.
+
+## Result of that check: none wrong
+
+Read out on 27 December 2026 at 17:37 CET. The reader before and after differ on 61 covers: 14 of the 2,000 compared,
+none of the 740 looked at, and 47 of the 7,735 pages of the 400 companies. One page is in two of the lists, so 60
+pages. Each was read by hand, as `old_pages_cover_check/no_date.tsv` lists:
+- 4 gave a wrong count before and give the right one now: 29,075,998, where "(excluding 247,030 shares held in
+  treasury and 341,703 shares of restricted stock)" gave the restricted stock; 136,901,654, where "excluding amounts
+  held in Treasury of 43,866,613" gave the count in treasury; and two covers of "50,355,337 issued and 50,341,132
+  outstanding", which gave the count issued.
+- 57 gave none before and give the cover's count now. 16 print no date at all, and 8 say "as of the date of this
+  filing" or "report": each is at the report's filing. 19 print a date the reader cannot read, as "January 27 , 200 9",
+  "August l, 2008", "February 29, 2007" or a date split over cells: each is at the report's filing too, a few days
+  after the cover's own. 13 write the month short, as "Nov. 2, 2009". And one gives its two classes, Class A's count
+  "excluding 43,637 shares held in treasury", summed. 3 of the 57 are two classes summed.
+- None is wrong now, and none that was right before changed. The first run's four wrong counts are right: 29,075,998,
+  SunGame's 250,014, 74,055,733 and Macy's 420,548,193. The change stands.
