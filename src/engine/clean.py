@@ -354,6 +354,18 @@ CONTINUING = {
         "IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted",
     ),
 }
+# Each of those, CONTINUING's and PER_UNIT_OTHER's, is read only for a period its filing prints: one ending on its
+# report date, or a year or two before. And only where its filing gives, for the same period, net income over an
+# average count with its sign, within half to twice its size (EPS_SPAN). The first test of #323 found Orexigen's 10-Q
+# to March 2012 giving its quarter to December 2011, which it prints nowhere, Brainstorm's loss filed as 0.12 and
+# SecureWorks' (0.02) filed as -20 (docs/continuing_eps_test.md)
+EPS_SPAN = 2
+EPS_INCOME = ("NetIncomeLossAvailableToCommonStockholdersBasic", "NetIncomeLoss", "ProfitLoss")  # in that order
+EPS_COUNT = (  # in that order
+    "WeightedAverageNumberOfSharesOutstandingBasic",
+    "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+    "WeightedAverageLimitedPartnershipUnitsOutstanding",
+)
 # The average share count filed for basic and diluted at once, by a company whose two counts are the same, as a loss
 # makes them. Graded 2026-12-23 on the copy beside each company's own count for the same period in the same filing:
 # within 1% of the basic count on 13,713 of the 15,514 periods giving both (88%), and of the diluted on 12,046 of
@@ -898,6 +910,44 @@ def _continuing(row: str) -> str:
     """SQL for whether the row's name is one in CONTINUING for its number: EPS from continuing operations."""
     named = ", ".join(f"'{c}:{name}'" for c, names in CONTINUING.items() for name in _gaap(*names))
     return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def _eps_checked(row: str) -> str:
+    """SQL for whether the row's name is one in CONTINUING or PER_UNIT_OTHER for its number: read only where checked."""
+    pairs = [(c, name) for c, names in CONTINUING.items() for name in _gaap(*names)]
+    pairs += [(c, name) for c, names in PER_UNIT_OTHER.items() for name in _gaap(*names)]
+    named = ", ".join(f"'{c}:{name}'" for c, name in pairs)
+    return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def eps_basis(facts: str, accns: str | None = None) -> str:
+    """SQL: each filing's net income and average count for each period, the first EPS_INCOME and EPS_COUNT give: cik,
+    accn, period_start, period_end, income, count. accns: only the filings this SQL gives."""
+    def first(tags, unit):
+        return "coalesce(" + ", ".join(f"max(val) filter (where tag = '{t}' and unit = '{unit}')" for t in tags) + ")"
+
+    tags = ", ".join(f"'{tag}'" for tag in EPS_INCOME + EPS_COUNT)
+    return f"""
+        select cik, accn, period_start, period_end,
+               {first(EPS_INCOME, 'USD')} as income, {first(EPS_COUNT, 'shares')} as count
+        from {facts}
+        where taxonomy = 'us-gaap' and tag in ({tags}){f" and accn in ({accns})" if accns else ""}
+        group by all"""
+
+
+def eps_agrees(basis: str, row: str) -> str:
+    """SQL for whether a filing's net income over its count (basis, as eps_basis gives it) agrees with the EPS of row:
+    the same sign, within half to twice (EPS_SPAN)."""
+    return (f"({basis}.count > 0 and sign({basis}.income) = sign({row}.val)"
+            f" and abs({row}.val) * {basis}.count between abs({basis}.income) / {EPS_SPAN}"
+            f" and abs({basis}.income) * {EPS_SPAN})")
+
+
+def eps_dated(end: str, report_date: str) -> str:
+    """SQL for whether a period ending on end is one its filing prints: ending on its report date, or a year or two
+    before."""
+    days = f"date_diff('day', {end}, {report_date})"
+    return f"({days} between 0 and 740 and abs({days} - 365.25 * round({days} / 365.25)) <= 8)"
 
 
 def _shown(row: str) -> str:
@@ -1793,6 +1843,7 @@ def _reported(con) -> None:
             from {facts}
             where tag ilike '%DiscontinuedOperation%' and val <> 0
         ),
+        eps_basis as ({eps_basis(facts, f"select n.accn from read_candidates n where {_eps_checked('n')}")}),
         readable as (   -- each figure as it can be read, but for how the judgements behind its name stand
             -- rule: Keeps annual and quarterly reports, with when each went public
             select n.cik, n.concept, n.kind, n.priority, n.name, n.taxonomy, n.stand_in,
@@ -1815,6 +1866,13 @@ def _reported(con) -> None:
               -- rule: Reads EPS from continuing operations only for a period its filing shows no business sold in
               and not ({_continuing("n")} and exists (select 1 from sold x where x.cik = n.cik and x.accn = n.accn
                                                        and x.period_end = n.period_end))
+              -- rule: Reads a continuing or per unit EPS only for its report date, or a year or two before
+              and not ({_eps_checked("n")} and not {eps_dated("n.period_end", "s.report_date")})
+              -- rule: And only where its filing's net income over its count has its sign, within half to twice
+              and not ({_eps_checked("n")}
+                       and not exists (select 1 from eps_basis b
+                                       where b.cik = n.cik and b.accn = n.accn and b.period_start = n.period_start
+                                         and b.period_end = n.period_end and {eps_agrees("b", "n")}))
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
                                                    and l.accn = n.accn and l.period_end = n.period_end

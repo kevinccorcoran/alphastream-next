@@ -255,6 +255,8 @@ def test_323_finds_a_version_with_no_eps_whose_report_gives_it_from_continuing_o
         "Revenues": ("USD", [("A1", *q1, 100), ("A2", *q2, 110)]),
         "IncomeLossFromContinuingOperationsPerBasicShare": ("USD/shares", [("A1", *q1, 1.32), ("A2", *q2, 0.50)]),
         "IncomeLossFromDiscontinuedOperationsNetOfTaxPerBasicShare": ("USD/shares", [("A2", *q2, 0.10)]),
+        "NetIncomeLoss": ("USD", [("A1", *q1, 132)]),  # its income over its count agrees
+        "WeightedAverageNumberOfSharesOutstandingBasic": ("shares", [("A1", *q1, 100)]),
     }
     facts = {"us-gaap": {tag: {"units": {unit: test_clean._entries(rows)}} for tag, (unit, rows) in names.items()}}
     con = _warehouse(tmp_path, {"cik": 1, "facts": facts})

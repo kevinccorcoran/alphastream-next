@@ -25,6 +25,9 @@ from .clean import (
     QUARTER_DAYS,
     SHOWN,
     cost_agrees,
+    eps_agrees,
+    eps_basis,
+    eps_dated,
     file_facts,
     joint_reports,
     own_retained,
@@ -59,6 +62,12 @@ _LINES = ", ".join(f"('{line}', '{CASH_FLOW_ANCHOR}')" for line in PAYMENTS)
 _HELD = " or ".join(f"(w.concept = '{line}' and f.{line} is not null)" for line in PAYMENTS)
 # the companies the pool leaves out, as the clean build leaves them out (clean.left_out): none of their figures is read
 _OUTSIDE = "select cik from clean.pool where not in_pool"
+
+
+# The EPS names #323 reads, CONTINUING's and PER_UNIT_OTHER's, as SQL
+_EPS_NAMES = ", ".join(
+    sorted({f"'{n}'" for names in (*CONTINUING.values(), *PER_UNIT_OTHER.values()) for n in names})
+)
 
 
 def _own_statements(ciks: str, anchor: str = CASH_FLOW_ANCHOR) -> str:
@@ -872,6 +881,12 @@ PROBLEMS = {
                        and exists (select 1 from raw.sec_facts d where d.cik = f.cik and d.accn = f.accn
                                      and d.period_end = f.period_end and d.tag ilike '%DiscontinuedOperation%'
                                      and d.val <> 0))
+              -- and only for a date the report prints, where its net income over its count agrees, as the build
+              -- reads them (clean.eps_dated, clean.eps_agrees)
+              and {eps_dated("f.period_end", "s.report_date")}
+              and exists (select 1 from ({eps_basis("raw.sec_facts", f"select accn from raw.sec_facts where tag in ({_EPS_NAMES})")}) b
+                          where b.cik = f.cik and b.accn = f.accn and b.period_start = f.period_start
+                            and b.period_end = f.period_end and {eps_agrees("b", "f")})
         )""",
         reads=("raw.sec_facts", "raw.sec_filings"),
     ),

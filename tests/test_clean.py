@@ -1067,8 +1067,10 @@ def test_eps_from_continuing_operations_fills_a_quarter_whose_report_shows_no_bu
             "USD/shares",
             [("A2", "2024-04-01", "2024-06-30", 0.10)],
         ),
+        NetIncomeLoss=("USD", [("A1", "2024-01-01", "2024-03-31", 132)]),
+        WeightedAverageNumberOfSharesOutstandingBasic=("shares", [("A1", "2024-01-01", "2024-03-31", 100)]),
     )
-    assert found[Q1_END] == [(1.32, 1.30, None)]
+    assert found[Q1_END] == [(1.32, 1.30, 100)]
     assert found[Q2_END] == [(None, None, None)]
 
 
@@ -1080,8 +1082,10 @@ def test_a_partnership_s_eps_per_unit_for_basic_and_diluted_at_once_fills_both(t
             "USD/shares",
             [("A1", "2024-01-01", "2024-03-31", 0.32)],
         ),
+        NetIncomeLoss=("USD", [("A1", "2024-01-01", "2024-03-31", 32)]),
+        WeightedAverageLimitedPartnershipUnitsOutstanding=("shares", [("A1", "2024-01-01", "2024-03-31", 100)]),
     )
-    assert found[Q1_END] == [(0.32, 0.32, None)]
+    assert found[Q1_END] == [(0.32, 0.32, 100)]
 
 
 def test_eps_s_own_names_stand_and_eps_from_continuing_operations_fills_only_where_they_agreed(tmp_path):
@@ -1094,14 +1098,46 @@ def test_eps_s_own_names_stand_and_eps_from_continuing_operations_fills_only_whe
                 "USD/shares",
                 [("A1", "2024-01-01", "2024-03-31", continuing_in_q1), ("A2", "2024-04-01", "2024-06-30", 0.90)],
             ),
+            NetIncomeLoss=("USD", [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 90)]),
+            WeightedAverageNumberOfSharesOutstandingBasic=(
+                "shares",
+                [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 100)],
+            ),
         )
 
     agreed = eps(continuing_in_q1=1.00)
-    assert agreed[Q1_END] == [(1.00, None, None)]
-    assert agreed[Q2_END] == [(0.90, None, None)]
+    assert agreed[Q1_END] == [(1.00, None, 100)]
+    assert agreed[Q2_END] == [(0.90, None, 100)]
     disagreed = eps(continuing_in_q1=1.10)  # net of preferred dividends, say, in one and not the other
-    assert disagreed[Q1_END] == [(1.00, None, None)]
-    assert disagreed[Q2_END] == [(None, None, None)]
+    assert disagreed[Q1_END] == [(1.00, None, 100)]
+    assert disagreed[Q2_END] == [(None, None, 100)]
+
+
+def test_a_continuing_or_per_unit_eps_is_read_only_for_its_report_s_dates_where_income_over_count_agrees(tmp_path):
+    # Orexigen's 10-Q to March 2012 gave its quarter to December 2011, which it prints nowhere. Brainstorm filed its
+    # loss per share as 0.12, and SecureWorks its (0.02) as -20: net income over the average count says otherwise
+    q1, q2, q3 = ("2024-01-01", "2024-03-31"), ("2024-04-01", "2024-06-30"), ("2024-07-01", "2024-09-30")
+    found = _per_unit(
+        tmp_path,
+        IncomeLossFromContinuingOperationsPerBasicShare=(
+            "USD/shares",
+            [
+                ("A1", *q1, 1.32),
+                ("A2", *q1, 9.99),  # the 10-Q to June prints no first quarter, though its income over count agrees
+                ("A2", *q2, 0.12),  # a loss
+                ("A3", *q3, -20),  # (0.02)
+            ],
+        ),
+        NetIncomeLoss=("USD", [("A1", *q1, 132), ("A2", *q1, 999), ("A2", *q2, -12), ("A3", *q3, -2)]),
+        WeightedAverageNumberOfSharesOutstandingBasic=(
+            "shares",
+            [("A1", *q1, 100), ("A2", *q1, 100), ("A2", *q2, 100), ("A3", *q3, 100)],
+        ),
+    )
+    # the 10-Q to June makes a second version of the first quarter, its net income restated, but never its EPS
+    assert found[Q1_END] == [(1.32, None, 100), (1.32, None, 100)]
+    assert found[Q2_END] == [(None, None, 100)]
+    assert found[Q3_END] == [(None, None, 100)]
 
 
 def _investments(tmp_path, **names):
