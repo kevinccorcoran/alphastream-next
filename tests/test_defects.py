@@ -183,6 +183,8 @@ def _read_again(con, accn, factor):
     found = set(con.execute(found).fetchall())
     clean.build(con)
     after = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
+    # read right, the page leaves no version with the problem: the ticket's comment then counts none
+    assert not con.execute(f"select count(*) from clean.fundamentals where {defects.PROBLEMS[283].where}").fetchone()[0]
     return found, {key for key, rest in before.items() if after.get(key) != rest}
 
 
@@ -286,3 +288,5 @@ def test_340_finds_each_version_a_page_read_again_after_the_job_s_first_run_chan
     assert con.execute("select revenue from clean.fundamentals where quarter_end = '2024-06-30'").fetchall() == [
         (110_000,)
     ]
+    # read right, the page leaves no version with the problem: the ticket's comment then counts none
+    assert not con.execute(f"select count(*) from clean.fundamentals where {defects.PROBLEMS[340].where}").fetchone()[0]

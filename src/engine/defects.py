@@ -156,14 +156,15 @@ def _read_again(replaced: str) -> str:
     """Each version of a quarter whose figures came with an old report's page sec-load-old-page-units replaced, as SQL:
     a where clause on clean.fundamentals. A version that holds such a figure as the clean layer read it, until a later
     report gives that figure's period again; one whose EPS a count read again can work out; and one that goes into the
-    one before it once the page is read right. replaced: the replaced pages' rows as they were, raw.sec_old_page_replaced
-    or a part of it, as LATER_PAGES."""
+    one before it once the page is read right. Only while the clean layer holds the page as it was: once it reads the
+    page right, as Xenonics' total assets of June 2010 at 4,681,000, not 4,681,000,000, it finds none. replaced: the
+    replaced pages' rows as they were, raw.sec_old_page_replaced or a part of it, as LATER_PAGES."""
     return f"""exists (
-            with read as (   -- each figure the clean layer read from such a page, or found bad there
-                select cik, accn, concept, period_start, period_end from clean.reported
+            with read as (   -- each figure the clean layer read from such a page, or found bad there, as it holds it
+                select cik, accn, concept, period_start, period_end, val from clean.reported
                 where accn in (select accession_number from {replaced})
                 union
-                select cik, accn, concept, period_start, period_end from clean.bad_figures
+                select cik, accn, concept, period_start, period_end, val from clean.bad_figures
                 where accn in (select accession_number from {replaced})
             ),
             changed as (   -- each figure of a page sec-load-old-page-units replaced that it reads otherwise now, or
@@ -180,15 +181,16 @@ def _read_again(replaced: str) -> str:
                     and n.period_end = o.period_end and n.days = o.days
                 join raw.sec_filings s on s.cik = coalesce(o.cik, n.cik)
                      and s.accession_number = coalesce(o.accession_number, n.accession_number)
-                left join read r on r.cik = s.cik and r.accn = s.accession_number and r.concept = o.figure
-                     and r.period_end = s.report_date
-                     and (case when o.days = 0 then r.period_start is null
-                               else abs(date_diff('day', r.period_start, r.period_end) + 1 - o.days) <= 10 end)
+                left join read r on r.cik = s.cik and r.accn = s.accession_number
+                     and r.concept = coalesce(o.figure, n.figure) and r.period_end = s.report_date
+                     and (case when coalesce(o.days, n.days) = 0 then r.period_start is null
+                               else abs(date_diff('day', r.period_start, r.period_end) + 1 - coalesce(o.days, n.days))
+                                    <= 10 end)
                 where o.val is distinct from n.val
-                  -- rule: Takes a figure the clean layer read as it was, or found bad, or one read only now from a
-                  -- page it reads
-                  and (r.cik is not null
-                       or (o.figure is null and s.accession_number in (select accn from read)))
+                  -- rule: Takes a figure the clean layer holds as it was, or found bad as it was, or one only now on
+                  -- a page it reads, which it does not hold yet. Once it reads the page right, none is left
+                  and (abs(r.val - o.val) <= 1e-9 * abs(o.val)
+                       or (o.figure is null and r.cik is null and s.accession_number in (select accn from read)))
                 group by all
             ),
             again as (   -- each later report that gives such a figure's period again: when, and what
