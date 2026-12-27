@@ -154,3 +154,31 @@ The second check, written on 27 December 2026 at 14:58 CET, before its sample is
   `scored_2.tsv`.
 - Against other counts: each count the sample gives beside its page's average basic count and balance sheet count,
   and the SEC's next cover count within 120 days, as in the first check.
+
+## Result of the second check: fail
+
+Read out on 27 December 2026 at 15:01 CET. In `old_pages_cover_check/scored_2.tsv`.
+
+- 100 pages: 97 right, none wrong, 3 not read. Right: 94 counts, and no count at the 3 covers that count units.
+- Classes summed: 5 covers, each of the 5 that give a count for each of two classes or more.
+- Not read, each a cover that prints one class's count, so the check fails:
+  - Great Northern Iron Ore Properties' 10-K for 2008: "certificates (shares) of beneficial interest outstanding
+    as of the close of the period covered by this report: | Trustees' Certificates of Beneficial Interest –
+    1,500,000". It prints no date, and the reader reads a count only at a date.
+  - Blast Energy Services' 10-Q for its quarter to 2011-03-31: "71,425,905 shares ... were outstanding, including
+    1,150,000 approved but unissued shares". The reader took the part for a second count.
+  - 4Kids Entertainment's 10-K for 2007: "Common Stock, $.01 Par Value | 13,157,823 | (Title of Class) | (No. of
+    Shares Outstanding at March 14, 2008)". The date stands in a cell of 45 letters after the count, and the reader
+    takes a date set apart only from a cell of 40 letters or fewer.
+- Two covers print their day a year early: "May 3, 2006" on Hollywood Media's 10-Q for its quarter to 2007-03-31, and
+  "May 6, 2008" on NxStage Medical's for 2009-03-31. The reader gives the count at the day printed.
+
+Against other counts:
+- The sample's 94 counts: 58 beside an average basic count, 54 within a fifth. 25 beside a balance sheet count, 23
+  within. The 4 off: shares issued after the period at ANV Security (13.1 million from 30 June to 16 August 2010),
+  Opnext (its acquisition of StrataLight on 9 January 2009) and Lisata Therapeutics (shares issued for an acquisition
+  late in 2009, and a public offering in February 2010); and Ulta Beauty, 2.796 times the average of the year of its
+  public offering.
+- The SEC's tables: 8 companies of the sample have a cover count there within 120 days after the page's. 7 are within
+  0.874 to 1.005 times it. The one off, Six Flags at 0.505: its next report gives the year before's average count
+  twice as large as well, as after a split of two for one.
