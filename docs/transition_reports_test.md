@@ -114,3 +114,14 @@ Written on 2026-12-27 at 18:45, before the rebuild with the narrowed rule.
   were looked at in the first rebuild before the hand values were written; their values follow the reports' own
   figures alone.
 - `docs/transition_reports_test/hand2.tsv`, sha256 `9a1b38b8f83b6ab366a80b9e903b4aa307d43971866dc763f4c6f8e7c675678d`.
+
+## A change to the names, before the rebuild
+
+Written on 2026-12-27 at 18:50, before the rebuild with the narrowed rule.
+
+- The first rebuild's check of fiscal names found 3 new quarters named by a transition report's own period, where a
+  10-K or 10-Q names Q1 to Q4: Enveric's 10-KT to 2015-12-31 named it T3, Barfresh's 10-KT to 2015-12-31 CY, and
+  Genie Energy's 10-QT to 2011-12-31 T1. Such a quarter is now left unnamed by its report and named from the
+  company's year ends, as a quarter is whose first report gives no name. No quarter in production's copy has such a
+  name. `src/engine/clean.py` changes in the same commit as this note. The figures scored do not depend on a
+  quarter's name.

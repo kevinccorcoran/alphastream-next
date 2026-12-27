@@ -589,6 +589,9 @@ OFF_QUARTER = 25
 # of them deciding: Microsoft names the year to 30 June 2010 its fiscal 2010, Home Depot the one to 31 January 2010 its
 # fiscal 2009, and some companies change how they number it
 NAMED_NEAREST = 8
+# The names a transition report may give its own period, where a 10-K or 10-Q gives FY or Q1 to Q4: Genie Energy's 10-QT
+# for the quarter to 31 December 2011 names it T1. Such a quarter is left unnamed, so its company's year ends name it
+TRANSITION_PERIODS = ("T1", "T2", "T3", "T4", "CY")
 # A year of three 12 week quarters and one of 16, as PepsiCo's and Costco's, gives a nine months of 36 weeks: 251 days
 # from its first day to its last, 23 short of three quarters. It counts as three
 NINE_MONTHS_OF_WEEKS = 36 * 7 - 1
@@ -808,6 +811,11 @@ def _best_name_stays() -> str:
 def _never_negative() -> str:
     """NEVER_NEGATIVE as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in NEVER_NEGATIVE) + ")"
+
+
+def _transition_periods() -> str:
+    """TRANSITION_PERIODS as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in TRANSITION_PERIODS) + ")"
 
 
 def _cash_flow_lines() -> str:
@@ -3035,8 +3043,11 @@ def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
             group by all
         )
         -- rule: Names each quarter by its fiscal year and quarter, from its first filing
-        select q.cik, q.q_end, max(f.fy) as fiscal_year,
-               case max(f.fp) when 'FY' then 'Q4' else max(f.fp) end as fiscal_quarter
+        select q.cik, q.q_end,
+               -- rule: Leaves a quarter unnamed whose first filing names a transition report's own period
+               case when max(f.fp) in {_transition_periods()} then null else max(f.fy) end as fiscal_year,
+               case when max(f.fp) = 'FY' then 'Q4' when max(f.fp) in {_transition_periods()} then null else max(f.fp)
+               end as fiscal_quarter
         from firsts q
         left join {FACTS} f on f.cik = q.cik and f.accn = q.accn
         group by all""")
