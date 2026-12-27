@@ -144,3 +144,45 @@ apart and do not count for the win.
 
 ### Readout
 Pass or fail, each wrong and each blank with its page and cause, and the same measures between the two builds as above.
+
+### Result of the fresh check: fail
+
+Read out on 27 December 2026 at 17:03 CET. The builds ran from 16:56 to 17:00 CET with this branch's code as committed
+with the hand values. Each page's score is in `docs/old_pages_cover_check/scored_read_5.tsv`.
+
+- 114 pages were read by hand to find the 100 covers that print one class's count, all among #317's rows. 98 of the
+  100 give shares that count. One gives a wrong count and one stays blank, so the win fails:
+  - Wrong: Wolverine World Wide's 10-Q for its quarter to 2007-03-24, "There were 60,906,690 shares of Common Stock,
+    $1 par value, outstanding as of April 27, 2007, of which 6,445,827 shares are held as Treasury Stock". Shares
+    takes 60,906,690. Treasury shares are not outstanding, so the count outstanding is 54,460,863, and the quarter's
+    basic count is 54,548,154. The reader takes a count after "of which" as a part of the count before, and keeps
+    that one whole. The SEC's tables hold the same slip once: the company's first filing with them gives 63,686,651
+    on its cover, its shares issued, and the next 48,831,627.
+  - Blank: Thor Industries' 10-Q for its quarter to 2010-01-31, "Outstanding at 01/31/2010 | Common stock, par value
+    $ .10 per share 51,460,924 shares". The reader knows a day only by its month's name, so it finds no day for this
+    count and reads none.
+- Of the 9 covers of classes, 8 give the classes summed. Emmis' stays blank: each count stands in the cell before its
+  class's name, and its Class C's count is 0, which the reader does not take for a count. The 5 covers the hand values
+  expect none from, 4 of units and one rounded, stay blank.
+
+Also measured, between the two builds of the 114 companies:
+- The cover job adds 2,031 counts at 110 companies, 162 of them classes summed.
+- Shares: 2,417 versions gain it, at 110 companies. None loses it.
+- Faulty records for shares: 2,390 before, 655 after. Blank before the company first gives it: 1,543 to 64. Never
+  given: 430 to 58. Left out: 288 to 407, of which 346 are new: quarters blank in both builds, which the build without
+  the covers called never given (271) or blank before the company first gave it (75). No statement: 22 to 19. Not
+  above zero: 99, and too small: 8, in both.
+- All faulty records: 17,923 before, 16,357 after.
+- 5 quarters come, at 5 companies, 4 of them a company's first. They bring 170 faulty records.
+- Of the 7,052 quarters both builds hold, 7,046 have the same versions. In those, shares differs in 2,410 versions, at
+  110 companies, and the basic count in 2, and nothing else: Chesapeake Utilities' for 2009-12-31 and cik 1430523's
+  for 2009-10-31 gain the count the clean layer works out from the year's and the months before's, which the check
+  against the shares outstanding at the quarter's ends now lets through.
+- 6 quarters' versions differ. In 3, the version at the filing that first gave the count goes: the cover gave it
+  before. In 3, a first version comes at the report's filing, from its cover. At each moment, every other column is
+  the same in both builds.
+- #317's problem finds 2,418 rows before the fix and one after: cik 1077370's 2010-12-31 from its 10-K for 2011,
+  which gives the count in thousands, 5,490. The clean layer leaves it out as too small, as Belden's above.
+
+The check stays as it failed. Its two causes, treasury shares counted in, and a day written in numbers, are fixed in
+the load branch's reader and checked in `docs/old_pages_cover_check.md`.
