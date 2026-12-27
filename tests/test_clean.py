@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 import duckdb
 import pytest
 
-from engine import catalog, checks, clean, defects, old_pages, pool, price_index, report, sec
+from engine import catalog, checks, clean, data_files, defects, old_pages, pool, price_index, report, sec
 
 FETCHED = datetime(2026, 11, 3, tzinfo=UTC)
 # A company with a calendar fiscal year: three quarterly reports, the annual report, then a corrected Q2.
@@ -2823,6 +2823,113 @@ def test_282_s_problem_is_a_blank_retained_earnings_its_report_s_data_file_gives
     assert con.execute(found).fetchall() == [(date(2024, 6, 30), 1)]  # as before it: June's blank, and only June's
 
 
+OWN_COUNT = "WeightedAverageNumberSharesOutstandingBasicAndDiluted"
+QUARTER = {"A1": ("2024-01-01", "2024-03-31"), "A2": ("2024-04-01", "2024-06-30"), "A3": ("2024-07-01", "2024-09-30")}
+
+
+def _own_counts(con, accn, rows, fy=2024):
+    """Acme's report accn as its data file gives its average share counts under names of its own, read for them: one
+    row saying so, then each (name, start, end, value), under the company's prefix, acme. fy: the fiscal year the data
+    file names."""
+    con.execute(f"create table if not exists raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")
+    form, filed, fp = next((form, at[:10], fp) for a, form, _, at, fp in FILINGS if a == accn)
+    for tag, start, end, val in [(None, None, None, None), *rows]:
+        con.execute(
+            "insert into raw.sec_file_facts values (1, ?, 'acme_htm.xml', ?, ?, ?, ?, ?, ?, '0', ?, ?, ?, ?, ?)",
+            [accn, "acme" if tag else data_files.AVERAGE_SHARES, tag, tag and "shares", start, end, val, fy, fp, form,
+             filed, FETCHED],
+        )  # fmt: skip
+
+
+def _counts_by_own_names(tmp_path, income=(1000, 1100, 1200), eps=(1.0, 1.1, 1.2)):
+    """Acme's statements give net income and an EPS for basic and diluted at once each quarter, and an average count
+    only for March. Its data files give counts under names of its own: March's another one, June's the one its EPS is
+    worked on, under a fiscal year a year later than the SEC's tables give, and September's one it is not, and one
+    with its participating securities."""
+    gaap = {
+        "NetIncomeLoss": {
+            "units": {"USD": _entries([(a, *QUARTER[a], v) for a, v in zip(QUARTER, income, strict=True)])}
+        },
+        "EarningsPerShareBasicAndDiluted": {
+            "units": {"USD/shares": _entries([(a, *QUARTER[a], v) for a, v in zip(QUARTER, eps, strict=True)])}
+        },
+        BOTH: {"units": {"shares": _entries([("A1", *QUARTER["A1"], 1000)])}},
+    }
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
+    _own_counts(con, "A1", [(OWN_COUNT, *QUARTER["A1"], 999)])
+    _own_counts(con, "A2", [(OWN_COUNT, *QUARTER["A2"], 1000)], fy=2025)
+    participating = "WeightedAverageNumberOfSharesIncludingParticipatingSecuritiesBasic"
+    _own_counts(con, "A3", [(OWN_COUNT, *QUARTER["A3"], 2000), (participating, *QUARTER["A3"], 1000)])
+    return con
+
+
+def test_a_report_s_average_count_under_a_name_of_the_company_s_own_fills_its_quarter_where_it_gives_the_eps(tmp_path):
+    # Hudson Pacific's 10-Q for its quarter to June 2013 gave its count, 56,075,747, only as
+    # hpp:WeightedAverageNumberSharesOutstandingBasicAndDiluted
+    con = _counts_by_own_names(tmp_path)
+    clean.build(con)
+    columns = "shares_basic_average, shares_diluted_average, strftime(public_at, '%Y-%m-%d'), fiscal_year"
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, columns)}
+    # net income over it gives the EPS: both bases. The quarter keeps the fiscal year the SEC's tables give
+    assert rows[(date(2024, 6, 30), 1)] == [1000, 1000, "2024-08-01", 2024]
+    assert rows[(date(2024, 3, 31), 1)] == [1000, 1000, "2024-05-01", 2024]  # the statements give a count: not read
+    # net income over it gives half the EPS, and a count with participating securities is one EPS is not worked on
+    assert rows[(date(2024, 9, 30), 1)] == [None, None, "2024-11-01", 2024]
+
+
+def test_an_average_count_under_a_name_of_the_company_s_own_is_not_read_beside_an_eps_too_coarse_to_check_it(tmp_path):
+    # to the cent, an EPS of 0.05 gives a count back only within 10%
+    con = _counts_by_own_names(tmp_path, income=(1000, 50, 1200), eps=(1.0, 0.05, 1.2))
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "shares_basic_average, shares_diluted_average")}
+    assert rows[(date(2024, 6, 30), 1)] == [None, None]
+
+
+def test_an_average_count_under_a_name_of_the_company_s_own_is_not_read_where_a_report_gives_another_share_basis(
+    tmp_path,
+):
+    # Valhi's data files gave its counts from before its split of 2012 under a name of its own, and its later reports
+    # gave the same quarters three times as many shares under the standard name for basic and diluted at once
+    gaap = {
+        "NetIncomeLoss": {"units": {"USD": _entries([("A2", *QUARTER["A2"], 1100)])}},
+        "EarningsPerShareBasicAndDiluted": {"units": {"USD/shares": _entries([("A2", *QUARTER["A2"], 1.1)])}},
+        BOTH: {"units": {"shares": _entries([("A5", *QUARTER["A2"], 3000)])}},
+    }
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
+    _own_counts(con, "A2", [(OWN_COUNT, *QUARTER["A2"], 1000)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "shares_basic_average, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 6, 30), 1)] == [None, "2024-08-01"]  # net income over it gives the EPS, but not read
+
+
+def test_a_count_for_the_year_so_far_under_a_name_of_the_company_s_own_gives_its_quarter_as_a_standard_one_does(
+    tmp_path,
+):
+    half = ("2024-01-01", "2024-06-30")
+    gaap = {
+        "NetIncomeLoss": {"units": {"USD": _entries([("A1", *QUARTER["A1"], 100), ("A2", *half, 212)])}},
+        "EarningsPerShareBasic": {"units": {"USD/shares": _entries([("A1", *QUARTER["A1"], 1.0), ("A2", *half, 2.1)])}},
+        BASIC: {"units": {"shares": _entries([("A1", *QUARTER["A1"], 100)])}},
+    }
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
+    _own_counts(con, "A2", [("WeightedAverageNumberOfSharesOutstandingBasic", *half, 101)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "shares_basic_average, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 6, 30), 1)] == [pytest.approx((101 * 182 - 100 * 91) / 91), "2024-08-01"]
+    con.execute("update clean.fundamentals set shares_basic_average = null where quarter_end = '2024-06-30'")
+    found = f"select quarter_end from clean.fundamentals where {defects.PROBLEMS[286].where}"
+    assert con.execute(found).fetchall() == []  # #286's problem: the year so far's count is not the quarter's own
+
+
+def test_286_s_problem_is_a_blank_average_count_its_report_s_data_file_gives_under_the_company_s_own_name(tmp_path):
+    con = _counts_by_own_names(tmp_path)
+    clean.build(con)
+    found = f"select quarter_end, version from clean.fundamentals where {defects.PROBLEMS[286].where}"
+    assert con.execute(found).fetchall() == []  # built with the fix, none
+    con.execute("update clean.fundamentals set shares_basic_average = null where quarter_end = '2024-06-30'")
+    assert con.execute(found).fetchall() == [(date(2024, 6, 30), 1)]  # as before it: June's blank, and only June's
+
+
 def _page_figures(con, accn, rows):
     """Acme's report accn as its old printed page gives it, read: one row saying so, then each (figure, end, days,
     value), and how it was read where it was worked out. days: 0 for a balance sheet date."""
@@ -3105,6 +3212,80 @@ def test_a_printed_page_from_before_a_new_name_or_the_end_of_a_shell_is_not_read
         revenue = {q: v for q, version, v in _quarters(con, "revenue") if version == 1}
         assert date(2024, 3, 31) not in revenue  # its page is from before the change
         assert revenue[date(2024, 6, 30)] == 110  # and this one from after it
+
+
+@pytest.mark.parametrize(
+    "former, now, same",
+    [
+        ("KFORCE  INC", "KFORCE INC", True),
+        ("THESTREET COM", "THESTREET, INC.", True),
+        ("APOGEE ENTERPRISES INC", "APOGEE ENTERPRISES, INC.", True),
+        ("Shire Ltd.", "Shire plc", True),
+        ("BUCKEYE PARTNERS L P", "BUCKEYE PARTNERS, L.P.", True),
+        ("American Railcar Industries, Inc./DE", "American Railcar Industries, Inc.", True),
+        ("STREEAMLINE HEALTH SOLUTIONS INC.", "STREAMLINE HEALTH SOLUTIONS INC.", True),
+        ("BRUSH ENGINEERED MATERIALS INC", "MATERION Corp", False),
+        ("ZONAGEN INC", "REPROS THERAPEUTICS INC.", False),
+        ("DANA CORP", "DANA HOLDING CORP", False),
+    ],
+)
+def test_a_rename_only_changes_spelling_spacing_or_legal_form_when_the_letters_stay(former, now, same):
+    con = duckdb.connect()
+    con.execute("create schema raw")
+    con.execute("create table raw.sec_companies (cik integer, name varchar, header json)")
+    header = {"formerNames": [{"name": former, "from": "2001-01-01T00:00:00.000Z", "to": "2011-08-02T00:00:00.000Z"}]}
+    con.execute("insert into raw.sec_companies values (1, ?, ?)", [now, json.dumps(header)])
+    assert con.execute(f"select day, same from ({clean.renames()})").fetchall() == [(date(2011, 8, 2), same)]
+
+
+def test_a_printed_page_from_before_a_rename_that_keeps_the_name_is_read(tmp_path, pages_of_2024):
+    # Kforce's former name, "KFORCE  INC" with two spaces, ended two days before its first report in the SEC's tables
+    # and barred its pages back to 2006. A shell's new name still bars the pages from before it: here Shell became ACME
+    # INC, which then became Acme, the name it has now
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A3", "A4")])
+    con = _warehouse(tmp_path, facts)
+    con.execute("""update raw.sec_companies set header = json_merge_patch(header, '{"formerNames": [
+                       {"name": "Shell", "from": "2019-01-01T00:00:00.000Z", "to": "2024-05-15T00:00:00.000Z"},
+                       {"name": "ACME  INC", "from": "2024-05-15T00:00:00.000Z", "to": "2024-08-15T00:00:00.000Z"}]}')""")
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    clean.build(con)
+    revenue = {q: v for q, version, v in _quarters(con, "revenue") if version == 1}
+    assert date(2024, 3, 31) not in revenue  # its page is from before the new name
+    assert revenue[date(2024, 6, 30)] == 110  # this one only from before ACME INC became Acme
+
+
+def _renamed_from_acme_inc(tmp_path):
+    """Acme, called "ACME  INC" with two spaces up to 2024-08-15, with its report A2's page read."""
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A3", "A4")]))
+    con.execute("""update raw.sec_companies set header = json_merge_patch(header, '{"formerNames": [
+                       {"name": "ACME  INC", "from": "2019-01-01T00:00:00.000Z", "to": "2024-08-15T00:00:00.000Z"}]}')""")
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    return con
+
+
+@pytest.mark.parametrize("report_date, read", [("2024-06-30", True), ("2024-07-30", False)])
+def test_a_page_dated_at_its_filing_stays_barred_by_a_rename_that_keeps_the_name(
+    tmp_path, pages_of_2024, report_date, read
+):
+    # TheStreet's 10-Q for its quarter to 2010-09-30 is dated 2010-11-03 in the SEC's list, two days before it was
+    # filed. The clean layer dates a page's figures at its report's date, so that page would make a quarter on the
+    # wrong day. Here A2 is filed on 2024-08-01
+    con = _renamed_from_acme_inc(tmp_path)
+    con.execute(f"update raw.sec_filings set report_date = '{report_date}' where accession_number = 'A2'")
+    clean.build(con)
+    revenue = [v for q, version, v in _quarters(con, "revenue") if version == 1]
+    assert (110 in revenue) == read
+
+
+def test_a_company_still_barred_keeps_its_pages_barred_by_a_rename_that_keeps_the_name(
+    tmp_path, pages_of_2024, monkeypatch
+):
+    # The reader takes a note's statement of Apogee's discontinued businesses for its income statement (#314)
+    monkeypatch.setattr(clean, "STILL_BARRED", {1: "Acme: the reader misreads its income statements"})
+    con = _renamed_from_acme_inc(tmp_path)
+    clean.build(con)
+    assert 110 not in [v for q, version, v in _quarters(con, "revenue") if version == 1]
 
 
 def test_only_pages_filed_in_the_years_the_reading_test_checks_are_read(tmp_path, monkeypatch):

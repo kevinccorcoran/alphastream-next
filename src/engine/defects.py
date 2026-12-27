@@ -17,20 +17,28 @@ import duckdb
 from . import faulty, pool
 from .clean import (
     CURRENT_DEBT,
+    DATED_AT_FILING,
+    FILE_FACTS,
     NAMED_NEAREST,
     NEVER_NEGATIVE,
     NONCURRENT_DEBT,
     OFF_QUARTER,
     OWN_REPORT_DAYS,
+    PAGE_FIGURES,
+    PAGES_BEFORE,
     QUARTER_DAYS,
     SHOWN,
+    ZONE,
     cost_agrees,
     file_facts,
     forms,
     joint_reports,
     own_retained,
+    own_shares,
     read_facts,
+    renames,
     report_dates,
+    still_barred,
 )
 from .pages import TURNED
 from .pool import SPAC_NAME
@@ -50,6 +58,8 @@ class Problem:
     reads: tuple[str, ...] = ()  # any other table the where reads, listed with the problem when it is kept
 
 
+# The name a basic count under a company's own name is read as (clean.own_shares), its diluted one the other: #286
+BASIC_AVERAGE = "WeightedAverageNumberOfSharesOutstandingBasic"
 # The payments #181's and #235's problems are about, with their statement's anchor: the lines clean.ANCHORS held when
 # they were kept, so their rows stay the problem as it was
 PAYMENTS = ("dividends_paid", "buybacks")
@@ -793,6 +803,82 @@ PROBLEMS = {
             -- the report's own line for the quarter's last day, in a report public by the row's version
             where f.retained_earnings is null and s.acceptance_datetime::timestamptz <= f.public_at)""",
         reads=("raw.sec_file_facts", "raw.sec_filings", "raw.sec_facts"),
+    ),
+    286: Problem(
+        "A quarter with no weighted average share count, basic or diluted, though its own report's data file gives "
+        "the quarter's count under a name of the company's own, as Hudson Pacific's quarter to June 2013 does.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join ({own_shares()}) o on o.cik = f.cik and o.period_end = f.quarter_end
+            join raw.sec_filings s on s.cik = o.cik and s.accession_number = o.accn
+            -- the report's own count for the quarter, in a report public by the row's version, on a basis the row
+            -- gives none for. A count for the year so far is not the quarter's: one is worked out from it only
+            -- where the months before are known
+            where s.acceptance_datetime::timestamptz <= f.public_at
+              and round(date_diff('day', o.period_start, o.period_end) / {QUARTER_DAYS}) = 1
+              and case o.tag when '{BASIC_AVERAGE}' then f.shares_basic_average
+                             else f.shares_diluted_average end is null)""",
+        reads=("raw.sec_file_facts", "raw.sec_filings", "raw.sec_facts"),
+    ),
+    320: Problem(
+        "A quarter whose own old report's printed page the clean layer holds but does not read, so its figures stay "
+        "blank and their faulty records say the company filed nothing: a rename that only changes the spelling, "
+        'spacing or legal form of its name bars it, as "KFORCE  INC" to KFORCE INC barred Kforce\'s pages back to 2006. '
+        "Not a page dated at its filing, nor one of a company still barred: those stay barred.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end) in (
+                with first_filed as (   -- the day each company's first report the clean layer reads figures of went
+                                        -- public, as clean.page_facts finds it
+                    select cik, min(timezone('{ZONE}', acceptance_datetime::timestamptz)::date) as day
+                    from raw.sec_filings
+                    where form in {forms(amended=True)}
+                      and accession_number in (select accn from raw.sec_facts
+                                               union select accession_number from {FILE_FACTS} where tag is not null)
+                    group by all
+                ),
+                changes as (   -- each day a company's name changed, only in spelling or to a new name, or it was no
+                               -- longer a shell (8-K 5.06)
+                    select cik, day, same from ({renames()})
+                    union all
+                    select cik, filing_date, false from raw.sec_filings where form like '8-K%' and items like '%5.06%'
+                ),
+                pages as (   -- each old report page held, filed before 2012 under one company alone, whose figures
+                             -- neither the SEC's tables nor its data file give, and the clean layer reads none of
+                    select distinct s.cik, s.report_date
+                    from raw.sec_filings s
+                    join {PAGE_FIGURES} g on g.cik = s.cik and g.accession_number = s.accession_number
+                    where g.figure is not null and s.form in {forms()} and s.filing_date < date '{PAGES_BEFORE}'
+                      and s.accession_number not in (select accn from raw.sec_facts)
+                      and s.accession_number not in (select accession_number from {FILE_FACTS} where tag is not null)
+                      and s.accession_number not in (select accession_number from raw.sec_filings
+                                                     group by all having count(distinct cik) > 1)
+                      and s.accession_number not in (select accn from clean.reported
+                                                     union select accn from clean.bad_figures)
+                      -- dated at the end of its period, of a company not still barred (clean.page_facts)
+                      and date_diff('day', s.report_date, s.filing_date) > {DATED_AT_FILING}
+                      and s.cik not in {still_barred()}
+                )
+                select p.cik, p.report_date
+                from pages p
+                join first_filed m on m.cik = p.cik
+                join changes c on c.cik = p.cik and c.day > p.report_date and c.day <= m.day
+                group by all
+                -- barred by such renames alone
+                having bool_and(c.same)
+            )""",
+        reads=(
+            "raw.sec_companies",
+            "raw.sec_filings",
+            "raw.sec_facts",
+            "raw.sec_file_facts",
+            "raw.sec_old_page_figures",
+            "clean.reported",
+            "clean.bad_figures",
+        ),
     ),
     283: Problem(
         "A quarter whose figures from an old report's printed page are a thousand or a million times too big or too "

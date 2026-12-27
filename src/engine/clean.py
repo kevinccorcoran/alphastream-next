@@ -9,7 +9,10 @@ version that was public on its decision date. Rules built in:
     figure of is read from the tables alone, but for its retained earnings under a name of the company's own where its
     balance sheet there gives none: Microsoft's reports from December 2010 to June 2012 gave its retained deficit only
     so. That line is read from the report's data file, on its own date, only where it is the one such line the file
-    gives that day (own_retained)
+    gives that day (own_retained). And for its weighted average share counts under names of the company's own where
+    its statements give an EPS and no count: Hudson Pacific's 10-Q for its quarter to June 2013 gave its count only
+    so. Such a count is read from the report's data file only where net income over it gives the report's EPS
+    (own_shares)
   - a 10-K or 10-Q from before a company's first report with figures in the SEC's tables is read from its printed
     page (raw.sec_old_page_figures, src/engine/old_pages.py): fourteen core figures, such as revenue, net income and
     total assets, and the other lines of its income statement, balance sheet and cash flow statement, such as cost of
@@ -138,7 +141,7 @@ version that was public on its decision date. Rules built in:
 
 import duckdb
 
-from . import checks, data_files, faulty, old_pages, pool, price_index, targets
+from . import checks, data_files, faulty, old_pages, pool, price_index, sec, targets
 
 
 def _gaap(*tags):
@@ -1074,7 +1077,8 @@ def file_facts() -> str:
     left as the reports that gave them before: a file's copy of an earlier year can be restated, or turned, as Stardust
     Power's of May 2024 gave its financing for the first quarter of 2023 above zero, where its own report gave it
     below. The cover's share count (dei) is the report's own too. And each report's retained earnings under a name of
-    the company's own (own_retained), a report the SEC's tables hold."""
+    the company's own (own_retained), a report the SEC's tables hold, and its weighted average share counts under
+    names of the company's own (own_shares)."""
     return f"""
         with ends as (   -- each day a data file's figures end, up to the day it was filed, and whether a flow and a
                          -- balance both end that day
@@ -1097,7 +1101,9 @@ def file_facts() -> str:
           -- rule: Reads only the period the report covers, ending on its own date, and its cover
           and (f.period_end = o.day or f.taxonomy = 'dei')
         union all
-        select * from ({own_retained()})"""
+        select * from ({own_retained()})
+        union all
+        select * from ({own_shares()})"""
 
 
 def own_retained() -> str:
@@ -1137,6 +1143,132 @@ def own_retained() -> str:
         where tag = '{retained}' or starts_with(tag, '{retained}And')"""
 
 
+# Net income, as a weighted average share count under a name of the company's own is checked by it: net income over
+# the count gives the report's EPS on its basis (own_shares)
+OWN_COUNT_INCOME = {
+    "basic": ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"),
+    "diluted": (
+        "NetIncomeLoss",
+        "NetIncomeLossAvailableToCommonStockholdersBasic",
+        "NetIncomeLossAvailableToCommonStockholdersDiluted",
+    ),
+}
+# Words in a company's own name for an average count that mark one its EPS is not worked on: Marine Products'
+# mpx:WeightedAverageNumberOfSharesIncludingParticipatingSecuritiesOutstandingDiluted counts restricted shares its EPS
+# leaves out
+NOT_ITS_EPS = ("antidilut", "participat")
+
+
+def own_shares() -> str:
+    """Each report's weighted average share counts under names of the company's own, from its data file, as SQL in
+    raw.sec_facts' columns: under the standard name for its basis, filed when its report was. The data file is read for
+    these alone where the report's statements give an EPS and no average count (sec.share_files_to_read). Hudson
+    Pacific's 10-Q for its quarter to June 2013 gave its count, 56,075,747, only as
+    hpp:WeightedAverageNumberSharesOutstandingBasicAndDiluted. A count is read only in shares, over a quarter or the
+    year so far ending on the report's own date (sec.PERIOD_DAYS), and only on the basis its name says: Basic, Dilut or
+    both, and none if it says one its EPS is not worked on (NOT_ITS_EPS). Only where the report's statements give no
+    average count on that basis for that period (sec.AVERAGE_COUNTS), and give an EPS on that basis fine enough to check
+    it (sec.PINS), which net income over the count gives within half its last digit (OWN_COUNT_INCOME). Not where any
+    report gives that period a count on that basis more than 1% apart (STAND_IN_TOLERANCE): another share basis, as
+    after a split. Read, one on the old basis would turn away every count a later report gives for basic and diluted
+    at once (EVERYWHERE), its own year's too. And only the one value that passes for its basis and period. Its
+    statements are its lines in the SEC's tables, or in its own data file where they hold none of its figures. A count
+    for the year so far gives a quarter as one under the standard name does (SHARES_EPS). It names no fiscal year or
+    quarter: a data file's fiscal year can be a year later than the SEC's tables give for the same report, as at 26 of
+    487 companies. In the test, each count so taken equaled its printed income statement's line
+    (docs/own_share_counts_test.md: 43 of 43)."""
+
+    def names(*groups):
+        return ", ".join(sorted({f"'{name}'" for group in groups for name in group}))
+
+    def by_basis(group, row):
+        return f"(case {row}.basis when 'basic' then [{names(group['basic'])}] else [{names(group['diluted'])}] end)"
+
+    every = names(*sec.AVERAGE_COUNTS.values(), *sec.PER_SHARE.values(), *OWN_COUNT_INCOME.values())
+    counts = names(*sec.AVERAGE_COUNTS.values())
+    standard = names(name for _, name in data_files.TAXONOMIES)
+    basic, diluted = (CONCEPTS[f"shares_{basis}_average"][2][0].split(":")[1] for basis in ("basic", "diluted"))
+    return f"""
+        with own as (   -- each line under a name of the company's own for a weighted average share count
+            select * from {FILE_FACTS}
+            -- rule: Reads a name of the company's own for a weighted average share count
+            where taxonomy not in ({standard}) and starts_with(tag, '{data_files.AVERAGE_SHARES}')
+        ),
+        statements as (   -- the lines that check such a count, of each report that gives one: in the SEC's
+                          -- tables, or in its own data file where they hold none of its figures
+            select cik, accn, tag, unit, period_start, period_end, val from raw.sec_facts
+            where taxonomy = 'us-gaap' and period_start is not null and tag in ({every})
+              and accn in (select accession_number from own)
+            union all
+            select cik, accession_number, tag, unit, period_start, period_end, val from {FILE_FACTS}
+            where taxonomy = 'us-gaap' and period_start is not null and tag in ({every})
+              and accession_number in (select accession_number from own)
+              and accession_number not in (select distinct accn from raw.sec_facts)
+        ),
+        counts as (   -- each count the SEC's tables give the company under the names the clean layer reads, any
+                      -- report's, or a data file's where they hold none of its figures
+            select cik, tag, period_start, period_end, val from raw.sec_facts
+            where taxonomy = 'us-gaap' and unit = 'shares' and tag in ({counts})
+              and cik in (select cik from own)
+            union all
+            select cik, tag, period_start, period_end, val from {FILE_FACTS}
+            where taxonomy = 'us-gaap' and unit = 'shares' and tag in ({counts})
+              and cik in (select cik from own) and accession_number not in (select distinct accn from raw.sec_facts)
+        ),
+        lines as (
+            select f.*, b.basis
+            from own f
+            join (select distinct cik, accession_number, report_date from raw.sec_filings) s
+              on s.cik = f.cik and s.accession_number = f.accession_number
+            -- rule: Reads a count on the basis its name says: Basic, Dilut or both
+            join (values ('basic', 'basic'), ('diluted', 'dilut')) b(basis, word) on contains(lower(f.tag), b.word)
+            -- rule: And none whose name says its EPS is not worked on it
+            where not regexp_matches(lower(f.tag), '{"|".join(NOT_ITS_EPS)}')
+              -- rule: Only in shares, over a quarter or the year so far ending on the report's own date
+              and f.unit = 'shares' and f.period_end = s.report_date
+              and date_diff('day', f.period_start, f.period_end) between {sec.PERIOD_DAYS[0]} and {sec.PERIOD_DAYS[1]}
+        ),
+        checked as (
+            select l.*,
+                   count(distinct l.val) over (partition by l.cik, l.accession_number, l.basis, l.period_start,
+                                                            l.period_end) as values_passing
+            from lines l
+            -- rule: Only where the report's statements give no average count on that basis for that period
+            where not exists (
+                select 1 from statements x
+                where x.cik = l.cik and x.accn = l.accession_number and x.period_start = l.period_start
+                  and x.period_end = l.period_end and list_contains({by_basis(sec.AVERAGE_COUNTS, "l")}, x.tag))
+              -- rule: Only where no report gives the period a count on that basis 1% apart: another share basis
+              and not exists (
+                select 1 from counts x
+                where x.cik = l.cik and x.period_start = l.period_start and x.period_end = l.period_end
+                  and list_contains({by_basis(sec.AVERAGE_COUNTS, "l")}, x.tag)
+                  and abs(x.val - l.val) > {STAND_IN_TOLERANCE} * abs(l.val))
+              -- rule: Only where net income over it gives their EPS on that basis within half its last digit, an
+              -- EPS fine enough to check it
+              and exists (
+                select 1
+                from statements e
+                join statements i on i.cik = e.cik and i.accn = e.accn and i.period_start = e.period_start
+                                 and i.period_end = e.period_end
+                where e.cik = l.cik and e.accn = l.accession_number and e.period_start = l.period_start
+                  and e.period_end = l.period_end
+                  and e.unit = 'USD/shares' and list_contains({by_basis(sec.PER_SHARE, "l")}, e.tag)
+                  and {sec.half_digit("e.val")} <= {sec.PINS} * abs(e.val)
+                  and i.unit = 'USD' and list_contains({by_basis(OWN_COUNT_INCOME, "l")}, i.tag)
+                  and abs(i.val / l.val - e.val) <= {sec.half_digit("e.val")} + 1e-9)
+        )
+        select cik, 'us-gaap' as taxonomy, case basis when 'basic' then '{basic}' else '{diluted}' end as tag, unit,
+               period_start, period_end, val, accession_number as accn,
+               -- rule: Leaves the quarter's fiscal year and quarter to the report's other lines
+               null::integer as fy, null::varchar as fp,
+               form, filed, null::varchar as frame, fetched_at
+        from checked
+        -- rule: Only the one value that passes for its basis and period, read once
+        where values_passing = 1
+        qualify row_number() over (partition by cik, accession_number, basis, period_start, period_end order by tag) = 1"""
+
+
 def pages_held(con: duckdb.DuckDBPyConnection) -> bool:
     """Whether the warehouse holds the old report pages' figures: from the first load of one on (sec-load-old-pages)."""
     return bool(
@@ -1157,6 +1289,94 @@ def _page_names() -> str:
     )
 
 
+# The words a company's name may gain or lose with no new name: its legal form, and ".com" as a word
+LEGAL_FORMS = (
+    "INC",
+    "INCORPORATED",
+    "CORP",
+    "CORPORATION",
+    "CO",
+    "COMPANY",
+    "LTD",
+    "LIMITED",
+    "PLC",
+    "P L C",
+    "LLC",
+    "L L C",
+    "LP",
+    "L P",
+    "LLP",
+    "L L P",
+    "NV",
+    "N V",
+    "SA",
+    "S A",
+    "AG",
+    "SE",
+    "BV",
+    "PTE",
+    "COM",
+)
+
+
+def name_letters(name: str) -> str:
+    """A company's name as SQL, set to its letters and digits alone: upper case, with no spaces or punctuation, no
+    legal form at its end (LEGAL_FORMS), no state tag such as /DE/, and no "The" before it. Two names that only differ
+    in spelling, spacing or legal form give the same: "KFORCE  INC" and "KFORCE INC", "THESTREET COM" and
+    "THESTREET, INC.", "Shire Ltd." and "Shire plc". name: the SQL of the name."""
+    letters = f"upper(trim({name}))"
+    letters = rf"regexp_replace({letters}, '\.COM\b', ' COM', 'g')"  # TheStreet.com: ".com" as a word
+    letters = f"replace({letters}, '&', ' AND ')"
+    letters = rf"regexp_replace({letters}, '\((NEW|OLD)\)', ' ', 'g')"
+    letters = rf"regexp_replace({letters}, '/[A-Z ]*/?\s*$', '')"  # a state tag at its end, as /DE/
+    letters = f"regexp_replace({letters}, '[.,''`\u2019]', '', 'g')"  # L.P. as LP, Kirkland's as Kirklands
+    letters = f"trim(regexp_replace({letters}, '[^A-Z0-9]+', ' ', 'g'))"
+    letters = f"regexp_replace({letters}, '( ({'|'.join(LEGAL_FORMS)}))+$', '')"
+    letters = f"regexp_replace({letters}, '^THE ', '')"
+    return f"replace({letters}, ' ', '')"
+
+
+# A report the SEC's list dates within this many days of its filing is dated at its filing, not at the end of the
+# period it covers: TheStreet's 10-Q for its quarter to 2010-09-30 is dated 2010-11-03, two days before it was filed.
+# The reader then takes the period from the page's own headings (old_pages.read), but the clean layer dates a page's
+# figures at its report's date, so such a page would make a quarter on the wrong day
+DATED_AT_FILING = 10
+# The companies whose pages a rename that keeps the name still bars, each with why: the reader misreads their pages
+STILL_BARRED = {
+    6845: "Apogee: the reader takes no title Consolidated Results of Operations for an income statement, and reads a "
+    "note's statement of its discontinued businesses instead (#314)",
+}
+
+
+def still_barred() -> str:
+    """The companies of STILL_BARRED, as SQL reads a list."""
+    return "(" + (", ".join(str(cik) for cik in STILL_BARRED) or "null") + ")"
+
+
+def renames() -> str:
+    """Each former name of a company, as SQL: cik, the day it ended (day), and whether the name after it only changes
+    its spelling, spacing or legal form (same). The name after it is the next former name to end, or the name the
+    company has now. Same when the two give the same letters and digits (name_letters), or are one letter apart in a
+    name of ten or more: "KFORCE  INC" to KFORCE INC, THESTREET COM to THESTREET, INC., STREEAMLINE to STREAMLINE. Not
+    Brush Engineered Materials to Materion: a new name."""
+    a, z = name_letters("name"), name_letters("next")
+    return f"""
+            select cik, day,
+                   -- rule: A rename only changes spelling, spacing or legal form when its letters and digits stay
+                   ({a} = {z}
+                    -- rule: Or when it changes one letter of a name of ten or more, as STREEAMLINE to STREAMLINE
+                    or (levenshtein({a}, {z}) <= 1 and length({a}) >= 10)) is true as same
+            from (select cik, n.name, try_cast(left(n."to", 10) as date) as day,
+                         coalesce(lead(n.name) over (partition by cik
+                                                     order by try_cast(left(n."to", 10) as date),
+                                                              try_cast(left(n."from", 10) as date), n.name),
+                                  now) as next
+                  from (select cik, name as now,
+                               unnest(from_json(header->'formerNames',
+                                                '[{{"name": "VARCHAR", "from": "VARCHAR", "to": "VARCHAR"}}]')) as n
+                        from raw.sec_companies))"""
+
+
 def page_facts(files: bool = True, worked: bool = False) -> str:
     """The figures each old report's printed page gives, as SQL, in raw.sec_facts' columns: each under the best name
     of the number it stands for, filed when its report was, with the period's start the page leaves unsaid. Only a page
@@ -1166,7 +1386,10 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
     that company's statements first, as Spire Missouri's report of 2010 printed its parent's. And not a page from before the company changed its name, or
     reported it was no longer a shell, by its
     first report with figures in the tables: after a reverse merger its later reports give the history of the company
-    that merged in, not the shell's. A 10-Q's cash flow statement is read only over its year so far, all it gives,
+    that merged in, not the shell's. A rename that only changes the spelling, spacing or legal form of its name is no
+    change (renames): Kforce's former name, "KFORCE  INC" with two spaces, ended two days before its first report in
+    the tables, and barred its pages back to 2006. Such a rename still bars a page dated at its filing (DATED_AT_FILING)
+    and the pages of a company the reader misreads (STILL_BARRED). A 10-Q's cash flow statement is read only over its year so far, all it gives,
     each of its lines (CASH_FLOW_LINES): the reader took Domino's two fiscal quarters to June 2010 for three months, and
     that figure would stand as the quarter's own over every later report's year so far. files: whether the warehouse
     holds the data files' figures (files_held). worked: instead, each page's total liabilities, printed or worked out from its
@@ -1197,13 +1420,11 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
               and accession_number in ({read_from if files else "select accn from raw.sec_facts"})
             group by all
         ),
-        changed as (   -- each day a company's former name ended, or it reported it was no longer a shell (8-K 5.06)
-            select distinct cik, try_cast(left(n."to", 10) as date) as day
-            from (select cik, unnest(from_json(header->'formerNames',
-                                               '[{{"name": "VARCHAR", "from": "VARCHAR", "to": "VARCHAR"}}]')) as n
-                  from raw.sec_companies)
+        changed as (   -- each day a company's former name ended, and whether the name stayed (renames), or it
+                       -- reported it was no longer a shell (8-K 5.06)
+            select distinct cik, day, same from ({renames()})
             union
-            select distinct cik, filing_date from raw.sec_filings where form like '8-K%' and items like '%5.06%'
+            select distinct cik, filing_date, false from raw.sec_filings where form like '8-K%' and items like '%5.06%'
         ),
         assets as (   -- each company's total assets for each day, as the SEC's tables or a page gave them
             select cik, period_end, val from raw.sec_facts where tag = 'Assets' and taxonomy = 'us-gaap'
@@ -1231,7 +1452,12 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
                                  and not exists (select 1 from usual u where u.one = j.other and u.other = j.one))
               -- rule: Reads no page from before the company changed its name or ended as a shell
               and not exists (select 1 from changed c join first_filed m on m.cik = c.cik
-                              where c.cik = p.cik and c.day > f.report_date and c.day <= m.day)
+                              where c.cik = p.cik and c.day > f.report_date and c.day <= m.day
+                                -- rule: Takes no rename that keeps the name, as KFORCE  INC to KFORCE INC
+                                and (not c.same
+                                     -- rule: Unless the page is dated at its filing, or its company is still barred
+                                     or date_diff('day', f.report_date, f.filing_date) <= {DATED_AT_FILING}
+                                     or c.cik in {still_barred()}))
         ),
         years as (   -- each day a company's fiscal year ended: its annual reports' dates
             select cik, report_date as day from raw.sec_filings
