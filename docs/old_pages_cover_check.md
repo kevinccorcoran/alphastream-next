@@ -263,3 +263,10 @@ by chance alone.
 - In `old_pages_cover_check/drawn_4.tsv`, `hand_4.tsv`, committed before the reader's figures are seen, and
   `scored_4.tsv`.
 - Against other counts: as in the first check.
+
+Kinds the first three samples did not hold, settled before the reader's figures are seen: `none`, a cover that gives
+no count, as a trust's that says only "no voting stock of the Registrants was held by non-affiliates", expected none,
+as the scoring says. A cover that counts its Class A and Class B shares and, apart, "LP exchangeable units", units of
+its partnership exchangeable for its shares: `classes`, expected the two classes summed, since the units are not the
+company's shares. And a count in whole shares the cover calls approximate, "approximately 158,881,000 shares": `one`,
+the cover's count.
