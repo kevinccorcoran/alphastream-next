@@ -172,7 +172,8 @@ BUILT_FROM = {
         "clean.pool",
     ],
     # and the old report pages' figures, which only fill where the filings give none, and the quarters a filing
-    # gives its own EPS for, which judge a share count far too small (#260)
+    # gives its own EPS for, which judge a share count far too small (#260); and what the checks on the numbers read,
+    # which correct or empty a filing's share count that only the pages' figures show too small
     "clean.fundamentals": [
         "clean.quarter_values",
         "clean.reported",
@@ -183,6 +184,9 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
+        "raw.sec_page_lines",
+        "clean.concepts",
+        "clean.bad_figures",
     ],
     # and the wrong figures among the versions the old report pages add, worked out from counts after the checks
     "clean.faulty_records": [
