@@ -41,3 +41,48 @@ and every other cell and table that changes, each looked at.
 
 ## Readout
 Once both builds are done: pass or fail, each wrong and each blank with its page and cause, and what else changes.
+
+## Result: fail
+
+Read out on 27 December 2026, once the builds ended. They ran from 16:03 to 16:10 CET with this branch's code as
+committed with the plan.
+
+- 285 of the 400 pages are among #317's rows. None gives a wrong count.
+- The fourth sample: 64 covers that print one class's count. 63 give shares that count. One stays blank, so the win
+  fails: TSS's 10-K for 2009, "13,361,763shares", which the reader does not read, the fourth check's own miss. Of its
+  covers of classes, 4 give the classes summed and 2 stay blank, Cumulus Media's and Emergency Medical Services', which
+  the reader does not read either. Its one cover the hand values expect none from stays blank.
+- The first three samples, apart: 186 covers of one class, 16 of classes and 12 that expect none, all right.
+- #317's Done when asks for 100 such page quarters. The fourth sample holds 64.
+
+Also measured, between the two builds of the 400 companies:
+- Shares: 6,578 versions gain it, at 370 companies. 5 lose it, at 2 companies, each a count the clean layer's check
+  now finds too small beside the covers' counts and leaves out: 9,766 and 24,311, each in thousands.
+- Faulty records for shares: 6,233 before, 1,428 after. Blank before the company first gives it: 3,894 to 223. Never
+  given: 735 to none. Left out: 1,357 to 1,034, of which 609 are new: quarters blank in both builds, which the build
+  without the covers called never given (496) or blank before the company first gave it (113). The company now gives
+  the count, on its covers. No statement: 108 to 28. Not above zero: 74 in both. Too small: 65 to 69.
+- All faulty records: 53,622 before, 49,373 after.
+- 16 quarters come, at 15 companies, each a company's first, with shares alone: their page gives its cover's count
+  and no other figure the clean layer reads for that quarter, as Computer Sciences' 10-Q to 2005-12-30 gives only its
+  year so far's cash flows. Each brings a faulty record for each figure blank before the company first gives it, 559
+  in all.
+- Of the 23,433 quarters both builds hold, 23,425 have the same versions. In those, shares differs in 6,571 versions,
+  and the basic count in 14, at 7 companies, and nothing else. 13 gain a basic count the clean layer works out from the
+  year's and the months before's, which the check against the shares outstanding at the quarter's ends now lets
+  through: the covers give those counts. Accuride's for 2009-12-31, 47,428,685, beside its 47,506,895 shares at its
+  10-Q's cover. One loses its count, 17,377, which the clean layer's check finds too small beside the cover's
+  17,698,422.
+- 8 quarters' versions differ. In 7, the version at the filing that first gave the count goes: the cover gave it
+  before. In Covenant Logistics' 2010-12-31, a first version comes at its 10-K's filing, from its cover. At each
+  moment, every other column is the same in both builds.
+
+## The builds again, after the reader's fixes
+
+Written on 27 December 2026 at 16:35 CET, before they run. Comparing every cover count of these builds with its
+quarter's basic count found wrong counts the four checks had not: a count authorized, the count before "of which", a
+count split by a space, one class of two. The reader was fixed for them, and the fix checked, in
+`docs/old_pages_cover_check.md`. So the builds with the covers run again, with this branch's code as committed with
+this: the same companies, parts and copy. The builds as the copy holds their rows read no cover, and stand.
+
+The same scoring, and the same measures, reported apart. Not a second check: the win was read once, above.
