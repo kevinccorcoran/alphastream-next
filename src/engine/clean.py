@@ -761,10 +761,23 @@ def forms(amended: bool = False) -> str:
     return "(" + ", ".join(f"'{form}'" for form in chosen) + ")"
 
 
-def report_dates(facts: str = "raw.sec_facts") -> str:
+def report_dates(facts: str = "raw.sec_facts", pages: str | None = None) -> str:
     """Each report the numbers are read from, with its own date (report_date), as SQL: the date the SEC's index gives
     it, unless no figure of the company ends that day. Then the last day of the period the report covers: the last day,
-    up to the day it was filed, that both a flow and a balance of the report end. facts: where the figures are read."""
+    up to the day it was filed, that both a flow and a balance of the report end. facts: where the figures are read.
+    pages: the old report pages' figures as the clean layer reads them (page_facts), a table or a query in brackets, or
+    None while the warehouse holds none. A page is dated by the day its figures end, as page_facts dates them: the
+    period the page gives where the SEC's index gives the day it was filed (#335). Pool Corp's 10-Q for its quarter to
+    2007-09-30 is indexed 2007-10-30, a day before it was filed."""
+    paged = (
+        f"""
+        -- rule: Dates an old report's page by the day its figures end, the period it gives
+        left join (select cik, accn, max(period_end) as day from {pages} group by all) g
+               on g.cik = i.cik and g.accn = i.accession_number"""
+        if pages
+        else ""
+    )
+    page_day = "when g.day is not null then g.day" if pages else ""
     return f"""
         with ends as (   -- each day a report's figures end, up to the day it was filed, and whether a flow and a
                          -- balance both end that day, as on the last day of the period a report covers
@@ -784,7 +797,7 @@ def report_dates(facts: str = "raw.sec_facts") -> str:
             group by s.cik, s.accession_number, s.form, s.filing_date, s.acceptance_datetime, s.report_date
         )
         select i.cik, i.accession_number, i.form, i.filing_date, i.acceptance_datetime,
-               case
+               case {page_day}
                     -- rule: Dates a report by its period's last day when no company figure ends on its index date
                     when not exists (select 1 from ends e where e.cik = i.cik and e.day = i.report_date)
                          and i.last_day is not null
@@ -793,7 +806,7 @@ def report_dates(facts: str = "raw.sec_facts") -> str:
                          and not exists (select 1 from indexed x where x.cik = i.cik and x.form in {forms()}
                                            and x.report_date = i.last_day and x.accession_number <> i.accession_number)
                     then i.last_day else i.report_date end as report_date
-        from indexed i"""
+        from indexed i{paged}"""
 
 
 def _best_name_stays() -> str:
@@ -922,7 +935,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     pool.subsidiaries(con)  # the members never ranked, read by the same test of who holds a joint report's figures
     con.execute(f"""
         create or replace temp table report_dates as   -- each report with its own date
-        {report_dates(FACTS)}""")
+        {report_dates(FACTS, "page_figures" if pages_held(con) else None)}""")
     _accepted(con)
     _reported(con)
     checks.find(con, facts=FACTS)
@@ -1212,9 +1225,21 @@ def page_facts(files: bool = True, worked: bool = False, replaced: bool = False)
     ctes = f"""
         with names (figure, taxonomy, tag, unit) as (values {_page_names()}),
         {joint_holders()},
-        filings as (   -- each 10-K and 10-Q: its form, its date and the day it was filed
+        own_ends as (   -- the day each page's figures end: the period its headings give
+            select cik, accession_number, max(period_end) as day from {rows} where figure is not null group by all
+        ),
+        dated as (   -- each report with its own date
+            select s.cik, s.accession_number, s.form, s.filing_date,
+                   case
+                       -- rule: Dates a page by the period it gives where the SEC's index gives the day it was filed
+                       when abs(date_diff('day', s.report_date, s.filing_date)) <= {NEAR_DAYS} and o.day is not null
+                       then o.day else s.report_date end as report_date
+            from raw.sec_filings s
+            left join own_ends o on o.cik = s.cik and o.accession_number = s.accession_number
+        ),
+        filings as (   -- each 10-K and 10-Q: its form, its own date and the day it was filed
             select distinct cik, accession_number, form, report_date, filing_date
-            from raw.sec_filings
+            from dated
             where form in {forms()}
         ),
         first_filed as (   -- the day each company's first report the clean layer reads figures of went public
@@ -1260,8 +1285,8 @@ def page_facts(files: bool = True, worked: bool = False, replaced: bool = False)
               and not exists (select 1 from changed c join first_filed m on m.cik = c.cik
                               where c.cik = p.cik and c.day > f.report_date and c.day <= m.day)
         ),
-        years as (   -- each day a company's fiscal year ended: its annual reports' dates
-            select cik, report_date as day from raw.sec_filings
+        years as (   -- each day a company's fiscal year ended: its annual reports' own dates
+            select cik, report_date as day from dated
             where regexp_matches(form, '^10-?K') and report_date is not null
         ),
         figures as (
@@ -1277,8 +1302,8 @@ def page_facts(files: bool = True, worked: bool = False, replaced: bool = False)
                or exists (select 1 from years y where y.cik = g.cik and y.day < p.report_date
                             and abs(date_diff('day', y.day, p.report_date) - g.days) <= {NEAR_DAYS})
         ),
-        ends as (   -- each day one of a company's periods ends: its reports' dates
-            select cik, report_date as day from raw.sec_filings
+        ends as (   -- each day one of a company's periods ends: its reports' own dates
+            select cik, report_date as day from dated
             where regexp_matches(form, '^10-?[KQ]') and report_date is not null
         ),
         starts as (   -- each flow's start: the day after the period end nearest its length before its end

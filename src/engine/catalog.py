@@ -493,13 +493,13 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     other_currency = list(targets.POOL_OTHER_CURRENCY)
     # the numbers as the clean build reads them, the data files' and old pages' figures too once the warehouse holds them
     outside = clean.left_out(con)  # the companies the pool leaves out: none of their figures is read
-    read = clean.read_facts(
-        "joint_moved",
-        f"({clean.file_facts()})" if clean.files_held(con) else None,
-        outside=outside,
-        pages=f"({clean.page_facts(clean.files_held(con), replaced=clean.replaced_held(con))})"
+    pages = (
+        f"({clean.page_facts(clean.files_held(con), replaced=clean.replaced_held(con))})"
         if clean.pages_held(con)
-        else None,
+        else None
+    )
+    read = clean.read_facts(
+        "joint_moved", f"({clean.file_facts()})" if clean.files_held(con) else None, outside=outside, pages=pages
     )
     found += [
         {
@@ -562,7 +562,7 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             # reads them, each joint report's under its owner. The joint reports are worked out once, as in the build
             "breaks": f"with joint_moved as materialized ({clean.joint_reports(outside)}) "
             "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
-            f"where not exists (select 1 from ({clean.report_dates('(' + read + ')')}) s "
+            f"where not exists (select 1 from ({clean.report_dates('(' + read + ')', pages)}) s "
             f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",
         },
         {
