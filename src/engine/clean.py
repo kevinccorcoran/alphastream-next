@@ -57,11 +57,12 @@ version that was public on its decision date. Rules built in:
     own figure and agreed within 1%, and only where its filing gives no other such name with another figure for the
     period: two lines are two parts, such as notes beside loans. A balance's like name, such as a utility's net
     equipment, is read the same way once it has agreed at least twice, beside the company's own figure for the same
-    date in any filing, from when both were public (LIKE_NAMES). For current debt only the names the company reads
-    at that moment count as a second part (PARTS_READ_ONLY). One in EVERYWHERE, the average count for basic and
-    diluted at once, is read at every company, as the EPS for both at once is. It too only fills a date, and is never
-    read from a filing that shows it is no such figure: another figure than the company's own counts for the same
-    quarters, or on another share basis
+    date in any filing, from when both were public (LIKE_NAMES). It only fills a blank: never a date another of the
+    number's names gave by then, nor one an old report's page gives (paged_dates). For current debt only the names
+    the company reads at that moment count as a second part (PARTS_READ_ONLY). One in EVERYWHERE, the average count
+    for basic and diluted at once, is read at every company, as the EPS for both at once is. It too only fills a date,
+    and is never read from a filing that shows it is no such figure: another figure than the company's own counts for
+    the same quarters, or on another share basis
   - flows are single quarters: Q4 is the full year minus nine months, and year to date figures,
     as cash flow is reported, become single quarters by subtracting the period before. A company that gives its
     first three quarters one by one, or its six months and third quarter, and no nine months gets nine months worked
@@ -486,7 +487,9 @@ STAND_INS = {
 # whole figure. A flow's like name, as costs and expenses or interest and debt expense, is left to a look: its
 # quarter is often worked out from the year so far, and one figure in ten that costs and expenses or a cost before
 # depreciation gave was off its statement's totals. So is a name for a part, such as finished goods, and three the
-# owner decides (#315)
+# owner decides (#315). A like name only fills a blank. It never changes or empties a figure that stands: not one
+# another of the number's names gave, nor a page's. Vitro Biopharma's page for October 2010 printed its payables,
+# 44,429. A later annual report gave 23,031 under a like name, and the related parties' 21,398 apart
 LIKE_NAMES = {
     "receivables": _gaap("AccountsAndOtherReceivablesNetCurrent"),
     "inventory": _gaap("RetailRelatedInventoryMerchandise", "PublicUtilitiesInventory"),
@@ -890,6 +893,25 @@ def _like(row: str) -> str:
     """SQL for whether the row's name is one in LIKE_NAMES."""
     named = ", ".join(f"'{c}:{name}'" for c, names in LIKE_NAMES.items() for name in names)
     return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def like_numbers() -> str:
+    """The numbers with a name in LIKE_NAMES, as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in LIKE_NAMES) + ")"
+
+
+def paged_dates(pages: bool = True) -> str:
+    """SQL: each date an old report's page gives one of the numbers with like names for, read or not: cik, concept and
+    period_end, the page's report date. A like name never fills such a date, so the page's figure stands as it did.
+    pages: whether the warehouse holds the pages (pages_held)."""
+    if not pages:
+        return "select null::integer as cik, null::varchar as concept, null::date as period_end where false"
+    return f"""
+        select distinct g.cik, g.figure as concept, s.report_date as period_end
+        from {PAGE_FIGURES} g
+        join raw.sec_filings s on s.cik = g.cik and s.accession_number = g.accession_number
+        where g.figure in {like_numbers()} and g.val is not null
+          and s.form in {forms()} and s.filing_date < date '{PAGES_BEFORE}'"""
 
 
 def _shown_numbers() -> str:
@@ -1880,6 +1902,16 @@ def _reported(con) -> None:
               and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
             group by all
         ),
+        given_other as (
+            -- rule: Notes when another name of a number with like names first gave each date
+            select n.cik, n.concept, n.period_end, min(s.acceptance_datetime::timestamptz) as public_at
+            from read_candidates n
+            join report_dates s on s.cik = n.cik and s.accession_number = n.accn
+            where n.concept in {like_numbers()} and not {_like("n")} and s.form in {forms(amended=True)}
+              and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
+            group by all
+        ),
+        paged as ({paged_dates(pages_held(con))}),   -- each date a page gives such a number for
         sold as (   -- the periods each filing shows a business sold, closed or up for sale in
             select distinct cik, accn, period_end
             from {facts}
@@ -1894,6 +1926,9 @@ def _reported(con) -> None:
                    n.val, n.accn, s.form, s.acceptance_datetime::timestamptz as public_at, s.report_date,
                    -- rule: Reads a stand-in that only fills a date until the number's own names give it
                    (g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
+                   -- rule: Reads a like name only until another name gives the date, and never where a page does
+                   and (not {_like("n")} or ((o.public_at is null or o.public_at > s.acceptance_datetime::timestamptz)
+                                             and p.cik is null))
                    -- rule: Reads such a stand-in only above zero, never for a day after it went public
                    and (n.val > 0
                         -- rule: Reads one of a per share figure below zero too, as a loss gives it
@@ -1903,6 +1938,8 @@ def _reported(con) -> None:
             join report_dates s on s.cik = n.cik and s.accession_number = n.accn
             left join given g on g.cik = n.cik and g.concept = n.concept and g.period_end = n.period_end
                              and g.quarters is not distinct from {_length("n")}
+            left join given_other o on o.cik = n.cik and o.concept = n.concept and o.period_end = n.period_end
+            left join paged p on p.cik = n.cik and p.concept = n.concept and p.period_end = n.period_end
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept

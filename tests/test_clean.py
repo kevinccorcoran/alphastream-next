@@ -1313,6 +1313,31 @@ def test_a_like_name_counts_beside_the_company_s_own_figure_in_another_filing_fr
     assert third == [(1, None), (2, 11_548.7)]  # blank as known in November 2024, filled from March 2025
 
 
+def test_a_like_name_only_fills_a_blank_and_never_changes_a_figure_that_stands(tmp_path, pages_of_2024):
+    # Vitro Biopharma's annual report for October 2010 printed its accounts payable, 44,429, only on its page. A later
+    # annual report gave that date 23,031 under accounts payable, a like name the company had shown agrees, and the
+    # related parties' 21,398 apart. A like name only fills a blank: the page's figure stands, in every version
+    agreed = [("A2", None, "2024-06-30", 30_000.0), ("A3", None, "2024-09-30", 31_000.0)]
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(AccountsPayableCurrent=agreed, AccountsPayable=[*agreed, ("A4", None, "2024-03-31", 23_031.0)]),
+    )
+    _page_figures(con, "A1", [("accounts_payable", "2024-03-31", 0, 44_429)])
+    clean.build(con)
+    assert [(v, ap) for q, v, ap in _quarters(con, "accounts_payable") if q == Q1_END] == [(1, 44_429)]
+    # nor does it change a figure another name of the number gave: receivables under the older name stand
+    agreed = [("A2", None, "2024-06-30", 300.0), ("A3", None, "2024-09-30", 310.0)]
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            AccountsReceivableNetCurrent=agreed,
+            AccountsAndOtherReceivablesNetCurrent=[*agreed, ("A4", None, "2024-03-31", 120.0)],
+            AccountsReceivableNet=[("A1", None, "2024-03-31", 100.0)],
+        ),
+    )
+    assert [(v, r) for q, v, r in _quarters(con, "receivables") if q == Q1_END] == [(1, 100.0)]
+
+
 def test_two_debt_lines_with_different_figures_are_two_parts_and_neither_is_read(tmp_path):
     def q2(credit_line, credit_line_in_q1=None):
         before = [("A1", None, "2024-03-31", credit_line_in_q1)] if credit_line_in_q1 is not None else []

@@ -260,10 +260,11 @@ def _like_filled(tmp_path, monkeypatch, facts):
     was = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
     con.execute("create table clean.pool as select 1 as cik, true as in_pool")  # the company is in the pool
     con.execute(f"create table raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")  # and no data file read
+    con.execute(f"create table raw.sec_old_page_figures ({sec.TABLES['sec_old_page_figures']})")  # nor any page
     found = f"select quarter_end, public_at from clean.fundamentals where {defects.PROBLEMS[315].where}"
     found = set(con.execute(found).fetchall())
-    con.execute("drop table clean.pool")
-    con.execute("drop table raw.sec_file_facts")
+    for table in ("clean.pool", "raw.sec_file_facts", "raw.sec_old_page_figures"):
+        con.execute(f"drop table {table}")
     clean.build(con)
     now = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
     return found, {key for key, rest in was.items() if now.get(key) != rest}

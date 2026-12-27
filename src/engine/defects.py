@@ -36,6 +36,7 @@ from .clean import (
     forms,
     joint_reports,
     own_retained,
+    paged_dates,
     read_facts,
     renames,
     report_dates,
@@ -990,7 +991,8 @@ PROBLEMS = {
                 having max(val) - min(val) > {STAND_IN_TOLERANCE} * max(abs(val))
             ),
             read as (   -- each like figure the clean build reads: above zero, in a report it reads, for a day by
-                        -- then, alone in its filing, and before the company's own names gave that day
+                        -- then, alone in its filing, before another of the figure's names gave that day, and for a
+                        -- day no old report's page gives
                 select g.*
                 from figures g
                 join raw.sec_filings s on s.cik = g.cik and s.accession_number = g.accn
@@ -1001,9 +1003,11 @@ PROBLEMS = {
                   and not exists (select 1 from figures o join raw.sec_filings t on t.cik = o.cik
                                                                     and t.accession_number = o.accn
                                   where o.cik = g.cik and o.figure = g.figure and o.period_end = g.period_end
-                                    and not o.alike and not o.stand_in and t.form in {forms(amended=True)}
+                                    and not o.alike and t.form in {forms(amended=True)}
                                     and o.period_end <= timezone('{ZONE}', t.acceptance_datetime::timestamptz)::date
                                     and t.acceptance_datetime::timestamptz <= s.acceptance_datetime::timestamptz)
+                  and not exists (select 1 from ({paged_dates()}) p
+                                  where p.cik = g.cik and p.concept = g.figure and p.period_end = g.period_end)
             )
             select f.cik, f.quarter_end, f.version
             from clean.fundamentals f
@@ -1015,7 +1019,14 @@ PROBLEMS = {
             -- by then the name had agreed with the company's own figure nearly always, and at least twice
             where ({_LIKE_FIGURE}) is null
               and t.agreed >= {STAND_IN_AGREEMENT} * t.beside and t.agreed >= {LIKE_AGREED})""",
-        reads=("clean.concepts", "clean.pool", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
+        reads=(
+            "clean.concepts",
+            "clean.pool",
+            "raw.sec_facts",
+            "raw.sec_file_facts",
+            "raw.sec_filings",
+            "raw.sec_old_page_figures",
+        ),
     ),
 }
 
