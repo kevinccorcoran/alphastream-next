@@ -587,7 +587,9 @@ QUARTER_DAYS = 91.31
 OFF_QUARTER = 25
 # Such a quarter's fiscal year is numbered as the company numbers this many of its named quarters nearest it, the most
 # of them deciding: Microsoft names the year to 30 June 2010 its fiscal 2010, Home Depot the one to 31 January 2010 its
-# fiscal 2009, and some companies change how they number it
+# fiscal 2009, and some companies change how they number it. On a tie the nearest of them decides, and at equal
+# distance the later one: left to the vote alone, a tie gave one year with one or two threads and another with four to
+# eight (#339)
 NAMED_NEAREST = 8
 # A year of three 12 week quarters and one of 16, as PepsiCo's and Costco's, gives a nine months of 36 weeks: 251 days
 # from its first day to its last, 23 short of three quarters. It counts as three
@@ -2916,7 +2918,8 @@ def _name_from_year_ends(con) -> None:
             select * from counted where fiscal_year is not null and fiscal_quarter in ('Q1', 'Q2', 'Q3', 'Q4')
         ),
         nearest as (
-            select u.cik, u.q_end, n.fiscal_year - n.years_on as numbering
+            select u.cik, u.q_end, n.fiscal_year - n.years_on as numbering,
+                   abs(date_diff('day', u.q_end, n.q_end)) as distance, n.q_end as named_end
             from counted u
             join named n on n.cik = u.cik and n.years_on is not null
             where u.fiscal_year is null and u.fiscal_quarter is null and u.years_on is not null
@@ -2924,7 +2927,12 @@ def _name_from_year_ends(con) -> None:
             qualify row_number() over (partition by u.cik, u.q_end
                                        order by abs(date_diff('day', u.q_end, n.q_end)), n.q_end) <= {NAMED_NEAREST}
         ),
-        numbered as (select cik, q_end, mode(numbering) as numbering from nearest group by all),
+        numbered as (   -- the numbering most of them give
+            select cik, q_end, numbering
+            from (select *, count(*) over (partition by cik, q_end, numbering) as votes from nearest)
+            -- rule: Breaks a tie by the nearest one's numbering, at equal distance the later one's
+            qualify row_number() over (partition by cik, q_end order by votes desc, distance, named_end desc) = 1
+        ),
         by_month as (   -- how most companies number a fiscal year that ends in each month
             select month(fiscal_end) as month, mode(fiscal_year - year(fiscal_end)) as numbering
             from named

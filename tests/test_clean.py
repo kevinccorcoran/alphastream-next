@@ -2922,6 +2922,51 @@ def test_an_unnamed_quarter_s_year_is_numbered_as_the_company_numbers_its_named_
     assert names[date(2024, 3, 31)] == [2023, "Q1"]
 
 
+def test_a_tie_among_an_unnamed_quarter_s_nearest_named_quarters_names_it_the_same_at_any_thread_count(
+    tmp_path, pages_of_2024
+):
+    # #339: the named quarters either side of the unnamed one, 91 days away each, number the year two ways, 2024 and
+    # 2025. The vote ties, so the nearest decides, and at equal distance the later one, with 1 thread or 8
+    facts = _us_gaap(Revenues=[("A1", "2024-01-01", "2024-03-31", 100), ("A3", "2024-07-01", "2024-09-29", 120)])
+    for entry in facts["facts"]["us-gaap"]["Revenues"]["units"]["USD"]:
+        entry["fy"] = 2025 if entry["accn"] == "A3" else 2024
+    con = _warehouse(tmp_path, facts)
+    con.execute("update raw.sec_filings set report_date = '2024-09-29' where accession_number = 'A3'")
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    names = {}
+    for threads in (1, 8):
+        con.execute(f"set threads = {threads}")
+        clean.build(con)
+        names[threads] = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter")}
+    assert names[1] == names[8]
+    assert names[8] == {
+        date(2024, 3, 31): [2024, "Q1"],
+        date(2024, 6, 30): [2025, "Q2"],
+        date(2024, 9, 29): [2025, "Q3"],
+    }
+    # #339's problem finds the tied quarter, and no named one
+    con.execute("create table clean.pool as select 1 as cik, true as in_pool")  # the company is in the pool
+    con.execute(f"create table raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")  # and no data file read
+    found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[339].where}"
+    assert con.execute(found).fetchall() == [(date(2024, 6, 30),)]
+
+
+def test_where_one_numbering_has_the_most_of_the_nearest_named_quarters_it_decides_though_the_nearest_differs(
+    tmp_path, pages_of_2024
+):
+    # the tie rule decides only a tie: the annual report's 2024 joins the first quarter's, two against one
+    revenue = [("A1", "2024-01-01", "2024-03-31", 100), ("A3", "2024-07-01", "2024-09-29", 120)]
+    facts = _us_gaap(Revenues=[*revenue, ("A4", "2024-01-01", "2024-12-31", 460)])
+    for entry in facts["facts"]["us-gaap"]["Revenues"]["units"]["USD"]:
+        entry["fy"] = 2025 if entry["accn"] == "A3" else 2024
+    con = _warehouse(tmp_path, facts)
+    con.execute("update raw.sec_filings set report_date = '2024-09-29' where accession_number = 'A3'")
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    clean.build(con)
+    names = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter")}
+    assert names[date(2024, 6, 30)] == [2024, "Q2"]
+
+
 def test_a_page_s_other_income_statement_lines_fill_as_its_core_figures_do(tmp_path, pages_of_2024):
     # each fills its quarter from the page's filing until a filing first gives it, and gross profit and operating
     # expenses are worked out from them as from a filing's lines

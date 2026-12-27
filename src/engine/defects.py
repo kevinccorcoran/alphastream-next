@@ -17,13 +17,16 @@ import duckdb
 from . import faulty, pool
 from .clean import (
     CURRENT_DEBT,
+    NAMED_NEAREST,
     NEVER_NEGATIVE,
     NONCURRENT_DEBT,
+    OFF_QUARTER,
     OWN_REPORT_DAYS,
     QUARTER_DAYS,
     SHOWN,
     cost_agrees,
     file_facts,
+    forms,
     joint_reports,
     own_retained,
     read_facts,
@@ -57,6 +60,80 @@ _LINES = ", ".join(f"('{line}', '{CASH_FLOW_ANCHOR}')" for line in PAYMENTS)
 _HELD = " or ".join(f"(w.concept = '{line}' and f.{line} is not null)" for line in PAYMENTS)
 # the companies the pool leaves out, as the clean build leaves them out (clean.left_out): none of their figures is read
 _OUTSIDE = "select cik from clean.pool where not in_pool"
+
+
+def _fiscal_ties() -> str:
+    """#339's quarters, as SQL: cik and q_end of each quarter its first report leaves unnamed whose NAMED_NEAREST
+    nearest named quarters split evenly on how the company numbers its fiscal years. Counted as the clean build counted
+    them when #339 was found (clean._name_from_year_ends): each quarter's first report, read as the clean build reads
+    it, and the fiscal names it gives; the quarter's place in a fiscal year, from the company's annual reports' own
+    dates; and how each named quarter numbers the company's years."""
+    figures = read_facts("joint_moved", f"({file_facts()})", "raw.sec_facts", _OUTSIDE)
+    return f"""
+        with joint_moved as materialized ({joint_reports(_OUTSIDE)}),
+        figures as ({figures}),
+        dates as materialized ({report_dates("figures")}),
+        firsts as (   -- each quarter's first report
+            select cik, report_date as q_end, arg_min(accession_number, acceptance_datetime || accession_number) as accn
+            from dates
+            where form in {forms()} and report_date is not null
+            group by all
+        ),
+        quarters as (   -- with the fiscal names it gives
+            select q.cik, q.q_end, max(f.fy) as fiscal_year,
+                   case max(f.fp) when 'FY' then 'Q4' else max(f.fp) end as fiscal_quarter
+            from firsts q
+            left join figures f on f.cik = q.cik and f.accn = q.accn
+            group by all
+        ),
+        year_ends as (
+            select distinct cik, report_date as year_end from dates where form = '10-K' and report_date is not null
+        ),
+        after as (
+            select q.*, e.year_end as next_end
+            from quarters q
+            asof left join year_ends e on e.cik = q.cik and e.year_end >= q.q_end - {OFF_QUARTER}
+        ),
+        around as (
+            select a.*, e.year_end as prev_end,
+                   round(date_diff('day', a.q_end, a.next_end) / {QUARTER_DAYS}) as before_end,
+                   round(date_diff('day', e.year_end, a.q_end) / {QUARTER_DAYS}) as after_end,
+                   abs(date_diff('day', a.q_end, a.next_end) - before_end * {QUARTER_DAYS}) <= {OFF_QUARTER} as on_end,
+                   abs(date_diff('day', e.year_end, a.q_end) - after_end * {QUARTER_DAYS}) <= {OFF_QUARTER} as on_prev
+            from after a
+            asof left join year_ends e on e.cik = a.cik and e.year_end < a.q_end - {OFF_QUARTER}
+        ),
+        placed as (
+            select cik, q_end, fiscal_year, fiscal_quarter,
+                   case
+                       when on_end and before_end between 0 and 3 then next_end
+                       when on_prev and after_end between 1 and 4 then (prev_end + interval 1 year)::date
+                   end as fiscal_end
+            from around
+        ),
+        counted as (
+            select p.*, round(date_diff('day', l.last_end, p.fiscal_end) / 365.25)::integer as years_on
+            from placed p
+            left join (select cik, max(year_end) as last_end from year_ends group by cik) l on l.cik = p.cik
+        ),
+        named as (
+            select * from counted where fiscal_year is not null and fiscal_quarter in ('Q1', 'Q2', 'Q3', 'Q4')
+        ),
+        nearest as (   -- each unnamed quarter's nearest named quarters, and how each numbers the company's years
+            select u.cik, u.q_end, n.fiscal_year - n.years_on as numbering
+            from counted u
+            join named n on n.cik = u.cik and n.years_on is not null
+            where u.fiscal_year is null and u.fiscal_quarter is null and u.years_on is not null
+            qualify row_number() over (partition by u.cik, u.q_end
+                                       order by abs(date_diff('day', u.q_end, n.q_end)), n.q_end) <= {NAMED_NEAREST}
+        ),
+        votes as (select cik, q_end, numbering, count(*) as votes from nearest group by all)
+        -- the numbering the most of them give is not one alone
+        select cik, q_end
+        from (select *, max(votes) over (partition by cik, q_end) as most from votes)
+        where votes = most
+        group by all
+        having count(*) > 1"""
 
 
 def _own_statements(ciks: str, anchor: str = CASH_FLOW_ANCHOR) -> str:
@@ -698,6 +775,15 @@ PROBLEMS = {
             -- the report's own line for the quarter's last day, in a report public by the row's version
             where f.retained_earnings is null and s.acceptance_datetime::timestamptz <= f.public_at)""",
         reads=("raw.sec_file_facts", "raw.sec_filings", "raw.sec_facts"),
+    ),
+    339: Problem(
+        "A quarter its first report leaves unnamed whose nearest named quarters split evenly on how the company "
+        "numbers its fiscal years, so that a build gave it one fiscal year with one or two threads and another with "
+        "four to eight, as L & L Energy's quarters.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"(cik, quarter_end) in ({_fiscal_ties()})",
+        reads=("clean.pool", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
     ),
 }
 
