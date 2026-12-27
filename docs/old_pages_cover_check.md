@@ -84,7 +84,7 @@ No count is mended by hand. A wrong count's cause is fixed in the reader, and th
 
 ## Result of the first check: fail
 
-Read out on 27 December 2026 at 15:10 CET. In `old_pages_cover_check/scored.tsv`.
+Read out on 27 December 2026 at 14:47 CET. In `old_pages_cover_check/scored.tsv`.
 
 - 100 pages: 97 right, 1 wrong, 2 not read. Right: 93 counts, and no count at the 3 covers that count units and the
   one that counts shares issued.
@@ -117,3 +117,40 @@ Against other counts:
   (Genesis Healthcare now, two classes, 1.366 times the year's average) and Novo Integrated Sciences (1.445 times).
 - The SEC's tables: 5 companies of the sample have a cover count there within 120 days after the page's. All 5 are
   within 0.987 to 1.024 times it.
+
+## What changed, and the second check
+
+What changed in the reader, for the causes the first check found:
+- A count alone in the cell before its words is read where no count follows them, as Valmont's "26,324,409 |
+  Outstanding shares of common stock as of April 21, 2010". Not after a cell of "$" alone: that is a market value.
+- A further class's row of its own may be longer than 80 letters where it counts the shares outstanding of a class
+  named by its letter and not named before, with one count, at the same day or none: Beasley's "Class B Common Stock,
+  $.001 par value, 16,712,743 Shares Outstanding as of May 4, 2007".
+- A class the cover says it has no shares of is counted, as none: Polymer Group's Class D and Class E.
+- None where another sentence of the cover counts the shares outstanding of a class named by its letter that the
+  count read leaves out.
+
+On 2,000 other pages of the frame, drawn by the md5 of `cover-regress-317:` followed by the accession number (in
+`old_pages_cover_check/compared.txt`), the reader before and after give the same on 1,989. The 11 that differ, each
+looked at:
+- 5 gave one class alone, and now sum each class the cover counts, as "Shares of Class A common stock
+  outstanding—129,766,060 shares at February 20, 2008 | Shares of Class B common stock outstanding—23,708,639 shares".
+- 4 gave one class alone, and now give none: two classes' counts given "respectively"; the second class's words that
+  name the first, "convertible on a one-for-one basis into Class A common stock" (two pages of one company); and the
+  first class's words "excluding 43,637 shares held in treasury".
+- 2 gave none, and now give the cover's count: a count alone in the cell before its words, and three classes, the
+  third in a sentence of its own.
+
+On the 540 pages looked at, they differ on 4: the first check's 3, now right, and a 10-K of 2022 whose cover counts
+Class A and Class B "and no shares of the registrant's Class C common stock", now 508,774,603, the two summed.
+
+The second check, written on 27 December 2026 at 14:58 CET, before its sample is drawn:
+- The same frame, the same reading by hand, the same scoring and the same win. The reader scored is
+  `src/engine/old_pages.py` as committed with this.
+- Passed over: the 540 pages looked at, the 2,000 compared, and each page of a company in the first sample.
+- The sample: 100 pages, each of another company. The order: the md5 of `cover-check-317-second-2026-12-27:`
+  followed by the accession number, lowest first.
+- In `old_pages_cover_check/drawn_2.tsv`, `hand_2.tsv`, committed before the reader's figures are seen, and
+  `scored_2.tsv`.
+- Against other counts: each count the sample gives beside its page's average basic count and balance sheet count,
+  and the SEC's next cover count within 120 days, as in the first check.

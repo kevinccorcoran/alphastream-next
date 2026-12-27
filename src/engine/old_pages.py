@@ -2180,6 +2180,7 @@ SENTENCE_END = re.compile(r"(?<=[.;])\s+(?=[A-Z(\d])")
 SHARES_SAID = re.compile(r"\boutstanding\b", re.I)
 COVER_DATE = re.compile(r"\b" + MONTH + r"\s*,?\s*(\d{1,2})\s*,?\s*((?:19|20)\d\d)\b", re.I)
 COUNT = re.compile(r"(?<![\w.,$/-])(\d{1,3}(?:,\d{3})+|\d+)(?![\w/-]|[.,]\d)")
+ALONE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\s+shares)?", re.I)  # a count alone in its cell
 SHARES_AFTER = re.compile(r"^\s*(?:shares|common\s+shares|ordinary\s+shares)\b", re.I)
 LEFT_OUT = re.compile(r"(?:not\s+including|excluding|excludes?|exclusive\s+of|net\s+of|of\s+which|plus|less)\W*$", re.I)
 UNITS = re.compile(r"\bunits\b", re.I)
@@ -2196,6 +2197,7 @@ TOTAL = re.compile(r"\btotal\b", re.I)
 NOT_COMMON = re.compile(r"\bpreferred\b|\bpreference\b", re.I)
 NOT_OUTSTANDING = re.compile(r"\bissued\b|\btreasury\b|\bauthori[sz]ed\b|\bheld\s+by\s+non-?affiliates\b", re.I)
 MONEY = re.compile(r"\$\s*$")
+NONE_OF = re.compile(r"\bno\s+shares\b", re.I)  # "No shares of Class D or Class E common stock were outstanding"
 
 
 def _cover_text(page: str) -> list[str]:
@@ -2276,7 +2278,9 @@ def cover_shares(page: str, filed: date | None = None) -> list[Figure]:
     report was filed, after which the cover gives no count."""
     sentences = [MARKET.split(s)[0] if not re.search(r"\bof\s+which\b", MARKET.split(s)[0]) else s
                  for s in _cover_text(page)]  # up to its words on the market value, if any
-    cover = " ".join(sentences)
+    named = [NONE_OF.split(s)[0] for s in sentences]  # each less the classes it has no shares of, counted as none
+    cover = " ".join(named)
+    counted = " ".join(w for s, w in zip(sentences, named) if SHARES_SAID.search(s) and _counts(w) and not NOT_COMMON.search(w))
     read, undated = [], None  # undated: the first sentence that gives counts but no date, read if no other gives both
     for i, sentence in enumerate(sentences):
         if not SHARES_SAID.search(sentence):
@@ -2284,13 +2288,18 @@ def cover_shares(page: str, filed: date | None = None) -> list[Figure]:
         said, j = sentence, i + 1
         while not _counts(said) and j < min(len(sentences), i + 5):  # the question, then the answer, or a table's cells
             said, j = f"{said} | {sentences[j]}", j + 1
+        if not _counts(said) and i and ALONE.fullmatch(sentences[i - 1]) and not (i > 1 and MONEY.search(sentences[i - 2])):
+            said, j = f"{sentences[i - 1]} | {sentence}", i + 1  # else the count alone in the cell before, as Valmont's
         if not _counts(said):
             continue
         while True:  # each further class in a row of its own: its name, then its count, each cell short
             n = next((n for n in range(1, 5) if j + n <= len(sentences) and _counts(sentences[j + n - 1])), 0)
             cells = sentences[j : j + n]
-            if not n or not KIND.search(" ".join(cells)) or any(len(c) > 80 for c in cells):
-                break
+            row = " ".join(cells)
+            lettered = (n == 1 and SHARES_SAID.search(row) and _classes(row, LETTER) - _classes(said, LETTER)
+                        and len(_counts(row)) == 1 and _day(row) in (None, _day(said)))
+            if not n or not KIND.search(row) or not (lettered or all(len(c) <= 80 for c in cells)):
+                break  # or a longer row with the one count outstanding of a class named by letter, as Beasley's Class B
             said, j = " | ".join([said, *cells]), j + n
         counts = _counts(said)
         if _day(said) is None:
@@ -2305,7 +2314,7 @@ def cover_shares(page: str, filed: date | None = None) -> list[Figure]:
         read.append(undated)
     latest = max((day for *_, day in read), default=None)
     # the count at the latest day the cover gives: a 10-K's at the latest practicable date, not at its market value's
-    return next((_counted(said, counts, cover, day) for said, counts, day in read if day == latest), [])
+    return next((_counted(said, counts, cover, counted, day) for said, counts, day in read if day == latest), [])
 
 
 def _clauses(said: str, counts: list[re.Match], after: bool) -> list[str]:
@@ -2323,9 +2332,11 @@ def _clauses(said: str, counts: list[re.Match], after: bool) -> list[str]:
     return out
 
 
-def _counted(said: str, counts: list[re.Match], cover: str, day: date) -> list[Figure]:
+def _counted(said: str, counts: list[re.Match], cover: str, counted: str, day: date) -> list[Figure]:
     """The cover's figure from the sentence that gives its counts: one count, or each class's summed. Each count's
-    words read first as those after it where shares follow it, else as those before it. See cover_shares."""
+    words read first as those after it where shares follow it, else as those before it. cover: the cover's words,
+    for the classes it names; counted: its sentences that count shares outstanding, for the classes they count. See
+    cover_shares."""
     if UNITS.search(said):
         return []
     after = bool(SHARES_AFTER.match(said[counts[0].end() :]))
@@ -2342,13 +2353,15 @@ def _counted(said: str, counts: list[re.Match], cover: str, day: date) -> list[F
         total = [(m, c) for m, c in kept if 2 * _val(m) == sum(_val(n) for n, _ in kept)]
         if total and (len(kept) > 2 or TOTAL.search(total[0][1])):  # a count, then its classes, or a total row
             kept = total
-        classes = [_classes(c) for _, c in kept]
+        classes = [_classes(NONE_OF.split(c)[0]) for _, c in kept]  # not a class it has no shares of
         named = set().union(*classes)
         if len(kept) > 1 and (sum(not c for c in classes) > 1 or any(len(c) > 1 for c in classes)
                               or len({frozenset(c) for c in classes}) < len(kept)):
             continue  # two counts, not each of a class of its own
         if _classes(cover, LETTER) - named and (named or len(kept) > 1):
             continue  # a class the cover names, but gives no count for
+        if _classes(counted, LETTER) - named:
+            continue  # a class the cover counts elsewhere, as a row of its own
         val = sum(_val(m) for m, _ in kept)
         how = f"{len(kept)} classes summed" if len(kept) > 1 else ""
         return [Figure(COVER_SHARES, val, day, 0, 1.0, 0, said[:200], "cover", how)]
