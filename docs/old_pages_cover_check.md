@@ -431,3 +431,23 @@ none of the 740 looked at, and 11 of the 7,735 pages of the 400 companies. Each 
 - None is wrong now, and none that was right before changed. No page of these writes its day in numbers: Thor
   Industries' 10-Q, outside them, now gives 51,460,924 at 2010-01-31, and Wolverine World Wide's 10-Q for its quarter
   to 2007-03-24 54,460,863. The change stands.
+
+## A count with no date, "Aug.", the words "treasury shares", and their check
+
+Written on 27 December 2026 at 17:19 CET, before it runs. The next pull request's second fresh read check failed by
+two covers it left blank: Detroit Edison's "All of the registrant's 138,632,324 outstanding shares of common stock are
+owned by DTE Energy Company", which prints no date, and Northern States Power's "Outstanding at Aug. 3, 2009", where
+the reader ended a sentence at "Aug.". It gave one wrong count, of two classes: John B. Sanfilippo & Son's "8,112,099
+shares of the Registrant's Common Stock ..., excluding 117,900 treasury shares, and 2,597,426 shares of the
+Registrant's Class A Common Stock ... were outstanding" gave Class A's alone. The words "treasury shares" made the
+reader take the first count for one not outstanding, and keep the other.
+
+What changed in the reader:
+- A count the cover gives with no date at all, and no date set apart beside it, is at the report's filing.
+- A sentence does not end at a month's short name: "Aug.", "Sept.".
+- A count whose words leave out its shares in treasury, "excluding 117,900 treasury shares", is not taken for one not
+  outstanding.
+
+How the change is checked, written before it is run: as the checks above, on the same 2,000 compared, 740 looked at
+and 7,735 pages of the 400 companies, the reader as committed with the treasury fix beside this one. Every page whose
+count or day changes is read by hand. The change stands if none of the counts after is wrong.

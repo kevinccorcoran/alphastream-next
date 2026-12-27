@@ -2179,8 +2179,10 @@ COVER_END_IN = re.compile(r"\bINDEX\b|\bPART\s+(?:I|1)\b(?![\w'-])")
 CONTENTS = re.compile(r"^table\s+of\s+contents\b", re.I)
 COVER_LETTERS = 12_000  # a cover with no such end: its first letters
 COVER_BLOCK = re.compile(r"<\s*/?\s*(?:br|p|div|tr|td|th|h[1-6]|li|center|title|table)\b[^>]*>", re.I)
-ABBREVIATED = re.compile(
-    r"(?:\b(?:inc|corp|co|ltd|no|nos|jr|sr|mr|ms|dr|st|vs|u\.s|n\.v|s\.a|l\.p|p\.l\.c)|\b[a-z])$", re.I
+ABBREVIATED = re.compile(  # and a month's, as "Aug. 3, 2009"
+    r"(?:\b(?:inc|corp|co|ltd|no|nos|jr|sr|mr|ms|dr|st|vs|u\.s|n\.v|s\.a|l\.p|p\.l\.c"
+    r"|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)|\b[a-z])$",
+    re.I,
 )
 SENTENCE_END = re.compile(r"(?<=[.;])\s+(?=[A-Z(\d])")
 SHARES_SAID = re.compile(r"\boutstanding\b", re.I)
@@ -2229,6 +2231,12 @@ KIND = re.compile(CLASS.pattern + r"|\b(?:common|ordinary|capital)\s+(?:stock|sh
 TOTAL = re.compile(r"\btotal\b", re.I)
 NOT_COMMON = re.compile(r"\bpreferred\b|\bpreference\b", re.I)
 NOT_OUTSTANDING = re.compile(r"\bissued\b|\btreasury\b|\bauthori[sz]ed\b|\bheld\s+by\s+non-?affiliates\b", re.I)
+# shares in treasury a count leaves out, which do not make it a count not outstanding: "excluding 117,900 treasury
+# shares"
+TREASURY_LEFT_OUT = re.compile(
+    r"\b(?:excluding|excludes?|exclusive\s+of|net\s+of|not\s+including|less)\b[^|]*?\btreasury\b(?:\s+(?:shares|stock))?",
+    re.I,
+)
 MONEY = re.compile(r"\$\s*$")
 NONE_OF = re.compile(r"\bno\s+shares\b", re.I)  # "No shares of Class D or Class E common stock were outstanding"
 # the report's own period, as "For the quarter ended March 31, 2010": not the day of a count
@@ -2333,8 +2341,9 @@ def cover_shares(page: str, filed: date | None = None, period: date | None = Non
     shares". Classes are summed where the cover gives a count for each class it names, as 10,123,456 shares of Class A
     and 2,345,678 of Class B. None where the cover counts units, as a partnership's, or gives two counts that are not
     each a class's, as shares issued and shares outstanding, or names a class it gives no count for. filed: the day the
-    report was filed, after which the cover gives no count. period: the day the report's period ends, for a count the
-    cover gives "as of the close of the period covered by this report"."""
+    report was filed, after which the cover gives no count, and the day of a count it gives with no date at all.
+    period: the day the report's period ends, for a count the cover gives "as of the close of the period covered by this
+    report"."""
     sentences = [
         MARKET.split(s)[0] if not re.search(r"\bof\s+which\b", MARKET.split(s)[0]) else s for s in _cover_text(page)
     ]  # up to its words on the market value, if any
@@ -2390,9 +2399,11 @@ def cover_shares(page: str, filed: date | None = None, period: date | None = Non
             continue
         if filed is None or day <= filed:
             read.append((said, counts, day))
-    # else the count with a date set apart, as "As of December 31, 2009" above it
-    if not read and undated and undated[2] and (filed is None or undated[2] <= filed):
-        read.append(undated)
+    # else the count with a date set apart, as "As of December 31, 2009" above it, or with none at all at the report's
+    # filing, as Detroit Edison's "All of the registrant's 138,632,324 outstanding shares ... are owned by DTE Energy"
+    day = undated[2] or filed if undated else None
+    if not read and day and (filed is None or day <= filed):
+        read.append((undated[0], undated[1], day))
     latest = max((day for *_, day in read), default=None)
     # the count at the latest day the cover gives: a 10-K's at the latest practicable date, not at its market value's
     return next((_counted(said, counts, cover, counted, day) for said, counts, day in read if day == latest), [])
@@ -2427,7 +2438,7 @@ def _counted(said: str, counts: list[re.Match], cover: str, counted: str, day: d
             (m, c) for m, c in zip(counts, _clauses(said, counts, words_after), strict=True) if not NOT_COMMON.search(c)
         ]
         if len(kept) > 1:
-            outstanding = [(m, c) for m, c in kept if not NOT_OUTSTANDING.search(c)]
+            outstanding = [(m, c) for m, c in kept if not NOT_OUTSTANDING.search(TREASURY_LEFT_OUT.sub(" ", c))]
             if len(outstanding) == 1:  # shares issued, and those outstanding: the one outstanding
                 kept = outstanding
         if not kept:
