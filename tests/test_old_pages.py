@@ -1081,3 +1081,46 @@ def test_a_count_the_cover_leaves_out_is_no_count_of_its_own():
     assert _cover(blast) == (71_425_905, date(2011, 5, 13), "")
     coeur = "Common stock, par value $1.00, of which 551,917,299 shares were issued and outstanding at August 5, 2008"
     assert _cover(QUESTION, coeur) == (551_917_299, date(2008, 8, 5), "")  # "of which" names its class: no count before
+
+
+def test_a_count_of_shares_authorized_is_no_count_outstanding():
+    tianyin = (
+        "As of February 12, 2008, we are authorized to issue up to 50,000,000 shares of Common Stock, par value "
+        "US$.001 per share, of which 14,587,200 are currently issued and outstanding."
+    )
+    assert _cover(tianyin) == (14_587_200, date(2008, 2, 12), "")
+    coeur = (
+        "The Company had 150,000,000 shares of common stock, par value of $0.01, of which 75,401,603 shares were "
+        "issued and outstanding as of August 4, 2009."
+    )
+    assert _cover(coeur) == (75_401_603, date(2009, 8, 4), "")  # the count before "of which" counts more
+    held = (
+        "As of May 1, 2009, there were 40,000,000 shares of common stock outstanding, of which 2,000,000 are held by "
+        "a subsidiary."
+    )
+    assert _cover(held) == (40_000_000, date(2009, 5, 1), "")  # a part of the count before
+    respectively = (
+        "As of November 13, 2009, we are authorized to issue up to 50,000,000 shares of Common Stock and 10,000,000 "
+        "shares of Series A Preferred Stock, of which 25,385,377 and 2,358,250 respectively are currently issued and "
+        "outstanding."
+    )
+    assert _cover(respectively) is None  # each of a class named apart: not paired
+
+
+def test_a_count_split_by_a_stray_space_is_one_count():
+    split = "The registrant had 16, 652,016 shares of Common Stock issued and outstanding as of August 13, 2009."
+    assert _cover(split) == (16_652_016, date(2009, 8, 13), "")
+    assert _cover("As of March 7, 2008, there were outstanding 3,703 ,520 shares of common stock.") == (
+        3_703_520,
+        date(2008, 3, 7),
+        "",
+    )
+
+
+def test_two_classes_counted_in_cells_after_their_names_are_not_paired():
+    phi = [
+        ["Class", "Outstanding at November 3, 2006"],
+        ["Voting Common Stock", "Non-Voting Common Stock"],
+        ["2,852,616 shares", "12,422,992 shares"],
+    ]
+    assert _cover(QUESTION, phi) is None  # not the first class's count alone
