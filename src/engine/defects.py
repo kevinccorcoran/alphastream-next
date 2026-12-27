@@ -864,6 +864,10 @@ PROBLEMS = {
             -- filed, off the day the page's figures end
             where s.form in {forms()} and abs(date_diff('day', s.report_date, s.filing_date)) <= {NEAR_DAYS}
               and g.day <> s.report_date and s.accession_number not in (select accn from raw.sec_facts)
+              -- and no page of the company gives a period that ends that day: then the quarter is that page's own,
+              -- as a 10-K filed on the last day of the next quarter
+              and not exists (select 1 from raw.sec_old_page_figures o
+                              where o.cik = f.cik and o.period_end = f.quarter_end and o.figure is not null)
             group by all)""",
         reads=("raw.sec_filings", "raw.sec_old_page_figures", "raw.sec_facts"),
     ),
