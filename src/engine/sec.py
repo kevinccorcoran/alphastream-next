@@ -20,7 +20,9 @@ raw.sec_page_lines.
 A report whose figures the SEC's tables hold none of, though it came with a data file of its own, has that file fetched
 (sec-fetch-files the first time, then each daily run), and its figures go to raw.sec_file_facts (src/engine/data_files.py).
 Only for a report filed since 2012, and when no other report the tables hold figures of gives its date. Each file stays
-whole on disk.
+whole on disk. A report the tables hold whose balance sheet there gives equity and no retained earnings, at a company
+that gives it by the standard name before and after, has its file fetched too, whatever its year. Only its retained
+earnings under a name of the company's own are kept, as Microsoft's from December 2010 to June 2012.
 
 Before each company's first report with figures in the SEC's tables, its 10-Ks and 10-Qs print their figures only on
 the page people read. Those pages, fetched once, sit in their own folder (config.old_pages_dir), and sec-load-old-pages
@@ -502,7 +504,7 @@ def daily(con: duckdb.DuckDBPyConnection) -> None:
         pull_pages(con)
     except Exception as e:  # tomorrow's run fetches what is missing: a page never stops the day's numbers
         print(f"report pages: stopped, the rest wait for the next run. {type(e).__name__}: {e}", flush=True)
-    try:  # the data files of reports whose figures the SEC's tables hold none of, new ones only
+    try:  # the data files of reports the SEC's tables hold no figures or no retained earnings of, new ones only
         pull_files(con)
     except Exception as e:  # tomorrow's run fetches what is missing: a data file never stops the day's numbers
         print(f"data files: stopped, the rest wait for the next run. {type(e).__name__}: {e}", flush=True)
@@ -897,16 +899,60 @@ def files_to_read(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, str, d
         order by all""").fetchall()
 
 
+# Equity's names, as the clean layer reads them (clean.CONCEPTS). A report whose balance sheet in the SEC's tables gives
+# equity and no retained earnings may give its retained earnings under a name of the company's own
+EQUITY = ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
+
+
+def retained_files_to_read(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, str, date]]:
+    """Each report whose data file is to be read for its retained earnings under a name of the company's own
+    (data_files.RETAINED), and has not been: a 10-K or 10-Q, or an amendment, whose balance sheet in the SEC's tables
+    gives equity and no retained earnings on its date, at a company whose balance sheets there give retained earnings
+    under the standard name on a day before it and a day after it. Microsoft's reports for its quarters from December
+    2010 to June 2012 are such reports. Its company, accession number, form and the day it was filed."""
+    con.execute(f"create table if not exists raw.sec_file_facts ({TABLES['sec_file_facts']})")
+    forms = ", ".join(f"'{form}'" for form in (*targets.REPORT_FORMS, *(f"{f}/A" for f in targets.REPORT_FORMS)))
+    equity = ", ".join(f"'{name}'" for name in EQUITY)
+    return con.execute(f"""
+        with given as (   -- the first and last day each company's balance sheets give retained earnings by the
+                          -- standard name
+            select cik, min(period_end) as first_day, max(period_end) as last_day
+            from raw.sec_facts
+            where taxonomy = 'us-gaap' and tag = '{data_files.RETAINED}' and unit = 'USD' and period_start is null
+            group by cik
+        ),
+        sheets as (   -- each report between those days, and whether its balance sheet gives equity and retained
+                      -- earnings on its date
+            select s.cik, s.accession_number, s.form, s.filing_date,
+                   bool_or(f.tag in ({equity})) as equity, bool_or(f.tag = '{data_files.RETAINED}') as retained
+            from raw.sec_filings s
+            join given g on g.cik = s.cik and g.first_day < s.report_date and s.report_date < g.last_day
+            join raw.sec_facts f on f.cik = s.cik and f.accn = s.accession_number and f.period_end = s.report_date
+            where s.form in ({forms}) and f.taxonomy = 'us-gaap' and f.unit = 'USD' and f.period_start is null
+              and f.tag in ({equity}, '{data_files.RETAINED}')
+            group by all
+        )
+        select cik, accession_number, form, filing_date
+        from sheets
+        where equity and not retained
+          and not exists (select 1 from raw.sec_file_facts r
+                          where r.cik = sheets.cik and r.accession_number = sheets.accession_number)
+        order by all""").fetchall()
+
+
 def pull_files(con: duckdb.DuckDBPyConnection) -> int:
-    """Fetch each report's data file to read, exactly as received, with its folder's list of files, and keep its
-    figures in raw.sec_file_facts. A report never changes, so each is fetched once. One whose folder holds no data file,
+    """Fetch each report's data file to read, exactly as received, with its folder's list of files, and keep in
+    raw.sec_file_facts every figure of a report whose figures the SEC's tables hold none of (files_to_read), and only
+    the retained earnings under a name of the company's own of a report whose balance sheet there gives none
+    (retained_files_to_read). A report never changes, so each is fetched once. One whose folder holds no data file,
     or that the SEC does not have, is noted as read, with no figures. One the SEC is too busy to send is left for the
     next run. Returns how many data files were read."""
-    todo = files_to_read(con)
+    todo = [(*report, None) for report in files_to_read(con)]
+    todo += [(*report, data_files.RETAINED) for report in retained_files_to_read(con)]
     if todo:
         _check_disk(config.raw_dir("sec"), MIN_FREE_GB_DAILY)
     read = none = later = 0
-    for cik, accn, form, filed in todo:
+    for cik, accn, form, filed, own in todo:
         folder, url = config.raw_dir("sec") / "files" / accn, FOLDER.format(cik=cik, folder=accn.replace("-", ""))
         listing = folder / "index.json.gz"
         try:
@@ -924,7 +970,7 @@ def pull_files(con: duckdb.DuckDBPyConnection) -> int:
             if e.code != 404:
                 raise
             document = path = None
-        load_file(con, cik, accn, form, filed, document, path)
+        load_file(con, cik, accn, form, filed, document, path, own)
         read, none = read + (path is not None), none + (path is None)
     print(f"data files: {read:,} read, {none:,} reports with none at the SEC, {later:,} for the next run", flush=True)
     return read
@@ -938,15 +984,17 @@ def load_file(
     filed: date,
     document: str | None,
     path: Path | None,
+    own: str | None = None,
 ) -> int:
     """Add a data file's figures for the company, after a row that says the report was read. With no file, only that
-    row. Returns how many figures it has."""
+    row. own: only the figures under a name of the company's own that begins with it (data_files.read). Returns how
+    many figures it has."""
     con.execute(f"create table if not exists raw.sec_file_facts ({TABLES['sec_file_facts']})")
     found, at = data_files.Read(), datetime.now(UTC)
     if path is not None:
         at = datetime.fromisoformat(json.loads(path.with_name(path.name + ".json").read_text())["fetched_at"])
         try:
-            found = data_files.read(gzip.decompress(path.read_bytes()), cik)
+            found = data_files.read(gzip.decompress(path.read_bytes()), cik, own)
         except ValueError as e:  # a file that cannot be read is noted as read, with no figures
             print(f"data file {accn}/{document}: not read. {e}", flush=True)
     when = f"{filed:%Y-%m-%d}" if isinstance(filed, date) else filed

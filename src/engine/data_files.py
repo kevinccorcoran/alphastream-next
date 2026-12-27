@@ -12,6 +12,12 @@ invest). A file filed for several companies at once gives its figures with no di
 the others' under a dimension: a company only named in it gets none of them. A figure given twice keeps its most exact
 value. Two values just as exact that disagree keep neither.
 
+A report the tables hold is read for one line alone, its retained earnings under a name of the company's own, when its
+balance sheet there gives none (sec.retained_files_to_read). The tables hold only the standard names, and Microsoft's
+reports from December 2010 to June 2012 gave its retained deficit only as
+msft:RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax. Then only the company's own
+names that begin with the standard one (RETAINED) are kept, by the same rules.
+
 The file is read with expat alone, and a file that declares a document type or an entity is refused, so nothing in it
 can make the reader fetch anything or grow without end."""
 
@@ -32,6 +38,10 @@ TAXONOMIES = [
     (re.compile(r"^https?://xbrl\.ifrs\.org/taxonomy/[^/]+/ifrs-full$"), "ifrs-full"),
     (re.compile(r"^http://xbrl\.sec\.gov/invest/"), "invest"),
 ]
+# The standard bodies' own homes, beside TAXONOMIES: no company's own name lives there
+STANDARD = re.compile(r"^https?://(www\.)?(fasb\.org|xbrl\.sec\.gov|xbrl\.us|xbrl\.org|xbrl\.ifrs\.org|w3\.org)/")
+# Retained earnings' standard name. A company's own name for its retained earnings that is read begins with it
+RETAINED = "RetainedEarningsAccumulatedDeficit"
 USD, SHARES = (ISO4217, "USD"), (INSTANCE, "shares")
 # The files beside the data file: its schema's link files, the SEC's own summary of the filing, and in a folder of 2009
 # to 2013 the pages of the SEC's old viewer (R1.xml, R2.xml and so on) with their list of references (defnref.xml)
@@ -86,14 +96,15 @@ def _exact(decimals: str | None) -> float:
         return float("-inf")
 
 
-def read(data: bytes, cik: int) -> Read:
+def read(data: bytes, cik: int, own: str | None = None) -> Read:
     """The figures a data file gives for the company cik: only figures with no dimension, of that company, in a unit
-    the SEC's tables hold, under a standard name."""
+    the SEC's tables hold, under a standard name. own: instead, only those under a name of the company's own that
+    begins with it, such as RETAINED, each under the prefix the file gives the company's names: msft for Microsoft's."""
     contexts: dict[str, dict] = {}
     units: dict[str, list[list[tuple]]] = {}
     facts: list[tuple] = []  # taxonomy, tag, context, unit, decimals, value
     names: dict[str, list[str]] = {}  # each prefix's namespaces, innermost last
-    now = {"context": None, "unit": None, "fact": None, "text": []}
+    now = {"context": None, "unit": None, "fact": None, "at": None, "text": []}
 
     def refuse(*_):
         raise ValueError("A data file that declares a document type or an entity is not read.")
@@ -103,6 +114,13 @@ def read(data: bytes, cik: int) -> Read:
 
     def unnamed(prefix):
         names[prefix or ""].pop()
+
+    def mine(uri):
+        """The prefix the file gives a namespace of the company's own names, or None for a standard one."""
+        if _taxonomy(uri) or STANDARD.match(uri):
+            return None
+        prefixes = sorted(prefix for prefix, uris in names.items() if prefix and uris and uris[-1] == uri)
+        return prefixes[0] if prefixes else uri
 
     def start(name, attrs):
         uri, _, local = name.rpartition(" ")
@@ -120,9 +138,12 @@ def read(data: bytes, cik: int) -> Read:
                 units[now["unit"]].append([])
             return
         taxonomy = _taxonomy(uri)
+        if own is not None and not (taxonomy == "dei" and local in (YEAR, PERIOD)):
+            taxonomy = mine(uri) if local.startswith(own) else None
         wanted = "unitRef" in attrs or (taxonomy == "dei" and local in (YEAR, PERIOD))
         if taxonomy and wanted and "contextRef" in attrs and attrs.get(NIL) not in ("true", "1"):
             now["fact"] = (taxonomy, local, attrs["contextRef"], attrs.get("unitRef"), attrs.get("decimals"))
+            now["at"] = name
 
     def text(data):
         now["text"].append(data)
@@ -143,7 +164,7 @@ def read(data: bytes, cik: int) -> Read:
                 prefix, _, measure = said.rpartition(":")
                 home = names[prefix][-1] if names.get(prefix) else None
                 units[now["unit"]][-1].append((home, measure))
-        elif now["fact"] and _taxonomy(uri):
+        elif now["fact"] and name == now["at"]:
             facts.append((*now["fact"], said))
             now["fact"] = None
 
