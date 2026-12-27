@@ -368,3 +368,14 @@ The reader before and after differ on 25 pages: 2 of the 2,000 compared, none of
 - 2 gave none before and are right now: Emerson Electric's "775 ,942,990 shares" and Quaker Chemical's
   "11,506, 450 shares".
 - None is wrong now, and none that was right before gives no count now. The change stands.
+
+## A count run into its word, and its check
+
+The fourth check's own miss stays the cause the read check failed by, in the next pull request: TSS's 10-K for 2009,
+"outstanding as of March 19, 2010 was 13,361,763shares", whose count runs into its word. What changed in the reader: a
+count with thousands commas run into the word after it, or the one before it, as "outstanding12,345,678", has a space
+put between.
+
+How the change is checked, written before it is run: as the fixes' check above, on the same 2,000 compared, 740 looked
+at and 7,735 pages of the 400 companies. Every page whose count changes is read by hand. The change stands if none of
+the counts after is wrong.
