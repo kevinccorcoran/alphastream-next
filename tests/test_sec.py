@@ -673,6 +673,40 @@ def test_each_loaded_old_report_page_is_read_again_for_the_later_lines_alone(tmp
     assert all(row in every for row in core)
 
 
+def test_each_old_report_page_gives_its_cover_s_count_and_the_cover_alone_is_read_again(tmp_path, con, monkeypatch):
+    recent = {
+        "accessionNumber": ["P"],
+        "form": ["10-Q"],
+        "reportDate": ["2008-09-30"],
+        "filingDate": ["2008-11-05"],
+        "acceptanceDateTime": ["2008-11-05T20:00:00.000Z"],
+    }
+    company = {"cik": "1", "name": "Acme", "filings": {"recent": recent, "files": []}}
+    sec.load_submissions(con, _zip(tmp_path / "submissions.zip", {"CIK0000000001.json": company}), FETCHED, {1})
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path / "data")
+    cover = (  # as Airgas's cover says it
+        "<p>(Exact name of registrant as specified in its charter)</p>"
+        "<p>Shares of common stock outstanding at November 3, 2008: 77,801,186 shares</p><p>PART I</p>"
+    )
+    _old_page("P", gzip.compress((cover + OLD_PAGE).encode()))
+    assert sec.load_old_pages(con, workers=1) == 1
+    rows = (
+        "select figure, val, period_end::varchar, days, unit, statement, fetched_at from raw.sec_old_page_figures "
+        "order by figure nulls first"
+    )
+    every = con.execute(rows).fetchall()
+    assert [row[0] for row in every] == [None, old_pages.COVER_SHARES, "net_income", "revenue"]
+    assert every[1][:6] == (old_pages.COVER_SHARES, 77_801_186.0, "2008-11-03", 0, 1.0, "cover")  # its own day
+    # as loaded before the reader read covers
+    con.execute(f"delete from raw.sec_old_page_figures where figure = '{old_pages.COVER_SHARES}'")
+    statements = con.execute(rows).fetchall()
+    assert sec.load_old_page_covers(con, workers=1) == 1
+    assert con.execute(rows).fetchall() == every  # the cover's row added, each other row as it was
+    assert sec.load_old_page_covers(con, workers=1) == 1  # it can run again: the cover's row read anew, not twice
+    assert con.execute(rows).fetchall() == every
+    assert all(row in every for row in statements)
+
+
 OLD_BALANCE = (
     "<p>ACME CORP</p><p>CONSOLIDATED BALANCE SHEETS</p><p>(In millions)</p><table>"
     "<tr><td></td><td>September 30, 2008</td><td>June 30, 2008</td></tr>"

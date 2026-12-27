@@ -165,6 +165,13 @@ def sec_load_old_page_units() -> None:
     run(sec.load_old_page_units)
 
 
+def sec_load_old_page_covers() -> None:
+    """Read the cover of each old report page loaded already again, for its count of shares outstanding alone, and add
+    its row. The other rows stay as they are, and the clean layer does not read the count yet. Run it once each time
+    the reader reads covers in more ways. Nothing is fetched. Only the cover is read: shorter than the first load."""
+    run(sec.load_old_page_covers)
+
+
 def clean_build() -> None:
     """Rebuild the clean layer from the raw SEC tables: each company's quarters, every version as it went public.
     Then the report views that show it."""
@@ -277,6 +284,7 @@ JOBS = {
     "sec-load-old-page-lines": sec_load_old_page_lines,
     "sec-load-old-page-names": sec_load_old_page_names,
     "sec-load-old-page-units": sec_load_old_page_units,
+    "sec-load-old-page-covers": sec_load_old_page_covers,
     "clean-build": clean_build,
     "features-build": features_build,
     "models-build": models_build,

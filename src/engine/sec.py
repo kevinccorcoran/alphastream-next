@@ -28,7 +28,9 @@ Before each company's first report with figures in the SEC's tables, its 10-Ks a
 the page people read. Those pages, fetched once, sit in their own folder (config.old_pages_dir), and sec-load-old-pages
 reads each one once: the figures it prints go to raw.sec_old_page_figures (src/engine/old_pages.py). Once the reader
 learns more lines, sec-load-old-page-lines reads each page again for those alone. Once it reads units in more ways,
-sec-load-old-page-units reads each page again, and replaces the pages it now reads in another unit."""
+sec-load-old-page-units reads each page again, and replaces the pages it now reads in another unit. Each page's cover
+gives its count of shares outstanding too, a figure of its own that the clean layer does not read yet: once the reader
+reads covers in more ways, sec-load-old-page-covers reads each page's cover again for that count alone."""
 
 import gzip
 import hashlib
@@ -1075,9 +1077,10 @@ def old_page_rows(
     page: tuple[int, str, str, date, date, Path], lines: tuple[str, ...] = (), how: str | None = None
 ) -> tuple[list[tuple], str | None]:
     """The rows one old report page gives raw.sec_old_page_figures: first a row with no figure that says it was read,
-    then each figure the page prints for the period it covers. And why it could not be read, if so: then the first row
-    alone. lines: instead, only these lines' rows, with no first row, for a page read again (load_old_page_lines). how:
-    only the rows read that way (load_old_page_names)."""
+    then each figure the page prints for the period it covers, and the count of shares outstanding its cover gives
+    (old_pages.cover_shares). And why it could not be read, if so: then the first row alone. lines: instead, only these
+    lines' rows, with no first row, for a page read again (load_old_page_lines): old_pages.COVER, the cover alone, reads
+    no statement (load_old_page_covers). how: only the rows read that way (load_old_page_names)."""
     cik, accn, form, day, filed, folder = page
     note = json.loads((folder / "note.json").read_text())
     at = datetime.fromisoformat(note["fetched_at"])
@@ -1086,7 +1089,9 @@ def old_page_rows(
     rows = [] if lines else [(cik, accn, document, *([None] * 9), at)]
     try:
         documents = [_decoded(gzip.decompress((folder / doc["file"]).read_bytes())) for doc in kept]
-        found = old_pages.read(documents, form, day, filed) if documents else []
+        found = old_pages.read(documents, form, day, filed) if documents and lines != old_pages.COVER else []
+        if documents and (not lines or old_pages.COVER_SHARES in lines):  # the cover, atop the main document
+            found += old_pages.cover_shares(documents[0], filed, day)
     except Exception as e:  # noqa: BLE001  a page that cannot be read is noted as read, with no figures
         return rows, f"{type(e).__name__}: {e}"
     for f in found:
@@ -1153,6 +1158,22 @@ def load_old_page_names(con: duckdb.DuckDBPyConnection, workers: int | None = No
                             and o.how is distinct from '{old_pages.LATER_NAME}')"""
     )
     return found
+
+
+def load_old_page_covers(con: duckdb.DuckDBPyConnection, workers: int | None = None) -> int:
+    """Read the cover of each old report page loaded already again, for its count of shares outstanding alone
+    (old_pages.COVER_SHARES), and add its row to raw.sec_old_page_figures (#317): Airgas's 10-Q for its quarter to
+    2006-06-30 says "Shares of common stock outstanding at August 7, 2006: 77,801,186 shares". Every other row stays as
+    it is, and the clean layer does not read these rows yet. A run first takes away the cover rows it finds, so it can
+    run again, as when the reader reads covers in more ways. workers: as load_old_pages. Returns how many pages were
+    read."""
+    todo = old_pages_to_load(con, loaded=True)
+    con.execute(
+        f"""delete from raw.sec_old_page_figures
+            -- rule: Takes away the cover's rows before the covers are read again
+            where figure = '{old_pages.COVER_SHARES}'"""
+    )
+    return _read_old_pages(con, todo, old_pages.COVER, workers)
 
 
 def load_old_page_units(con: duckdb.DuckDBPyConnection, workers: int | None = None) -> int:
