@@ -57,3 +57,18 @@ per unit. Each is a stand-in that only fills a date. The rule does not change du
 
 - Once, when the 50 are checked: pass or fail, the count as n of 50, and every miss with its filing and cause.
 - The figures are kept in `docs/continuing_eps_test/drawn.tsv`.
+
+## Result
+
+Read on 2026-12-27 at 16:33. The list of printed lines' sha256 is in `docs/continuing_eps_test/printed_sha256.txt`,
+noted before any figure drawn was looked at. The 50 were drawn from 4,424 figures filled. 12 companies were left
+out: their build of main's code differs from production's rows.
+
+Fail: 44 of 50 equal. The misses:
+- Three filings print no statement: amendments filed only to add their data, or their list of exhibits. Each quarter
+  is printed in the report the amendment adds to, which the test did not read (n 14, 28 and 36).
+- Three figures are wrong:
+  - Orexigen's 10-Q to March 2012 gives -0.24 for the quarter to December 2011, which it does not print. Its 10-K for
+    2012 prints (0.09) for that quarter (n 6; n 9 is that figure, and equal).
+  - Brainstorm Cell Therapeutics gives its loss per share for the quarter to March 2015 as 0.12 above zero (n 24).
+  - SecureWorks' 10-K gives -20 for its quarter to July 2020, which its table of quarters prints as (0.02) (n 49).
