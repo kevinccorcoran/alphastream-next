@@ -2192,7 +2192,13 @@ SHARES_AFTER = re.compile(r"^\s*(?:shares|common\s+shares|ordinary\s+shares)\b",
 # a count a sentence leaves out, within the one it counts or apart from it: "excluding 43,637 shares held in treasury"
 LEFT_OUT = re.compile(r"(?:including|includes?|excluding|excludes?|exclusive\s+of|net\s+of|plus|less)\W*$", re.I)
 PART_OF = re.compile(r"\bof\s+which\W*$", re.I)  # after a count, a part of it: "40,000,000 shares, of which 2,000"
+AUTHORIZED = re.compile(r"\bauthori[sz]ed(?:\s+to\s+issue)?(?:\s+up\s+to)?\W*$", re.I)  # "authorized to issue up to"
+# a count split by a stray space, as "16, 652,016" or "3,703 ,520": joined
+SPLIT_COUNT = re.compile(r"(?<![\d,.])(\d{1,3}(?:,\d{3})*)(?:,\s+|\s+,)(\d{3}(?:,\d{3})*)(?![\d,])")
 UNITS = re.compile(r"\bunits\b", re.I)
+# counts listed respectively after "of which", each of a class named before: "of which 25,385,377 and 2,358,250
+# respectively are currently issued and outstanding", of Tianyin's Common Stock and its Series A Preferred Stock
+RESPECTIVELY = re.compile(r"\bof\s+which\b.*\brespectively\b", re.I | re.S)
 LETTER = re.compile(r"\bclass\s+([a-z])\b|\bseries\s+([a-z0-9]{1,3})\b", re.I)  # a class named by its letter
 CLASS = re.compile(LETTER.pattern + r"|\b(special|non-?voting|voting|restricted)\b", re.I)
 # words about the shares held by others than the company's insiders, for the cover's market value: not its count
@@ -2246,23 +2252,31 @@ def _cover_text(page: str) -> list[str]:
             sentences.append(words[start : m.start()])
             start = m.end()
         sentences.append(words[start:])
-    return [s.strip() for s in sentences if s.strip()]
+    return [SPLIT_COUNT.sub(r"\1,\2", s.strip()) for s in sentences if s.strip()]
 
 
 def _counts(sentence: str) -> list[re.Match]:
     """The share counts a sentence gives: numbers with thousands commas, or plain ones followed by shares, but no
-    amount of money, date or year, nor a count it leaves out, as "excluding 20,548,963 shares held by" subsidiaries."""
+    amount of money, date or year, nor a count it leaves out, as "excluding 20,548,963 shares held by" subsidiaries,
+    nor one it calls authorized, as "we are authorized to issue up to 50,000,000 shares". A count after "of which" is a
+    part of the count before, unless that one is not said to be outstanding and this one is: then the count before
+    counts more, as Coeur d'Alene Mines' "150,000,000 shares of common stock, par value of $0.01, of which 75,401,603
+    shares were issued and outstanding"."""
     masked = COVER_DATE.sub(lambda m: " " * len(m.group(0)), sentence)
     found = []
     for m in COVER_COUNT.finditer(masked):
         digits = m.group(1)
         if MONEY.search(masked[max(0, m.start() - 3) : m.start()]):
             continue
-        before = masked[: m.start()][-25:]
-        if LEFT_OUT.search(before) or (found and PART_OF.search(before)):  # not "Common stock, of which 5,000 shares"
+        if LEFT_OUT.search(masked[: m.start()][-25:]) or AUTHORIZED.search(masked[: m.start()][-40:]):
             continue
         if "," not in digits and not (SHARES_AFTER.match(masked[m.end() :]) and int(digits) > 0):
             continue
+        if found and PART_OF.search(masked[: m.start()][-25:]):
+            between, after = masked[found[-1].end() : m.start()], masked[m.end() :]
+            if SHARES_SAID.search(between) or not SHARES_SAID.search(after):
+                continue  # a part of the count before: "40,000,000 shares outstanding, of which 2,000,000 are held by"
+            found.pop()  # the count before counts more: those authorized, or issued
         found.append(m)
     return found
 
@@ -2336,6 +2350,8 @@ def cover_shares(page: str, filed: date | None = None, period: date | None = Non
                 break  # or a longer row with the one count outstanding of a class named by letter, as Beasley's Class B
             said, j = " | ".join([said, *cells]), j + n
         counts = _counts(said)
+        if j < len(sentences) and ALONE.fullmatch(sentences[j]) and len(_classes(said)) > len(counts):
+            continue  # more classes named than counts, and another count alone after: each class's, not paired
         day = _day(said, counts[0].start()) if _day(said) else period if PERIOD_END.search(said) else None
         if day is None:
             if undated is None:  # a date set apart in a short cell beside, or one that says what is outstanding
@@ -2376,8 +2392,8 @@ def _counted(said: str, counts: list[re.Match], cover: str, counted: str, day: d
     words read first as those after it where shares follow it, else as those before it. cover: the cover's words,
     for the classes it names; counted: its sentences that count shares outstanding, for the classes they count. See
     cover_shares."""
-    if UNITS.search(said):
-        return []
+    if UNITS.search(said) or (len(counts) > 1 and RESPECTIVELY.search(said)):
+        return []  # units, or counts listed respectively after "of which": not paired with their classes
     after = bool(SHARES_AFTER.match(said[counts[0].end() :]))
     for words_after in (after, not after):
         kept = [

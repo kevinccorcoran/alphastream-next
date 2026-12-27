@@ -316,3 +316,55 @@ line is, and took its place. So a page read in full with this branch's reader lo
 showed: the checks read only the cover, and their counts to compare came from the pages as production loaded them.
 The cover's pattern is now `COVER_COUNT`. The cover's counts read the same as before on each of the 740 pages looked
 at that the frame holds.
+
+## Wrong counts found after the last check, and what changed
+
+A clean build of 400 companies, with the covers of all their pages read, gave 7,326 cover counts. Each was set beside
+its quarter's average basic count, where the build holds one: 3,655 counts. 3,559 are within a fifth of it, and 53 are
+off by more than half. Of those 53, 43 are the cover's own count: 21 beside a basic count off by ten times or more,
+most given in thousands; 11 at Envision Healthcare, whose basic count holds its partnership's units exchangeable for
+its shares; and 11 where the count moved between the quarter's end and the cover's day, by a split, a merger or an
+offering. The other 10 are wrong, and so are 9 more at the same companies, within half:
+- Tianyin Pharmaceutical, 13 covers: "we are authorized to issue up to 50,000,000 shares of Common Stock, par value
+  US$.001 per share, of which 14,587,200 are currently issued and outstanding". The reader took the count authorized.
+- Coeur d'Alene Mines, 3 covers since 2009: "The Company had 150,000,000 shares of common stock, par value of $0.01, of
+  which 75,401,603 shares were issued and outstanding". The reader left the count after "of which" out as a part of
+  the one before, and took that one, which counts more.
+- China Sky One Medical's "16, 652,016 shares" and Versant's "3,703 ,520 shares": a count split by a stray space. The
+  reader took its first part.
+- PHI, whose cover's table names its Voting and Non-Voting Common Stock, then gives their counts in the cells after.
+  The reader took the first count alone.
+
+What changed in the reader:
+- A count the words before it call authorized, as "authorized to issue up to", is no count outstanding.
+- A count after "of which" is a part of the count before only where that one is said to be outstanding, or this one is
+  not. Else the count before counts more, as those authorized or issued, and this one is read.
+- Counts listed "respectively" after "of which", each of a class named before, are not paired with their classes: no
+  count. Tianyin's "of which 25,385,377 and 2,358,250 respectively are currently issued and outstanding".
+- A count split by a stray space after or before its comma is joined.
+- Where a cover names more classes than it gives counts, with another count alone in the cell after: no count.
+
+How the change is checked, written before it is run. On the 2,000 compared, the 740 looked at and every page of the
+400 companies, the reader before and the reader after are each given the page's filing date and report date. Every
+page whose count changes is read by hand. The change stands if none of the counts after is wrong. A page that gives no
+count after the change is reported, and is not counted as wrong.
+
+## Result of that check: none wrong
+
+Read out on 27 December 2026 at 16:33 CET. Its first run stopped early: the code gave no count for any counts listed
+"respectively", not only those after "of which", as written above. It left out Movado's "common stock and class A
+common stock ... were 18,080,232 and 6,634,319, respectively", whose classes were summed before. The code was narrowed
+to what is written, and the check run again from the start.
+
+The reader before and after differ on 25 pages: 2 of the 2,000 compared, none of the 740 looked at, and 23 of the
+7,735 pages of the 400 companies. Each was read by hand, as `old_pages_cover_check/fixed.tsv` lists:
+- 13 were wrong before and are right now: Tianyin's 3 covers of one class; Coeur d'Alene's 4, among them "The Company
+  had 686,320,041 shares of common stock, par value $1.00, of which 686,319,283 shares were issued and outstanding";
+  Bob Evans Farms' "had issued 42,638,118 common shares, of which 33,099,289 were outstanding"; 4 counts split by a
+  space, as BPZ Resources' 115,223,926 read as 223,926 before; and Assisted Living Concepts' Class B count,
+  "11,778, 433", read as two counts and summed with Class A before, now 57,543,165 and 11,778,433 summed.
+- 10 were wrong before and give no count now: Tianyin's 9 covers that list Common and Series A Preferred counts
+  "respectively", and PHI's.
+- 2 gave none before and are right now: Emerson Electric's "775 ,942,990 shares" and Quaker Chemical's
+  "11,506, 450 shares".
+- None is wrong now, and none that was right before gives no count now. The change stands.
