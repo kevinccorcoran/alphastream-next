@@ -186,3 +186,32 @@ Also measured, between the two builds of the 114 companies:
 
 The check stays as it failed. Its two causes, treasury shares counted in, and a day written in numbers, are fixed in
 the load branch's reader and checked in `docs/old_pages_cover_check.md`.
+
+## The second fresh check, after the reader takes off shares in treasury and reads a day in numbers
+
+Written on 27 December 2026 at 17:12 CET, before its sample is drawn. The fresh check above failed by Wolverine World
+Wide's cover, whose count holds its shares in treasury, and Thor Industries', whose day is written in numbers. The
+reader now takes such shares off the count and reads such a day, and its fix was checked
+(`docs/old_pages_cover_check.md`). So a fresh sample is drawn again. The checks above stay as they failed.
+
+### The pages
+- The frame: as the fresh check's above.
+- Passed over: as above, and every page of the 114 companies whose pages the fresh check above read.
+- The order: the md5 of `read-check-317-second-fresh-2026-12-27:` followed by the accession number, lowest first. One
+  page per company: a page whose company came before is passed over.
+- Each page is read by hand in that order, its cover alone, until 100 covers that print one class's count are read.
+  Each page read is written down in `docs/old_pages_cover_check/hand_6.tsv`, as above. Committed before any build
+  runs. The 100 are the sample.
+
+### The builds
+As above, with this branch's code as committed with the hand values. The reader is `src/engine/old_pages.py` as
+committed with this (sha256 `34925f4a83ecb884020c01e8e6ba9d5f77bb814c6085a717d37e7a9192d63d4e`).
+
+### What is checked, and how it is scored
+As above: right, wrong or blank, the newest version of each page's quarter in the build with the covers. A cover whose
+count holds shares in treasury expects the count less them, as Wolverine World Wide's above. Win: all 100 right. One
+wrong or one blank fails. The pages read of other kinds are reported apart and do not count for the win.
+
+### Readout
+As above: pass or fail, each wrong and each blank with its page and cause, and the same measures between the two
+builds.
