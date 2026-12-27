@@ -2182,7 +2182,9 @@ COVER_DATE = re.compile(r"\b" + MONTH + r"\s*,?\s*(\d{1,2})\s*,?\s*((?:19|20)\d\
 COUNT = re.compile(r"(?<![\w.,$/-])(\d{1,3}(?:,\d{3})+|\d+)(?![\w/-]|[.,]\d)")
 ALONE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\s+shares)?", re.I)  # a count alone in its cell
 SHARES_AFTER = re.compile(r"^\s*(?:shares|common\s+shares|ordinary\s+shares)\b", re.I)
-LEFT_OUT = re.compile(r"(?:not\s+including|excluding|excludes?|exclusive\s+of|net\s+of|of\s+which|plus|less)\W*$", re.I)
+LEFT_OUT = re.compile(
+    r"(?:including|includes?|excluding|excludes?|exclusive\s+of|net\s+of|of\s+which|plus|less)\W*$", re.I
+)  # a count within the one before, or apart from it
 UNITS = re.compile(r"\bunits\b", re.I)
 LETTER = re.compile(r"\bclass\s+([a-z])\b|\bseries\s+([a-z0-9]{1,3})\b", re.I)  # a class named by its letter
 CLASS = re.compile(LETTER.pattern + r"|\b(special|non-?voting|voting|restricted)\b", re.I)
@@ -2197,7 +2199,9 @@ TOTAL = re.compile(r"\btotal\b", re.I)
 NOT_COMMON = re.compile(r"\bpreferred\b|\bpreference\b", re.I)
 NOT_OUTSTANDING = re.compile(r"\bissued\b|\btreasury\b|\bauthori[sz]ed\b|\bheld\s+by\s+non-?affiliates\b", re.I)
 MONEY = re.compile(r"\$\s*$")
-NONE_OF = re.compile(r"\bno\s+shares\b", re.I)  # "No shares of Class D or Class E common stock were outstanding"
+NONE_OF = re.compile(r"\bno\s+shares\b", re.I)
+# a count at the report's own date: "outstanding as of the close of the period covered by this report"
+PERIOD_END = re.compile(r"\b(?:close|end)\s+of\s+the\s+(?:period|quarter|(?:fiscal\s+)?year)\s+covered\s+by\s+this\s+report", re.I)  # "No shares of Class D or Class E common stock were outstanding"
 
 
 def _cover_text(page: str) -> list[str]:
@@ -2269,13 +2273,14 @@ def _day(text: str, at: int = 0) -> date | None:
     return min(days)[1] if days else None
 
 
-def cover_shares(page: str, filed: date | None = None) -> list[Figure]:
+def cover_shares(page: str, filed: date | None = None, period: date | None = None) -> list[Figure]:
     """The count of common shares outstanding a report's cover gives, at the day it gives, as one figure (COVER_SHARES):
     Airgas's 10-Q for its quarter to 2006-06-30 says "Shares of common stock outstanding at August 7, 2006: 77,801,186
     shares". Classes are summed where the cover gives a count for each class it names, as 10,123,456 shares of Class A
     and 2,345,678 of Class B. None where the cover counts units, as a partnership's, or gives two counts that are not
     each a class's, as shares issued and shares outstanding, or names a class it gives no count for. filed: the day the
-    report was filed, after which the cover gives no count."""
+    report was filed, after which the cover gives no count. period: the day the report's period ends, for a count the
+    cover gives "as of the close of the period covered by this report"."""
     sentences = [MARKET.split(s)[0] if not re.search(r"\bof\s+which\b", MARKET.split(s)[0]) else s
                  for s in _cover_text(page)]  # up to its words on the market value, if any
     named = [NONE_OF.split(s)[0] for s in sentences]  # each less the classes it has no shares of, counted as none
@@ -2302,12 +2307,13 @@ def cover_shares(page: str, filed: date | None = None) -> list[Figure]:
                 break  # or a longer row with the one count outstanding of a class named by letter, as Beasley's Class B
             said, j = " | ".join([said, *cells]), j + n
         counts = _counts(said)
-        if _day(said) is None:
-            if undated is None:
-                near = [s for s in sentences[max(0, i - 1) : i] + sentences[j : j + 2] if len(s) <= 40 and _day(s)]
+        day = _day(said, counts[0].start()) if _day(said) else period if PERIOD_END.search(said) else None
+        if day is None:
+            if undated is None:  # a date set apart in a short cell beside, or one that says what is outstanding
+                near = [s for s in sentences[max(0, i - 1) : i] + sentences[j : j + 2]
+                        if (len(s) <= 40 or (len(s) <= 80 and SHARES_SAID.search(s))) and _day(s)]
                 undated = (said, counts, _day(near[0]) if near else None)
             continue
-        day = _day(said, counts[0].start())
         if filed is None or day <= filed:
             read.append((said, counts, day))
     if not read and undated and undated[2] and (filed is None or undated[2] <= filed):  # a date set apart, as "As of December 31, 2009" above the count
