@@ -463,6 +463,27 @@ def test_dollars_headed_with_an_m_are_millions():
     assert got[("cash", date(2008, 3, 31), 0)] == 790_600_000
 
 
+def test_a_heading_cell_that_starts_with_the_unit_names_it():
+    # Cummins heads its balance sheet of July 2006 "Millions (except par value)", in a cell of its own over the figures
+    sheet = (
+        "<p>CUMMINS INC. AND CONSOLIDATED SUBSIDIARIES</p><p>CONDENSED CONSOLIDATED BALANCE SHEETS</p><p>(Unaudited)</p>"
+        + _table(
+            ["", "July 2,", "December 31,"],
+            ["", "2006", "2005"],
+            ["", "Millions (except par value)", ""],
+            ["ASSETS", "", ""],
+            ["Cash and cash equivalents", "$ 878", "$ 779"],
+            ["Receivables, net", "1,573", "1,314"],
+            ["Total assets", "$ 7,337", "$ 6,885"],
+            ["Total current liabilities", "2,612", "2,218"],
+            ["Total liabilities", "4,598", "4,796"],
+        )
+    )
+    got = _figures(sheet, "10-Q", date(2006, 7, 2))
+    assert got[("total_assets", date(2006, 7, 2), 0)] == 7_337_000_000
+    assert got[("cash", date(2006, 7, 2), 0)] == 878_000_000
+
+
 STREAMLINE = (
     "<p>Results of Operations</p><p>Statement of Operations for the fiscal years ended</p>"
     "<p>January 31, 2011 and 2010, amounts in thousands:</p>"
