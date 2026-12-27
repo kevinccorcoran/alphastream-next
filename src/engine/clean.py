@@ -56,7 +56,8 @@ version that was public on its decision date. Rules built in:
     such as debt's other names or revenue's other industry names, is read only at a company that gave it beside its
     own figure and agreed within 1%, and only where its filing gives no other such name with another figure for the
     period: two lines are two parts, such as notes beside loans. A like name, such as a utility's net equipment, is
-    read the same way once it has agreed at least twice (LIKE_NAMES). For current debt only the names the company reads
+    read the same way once it has agreed at least twice, beside the company's own figure for the same period in any
+    filing, from when both were public (LIKE_NAMES). For current debt only the names the company reads
     at that moment count as a second part (PARTS_READ_ONLY). One in EVERYWHERE, the average count for basic and
     diluted at once, is read at every company, as the EPS for both at once is. It too only fills a date, and is never
     read from a filing that shows it is no such figure: another figure than the company's own counts for the same
@@ -481,8 +482,10 @@ STAND_INS = {
 # companies each came within 1% of the figure beside it too rarely to read: costs and expenses on 13% of 29,957
 # dates, interest and debt expense on 40% of 2,309, a utility's net equipment on 20% of 1,289 (2026-12-27). At
 # NiSource the utility's equipment agreed on 17 of 18. So a company reads one as SHOWN's are read, once it has shown
-# it agrees, and only from LIKE_AGREED dates on. Each names the whole figure. A name for a part, such as other
-# interest, domestic pretax income or finished goods, is left to a look, as are the three Kevin decides (#315)
+# it agrees, and only from LIKE_AGREED dates on. Its own figure for the same period counts in any filing, from when
+# both were public: 3M's 10-Qs for 2015 give interest only as interest and debt expense, and its own name gives those
+# quarters in other reports. Each names the whole figure. A name for a part, such as other interest, domestic pretax
+# income or finished goods, is left to a look, as are three the owner decides (#315)
 LIKE_NAMES = {
     "cost_of_revenue": _gaap(
         "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization",
@@ -1502,11 +1505,12 @@ def _reported(con) -> None:
         from (select cik, concept, name, since, count(*) as seen, count(*) filter (where small) as small
               from seen group by all)
         window w as (partition by cik, concept, name order by since)""")
-        con.execute("""
+        con.execute(f"""
         create or replace temp table read_beside as   -- each stand-in next to the total its filing gives under the
                                                      -- number's own names ranked above it, from its filing on and
                                                      -- again each moment one of those names became or stopped being
-                                                     -- only a part
+                                                     -- only a part. A like name next to the total any filing gives,
+                                                     -- from when both were public
         with turns as (   -- each moment a revenue name became only a part, or stopped being one
             select cik, concept, name, since
             from read_parts
@@ -1515,27 +1519,37 @@ def _reported(con) -> None:
         ),
         pairs as (   -- each stand-in beside each of the number's own names ranked above it, in one filing and period
             select s.cik, s.concept, s.taxonomy, s.name, s.accn, s.period_start, s.period_end, s.val, s.since,
-                   m.name as total_name, m.priority as total_priority, m.val as total
+                   s.since as known, m.name as total_name, m.priority as total_priority, m.val as total
             from read_candidates s
             join read_candidates m on m.cik = s.cik and m.concept = s.concept and m.accn = s.accn
                                   and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
                                   and not m.stand_in and m.priority < s.priority
             where s.stand_in
+            union all
+            -- rule: Holds a like name against the company's own figure for its period in any other filing too
+            select s.cik, s.concept, s.taxonomy, s.name, s.accn, s.period_start, s.period_end, s.val, s.since,
+                   greatest(s.since, m.since), m.name, m.priority, m.val
+            from read_candidates s
+            join read_candidates m on m.cik = s.cik and m.concept = s.concept and m.accn <> s.accn
+                                  and m.period_end = s.period_end and m.period_start is not distinct from s.period_start
+                                  and not m.stand_in and m.priority < s.priority
+            where s.stand_in and {_like("s")}
         ),
         moments as (
-            select distinct cik, concept, taxonomy, name, accn, period_start, period_end, val, since as moment from pairs
+            select distinct cik, concept, taxonomy, name, accn, period_start, period_end, val, known as moment from pairs
             union
             select p.cik, p.concept, p.taxonomy, p.name, p.accn, p.period_start, p.period_end, p.val, t.since
             from pairs p
             join turns t on t.cik = p.cik and t.concept = p.concept and t.name = p.total_name and t.since > p.since
         )
         select m.cik, m.concept, m.taxonomy, m.name, m.accn, m.period_start, m.period_end, m.val, m.moment,
-               -- rule: Tests a stand-in against no name that is only a part at that moment
-               first(p.total order by p.total_priority, p.total) filter (where not coalesce(x.part, false)) as total
+               -- rule: Tests a stand-in against no name only a part at that moment, the newest public then
+               first(p.total order by p.total_priority, p.known desc, p.total)
+                   filter (where not coalesce(x.part, false)) as total
         from moments m
         join pairs p on p.cik = m.cik and p.concept = m.concept and p.taxonomy = m.taxonomy and p.name = m.name
                     and p.accn = m.accn and p.period_start is not distinct from m.period_start
-                    and p.period_end = m.period_end and p.val = m.val
+                    and p.period_end = m.period_end and p.val = m.val and p.known <= m.moment
         asof left join read_parts x on x.cik = p.cik and x.concept = p.concept and x.name = p.total_name
                                    and x.since <= m.moment
         group by all""")

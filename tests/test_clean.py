@@ -1293,6 +1293,26 @@ def test_a_like_name_fills_a_quarter_only_once_the_company_has_shown_twice_it_ag
     assert q3([("A1", "2024-03-31", 4_000.0), ("A2", "2024-06-30", 4_100.0)]) is None  # a part here: never read
 
 
+def test_a_like_name_counts_beside_the_company_s_own_figure_in_another_filing_from_when_both_are_public(tmp_path):
+    # 3M's 10-Qs for 2015 give its interest only as interest and debt expense; its own name for interest gives the
+    # same quarters in later reports. A like name agrees with the company's own figure for the same period wherever
+    # it is filed, from the moment both are public: here the amended second quarter's report, in March 2025
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Assets=[(accn, None, end, 20_000.0) for accn, end in (("A1", "2024-03-31"), ("A3", "2024-09-30"))],
+            PropertyPlantAndEquipmentNet=[("A5", None, "2024-03-31", 11_200.0), ("A5", None, "2024-06-30", 11_300.0)],
+            PublicUtilitiesPropertyPlantAndEquipmentNet=[
+                ("A1", None, "2024-03-31", 11_200.0),
+                ("A2", None, "2024-06-30", 11_300.0),
+                ("A3", None, "2024-09-30", 11_548.7),
+            ],
+        ),
+    )
+    third = [(v, ppe) for q, v, ppe in _quarters(con, "property_plant_equipment") if q == Q3_END]
+    assert third == [(1, None), (2, 11_548.7)]  # blank as known in November 2024, filled from March 2025
+
+
 def test_two_debt_lines_with_different_figures_are_two_parts_and_neither_is_read(tmp_path):
     def q2(credit_line, credit_line_in_q1=None):
         before = [("A1", None, "2024-03-31", credit_line_in_q1)] if credit_line_in_q1 is not None else []

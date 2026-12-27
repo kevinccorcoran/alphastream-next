@@ -883,16 +883,19 @@ PROBLEMS = {
                 where x.unit = 'USD' and x.val > 0 and s.form in {forms(amended=True)}
                 group by all
             ),
-            met as materialized (   -- each time one met the company's own figure above zero in its filing for its
-                                    -- period, and whether within 1%
-                select g.cik, g.figure, g.tag, g.public_at,
+            met as materialized (   -- each time one met the company's own figure above zero for its period, in
+                                    -- any filing, from when both were public, and whether within 1%
+                select g.cik, g.figure, g.tag, greatest(g.public_at, min(s.acceptance_datetime::timestamptz)) as known,
                        abs(g.val - o.val) <= {STAND_IN_TOLERANCE} * o.val as agrees
                 from filed g
-                join raw.sec_facts o on o.cik = g.cik and o.accn = g.accn and o.period_end = g.period_end
+                join raw.sec_facts o on o.cik = g.cik and o.period_end = g.period_end
                                     and o.period_start is not distinct from g.period_start and o.unit = 'USD'
                                     and o.val > 0
                 join clean.concepts c on c.concept = g.figure and c.taxonomy = o.taxonomy and c.tag = o.tag
                                      and not c.stand_in
+                join raw.sec_filings s on s.cik = o.cik and s.accession_number = o.accn
+                where s.form in {forms(amended=True)}
+                group by g.cik, g.figure, g.tag, g.accn, g.period_start, g.period_end, g.val, g.public_at, o.accn, o.val
             )
             select f.cik, f.quarter_end, f.version
             from clean.fundamentals f
@@ -908,7 +911,7 @@ PROBLEMS = {
               -- and by then it had agreed with the company's own figure nearly always, and at least twice
               and (select count(*) filter (where m.agrees) >= greatest({LIKE_AGREED}, {STAND_IN_AGREEMENT} * count(*))
                    from met m
-                   where m.cik = g.cik and m.figure = g.figure and m.tag = g.tag and m.public_at <= f.public_at))""",
+                   where m.cik = g.cik and m.figure = g.figure and m.tag = g.tag and m.known <= f.public_at))""",
         reads=("clean.concepts", "clean.quarter_values", "raw.sec_facts", "raw.sec_filings"),
     ),
 }
