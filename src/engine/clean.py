@@ -1170,7 +1170,7 @@ def _page_rows(replaced: bool) -> str:
         return PAGE_FIGURES
     later = f"replaced_at > (select min(replaced_at) from {PAGE_REPLACED})"
     return f"""(select * from {PAGE_FIGURES} g
-               -- rule: Reads a page read again after the job's first run as it was, until a trial shows the change
+               -- rule: Reads a page replaced after the job's first run as it was, until a trial shows the change
                where not exists (select 1 from {PAGE_REPLACED} r
                                  where r.cik = g.cik and r.accession_number = g.accession_number and r.{later})
                union all
