@@ -2146,7 +2146,6 @@ def _reported(con) -> None:
             select distinct cik, accn, period_end
             from {facts}
             where tag ilike '%DiscontinuedOperation%' and val <> 0
-              and accn in (select n.accn from read_candidates n where {_continuing("n")})   -- the only ones it is for
         ),
         eps_basis as ({eps_basis(facts, f"select n.accn from read_candidates n where {_eps_checked('n')}")}),
         eps_read as (   -- each EPS those checks are for that its filing's net income over its count agrees with
