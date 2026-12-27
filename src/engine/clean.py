@@ -2167,7 +2167,7 @@ def _reported(con) -> None:
             left join given_other o on o.cik = n.cik and o.concept = n.concept and o.period_end = n.period_end
             left join paged p on p.cik = n.cik and p.concept = n.concept and p.period_end = n.period_end
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
-              -- rule: Reads EPS from continuing operations only for a period its filing shows no business sold in
+              -- rule: Reads EPS from continuing operations only for a period with no business sold
               and not ({_continuing("n")} and exists (select 1 from sold x where x.cik = n.cik and x.accn = n.accn
                                                        and x.period_end = n.period_end))
               -- rule: Reads a continuing or per unit EPS only for its report date, or a year or two before
