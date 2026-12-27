@@ -244,3 +244,28 @@ def test_283_takes_a_page_s_figure_until_a_later_report_gives_its_period_again(t
     ]
     a6_versions = con.execute("select count(*) from clean.fundamentals where public_at::date = '2025-11-03'").fetchone()
     assert a6_versions == (1,)  # A6's version stands, unfound
+
+
+def test_324_finds_each_newest_version_whose_revenue_blank_is_now_looked_at_as_what_it_is(tmp_path):
+    # Prospect Capital gives no revenue, only its total investment income: 151,741,000 for the quarter to September
+    # 2026. Its net income made it a company with no sales yet, and its revenue blanks expected. Before the fix no
+    # record says what they are, and #324 finds the quarter that files the income; once the fix holds, none
+    quarters = [
+        ("A1", "2024-01-01", "2024-03-31"),
+        ("A2", "2024-04-01", "2024-06-30"),
+        ("A3", "2024-07-01", "2024-09-30"),
+    ]
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            NetIncomeLoss=[(*q, -21_555.0) for q in quarters],
+            GrossInvestmentIncomeOperating=[("A3", "2024-07-01", "2024-09-30", 151_741.0)],
+        ),
+    )
+    where = f"select quarter_end, version from clean.fundamentals where {defects.PROBLEMS[324].where}"
+    assert con.execute(where).fetchall() == []
+    recorded = con.execute(
+        "select quarter_end, version from clean.faulty_records where found_by in ('investment income', 'unread name')"
+    ).fetchall()
+    con.execute("delete from clean.faulty_records where found_by in ('investment income', 'unread name')")
+    assert sorted(con.execute(where).fetchall()) == sorted(recorded) == [(date(2024, 9, 30), 1)]

@@ -172,8 +172,8 @@ YEAR = (301, 380)
 # now adds
 FIXES: dict[str, int] = {}
 # A business development company's total investment income, which heads its income statement where others give
-# revenue: Prospect Capital's 10-Q for September 2026 gives 151,741,000. Whether it is revenue is Kevin's decision, so
-# it is a like name, to look at (#324)
+# revenue: Prospect Capital's 10-Q for September 2026 gives 151,741,000. Whether it is revenue is the owner's
+# decision, so it is a like name, to look at (#324)
 INVESTMENT_INCOME = "us-gaap:GrossInvestmentIncomeOperating"
 # Names like each figure's, in its unit, which the clean layer may not read. Any company's own names count
 SIMILAR_NAMES = {

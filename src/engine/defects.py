@@ -146,6 +146,11 @@ _SHOWN_FACTS = f"""(select * from raw.sec_facts
           where tag in (select tag from clean.concepts where concept in ({_SHOWN_NUMBERS})))"""
 
 
+# revenue's like names, as SQL rows, and the names looked at and found to be another line, as SQL reads a list
+_REVENUE_LIKE = ", ".join(f"('{pattern}')" for pattern in faulty.SIMILAR_NAMES["revenue"])
+_REVENUE_ANOTHER_LINE = "(" + ", ".join(f"'{name}'" for name in faulty.ANOTHER_LINE["revenue"]) + ")"
+
+
 # One entry per ticket, added with its fix and never removed, so its kept rows keep their problem
 PROBLEMS = {
     134: Problem(
@@ -845,6 +850,39 @@ PROBLEMS = {
             "raw.sec_old_page_figures",
             "raw.sec_old_page_replaced",
         ),
+    ),
+    324: Problem(
+        "A quarter with no revenue at a company counted as having no sales yet, though it files revenue for the "
+        "quarter under a name the clean layer does not read, as TC Pipelines' 91 million for September 2016.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with newest as (select * from clean.fundamentals
+                            qualify version = max(version) over (partition by cik, quarter_end)),
+            no_sales as (   -- net income and never revenue, cost or gross profit, in each quarter's newest version
+                select cik from newest group by cik
+                having count(revenue) = 0 and count(cost_of_revenue) = 0 and count(gross_profit) = 0
+                   and count(net_income) > 0
+            ),
+            named as (   -- a name like revenue's, or total investment income, filed for a period ending a quarter
+                select distinct f.cik, f.period_end
+                from raw.sec_facts f
+                join (values {_REVENUE_LIKE}) p(pattern) on f.taxonomy || ':' || f.tag ilike p.pattern
+                where f.cik in (select cik from no_sales) and f.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+                  and f.unit = 'USD' and f.period_start is not null and f.val <> 0
+                  and f.taxonomy || ':' || f.tag not in (select taxonomy || ':' || tag from clean.concepts)
+                  and f.taxonomy || ':' || f.tag not in {_REVENUE_ANOTHER_LINE}
+                  and not regexp_matches(f.tag, '(?i)({faulty.NOT_SIMILAR})') and f.tag not ilike '%Payments%'
+            )
+            select n.cik, n.quarter_end, n.version
+            from newest n
+            join named x on x.cik = n.cik and x.period_end = n.quarter_end
+            where n.revenue is null
+              -- not yet looked at as what it is
+              and not exists (select 1 from clean.faulty_records r
+                              where r.cik = n.cik and r.quarter_end = n.quarter_end and r.version = n.version
+                                and r.figure = 'revenue' and r.found_by in ('investment income', 'unread name')))""",
+        reads=("clean.concepts", "clean.faulty_records", "raw.sec_facts"),
     ),
 }
 
