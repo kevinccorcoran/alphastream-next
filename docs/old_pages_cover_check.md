@@ -81,3 +81,39 @@ Once, when the 100 pages are checked: pass or fail, each wrong count with its pa
 cause, how many covers summed classes, and the counts against the other counts.
 
 No count is mended by hand. A wrong count's cause is fixed in the reader, and the check runs again on a fresh sample.
+
+## Result of the first check: fail
+
+Read out on 27 December 2026 at 15:10 CET. In `old_pages_cover_check/scored.tsv`.
+
+- 100 pages: 97 right, 1 wrong, 2 not read. Right: 93 counts, and no count at the 3 covers that count units and the
+  one that counts shares issued.
+- Wrong: Beasley Broadcast Group's 10-Q for its quarter to 2007-03-31 gives 7,275,707, its Class A shares alone. Its
+  cover gives Class A and Class B each in a row of its own, 23,988,450 together. The cause: the Class B row, of 87
+  letters, was longer than a further class's row could be (80), and with one count read whose words name no class,
+  the reader did not check the classes the cover names.
+- Not read: Valmont Industries' 10-Q for its quarter to 2010-03-27, whose count stands in the cell before its words,
+  "26,324,409 | Outstanding shares of common stock as of April 21, 2010". And Polymer Group's 10-Q for 2007-06-30,
+  which counts its Class A, B and C shares and says "No shares of Class D or Class E common stock were outstanding":
+  the reader took Class D and E for classes named with no count.
+- Classes summed: 6 covers, of the 8 that give a count for each of two classes or more. The other 2 are Beasley's and
+  Polymer Group's.
+- The cover for three companies, Allegheny Energy's, read right: 165,710,517, its own count, which comes first.
+  `clean.page_facts` reads no page filed under two companies or more, and the SEC's list holds this one under
+  Allegheny Energy alone.
+
+Against other counts:
+- The sample's 94 counts: 67 beside an average basic count, 66 within a fifth. The one off is Beasley's wrong count
+  (0.311 times). 26 beside a balance sheet count, 25 within. The one off is ZAP's (1.601 times): its balance sheet
+  count was read from its label's second count, the year's start, "103,308,587 shares and 64,630,608 shares issued and
+  outstanding". The cover's 103,448,400 is 1.001 times the first.
+- The 440 looked at: 426 counts. 247 beside an average basic count, 233 within. 107 beside a balance sheet count, 103
+  within. The 16 off: the count at the period's end, or shares sold within it, above the period's average: Eco-Trade,
+  Dune Energy, Hill International, Dogwood Therapeutics, I.D. Systems (a public offering on 15 March 2006), EnSync
+  (shares sold through the year), Groove Botanicals twice (shares issued for its acquisitions). Shares issued after
+  the period: Internap (its acquisition of VitalStream), Yield10 Bioscience (filed after its public offering), Agritek
+  (filed two years late) and Azzurra Holding (100,000 shares, filed a year late, after its plan of reorganization).
+  Two classes summed on the cover, one on the balance sheet: Arctic Cat. Not said on the page: Skilled Healthcare
+  (Genesis Healthcare now, two classes, 1.366 times the year's average) and Novo Integrated Sciences (1.445 times).
+- The SEC's tables: 5 companies of the sample have a cover count there within 120 days after the page's. All 5 are
+  within 0.987 to 1.024 times it.
