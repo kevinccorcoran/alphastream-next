@@ -49,7 +49,7 @@ That list is written to `docs/page_liabilities_test/printed.tsv` and its sha256 
 
 ## Result
 
-Read on 2026-12-27 at 12:40. The page list's sha256 is in `docs/page_liabilities_test/printed_sha256.txt`, noted before
+Read on 2026-12-27 at 12:15. The page list's sha256 is in `docs/page_liabilities_test/printed_sha256.txt`, noted before
 any figure drawn was looked at.
 
 Fail: 49 of 50 equal. Each of the 49 is the number on the page's total liabilities line, to the dollar.
