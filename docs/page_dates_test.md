@@ -16,6 +16,11 @@ Frozen at commit 0111f47: `src/engine/clean.py` with sha256
   (`NEAR_DAYS`). Any other page is dated by its index date, as before.
 - `report_dates` dates such a page the same, so the page's quarter is the period it gives.
 
+Added at 11:31, before any rebuilt copy is read: main was merged in after #289 went live, at commit b235dfb
+(`src/engine/clean.py` with sha256 `4800105ae7de6241220ab068eafda9fe0d69d4652683c142362324a6eaab5977`). The rule is
+the same. The only change is #289's: a page read again in another unit is read as it is read now, so the day a page's
+figures end comes from `raw.sec_old_page_figures` alone. The test runs on this commit.
+
 ## The pages
 
 - On a copy of production's warehouse of 27 December 2026, 06:16, read only.
