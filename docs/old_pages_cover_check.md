@@ -206,3 +206,8 @@ The third check, written on 27 December 2026 at 15:05 CET, before its sample is 
 - In `old_pages_cover_check/drawn_3.tsv`, `hand_3.tsv`, committed before the reader's figures are seen, and
   `scored_3.tsv`.
 - Against other counts: as in the first check.
+
+Three kinds the first two samples did not hold, settled before the reader's figures are seen: `held`, a count the
+cover gives as held by a parent, "all 1,000 common shares ... were held by Utility Holding, LLC", which it does not
+call outstanding, expected none, as the first check's `issued`; `rounded`, "72.8 million shares", and `fractional`,
+"87,222,564.7 shares", not in whole shares, expected none, and none scored as not read.
