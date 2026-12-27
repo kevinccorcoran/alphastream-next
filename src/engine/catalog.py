@@ -139,7 +139,6 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
-        "raw.sec_old_page_replaced",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
@@ -151,7 +150,6 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
-        "raw.sec_old_page_replaced",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
@@ -166,7 +164,6 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
-        "raw.sec_old_page_replaced",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
@@ -186,7 +183,6 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
-        "raw.sec_old_page_replaced",
     ],
     # and the wrong figures among the versions the old report pages add, worked out from counts after the checks
     "clean.faulty_records": [
@@ -198,7 +194,6 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
-        "raw.sec_old_page_replaced",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
@@ -493,11 +488,7 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     other_currency = list(targets.POOL_OTHER_CURRENCY)
     # the numbers as the clean build reads them, the data files' and old pages' figures too once the warehouse holds them
     outside = clean.left_out(con)  # the companies the pool leaves out: none of their figures is read
-    pages = (
-        f"({clean.page_facts(clean.files_held(con), replaced=clean.replaced_held(con))})"
-        if clean.pages_held(con)
-        else None
-    )
+    pages = f"({clean.page_facts(clean.files_held(con))})" if clean.pages_held(con) else None
     read = clean.read_facts(
         "joint_moved", f"({clean.file_facts()})" if clean.files_held(con) else None, outside=outside, pages=pages
     )

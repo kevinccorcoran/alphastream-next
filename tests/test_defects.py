@@ -6,7 +6,8 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from test_clean import _page_figures, _us_gaap, _warehouse
+import test_clean
+from test_clean import _page_figures, _us_gaap, _warehouse, _year_before
 
 from engine import catalog, clean, config, defects, features, jobs, sec
 
@@ -162,3 +163,84 @@ def test_a_printed_page_files_no_statement_for_a_problem_either(tmp_path, pages_
     ]
     found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[198].where}"
     assert con.execute(found).fetchall() == []
+
+
+def _read_again(con, accn, factor):
+    """#283's rows before the rebuild, and the versions the rebuild changes or takes away, once sec-load-old-page-units
+    has read Acme's page accn again in another unit: its rows kept as they were, its figures now factor times theirs."""
+    rows = "select quarter_end, public_at, columns(* exclude (cik, quarter_end, version, public_at))"
+    clean.build(con)
+    before = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
+    con.execute(f"create table raw.sec_old_page_replaced ({sec.TABLES['sec_old_page_replaced']})")
+    con.execute(
+        f"insert into raw.sec_old_page_replaced select *, now() from raw.sec_old_page_figures where accession_number = '{accn}'"
+    )
+    con.execute(
+        f"update raw.sec_old_page_figures set val = val * {factor}, unit = unit * {factor} "
+        f"where accession_number = '{accn}' and val is not null"
+    )
+    found = f"select quarter_end, public_at from clean.fundamentals where {defects.PROBLEMS[283].where}"
+    found = set(con.execute(found).fetchall())
+    clean.build(con)
+    after = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
+    return found, {key for key, rest in before.items() if after.get(key) != rest}
+
+
+def test_283_finds_each_version_a_page_read_again_in_another_unit_changes_and_no_other(tmp_path, pages_of_2024):
+    # Acme's page for its second quarter was read in whole dollars, though it prints thousands. sec-load-old-page-units
+    # read it again and kept its rows as they were. Before the rebuild, #283 finds the versions its figures stand in:
+    # its own quarter's, and the third quarter's, whose cash from operations is its nine months less the page's six
+    k = 1000
+    revenue = [("A3", "2024-07-01", "2024-09-30", 120 * k), ("A3", "2024-01-01", "2024-09-30", 330 * k)]
+    cash = [("A3", "2024-01-01", "2024-09-30", 45 * k), ("A4", "2024-01-01", "2024-12-31", 70 * k)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=revenue, NetCashProvidedByUsedInOperatingActivities=cash))
+    con.execute("""insert into raw.sec_filings select * replace ('A0' as accession_number, date '2023-12-31' as
+                   report_date, date '2024-02-15' as filing_date) from raw.sec_filings where accession_number = 'A4'""")
+    first = [("revenue", 91, 100), ("operating_cash_flow", 91, 10), ("total_assets", 0, 1000)]
+    _page_figures(con, "A1", [(figure, "2024-03-31", days, val * k) for figure, days, val in first])
+    second = [("revenue", 91, 110), ("revenue", 182, 210), ("operating_cash_flow", 182, 25), ("total_assets", 0, 1100)]
+    _page_figures(con, "A2", [(figure, "2024-06-30", days, val) for figure, days, val in second])
+    found, changed = _read_again(con, "A2", 1000)
+    assert found == changed
+    assert {q for q, _ in found} == {date(2024, 6, 30), date(2024, 9, 30)}
+
+
+def test_283_finds_a_version_that_goes_into_the_one_before_once_its_page_is_read_again(tmp_path, pages_of_2024):
+    # Acme's amended second quarter, A5, files its revenue as its page prints it: 110 thousand. Read a thousand times
+    # too big, the page left A5's figures a version of their own. Read again, the page's version holds the same, so
+    # A5's goes, though it holds none of the page's figures
+    k = 1000
+    revenue = [("A5", "2024-04-01", "2024-06-30", 110 * k), ("A5", "2024-01-01", "2024-06-30", 210 * k)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=revenue))
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110 * k * k), ("revenue", "2024-06-30", 182, 210 * k * k)])
+    found, changed = _read_again(con, "A2", 1 / k)
+    assert found == changed
+    assert sorted(at.date() for _, at in found) == [date(2024, 8, 1), date(2025, 3, 1)]
+
+
+def test_283_takes_a_page_s_figure_until_a_later_report_gives_its_period_again(tmp_path, pages_of_2024, monkeypatch):
+    # Acme's page for its second quarter was read in whole dollars, though it prints thousands. A5, the amended second
+    # quarter, gives its six months of cash from operations again: from then the third quarter's is its nine months
+    # less A5's, not the page's, and A5's version of it goes once the page is read again. A6, a year on, gives the
+    # third quarter again with its revenue restated: its version holds the same either way, so #283 leaves it
+    k = 1000
+    a6 = ("A6", "10-Q", "2025-09-30", "2025-11-03T20:00:00.000Z", "Q3")
+    monkeypatch.setattr(test_clean, "FILINGS", [*test_clean.FILINGS, a6])
+    revenue = [("A3", "2024-07-01", "2024-09-30", 120 * k), ("A3", "2024-01-01", "2024-09-30", 330 * k)]
+    revenue += [("A6", "2024-07-01", "2024-09-30", 125 * k), ("A6", "2024-01-01", "2024-09-30", 335 * k)]
+    cash = [("A3", "2024-01-01", "2024-09-30", 45 * k), ("A5", "2024-01-01", "2024-06-30", 25 * k)]
+    cash += [("A6", "2024-01-01", "2024-09-30", 45 * k)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=revenue, NetCashProvidedByUsedInOperatingActivities=cash))
+    _year_before(con)
+    second = [("revenue", 91, 110), ("revenue", 182, 210), ("operating_cash_flow", 182, 25), ("total_assets", 0, 1100)]
+    _page_figures(con, "A2", [(figure, "2024-06-30", days, val) for figure, days, val in second])
+    found, changed = _read_again(con, "A2", 1000)
+    assert found == changed
+    q2, q3 = date(2024, 6, 30), date(2024, 9, 30)
+    assert sorted((q, at.date()) for q, at in found) == [
+        (q2, date(2024, 8, 1)),
+        (q3, date(2024, 11, 1)),
+        (q3, date(2025, 3, 1)),
+    ]
+    a6_versions = con.execute("select count(*) from clean.fundamentals where public_at::date = '2025-11-03'").fetchone()
+    assert a6_versions == (1,)  # A6's version stands, unfound
