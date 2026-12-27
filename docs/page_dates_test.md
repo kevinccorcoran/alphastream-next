@@ -60,3 +60,23 @@ That list is written to `docs/page_dates_test/printed.tsv` and its sha256 noted 
   values and its cause.
 - No change to the rule after the figures are seen. If it fails, the rule is narrowed so that it takes no miss, the
   narrowing is written here, and 30 more pages are drawn and scored the same way.
+
+## Result
+
+Read out once, on 2026-12-27 at 14:57.
+
+- Before: a copy of production's warehouse of 27 December, 11:37, after #289 went live. The same 638 pages are read
+  there, and all 30 pages drawn. After: that copy with its clean and features layers rebuilt at commit a257b09, whose
+  `src/engine/clean.py` is the one frozen above (sha256 `4800105a…`).
+- **Pass: 703 of 703 moved figures (100%) keep their value and land on the quarter their printed page names.** No
+  miss.
+- Every figure the 30 pages gave before moved. None stayed on its index date.
+- Read only after: 119 lines of a 10-Q's cash flow statement on 22 pages (operating, investing and financing cash flow,
+  depreciation, capex, stock compensation, dividends and buybacks), read now that their year so far counts from the
+  right year end. Read only before: none.
+- `clean.fundamentals`: each of the 30 pages has a row on the quarter its page names, at the page's own version. None
+  has a row on its index date after; 29 had one before.
+- Pool Corp: its quarter to 2007-09-30 reads revenue of 527,434,000, fiscal 2007 Q3, and nothing sits on 2007-10-30.
+
+Files in `docs/page_dates_test/`: `moved.tsv`, each moved figure before and after; `one_side.tsv`, the figures read on
+one side only; `readout.txt`, the scoring script's output.

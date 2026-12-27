@@ -1,0 +1,41 @@
+rows sharing a figure and length on one page (before, after): [('b', 0), ('a', 0)]
+moved figures: 703; kept their value and landed on the named quarter: 703 (100.00%)
+verdict: PASS
+figures matched but not moved: 0
+misses:
+by page: accn, form, index date, printed date, figures before, after, moved, kept and landed, end after
+    ('0000003545-06-000005', '10-Q', datetime.date(2006, 1, 17), datetime.date(2005, 11, 30), 20, 26, 20, 20, '2005-11-30')
+    ('0000007332-07-000009', '10-K', datetime.date(2007, 2, 28), datetime.date(2006, 12, 31), 16, 16, 16, 16, '2006-12-31')
+    ('0000014930-09-000074', '10-Q', datetime.date(2009, 5, 7), datetime.date(2009, 4, 4), 15, 20, 15, 15, '2009-04-04')
+    ('0000030697-08-000094', '10-Q', datetime.date(2008, 11, 6), datetime.date(2008, 9, 28), 18, 18, 18, 18, '2008-09-28')
+    ('0000060849-08-000031', '10-Q', datetime.date(2008, 11, 5), datetime.date(2008, 9, 30), 27, 35, 27, 27, '2008-09-30')
+    ('0000076063-09-000002', '10-Q', datetime.date(2009, 8, 4), datetime.date(2009, 6, 30), 19, 24, 19, 19, '2009-06-30')
+    ('0000082811-06-000042', '10-Q', datetime.date(2006, 5, 11), datetime.date(2006, 4, 1), 26, 33, 26, 26, '2006-04-01')
+    ('0000100378-09-000044', '10-Q', datetime.date(2009, 11, 4), datetime.date(2009, 9, 25), 26, 26, 26, 26, '2009-09-25')
+    ('0000215419-09-000076', '10-Q', datetime.date(2009, 8, 6), datetime.date(2009, 6, 28), 36, 42, 36, 36, '2009-06-28')
+    ('0000277375-10-000058', '10-Q', datetime.date(2010, 11, 4), datetime.date(2010, 9, 30), 21, 21, 21, 21, '2010-09-30')
+    ('0000314606-09-000016', '10-K', datetime.date(2009, 3, 16), datetime.date(2008, 12, 31), 23, 23, 23, 23, '2008-12-31')
+    ('0000314606-09-000054', '10-Q', datetime.date(2009, 8, 7), datetime.date(2009, 6, 30), 19, 24, 19, 19, '2009-06-30')
+    ('0000792987-08-000017', '10-Q', datetime.date(2008, 5, 12), datetime.date(2008, 3, 31), 21, 26, 21, 21, '2008-03-31')
+    ('0000890564-10-000033', '10-Q', datetime.date(2010, 11, 8), datetime.date(2010, 9, 30), 36, 42, 36, 36, '2010-09-30')
+    ('0000910680-10-000242', '10-Q', datetime.date(2010, 8, 11), datetime.date(2010, 6, 30), 32, 34, 32, 32, '2010-06-30')
+    ('0000940332-08-000024', '10-Q', datetime.date(2008, 4, 28), datetime.date(2008, 3, 29), 23, 23, 23, 23, '2008-03-29')
+    ('0000945841-07-000084', '10-Q', datetime.date(2007, 10, 30), datetime.date(2007, 9, 30), 32, 39, 32, 32, '2007-09-30')
+    ('0001043382-09-000021', '10-Q', datetime.date(2009, 5, 7), datetime.date(2009, 3, 31), 23, 26, 23, 23, '2009-03-31')
+    ('0001045150-10-000026', '10-Q', datetime.date(2010, 5, 6), datetime.date(2010, 3, 31), 24, 24, 24, 24, '2010-03-31')
+    ('0001053374-09-000043', '10-Q', datetime.date(2009, 8, 7), datetime.date(2009, 6, 30), 29, 35, 29, 29, '2009-06-30')
+    ('0001056087-09-000048', '10-Q', datetime.date(2009, 8, 5), datetime.date(2009, 6, 28), 21, 26, 21, 21, '2009-06-28')
+    ('0001056087-10-000046', '10-Q', datetime.date(2010, 8, 6), datetime.date(2010, 6, 27), 22, 27, 22, 22, '2010-06-27')
+    ('0001066107-07-000168', '10-Q', datetime.date(2007, 11, 2), datetime.date(2007, 9, 30), 18, 23, 18, 18, '2007-09-30')
+    ('0001077048-11-000204', '10-K', datetime.date(2011, 7, 1), datetime.date(2010, 12, 31), 11, 11, 11, 11, '2010-12-31')
+    ('0001077370-10-000030', '10-Q', datetime.date(2010, 8, 4), datetime.date(2010, 6, 30), 28, 34, 28, 28, '2010-06-30')
+    ('0001100917-09-000008', '10-Q', datetime.date(2009, 11, 16), datetime.date(2009, 9, 30), 29, 35, 29, 29, '2009-09-30')
+    ('0001168213-09-000030', '10-Q', datetime.date(2009, 9, 4), datetime.date(2009, 8, 1), 28, 35, 28, 28, '2009-08-01')
+    ('0001173313-09-000039', '10-Q', datetime.date(2009, 4, 28), datetime.date(2009, 3, 31), 22, 27, 22, 22, '2009-03-31')
+    ('0001338613-09-000016', '10-Q', datetime.date(2009, 5, 11), datetime.date(2009, 3, 31), 18, 22, 18, 18, '2009-03-31')
+    ('0001389050-09-000031', '10-Q', datetime.date(2009, 8, 6), datetime.date(2009, 6, 30), 20, 25, 20, 20, '2009-06-30')
+figures read on one side only: 119
+    [(('only after', 'financing_cash_flow', 2), 11), (('only after', 'operating_cash_flow', 2), 11), (('only after', 'depreciation_amortization', 2), 10), (('only after', 'investing_cash_flow', 2), 8), (('only after', 'stock_compensation', 2), 7), (('only after', 'investing_cash_flow', 1), 6), (('only after', 'operating_cash_flow', 1), 6), (('only after', 'capex', 2), 6), (('only after', 'capex', 1), 5), (('only after', 'financing_cash_flow', 1), 5), (('only after', 'depreciation_amortization', 3), 5), (('only after', 'financing_cash_flow', 3), 5), (('only after', 'investing_cash_flow', 3), 5), (('only after', 'operating_cash_flow', 3), 5), (('only after', 'depreciation_amortization', 1), 4), (('only after', 'capex', 3), 4), (('only after', 'stock_compensation', 3), 4), (('only after', 'dividends_paid', 1), 2), (('only after', 'buybacks', 3), 2), (('only after', 'dividends_paid', 3), 2), (('only after', 'buybacks', 2), 2), (('only after', 'dividends_paid', 2), 2), (('only after', 'buybacks', 1), 1), (('only after', 'stock_compensation', 1), 1)]
+fundamentals after: pages with a row on the named quarter at the page's version: 30 of 30 ; any version: 30 ; a row on the index date after: 0 before: 29
+Pool Corp, quarter to 2007-09-30, after: [(1, datetime.datetime(2007, 10, 30, 21, 37, tzinfo=<UTC>), 527434000.0, 2007, 'Q3')]
+Pool Corp, 2007-10-30, after: 0
