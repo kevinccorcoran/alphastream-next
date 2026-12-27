@@ -58,6 +58,8 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "figures, such as revenue, net income and total assets, and the other lines of its income statement, balance sheet "
     "and cash flow statement, such as cost of revenue, inventory and capital spending, for the period the report covers. For 10-Ks and 10-Qs filed before the company's first "
     "report with figures in the SEC's tables. A row with no figure says the page was read. The pages stay on disk.",
+    "raw.sec_old_page_replaced": "The rows of raw.sec_old_page_figures that a page read again replaced, as they "
+    "were, with when: each page whose figures the reader came to read in another unit, whole, as first read.",
     "raw.price_index": "The US consumer price index each month, from FRED: what the same basket of everyday goods "
     "costs, with 1982 to 1984 at 100. A month is added again only when its value changes.",
     "raw.massive_daily": "Every US stock's open, high, low, close and volume for each session, from Massive: prices "
@@ -121,6 +123,7 @@ BUILT_FROM = {
     "raw.sec_page_lines": [],
     "raw.sec_file_facts": [],
     "raw.sec_old_page_figures": [],
+    "raw.sec_old_page_replaced": [],
     "raw.price_index": [],
     "raw.massive_daily": [],
     "raw.massive_splits": [],
@@ -136,6 +139,7 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
+        "raw.sec_old_page_replaced",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
@@ -147,6 +151,7 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
+        "raw.sec_old_page_replaced",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
@@ -161,6 +166,7 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
+        "raw.sec_old_page_replaced",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
@@ -180,6 +186,7 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
+        "raw.sec_old_page_replaced",
     ],
     # and the wrong figures among the versions the old report pages add, worked out from counts after the checks
     "clean.faulty_records": [
@@ -191,6 +198,7 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
+        "raw.sec_old_page_replaced",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
@@ -213,6 +221,8 @@ KEYS = {
     "raw.sec_file_facts": ["cik", "accession_number", "taxonomy", "tag", "unit", "period_start", "period_end"],
     # a figure once per page and period, and one row with no figure per company the page was read for
     "raw.sec_old_page_figures": ["cik", "accession_number", "figure", "period_end", "days"],
+    # a page's rows once, as first read: a page replaced again keeps its first rows here
+    "raw.sec_old_page_replaced": ["cik", "accession_number", "figure", "period_end", "days"],
     "raw.price_index": ["month", "fetched_at"],  # a month again only when its value changed
     "raw.massive_daily": ["ticker", "day", "fetched_at"],  # a session fetched again adds only bars new or changed
     "raw.massive_splits": ["id", "fetched_at"],  # Massive's own id for each event
@@ -239,6 +249,7 @@ LINKS = [
     ("raw.sec_page_lines", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("raw.sec_file_facts", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("raw.sec_old_page_figures", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
+    ("raw.sec_old_page_replaced", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.pool", ["cik"], "raw.sec_companies", ["cik"]),
     ("clean.subsidiaries", ["cik"], "clean.pool", ["cik"]),
     ("clean.subsidiaries", ["parent_cik"], "clean.pool", ["cik"]),
@@ -323,6 +334,7 @@ LOADED = (
     "raw.sec_page_lines",
     "raw.sec_file_facts",
     "raw.sec_old_page_figures",
+    "raw.sec_old_page_replaced",
 )  # held for the chosen companies only
 BARS = ("raw.massive_daily", "raw.massive_splits", "raw.massive_dividends")  # every US stock, by ticker alone
 # a statement that makes or fills a table or view: its name, then what it is made from
@@ -485,7 +497,9 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
         "joint_moved",
         f"({clean.file_facts()})" if clean.files_held(con) else None,
         outside=outside,
-        pages=f"({clean.page_facts(clean.files_held(con))})" if clean.pages_held(con) else None,
+        pages=f"({clean.page_facts(clean.files_held(con), replaced=clean.replaced_held(con))})"
+        if clean.pages_held(con)
+        else None,
     )
     found += [
         {
