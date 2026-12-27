@@ -1294,9 +1294,9 @@ def test_a_like_name_fills_a_quarter_only_once_the_company_has_shown_twice_it_ag
 
 
 def test_a_like_name_counts_beside_the_company_s_own_figure_in_another_filing_from_when_both_are_public(tmp_path):
-    # 3M's 10-Qs for 2015 give its interest only as interest and debt expense; its own name for interest gives the
-    # same quarters in later reports. A like name agrees with the company's own figure for the same period wherever
-    # it is filed, from the moment both are public: here the amended second quarter's report, in March 2025
+    # NiSource's 10-Qs give its net equipment only under a utility's name for it, its 10-Ks under both names. A like
+    # name agrees with the company's own figure for the same date wherever it is filed, from the moment both are
+    # public: here the amended second quarter's report, in March 2025
     con = _warehouse(
         tmp_path,
         _us_gaap(

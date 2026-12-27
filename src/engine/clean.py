@@ -55,9 +55,9 @@ version that was public on its decision date. Rules built in:
     year per share and the fourth quarter per unit, and the year leaves the quarter to fill. A stand-in in SHOWN,
     such as debt's other names or revenue's other industry names, is read only at a company that gave it beside its
     own figure and agreed within 1%, and only where its filing gives no other such name with another figure for the
-    period: two lines are two parts, such as notes beside loans. A like name, such as a utility's net equipment, is
-    read the same way once it has agreed at least twice, beside the company's own figure for the same period in any
-    filing, from when both were public (LIKE_NAMES). For current debt only the names the company reads
+    period: two lines are two parts, such as notes beside loans. A balance's like name, such as a utility's net
+    equipment, is read the same way once it has agreed at least twice, beside the company's own figure for the same
+    date in any filing, from when both were public (LIKE_NAMES). For current debt only the names the company reads
     at that moment count as a second part (PARTS_READ_ONLY). One in EVERYWHERE, the average count for basic and
     diluted at once, is read at every company, as the EPS for both at once is. It too only fills a date, and is never
     read from a filing that shows it is no such figure: another figure than the company's own counts for the same
@@ -478,27 +478,16 @@ STAND_INS = {
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
 }
-# Like names (faulty.SIMILAR_NAMES) that hold the whole figure at some companies and another line at most. Over all
-# companies each came within 1% of the figure beside it too rarely to read: costs and expenses on 13% of 29,957
-# dates, interest and debt expense on 40% of 2,309, a utility's net equipment on 20% of 1,289 (2026-12-27). At
-# NiSource the utility's equipment agreed on 17 of 18. So a company reads one as SHOWN's are read, once it has shown
-# it agrees, and only from LIKE_AGREED dates on. Its own figure for the same period counts in any filing, from when
-# both were public: 3M's 10-Qs for 2015 give interest only as interest and debt expense, and its own name gives those
-# quarters in other reports. Each names the whole figure. A name for a part, such as other interest, domestic pretax
-# income or finished goods, is left to a look, as are three the owner decides (#315)
+# Like names (faulty.SIMILAR_NAMES) for a balance that hold the whole figure at some companies and another line at
+# most. Over all companies each came within 1% of the figure beside it too rarely to read: a utility's net equipment
+# on 20% of 1,289 dates (2026-12-27). At NiSource it agreed on 17 of 18. So a company reads one as SHOWN's are read,
+# once it has shown it agrees, and only from LIKE_AGREED dates on. Its own figure for the same date counts in any
+# filing, from when both were public: NiSource's 10-Ks give both names, its 10-Qs only the utility's. Each names the
+# whole figure. A flow's like name, as costs and expenses or interest and debt expense, is left to a look: its
+# quarter is often worked out from the year so far, and one figure in ten that costs and expenses or a cost before
+# depreciation gave was off its statement's totals. So is a name for a part, such as finished goods, and three the
+# owner decides (#315)
 LIKE_NAMES = {
-    "cost_of_revenue": _gaap(
-        "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization",
-        "CostOfGoodsSoldExcludingDepreciationDepletionAndAmortization",
-        "CostOfServicesExcludingDepreciationDepletionAndAmortization",
-    ),
-    "operating_expenses": _gaap("CostsAndExpenses", "OperatingCostsAndExpenses", "UtilitiesOperatingExpense"),
-    "interest_expense": _gaap("InterestAndDebtExpense", "InterestExpenseOperating", "InterestExpenseBorrowings"),
-    "depreciation_amortization": _gaap("UtilitiesOperatingExpenseDepreciationAndAmortization"),
-    "stock_compensation": _gaap(
-        "AdjustmentsToAdditionalPaidInCapitalSharebasedCompensationRequisiteServicePeriodRecognitionValue"
-    ),
-    "buybacks": _gaap("PaymentsForRepurchaseOfEquity"),
     "receivables": _gaap("AccountsAndOtherReceivablesNetCurrent"),
     "inventory": _gaap("RetailRelatedInventoryMerchandise", "PublicUtilitiesInventory"),
     "property_plant_equipment": _gaap("PublicUtilitiesPropertyPlantAndEquipmentNet"),

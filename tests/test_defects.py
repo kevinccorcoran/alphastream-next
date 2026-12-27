@@ -258,8 +258,12 @@ def _like_filled(tmp_path, monkeypatch, facts):
         before.setattr(clean, "SHOWN", {c: names for c, names in clean.SHOWN.items() if c not in clean.LIKE_NAMES})
         con = _warehouse(tmp_path, facts)
     was = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
+    con.execute("create table clean.pool as select 1 as cik, true as in_pool")  # the company is in the pool
+    con.execute(f"create table raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")  # and no data file read
     found = f"select quarter_end, public_at from clean.fundamentals where {defects.PROBLEMS[315].where}"
     found = set(con.execute(found).fetchall())
+    con.execute("drop table clean.pool")
+    con.execute("drop table raw.sec_file_facts")
     clean.build(con)
     now = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
     return found, {key for key, rest in was.items() if now.get(key) != rest}
@@ -268,7 +272,7 @@ def _like_filled(tmp_path, monkeypatch, facts):
 def test_315_finds_each_version_a_like_name_fills_and_no_other(tmp_path, monkeypatch):
     # NiSource gives its net equipment only under a utility's name for it in its 10-Q for September 2011. Before the
     # rebuild, #315 finds the versions that name fills once it has agreed twice with the company's own figure: the
-    # third quarter's. An interest line beside it, given once, agreed too rarely to fill anything
+    # third quarter's. Interest and debt expense beside it, a flow's like name, fills nothing
     ends = [("A1", "2024-03-31"), ("A2", "2024-06-30"), ("A3", "2024-09-30")]
     beside = [(accn, None, end, 11_200.0) for accn, end in ends[:2]]
     facts = _us_gaap(
@@ -277,22 +281,6 @@ def test_315_finds_each_version_a_like_name_fills_and_no_other(tmp_path, monkeyp
         PublicUtilitiesPropertyPlantAndEquipmentNet=[*beside, ("A3", None, "2024-09-30", 11_548.7)],
         InterestExpense=[("A1", "2024-01-01", "2024-03-31", 30.0)],
         InterestAndDebtExpense=[("A1", "2024-01-01", "2024-03-31", 30.0), ("A3", "2024-07-01", "2024-09-30", 38.0)],
-    )
-    found, changed = _like_filled(tmp_path, monkeypatch, facts)
-    assert found == changed
-    assert {q for q, _ in found} == {date(2024, 9, 30)}
-
-
-def test_315_finds_a_version_whose_worked_out_figure_a_like_name_replaces(tmp_path, monkeypatch):
-    # Century Casinos' 10-Q for the first quarter of 2011 gives its costs and expenses, 16,451,000, and no operating
-    # expenses of its own. Gross profit less operating income worked them out before; the like name gives them now
-    quarters = [("A1", "2024-01-01", "2024-03-31"), ("A2", "2024-04-01", "2024-06-30")]
-    third = ("A3", "2024-07-01", "2024-09-30")
-    facts = _us_gaap(
-        OperatingExpenses=[(*q, 15_000.0) for q in quarters],
-        CostsAndExpenses=[*[(*q, 15_000.0) for q in quarters], (*third, 16_451.0)],
-        GrossProfit=[(*third, 20_000.0)],
-        OperatingIncomeLoss=[(*third, 3_000.0)],
     )
     found, changed = _like_filled(tmp_path, monkeypatch, facts)
     assert found == changed

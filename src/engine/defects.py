@@ -16,9 +16,7 @@ import duckdb
 
 from . import faulty, pool
 from .clean import (
-    CONCEPTS,
     CURRENT_DEBT,
-    DERIVED,
     LIKE_AGREED,
     LIKE_NAMES,
     NEVER_NEGATIVE,
@@ -28,6 +26,7 @@ from .clean import (
     SHOWN,
     STAND_IN_AGREEMENT,
     STAND_IN_TOLERANCE,
+    ZONE,
     cost_agrees,
     file_facts,
     forms,
@@ -159,11 +158,13 @@ _SHOWN_FACTS = f"""(select * from raw.sec_facts
 _LIKE = ", ".join(
     f"('{c}', '{n.split(':')[0]}', '{n.split(':')[1]}')" for c, names in LIKE_NAMES.items() for n in names
 )
-# those of them that are a balance, and SQL for the figure of the like name g names in the version f
-_LIKE_STOCK = "(" + ", ".join(f"'{c}'" for c in LIKE_NAMES if CONCEPTS[c][0] == "stock") + ")"
+_LIKE_NUMBERS = "(" + ", ".join(f"'{c}'" for c in LIKE_NAMES) + ")"
+# SQL for the figure of the like name g names in the version f
 _LIKE_FIGURE = "case g.figure " + " ".join(f"when '{c}' then f.{c}" for c in LIKE_NAMES) + " end"
-# those the clean build works out from other figures where no report gives them (clean.DERIVED)
-_WORKED = "(" + ", ".join(f"'{c}'" for c in LIKE_NAMES if c in DERIVED) + ")"
+# the balances in raw.sec_facts under a like name, or any name of the figures they are like
+_LIKE_FACTS = f"""(select * from raw.sec_facts where period_start is null
+          and (tag in (select tag from clean.concepts where concept in {_LIKE_NUMBERS})
+               or tag in ({", ".join(f"'{n.split(':')[1]}'" for names in LIKE_NAMES.values() for n in names)})))"""
 
 
 # One entry per ticket, added with its fix and never removed, so its kept rows keep their problem
@@ -872,47 +873,86 @@ PROBLEMS = {
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         f"""(cik, quarter_end, version) in (
-            with names(figure, taxonomy, tag) as (values {_LIKE}),
-            filed as materialized (   -- each like name's figure above zero, in a report the clean build reads, and
-                                      -- when it went public
-                select x.cik, n.figure, x.tag, x.accn, x.period_start, x.period_end, x.val,
-                       min(s.acceptance_datetime::timestamptz) as public_at
-                from raw.sec_facts x
-                join names n on n.taxonomy = x.taxonomy and n.tag = x.tag
-                join raw.sec_filings s on s.cik = x.cik and s.accession_number = x.accn
-                where x.unit = 'USD' and x.val > 0 and s.form in {forms(amended=True)}
+            with joint_moved as materialized ({joint_reports(_OUTSIDE)}),
+            names(figure, taxonomy, tag) as (values {_LIKE}),
+            figures as materialized (   -- each balance under a like name or the figure's own names, as the clean
+                                        -- build reads the SEC's numbers, with when its filing went public
+                select f.cik, coalesce(n.figure, c.concept) as figure, f.taxonomy, f.tag, n.tag is not null as alike,
+                       c.stand_in, c.priority, f.accn, f.period_end, f.val, min(s.acceptance_datetime::timestamptz) as since
+                from ({read_facts("joint_moved", f"({file_facts()})", _LIKE_FACTS, _OUTSIDE)}) f
+                join raw.sec_filings s on s.accession_number = f.accn and s.acceptance_datetime is not null
+                left join names n on n.taxonomy = f.taxonomy and n.tag = f.tag and f.unit = 'USD'
+                left join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
+                                          and c.concept in {_LIKE_NUMBERS}
+                where n.tag is not null or c.tag is not null
                 group by all
             ),
-            met as materialized (   -- each time one met the company's own figure above zero for its period, in
-                                    -- any filing, from when both were public, and whether within 1%
-                select g.cik, g.figure, g.tag, greatest(g.public_at, min(s.acceptance_datetime::timestamptz)) as known,
-                       abs(g.val - o.val) <= {STAND_IN_TOLERANCE} * o.val as agrees
-                from filed g
-                join raw.sec_facts o on o.cik = g.cik and o.period_end = g.period_end
-                                    and o.period_start is not distinct from g.period_start and o.unit = 'USD'
-                                    and o.val > 0
-                join clean.concepts c on c.concept = g.figure and c.taxonomy = o.taxonomy and c.tag = o.tag
-                                     and not c.stand_in
-                join raw.sec_filings s on s.cik = o.cik and s.accession_number = o.accn
-                where s.form in {forms(amended=True)}
-                group by g.cik, g.figure, g.tag, g.accn, g.period_start, g.period_end, g.val, g.public_at, o.accn, o.val
+            pairs as (   -- each like name's figure beside the company's own for its date, in its filing from then
+                         -- and in any other from when both were public
+                select s.cik, s.figure, s.taxonomy, s.tag, s.accn, s.period_end, s.val, m.priority, m.val as total,
+                       case when m.accn = s.accn then s.since else greatest(s.since, m.since) end as known
+                from figures s
+                join figures m on m.cik = s.cik and m.figure = s.figure and m.period_end = s.period_end
+                              and not m.alike and not m.stand_in
+                where s.alike
+            ),
+            beside as (   -- each like figure at each such moment, against the own figure ranked first and newest then
+                select m.cik, m.figure, m.taxonomy, m.tag, m.accn, m.period_end, m.val, m.known as moment,
+                       first(p.total order by p.priority, p.known desc, p.total) as total
+                from (select distinct cik, figure, taxonomy, tag, accn, period_end, val, known from pairs) m
+                join pairs p on p.cik = m.cik and p.figure = m.figure and p.tag = m.tag and p.accn = m.accn
+                            and p.period_end = m.period_end and p.val = m.val and p.known <= m.known
+                group by all
+            ),
+            moves as (   -- how each changed its name's counts: a total above zero, and within 1% of it
+                select cik, figure, taxonomy, tag, moment,
+                       counts::integer - coalesce(lag(counts::integer) over r, 0) as beside,
+                       agrees::integer - coalesce(lag(agrees::integer) over r, 0) as agreed
+                from (select *, total > 0 as counts,
+                             total > 0 and abs(val - total) <= {STAND_IN_TOLERANCE} * abs(total) as agrees
+                      from beside)
+                window r as (partition by cik, figure, taxonomy, tag, accn, period_end, val order by moment)
+            ),
+            trust as (   -- how often each like name agreed by each moment
+                select cik, figure, taxonomy, tag, moment, sum(beside) over w as beside, sum(agreed) over w as agreed
+                from (select cik, figure, taxonomy, tag, moment, sum(beside) as beside, sum(agreed) as agreed
+                      from moves group by all)
+                window w as (partition by cik, figure, taxonomy, tag order by moment)
+            ),
+            lines as (   -- each filing's date where two of a figure's stand-ins give different figures: two parts
+                select cik, figure, accn, period_end
+                from figures
+                where alike or stand_in
+                group by all
+                having max(val) - min(val) > {STAND_IN_TOLERANCE} * max(abs(val))
+            ),
+            read as (   -- each like figure the clean build reads: above zero, in a report it reads, for a day by
+                        -- then, alone in its filing, and before the company's own names gave that day
+                select g.*
+                from figures g
+                join raw.sec_filings s on s.cik = g.cik and s.accession_number = g.accn
+                where g.alike and g.val > 0 and s.form in {forms(amended=True)}
+                  and g.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
+                  and not exists (select 1 from lines l where l.cik = g.cik and l.figure = g.figure and l.accn = g.accn
+                                    and l.period_end = g.period_end)
+                  and not exists (select 1 from figures o join raw.sec_filings t on t.cik = o.cik
+                                                                    and t.accession_number = o.accn
+                                  where o.cik = g.cik and o.figure = g.figure and o.period_end = g.period_end
+                                    and not o.alike and not o.stand_in and t.form in {forms(amended=True)}
+                                    and o.period_end <= timezone('{ZONE}', t.acceptance_datetime::timestamptz)::date
+                                    and t.acceptance_datetime::timestamptz <= s.acceptance_datetime::timestamptz)
             )
             select f.cik, f.quarter_end, f.version
             from clean.fundamentals f
-            -- the name gives the quarter's last day, or a period ending then, in a report public by the version
-            join filed g on g.cik = f.cik and g.period_end = f.quarter_end and g.public_at <= f.public_at
-                        and (g.period_start is null) = (g.figure in {_LIKE_STOCK})
-            -- the version holds no figure for it, or one only worked out from others: no report gave it by then
-            where (case when g.figure in {_WORKED}
-                        then not exists (select 1 from clean.quarter_values q
-                                         where q.cik = f.cik and q.concept = g.figure and q.q_end = f.quarter_end
-                                           and q.public_at <= f.public_at and q.val is not null)
-                        else ({_LIKE_FIGURE}) is null end)
-              -- and by then it had agreed with the company's own figure nearly always, and at least twice
-              and (select count(*) filter (where m.agrees) >= greatest({LIKE_AGREED}, {STAND_IN_AGREEMENT} * count(*))
-                   from met m
-                   where m.cik = g.cik and m.figure = g.figure and m.tag = g.tag and m.known <= f.public_at))""",
-        reads=("clean.concepts", "clean.quarter_values", "raw.sec_facts", "raw.sec_filings"),
+            -- the like name gives the quarter's last day, in a report public by the version, and the version holds
+            -- no figure for it
+            join read g on g.cik = f.cik and g.period_end = f.quarter_end and g.since <= f.public_at
+            asof join trust t on t.cik = g.cik and t.figure = g.figure and t.taxonomy = g.taxonomy and t.tag = g.tag
+                             and t.moment <= f.public_at
+            -- by then the name had agreed with the company's own figure nearly always, and at least twice
+            where ({_LIKE_FIGURE}) is null
+              and t.agreed >= {STAND_IN_AGREEMENT} * t.beside and t.agreed >= {LIKE_AGREED})""",
+        reads=("clean.concepts", "clean.pool", "raw.sec_facts", "raw.sec_file_facts", "raw.sec_filings"),
     ),
 }
 
