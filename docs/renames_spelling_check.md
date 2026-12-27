@@ -59,3 +59,37 @@ stay barred. A restatement explains a difference, and is said so.
   on a fresh sample.
 
 ## Result
+
+Read out on 27 December 2026 at 13:45 CET, on production's copy of 13:06. **Fail**: one page of the 30 has two figures
+wrong, by one cause in the reader, not in the rule. Every page freed is the company's own.
+
+The 30 pages, by hand (`renames_spelling_check/hand.tsv`, committed before the reader's figures were seen; scored in
+`scored.tsv`):
+- Every cover names the company of its CIK, under the name before the rename. Snap-on's cover prints its name as a
+  picture; its statements name Snap-on Incorporated.
+- 120 figures: 108 right, 2 wrong, 10 not read.
+- Wrong: Apogee's 10-Q for the quarter to 2005-11-26, revenue and net income, both read as 0. Its income statement is
+  titled "Consolidated Results of Operations", which the reader does not take for one. It read instead a note's
+  "Condensed Statement of Operations from Discontinued Businesses", all dashes that quarter. The page prints net sales
+  of 177,420 and net earnings of 8,973 thousand. Each of Apogee's 22 pages the rule frees is read the same way, and
+  the clean layer takes their figures for 14 quarters, November 2005 to February 2010: revenue from -0.05 to 5.0
+  million a quarter where Apogee sold 150 to 250 million, and a fourth quarter to February 2010 of 696.7 million, its
+  whole year less three quarters read as 0.
+- Not read: 10 lines the page prints and the reader misses (#314). Revenue with no name (Resource America,
+  Pinnacle Entertainment), as "Net service revenues" (Kforce) or "Total net sales and contract revenues" (American
+  Science and Engineering), and Madison Square Garden's. Radio One's net income, printed only as "applicable to
+  common stockholders". Kinetic Concepts' equity, and Seneca Foods' equity, revenue and net income.
+
+Against the SEC's tables (`sec_companies.tsv`, and each figure more than 1% off in `sec_off.tsv`):
+- 67 of the 108 companies have figures the tables give for the same day: 454 figures, 388 within 1%, 392 within 1%
+  of some version the tables hold.
+- The 66 more than 1% off: 32 at 19 companies a later report gives otherwise, restated or reclassified; 14 at 11
+  companies where the later report's equity holds the minority interest; 12 at Apogee, read from the note as above;
+  8 at TaoWeave (then Glowpoint), where the tables' figure is a thousand times too small.
+- 7 companies have fewer than half within 1%, each looked at by hand. None is another company's pages. Apogee's are
+  its own, misread as above. Snap-on, Radio One, Time Warner and iHeartMedia: one equity each, where the later
+  report's holds the minority interest. TransAtlantic Petroleum: one equity, restated later. Alpha Natural Resources:
+  six figures of 2008, restated in its 10-Q of June 2009.
+
+By the readout above, the reader's cause is fixed first and the check runs again on a fresh sample. That fix needs
+the reader to run again over the pages, as #340's does.
