@@ -20,6 +20,7 @@ from .clean import (
     NEVER_NEGATIVE,
     NONCURRENT_DEBT,
     OWN_REPORT_DAYS,
+    PARTNERS_EQUITY,
     QUARTER_DAYS,
     SHOWN,
     cost_agrees,
@@ -845,6 +846,24 @@ PROBLEMS = {
             "raw.sec_old_page_figures",
             "raw.sec_old_page_replaced",
         ),
+    ),
+    322: Problem(
+        "A quarter's equity or total liabilities left blank while its company files its equity as partners' capital "
+        "or members' equity, as a partnership or an LLC does.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(equity is null or total_liabilities is null) and exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            -- the quarter's own date under one of those names, in a report public by the row's version
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.period_start is null
+              and f.taxonomy = 'us-gaap' and f.unit = 'USD'
+              and f.tag in ({", ".join(f"'{name}'" for name in (*PARTNERS_EQUITY, *PARTNERS_EQUITY.values()))})
+              and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
     ),
 }
 

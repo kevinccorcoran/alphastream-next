@@ -46,7 +46,7 @@ version that was public on its decision date. Rules built in:
     the number from the moment it went public, so a figure the judgement drops is emptied then, and one it takes in
     is read from then. A version before it stays as it was. A stand-in of a number in FILLS_ONLY, or one named in
     FILLS_ONLY_NAMES, only fills a date its own names
-    have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
+    have not given, and only above zero, or below for a per share figure or equity, which a loss or a deficit puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
     of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. Such a
     stand-in also fills a quarter where it agreed with the total within 1% on every date giving both within a year of
     it (NEARBY_DAYS), and there is one, unless the year's four quarters, each filed on its own, miss the company's own
@@ -317,6 +317,25 @@ EQUITY_LINES = [
     ["StockholdersEquity", "TemporaryEquityCarryingAmountAttributableToParent"],
     ["StockholdersEquity"],
 ]
+# A partnership's and an LLC's names for equity: partners' capital and members' equity, the owners' share, each with
+# its twin that holds the minority holders' too (#322). Enterprise Products Partners gives its equity only so from
+# mid 2009
+PARTNERS_EQUITY = {
+    "PartnersCapital": "PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest",
+    "MembersEquity": "LimitedLiabilityCompanyLlcMembersEquityIncludingPortionAttributableToNoncontrollingInterest",
+}
+# and the same sets of lines under them, after equity's own
+EQUITY_LINES += [
+    [
+        {
+            "StockholdersEquity": owners,
+            "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest": whole,
+        }.get(line, line)
+        for line in lines
+    ]
+    for owners, whole in PARTNERS_EQUITY.items()
+    for lines in EQUITY_LINES
+]
 # A partnership's names for its per share figures, per unit
 PER_UNIT = {
     "eps_basic": "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax",
@@ -472,6 +491,9 @@ STAND_INS = {
     # The balance sheet's bottom line, which always equals total assets: CPS Technologies and Fonar file only it.
     # Tested 2026-12-22 on the copy: it agreed within 1% with total assets on 235,876 of the 237,061 dates giving both
     "total_assets": _gaap(LIABILITIES_AND_EQUITY),
+    # A partnership's partners' capital and an LLC's members' equity, the owners' share, then each with its minority
+    # holders', as equity's own names rank (#322). Each only fills a date (FILLS_ONLY_NAMES), below zero too
+    "equity": _gaap(*PARTNERS_EQUITY, *PARTNERS_EQUITY.values()),
     # debt's other names, read only where a company has shown they agree (SHOWN)
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
@@ -504,6 +526,7 @@ FILLS_ONLY_NAMES = {
     **{concept: _gaap(name) for concept, name in PER_UNIT.items()},
     "dividends_paid": _gaap("PaymentsOfOrdinaryDividends"),
     "inventory": _gaap("AirlineRelatedInventoryNet"),
+    "equity": _gaap(*PARTNERS_EQUITY, *PARTNERS_EQUITY.values()),
 }
 # Stand-ins a company reads only once it has shown they agree: it gave one beside its own figure for the same period,
 # that figure above zero, and they agreed (STAND_IN_AGREEMENT). A company that never gave the two together reads none.
@@ -533,8 +556,9 @@ EVERYWHERE = {
     "shares_basic_average": _gaap(BASIC_AND_DILUTED),
     "shares_diluted_average": _gaap(BASIC_AND_DILUTED),
 }
-# Per share figures, which a loss puts below zero: such a stand-in of one fills a date below zero too
-FILLS_BELOW_ZERO = ("eps_basic", "eps_diluted")
+# Per share figures, which a loss puts below zero, and equity, which a deficit does: such a stand-in of one fills a
+# date below zero too
+FILLS_BELOW_ZERO = ("eps_basic", "eps_diluted", "equity")
 # Per share figures, whose stand-in that only fills a date gives way only to the number's own names for a period as
 # long. A year's earnings per share gives no quarter's, since a rate cannot be subtracted: Mammoth Energy's annual
 # reports give each fourth quarter per unit beside the year per share, and its fourth quarters read none
@@ -1764,7 +1788,7 @@ def _reported(con) -> None:
                    (g.public_at is null or g.public_at > s.acceptance_datetime::timestamptz)
                    -- rule: Reads such a stand-in only above zero, never for a day after it went public
                    and (n.val > 0
-                        -- rule: Reads one of a per share figure below zero too, as a loss gives it
+                        -- rule: Reads one of a per share figure or of equity below zero too, as a loss or a deficit gives it
                         or n.concept in {_fills_below_zero()})
                    and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date as fills_ok
             from read_candidates n

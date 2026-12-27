@@ -1051,7 +1051,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
           and case when c.kind = 'stock' then f.period_start is null
                    else f.period_start is not null and date_diff('day', f.period_start, f.period_end)
                                                        between {QUARTER[0]} and {YEAR[1]} end
-          -- rule: Above zero, or below for a per share figure, as the clean layer reads such a name
+          -- rule: Above zero, or below for a per share figure or equity, as the clean layer reads such a name
           and (f.val > 0 or (c.concept in {_listed(clean.FILLS_BELOW_ZERO)} and f.val <> 0))
           -- rule: Only for a date or period the clean layer read no figure for, under any name
           and not exists (select 1 from clean.reported r where r.cik = f.cik and r.concept = c.concept

@@ -1483,6 +1483,66 @@ def test_a_worked_out_total_never_replaces_one_the_company_filed_for_its_date(tm
     assert later[Q1_END] == [700, 700]  # the later report's equity makes a second version, without its 750
 
 
+def _equity(tmp_path, **names):
+    """Equity and total liabilities in each version of each quarter, for a company filing these names."""
+    con = _warehouse(tmp_path, _us_gaap(**names))
+    found = {}
+    for quarter, _, equity, owed in _quarters(con, "equity, total_liabilities"):
+        found.setdefault(quarter, []).append((equity, owed))
+    return found
+
+
+def test_a_partnership_s_partners_capital_is_its_equity_and_works_out_its_total_liabilities(tmp_path):
+    # Enterprise Products Partners gives its equity only as partners' capital from mid 2009
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)],
+        PartnersCapital=[("A1", None, "2024-03-31", 300), ("A2", None, "2024-06-30", -50)],
+    )
+    assert found[Q1_END] == [(300, 700)]
+    assert found[Q2_END] == [(-50, 1150)]  # a partners' deficit fills its quarter too
+
+
+def test_partners_capital_with_its_minority_holders_is_read_only_where_the_owners_share_is_not(tmp_path):
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)],
+        PartnersCapital=[("A1", None, "2024-03-31", 280)],
+        PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest=[
+            ("A1", None, "2024-03-31", 300),
+            ("A2", None, "2024-06-30", 320),
+        ],
+    )
+    assert found[Q1_END] == [(280, 700)]  # minority holders' capital is no liability either
+    assert found[Q2_END] == [(320, 780)]
+
+
+def test_an_llc_s_members_equity_is_its_equity(tmp_path):
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000)],
+        MembersEquity=[("A1", None, "2024-03-31", 400)],
+    )
+    assert found[Q1_END] == [(400, 600)]
+
+
+def test_a_company_s_own_equity_stands_and_partners_capital_beside_it_fills_only_where_they_agreed(tmp_path):
+    def equity(capital_in_q1):
+        return _equity(
+            tmp_path,
+            StockholdersEquity=[("A1", None, "2024-03-31", 300)],
+            PartnersCapital=[("A1", None, "2024-03-31", capital_in_q1), ("A2", None, "2024-06-30", 350)],
+            CashAndCashEquivalentsAtCarryingValue=[("A2", None, "2024-06-30", 50)],  # so Q2 has a row
+        )
+
+    agreed = equity(capital_in_q1=301)
+    assert agreed[Q1_END] == [(300, None)]
+    assert agreed[Q2_END] == [(350, None)]
+    disagreed = equity(capital_in_q1=200)  # a parent's equity beside its operating company's capital
+    assert disagreed[Q1_END] == [(300, None)]
+    assert disagreed[Q2_END] == [(None, None)]
+
+
 def _cost(tmp_path, cost_in_q1=None, gross_in_q2=80):
     """Cost of revenue by quarter, for a company giving revenue and gross profit for Q1 and Q2, and a cost for Q1."""
     q1, q2 = ("2024-01-01", "2024-03-31"), ("2024-04-01", "2024-06-30")
@@ -1729,6 +1789,7 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert clean.names("short_term_investments")[-1] == ("us-gaap:AvailableForSaleSecuritiesCurrent", True)
     assert clean.names("total_assets")[-1] == ("us-gaap:LiabilitiesAndStockholdersEquity", True)
     assert all(clean.names(c)[-1] == (f"us-gaap:{name}", True) for c, name in clean.PER_UNIT.items())
+    assert [stand_in for _, stand_in in clean.names("equity")] == [False, False, True, True, True, True]
     assert set(clean.FILLS_BELOW_ZERO) <= set(clean.FILLS_ONLY_NAMES)
     assert all(clean.CONCEPTS[c][0] == "stock" and c in clean.STAND_INS for c in clean.FILLS_ONLY)
     assert all(name in clean.STAND_INS[c] for c, names in clean.FILLS_ONLY_NAMES.items() for name in names)
