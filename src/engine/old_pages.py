@@ -622,13 +622,21 @@ EXCEPT_SHARES = re.compile(
 )
 
 
+# The words before a unit the figures are only rounded to: "Rounded in thousands", "rounded to the nearest $ thousand"
+ROUNDED = re.compile(r"\brounded\s+(?:off\s+)?(?:(?:in|to)\s+(?:the\s+nearest\s+)?)?(?:\$\s*)?$", re.I)
+
+
 def units(lines: list[str]) -> tuple[float | None, bool]:
     """The scale a statement's dollars are printed in, and whether its share counts are printed whole. None when no
-    line says. A unit may run over two lines: "(In" and "thousands, except share data)"."""
+    line says. A unit may run over two lines: "(In" and "thousands, except share data)". A unit the figures are said to
+    be rounded to is whole dollars, and so are the counts: Xenonics heads its balance sheet of June 2010 "Rounded in
+    thousands, except par value" over cash of $ 502,000."""
     text = " ".join(lines)
     m = UNIT.search(text)
     if not m:
         return None, False
+    if ROUNDED.search(text[: m.start()]):
+        return 1.0, True
     word = next(g for g in m.groups() if g).lower()
     return SCALE[word], bool(EXCEPT_SHARES.search(text[m.start() : m.end() + 120]))
 
