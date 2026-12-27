@@ -9,7 +9,7 @@ from unittest.mock import ANY
 import duckdb
 import pytest
 
-from engine import config, old_pages, sec
+from engine import clean, config, old_pages, sec
 
 FETCHED = datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
 ACME = "0000000001-24-000001"
@@ -504,6 +504,93 @@ def test_a_data_file_the_sec_is_too_busy_to_send_waits_for_the_next_run(tmp_path
     assert sec.pull_files(con) == 0
     assert con.execute("select count(*) from raw.sec_file_facts").fetchone() == (0,)  # nothing noted as read
     assert [accn for _, accn, _, _ in sec.files_to_read(con)] == ["B", "C"]  # so both are asked for again
+
+
+RETAINED_FILE = b"""<?xml version="1.0" encoding="utf-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:us-gaap="http://fasb.org/us-gaap/2024" xmlns:dei="http://xbrl.sec.gov/dei/2024"
+  xmlns:acme="http://acme.example/20240630">
+  <xbrli:context id="now"><xbrli:entity><xbrli:identifier scheme="http://www.sec.gov/CIK">0000000001</xbrli:identifier>
+    </xbrli:entity><xbrli:period><xbrli:instant>2024-06-30</xbrli:instant></xbrli:period></xbrli:context>
+  <xbrli:unit id="usd"><xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unit>
+  <dei:DocumentFiscalYearFocus contextRef="now">2024</dei:DocumentFiscalYearFocus>
+  <dei:DocumentFiscalPeriodFocus contextRef="now">Q2</dei:DocumentFiscalPeriodFocus>
+  <us-gaap:StockholdersEquity contextRef="now" unitRef="usd" decimals="-3">900000</us-gaap:StockholdersEquity>
+  <acme:RetainedEarningsAccumulatedDeficitIncludingOtherIncome contextRef="now" unitRef="usd" decimals="-3">-41000
+  </acme:RetainedEarningsAccumulatedDeficitIncludingOtherIncome>
+</xbrli:xbrl>"""
+
+
+def _balance_sheets(tmp_path, con):
+    """Acme's reports for each quarter end from March 2024 to March 2025, A to E, each with its balance sheet in the
+    SEC's tables: equity and retained earnings in A and D, equity alone in B and E, total assets alone in C."""
+    reports = [  # accession number, form, report date, filed, its lines
+        ("A", "10-Q", "2024-03-31", "2024-05-01", ("StockholdersEquity", "RetainedEarningsAccumulatedDeficit")),
+        ("B", "10-Q", "2024-06-30", "2024-08-01", ("StockholdersEquity",)),
+        ("C", "10-Q", "2024-09-30", "2024-11-01", ("Assets",)),
+        ("D", "10-K", "2024-12-31", "2025-02-15", ("StockholdersEquity", "RetainedEarningsAccumulatedDeficit")),
+        ("E", "10-Q", "2025-03-31", "2025-05-01", ("StockholdersEquity",)),
+    ]
+    lines = {}
+    for accn, form, day, filed, tags in reports:
+        for tag in tags:
+            lines.setdefault(tag, []).append({"end": day, "val": 100, "accn": accn, "form": form, "filed": filed})
+    facts = {"cik": 1, "facts": {"us-gaap": {tag: {"units": {"USD": rows}} for tag, rows in lines.items()}}}
+    sec.load_companyfacts(con, _zip(tmp_path / "companyfacts.zip", {"CIK0000000001.json": facts}), FETCHED)
+    recent = {
+        "accessionNumber": [r[0] for r in reports],
+        "form": [r[1] for r in reports],
+        "reportDate": [r[2] for r in reports],
+        "filingDate": [r[3] for r in reports],
+        "acceptanceDateTime": [f"{r[3]}T20:00:00.000Z" for r in reports],
+        "isXBRL": [1] * len(reports),
+        "isInlineXBRL": [1] * len(reports),
+    }
+    company = {"cik": "1", "name": "Acme", "filings": {"recent": recent, "files": []}}
+    sec.load_submissions(con, _zip(tmp_path / "submissions.zip", {"CIK0000000001.json": company}), FETCHED, {1})
+
+
+def test_a_report_whose_balance_sheet_gives_equity_and_no_retained_earnings_between_two_that_give_it_is_read(
+    tmp_path, con
+):
+    _balance_sheets(tmp_path, con)
+    # not C, whose balance sheet gives no equity, nor E, after the last that gives retained earnings
+    assert sec.retained_files_to_read(con) == [(1, "B", "10-Q", date(2024, 8, 1))]
+
+
+def test_its_data_file_is_fetched_once_and_only_its_retained_earnings_under_the_company_s_own_name_kept(
+    tmp_path, con, monkeypatch
+):
+    _balance_sheets(tmp_path, con)
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path / "data")
+    listing = {"directory": {"item": [{"name": n} for n in ("b.htm", "b_htm.xml", "b.xsd", "b_cal.xml")]}}
+    asked = []
+
+    def fake(url, dest, notes=None, opener=None):
+        asked.append(url)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(gzip.compress(json.dumps(listing).encode() if url.endswith("index.json") else RETAINED_FILE))
+        dest.with_name(dest.name + ".json").write_text(json.dumps({"fetched_at": "2026-12-26T12:00:00+00:00"}))
+
+    monkeypatch.setattr(sec, "download", fake)
+    assert sec.pull_files(con) == 1
+    assert asked == [
+        "https://www.sec.gov/Archives/edgar/data/1/B/index.json",
+        "https://www.sec.gov/Archives/edgar/data/1/B/b_htm.xml",
+    ]
+    assert con.execute(
+        "select accession_number, document, taxonomy, tag, period_start, period_end::varchar, val, fy, fp, form "
+        "from raw.sec_file_facts order by tag nulls first"
+    ).fetchall() == [
+        ("B", "b_htm.xml", None, None, None, None, None, 2024, "Q2", "10-Q"),  # it was read
+        ("B", "b_htm.xml", "acme", "RetainedEarningsAccumulatedDeficitIncludingOtherIncome", None, "2024-06-30",
+         -41_000.0, 2024, "Q2", "10-Q"),
+    ]  # fmt: skip
+    assert sec.retained_files_to_read(con) == [] and sec.files_to_read(con) == []  # never asked for again
+
+
+def test_equity_s_names_are_those_the_clean_layer_reads():
+    assert [f"us-gaap:{name}" for name in sec.EQUITY] == clean.CONCEPTS["equity"][2]
 
 
 OLD_PAGE = (

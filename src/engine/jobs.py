@@ -128,8 +128,10 @@ def sec_fetch_pages() -> None:
 
 
 def sec_fetch_files() -> None:
-    """Fetch the data file of each report whose figures the SEC's tables hold none of, and keep its figures. Each daily
-    run fetches the new ones; this fetches all of them, the first time: about 300 reports, filed since 2012."""
+    """Fetch the data file of each report whose figures the SEC's tables hold none of, and keep its figures. And of each
+    report whose balance sheet there gives equity and no retained earnings, at a company that gives it by the standard
+    name before and after, for its retained earnings under the company's own name. Each daily run fetches the new ones;
+    this fetches all of them, the first time: about 300 reports filed since 2012, and 3,138 for retained earnings."""
     sec_allowed()
     run(sec.pull_files)
 
