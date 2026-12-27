@@ -139,7 +139,6 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
-        "raw.sec_old_page_replaced",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
@@ -151,7 +150,6 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
-        "raw.sec_old_page_replaced",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
@@ -166,7 +164,6 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
-        "raw.sec_old_page_replaced",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
@@ -186,7 +183,6 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
-        "raw.sec_old_page_replaced",
     ],
     # and the wrong figures among the versions the old report pages add, worked out from counts after the checks
     "clean.faulty_records": [
@@ -198,7 +194,6 @@ BUILT_FROM = {
         "raw.sec_facts",
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
-        "raw.sec_old_page_replaced",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_page_lines",
@@ -497,9 +492,7 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
         "joint_moved",
         f"({clean.file_facts()})" if clean.files_held(con) else None,
         outside=outside,
-        pages=f"({clean.page_facts(clean.files_held(con), replaced=clean.replaced_held(con))})"
-        if clean.pages_held(con)
-        else None,
+        pages=f"({clean.page_facts(clean.files_held(con))})" if clean.pages_held(con) else None,
     )
     found += [
         {

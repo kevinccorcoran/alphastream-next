@@ -2872,13 +2872,10 @@ def test_a_page_s_retained_earnings_by_a_name_learned_later_fills_as_one_by_a_na
     assert got[date(2024, 6, 30)] == [-400]
 
 
-def test_a_page_read_again_after_the_job_s_first_run_is_read_as_it_was_until_a_trial_shows_the_change(
-    tmp_path, pages_of_2024
-):
-    # sec-load-old-page-units replaced Martin Marietta's pages headed "(add 000)" at its first run, read as read again
-    # since (#283). A page it replaces at a later run, as Xenonics' headed "Rounded in thousands", is read as it was
-    # until a later pull request, whose trial shows the change (#340). Each page's rows as they were stay in
-    # raw.sec_old_page_replaced, with when
+def test_a_page_read_again_in_another_unit_fills_its_quarter_as_read_now(tmp_path, pages_of_2024):
+    # sec-load-old-page-units replaced Martin Marietta's pages headed "(add 000)" at its first run (#283), and
+    # Xenonics' headed "Rounded in thousands" at a later run (#340): each page's rows as they were stay in
+    # raw.sec_old_page_replaced, which the clean layer does not read
     facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
     con = _warehouse(tmp_path, facts)
     _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("total_assets", "2024-03-31", 0, 1000)])
@@ -2893,8 +2890,8 @@ def test_a_page_read_again_after_the_job_s_first_run_is_read_as_it_was_until_a_t
     con.execute("update raw.sec_old_page_figures set val = val / 1000 where accession_number = 'A2'")
     clean.build(con)
     got = {q: rest for q, v, *rest in _quarters(con, "revenue, total_assets") if v == 1}
-    assert got[date(2024, 3, 31)] == [100_000, 1_000_000]  # the first run's page, as read now
-    assert got[date(2024, 6, 30)] == [110_000, 1_100_000]  # a later run's, as it was
+    assert got[date(2024, 3, 31)] == [100_000, 1_000_000]  # as read now
+    assert got[date(2024, 6, 30)] == [110, 1100]
 
 
 def test_a_quarter_its_first_report_leaves_unnamed_is_named_from_the_company_s_year_end(tmp_path, pages_of_2024):
