@@ -25,6 +25,7 @@ from .clean import (
     cost_agrees,
     file_facts,
     joint_reports,
+    own_retained,
     own_shares,
     read_facts,
     report_dates,
@@ -679,6 +680,27 @@ PROBLEMS = {
               and s.acceptance_datetime::timestamptz <= fundamentals.public_at
         )""",
         reads=("raw.sec_filings", "raw.sec_old_page_figures"),
+    ),
+    277: Problem(
+        "A quarter with no fiscal year or quarter: its first report came before the company's first data file, so the "
+        "SEC's data names it nothing.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        "fiscal_year is null or fiscal_quarter is null",
+    ),
+    282: Problem(
+        "A quarter with no retained earnings, though its own report's data file gives it under a name of the "
+        "company's own, as Microsoft's quarters from December 2010 to March 2012 do.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join ({own_retained()}) o on o.cik = f.cik and o.period_end = f.quarter_end
+            join raw.sec_filings s on s.cik = o.cik and s.accession_number = o.accn
+            -- the report's own line for the quarter's last day, in a report public by the row's version
+            where f.retained_earnings is null and s.acceptance_datetime::timestamptz <= f.public_at)""",
+        reads=("raw.sec_file_facts", "raw.sec_filings", "raw.sec_facts"),
     ),
     286: Problem(
         "A quarter with no weighted average share count, basic or diluted, though its own report's data file gives it "

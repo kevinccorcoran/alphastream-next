@@ -2769,6 +2769,60 @@ def test_a_data_file_gives_only_the_period_its_report_covers(tmp_path):
     assert rows[(date(2024, 9, 30), 1)] == [120, "2024-11-01"]
 
 
+OWN_RETAINED = "RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax"
+
+
+def _own_retained(con, accn, rows):
+    """Acme's report accn as its data file gives its retained earnings under names of its own, read: one row saying so,
+    then each (name, end, value), under the company's prefix, acme."""
+    con.execute(f"create table if not exists raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")
+    form, filed, fp = next((form, at[:10], fp) for a, form, _, at, fp in FILINGS if a == accn)
+    for tag, end, val in [(None, None, None), *rows]:
+        con.execute(
+            "insert into raw.sec_file_facts values (1, ?, 'acme_htm.xml', ?, ?, 'USD', null, ?, ?, '-3', 2024, ?, ?, ?, ?)",
+            [accn, tag and "acme", tag, end, val, fp, form, filed, FETCHED],
+        )
+
+
+def _retained_by_own_names(tmp_path):
+    """Acme's balance sheets give equity each quarter, and retained earnings by the standard name in March and
+    December. Its data files give it under names of its own: June's on its own date and March's, September's twice
+    on its own date, December's beside the standard name, and the corrected June's only the part before the period's
+    loss, as Gain Therapeutics' did."""
+    equity = [(accn, None, end, 900) for accn, _, end, *_ in FILINGS[:4]]
+    retained = [("A1", None, "2024-03-31", -500), ("A4", None, "2024-12-31", -300)]
+    con = _warehouse(tmp_path, _us_gaap(StockholdersEquity=equity, RetainedEarningsAccumulatedDeficit=retained))
+    _own_retained(con, "A2", [(OWN_RETAINED, "2024-06-30", -410), (OWN_RETAINED, "2024-03-31", -999)])
+    _own_retained(con, "A3", [(OWN_RETAINED, "2024-09-30", -380), (f"{OWN_RETAINED}Other", "2024-09-30", -1)])
+    _own_retained(con, "A4", [(OWN_RETAINED, "2024-12-31", -999)])
+    _own_retained(
+        con, "A5", [("RetainedEarningsAccumulatedDeficitExcludingCurrentPeriodEarningsLoss", "2024-06-30", -9)]
+    )
+    return con
+
+
+def test_a_report_s_retained_earnings_under_a_name_of_the_company_s_own_fills_its_quarter_from_its_data_file(tmp_path):
+    # Microsoft's 10-Q for its quarter to September 2011 gave its retained deficit only as
+    # msft:RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax
+    con = _retained_by_own_names(tmp_path)
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "retained_earnings, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 6, 30), 1)] == [-410, "2024-08-01"]  # public when its report was
+    assert rows[(date(2024, 3, 31), 1)] == [-500, "2024-05-01"]  # a day not its report's own: not read
+    assert rows[(date(2024, 9, 30), 1)] == [None, "2024-11-01"]  # two such lines that day: neither is read
+    assert rows[(date(2024, 12, 31), 1)] == [-300, "2025-02-15"]  # the standard name given: the own name is not read
+    assert (date(2024, 6, 30), 2) not in rows  # a name for a part of it, the deficit before the period's loss: not read
+
+
+def test_282_s_problem_is_a_blank_retained_earnings_its_report_s_data_file_gives_under_the_company_s_own_name(tmp_path):
+    con = _retained_by_own_names(tmp_path)
+    clean.build(con)
+    found = f"select quarter_end, version from clean.fundamentals where {defects.PROBLEMS[282].where}"
+    assert con.execute(found).fetchall() == []  # built with the fix, none
+    con.execute("update clean.fundamentals set retained_earnings = null where quarter_end = '2024-06-30'")
+    assert con.execute(found).fetchall() == [(date(2024, 6, 30), 1)]  # as before it: June's blank, and only June's
+
+
 OWN_COUNT = "WeightedAverageNumberSharesOutstandingBasicAndDiluted"
 QUARTER = {"A1": ("2024-01-01", "2024-03-31"), "A2": ("2024-04-01", "2024-06-30"), "A3": ("2024-07-01", "2024-09-30")}
 
@@ -2902,6 +2956,38 @@ def test_a_page_s_retained_earnings_by_a_name_learned_later_fills_as_one_by_a_na
     assert got[date(2024, 6, 30)] == [-400]
 
 
+def test_a_quarter_its_first_report_leaves_unnamed_is_named_from_the_company_s_year_end(tmp_path, pages_of_2024):
+    # Microsoft's quarters before its first data file came only on printed pages, so the SEC names them nothing. Each
+    # one's place is counted back from the end of its fiscal year, the annual report's date, and the year is numbered
+    # as the company's named quarters number theirs: here the annual report's, fiscal 2024
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 120)])
+    clean.build(con)
+    names = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter")}
+    assert names == {
+        date(2024, 3, 31): [2024, "Q1"],
+        date(2024, 6, 30): [2024, "Q2"],
+        date(2024, 9, 30): [2024, "Q3"],
+        date(2024, 12, 31): [2024, "Q4"],
+    }
+
+
+def test_an_unnamed_quarter_s_year_is_numbered_as_the_company_numbers_its_named_quarters(tmp_path, pages_of_2024):
+    # Home Depot names the year to 31 January 2010 its fiscal 2009. A company that names its year by the one before,
+    # here the year to 31 December 2024 as 2023, has its unnamed quarters numbered the same way
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    for entry in facts["facts"]["us-gaap"]["Revenues"]["units"]["USD"]:
+        entry["fy"] = 2023
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+    clean.build(con)
+    names = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter")}
+    assert names[date(2024, 3, 31)] == [2023, "Q1"]
+
+
 def test_a_page_s_other_income_statement_lines_fill_as_its_core_figures_do(tmp_path, pages_of_2024):
     # each fills its quarter from the page's filing until a filing first gives it, and gross profit and operating
     # expenses are worked out from them as from a filing's lines
@@ -2938,6 +3024,18 @@ def test_a_page_s_cost_of_revenue_gives_way_once_a_filing_gives_the_quarter_s_gr
     rows = {(q, v): rest for q, v, *rest in _quarters(con, columns)}
     assert rows[(date(2024, 6, 30), 1)] == [110, 65, 45, "2024-08-01"]
     assert rows[(date(2024, 6, 30), 2)] == [110, 60, 50, "2025-03-01"]  # not the page's 65 beside 50
+
+
+def test_a_company_whose_filings_never_give_gross_profit_works_out_cost_from_its_pages(tmp_path, pages_of_2024):
+    # MIPS Technologies' filings never gave revenue and gross profit for one quarter, so they alone could not decide
+    # whether its cost is worked out. Its pages give both, and no cost: with them it never gave all three, so its cost
+    # is revenue less gross profit
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("gross_profit", "2024-03-31", 91, 40)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, gross_profit, cost_of_revenue")}
+    assert rows[(date(2024, 3, 31), 1)] == [100, 40, 60]
 
 
 def test_a_printed_page_is_read_only_for_a_report_nothing_else_gives_the_figures_of(con, tmp_path, pages_of_2024):
