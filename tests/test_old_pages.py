@@ -1056,6 +1056,11 @@ def test_the_cover_sums_its_classes_only_where_it_counts_every_class_it_names():
         ["Class B Common Stock, $.001 par value, 16,712,743 Shares Outstanding as of May 4, 2007"],
     ]
     assert _cover(QUESTION, beasley) == (23_988_450, date(2007, 5, 4), "2 classes summed")  # a row each
+    movado = (
+        "The number of shares outstanding of the registrant's common stock and class A common stock as of August 25, "
+        "2010 were 18,080,232 and 6,634,319, respectively."
+    )
+    assert _cover(movado) == (24_714_551, date(2010, 8, 25), "2 classes summed")  # each class counted: summed
     one = "As of May 7, 2010, 55,000,641 shares of Class A common stock were outstanding."
     assert _cover(one) == (55_000_641, date(2010, 5, 7), "")
     assert _cover("Class B common stock, par value $0.01 per share", one) is None  # Class B named, not counted
@@ -1094,6 +1099,8 @@ def test_a_count_of_shares_authorized_is_no_count_outstanding():
         "issued and outstanding as of August 4, 2009."
     )
     assert _cover(coeur) == (75_401_603, date(2009, 8, 4), "")  # the count before "of which" counts more
+    bob_evans = "As of November 23, 2007, the registrant had issued 42,638,118 common shares, of which 33,099,289 were outstanding."
+    assert _cover(bob_evans) == (33_099_289, date(2007, 11, 23), "")  # those issued count more
     held = (
         "As of May 1, 2009, there were 40,000,000 shares of common stock outstanding, of which 2,000,000 are held by "
         "a subsidiary."

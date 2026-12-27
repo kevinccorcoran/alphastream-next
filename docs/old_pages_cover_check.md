@@ -348,3 +348,23 @@ How the change is checked, written before it is run. On the 2,000 compared, the 
 400 companies, the reader before and the reader after are each given the page's filing date and report date. Every
 page whose count changes is read by hand. The change stands if none of the counts after is wrong. A page that gives no
 count after the change is reported, and is not counted as wrong.
+
+## Result of that check: none wrong
+
+Read out on 27 December 2026 at 16:33 CET. Its first run stopped early: the code gave no count for any counts listed
+"respectively", not only those after "of which", as written above. It left out Movado's "common stock and class A
+common stock ... were 18,080,232 and 6,634,319, respectively", whose classes were summed before. The code was narrowed
+to what is written, and the check run again from the start.
+
+The reader before and after differ on 25 pages: 2 of the 2,000 compared, none of the 740 looked at, and 23 of the
+7,735 pages of the 400 companies. Each was read by hand, as `old_pages_cover_check/fixed.tsv` lists:
+- 13 were wrong before and are right now: Tianyin's 3 covers of one class; Coeur d'Alene's 4, among them "The Company
+  had 686,320,041 shares of common stock, par value $1.00, of which 686,319,283 shares were issued and outstanding";
+  Bob Evans Farms' "had issued 42,638,118 common shares, of which 33,099,289 were outstanding"; 4 counts split by a
+  space, as BPZ Resources' 115,223,926 read as 223,926 before; and Assisted Living Concepts' Class B count,
+  "11,778, 433", read as two counts and summed with Class A before, now 57,543,165 and 11,778,433 summed.
+- 10 were wrong before and give no count now: Tianyin's 9 covers that list Common and Series A Preferred counts
+  "respectively", and PHI's.
+- 2 gave none before and are right now: Emerson Electric's "775 ,942,990 shares" and Quaker Chemical's
+  "11,506, 450 shares".
+- None is wrong now, and none that was right before gives no count now. The change stands.

@@ -2196,7 +2196,9 @@ AUTHORIZED = re.compile(r"\bauthori[sz]ed(?:\s+to\s+issue)?(?:\s+up\s+to)?\W*$",
 # a count split by a stray space, as "16, 652,016" or "3,703 ,520": joined
 SPLIT_COUNT = re.compile(r"(?<![\d,.])(\d{1,3}(?:,\d{3})*)(?:,\s+|\s+,)(\d{3}(?:,\d{3})*)(?![\d,])")
 UNITS = re.compile(r"\bunits\b", re.I)
-RESPECTIVELY = re.compile(r"\brespectively\b", re.I)  # "of which 25,385,377 and 2,358,250 respectively are"
+# counts listed respectively after "of which", each of a class named before: "of which 25,385,377 and 2,358,250
+# respectively are currently issued and outstanding", of Tianyin's Common Stock and its Series A Preferred Stock
+RESPECTIVELY = re.compile(r"\bof\s+which\b.*\brespectively\b", re.I | re.S)
 LETTER = re.compile(r"\bclass\s+([a-z])\b|\bseries\s+([a-z0-9]{1,3})\b", re.I)  # a class named by its letter
 CLASS = re.compile(LETTER.pattern + r"|\b(special|non-?voting|voting|restricted)\b", re.I)
 # words about the shares held by others than the company's insiders, for the cover's market value: not its count
@@ -2391,7 +2393,7 @@ def _counted(said: str, counts: list[re.Match], cover: str, counted: str, day: d
     for the classes it names; counted: its sentences that count shares outstanding, for the classes they count. See
     cover_shares."""
     if UNITS.search(said) or (len(counts) > 1 and RESPECTIVELY.search(said)):
-        return []  # units, or counts listed respectively, each of a class named apart: not paired
+        return []  # units, or counts listed respectively after "of which": not paired with their classes
     after = bool(SHARES_AFTER.match(said[counts[0].end() :]))
     for words_after in (after, not after):
         kept = [
