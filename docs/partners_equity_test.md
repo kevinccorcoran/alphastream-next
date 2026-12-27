@@ -61,3 +61,21 @@ the minority holders' share: the twin, or minority interests apart. It does not 
 
 - Once, when the 50 are checked: pass or fail, the count as n of 50, and every miss with its filing and cause.
 - The figures are kept in `docs/partners_equity_test/drawn.tsv`.
+
+## Result
+
+Read on 2026-12-27 at 16:34. The list of printed lines' sha256 is in `docs/partners_equity_test/printed_sha256.txt`,
+noted before any figure drawn was looked at. The 50 were drawn from 6,138 figures filled. 10 companies were left
+out: their build of main's code differs from production's rows.
+
+Fail: 41 of 50 equal. The misses:
+- Five figures are for a date the filing's balance sheet does not show, such as a year's earlier quarter end. The filing
+  gives it in its statement of changes in partners' capital, which the test did not read (n 5, 16, 22, 46 and 50).
+- Three companies give their partners' capital with the minority holders' share in it, under the name for the owners'
+  share alone:
+  - EnLink Midstream Partners at June 2015: 6,074.6 million, with 7.2 million of minority holders' (n 1).
+  - Westmoreland Resource Partners at March 2013: 5,307 thousand, where its owners' share is 1,293 thousand (n 17).
+  - Natural Resource Partners at March 2014: so its total liabilities, worked out less partners' capital and minority
+    interests apart, counts its minority holders' (650) thousand twice (n 33).
+- NGL Energy Partners at March 2018 prints two lines between liabilities and equity, preferred units and redeemable
+  minority interests. The total less the first counts the second's 9.9 million as owed (n 27).
