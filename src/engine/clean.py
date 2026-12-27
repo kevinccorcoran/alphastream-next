@@ -328,7 +328,10 @@ PARTNERS_EQUITY = {
 PARTNERS_EQUITY_OLD = "LimitedLiabilityCompanyLlcOrLimitedPartnershipLpMembersOrPartnersEquity"
 # All of them, in the order they rank: the owners' share, the older name, then the twins
 PARTNERS_NAMES = (*PARTNERS_EQUITY, PARTNERS_EQUITY_OLD, *PARTNERS_EQUITY.values())
-# and the same sets of lines under them, after equity's own
+# and the same sets of lines under them, after equity's own, but only those that hold the minority holders' share:
+# the twin, or minority interests apart. A partnership may give no line for its minority holders, so the owners' share
+# alone would count them as owed. Targa Resources Partners' 10-Q/A to March 2011 gives partners' capital of 1,157.2
+# million and no line for its minority holders' 134.3 million, which its page prints
 EQUITY_LINES += [
     [
         {
@@ -339,6 +342,7 @@ EQUITY_LINES += [
     ]
     for owners, whole in PARTNERS_EQUITY.items()
     for lines in EQUITY_LINES
+    if {"StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "MinorityInterest"} & set(lines)
 ]
 # A partnership's names for its per share figures, per unit
 PER_UNIT = {

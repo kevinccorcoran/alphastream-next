@@ -1493,14 +1493,39 @@ def _equity(tmp_path, **names):
 
 
 def test_a_partnership_s_partners_capital_is_its_equity_and_works_out_its_total_liabilities(tmp_path):
-    # Enterprise Products Partners gives its equity only as partners' capital from mid 2009
+    # Enterprise Products Partners gives its equity only as partners' capital from mid 2009, with its minority holders'
     found = _equity(
         tmp_path,
         LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)],
         PartnersCapital=[("A1", None, "2024-03-31", 300), ("A2", None, "2024-06-30", -50)],
+        PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest=[
+            ("A1", None, "2024-03-31", 320),
+            ("A2", None, "2024-06-30", -40),
+        ],
     )
-    assert found[Q1_END] == [(300, 700)]
-    assert found[Q2_END] == [(-50, 1150)]  # a partners' deficit fills its quarter too
+    assert found[Q1_END] == [(300, 680)]  # minority holders' capital is no liability either
+    assert found[Q2_END] == [(-50, 1140)]  # a partners' deficit fills its quarter too
+
+
+def test_partners_capital_alone_works_out_no_total_liabilities(tmp_path):
+    # Targa Resources Partners' 10-Q/A to March 2011 gives partners' capital and no line for its minority holders: the
+    # bottom line less the owners' share would count them as owed
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000)],
+        PartnersCapital=[("A1", None, "2024-03-31", 300)],
+    )
+    assert found[Q1_END] == [(300, None)]
+
+
+def test_partners_capital_with_minority_interests_apart_works_out_total_liabilities(tmp_path):
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000)],
+        PartnersCapital=[("A1", None, "2024-03-31", 300)],
+        MinorityInterest=[("A1", None, "2024-03-31", 20)],
+    )
+    assert found[Q1_END] == [(300, 680)]
 
 
 def test_partners_capital_with_its_minority_holders_is_read_only_where_the_owners_share_is_not(tmp_path):
@@ -1522,8 +1547,11 @@ def test_an_llc_s_members_equity_is_its_equity(tmp_path):
         tmp_path,
         LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000)],
         MembersEquity=[("A1", None, "2024-03-31", 400)],
+        LimitedLiabilityCompanyLlcMembersEquityIncludingPortionAttributableToNoncontrollingInterest=[
+            ("A1", None, "2024-03-31", 450)
+        ],
     )
-    assert found[Q1_END] == [(400, 600)]
+    assert found[Q1_END] == [(400, 550)]
 
 
 def test_the_older_name_for_a_partnership_s_or_an_llc_s_equity_is_its_equity_too(tmp_path):

@@ -254,6 +254,7 @@ def test_322_finds_a_version_with_no_equity_whose_filing_gives_partners_capital(
         _us_gaap(
             LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000)],
             PartnersCapital=[("A1", None, "2024-03-31", 300)],
+            PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest=[("A1", None, "2024-03-31", 320)],
             StockholdersEquity=[("A2", None, "2024-06-30", 320)],
         ),
     )
