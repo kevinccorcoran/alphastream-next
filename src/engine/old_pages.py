@@ -2195,6 +2195,9 @@ PART_OF = re.compile(r"\bof\s+which\W*$", re.I)  # after a count, a part of it: 
 AUTHORIZED = re.compile(r"\bauthori[sz]ed(?:\s+to\s+issue)?(?:\s+up\s+to)?\W*$", re.I)  # "authorized to issue up to"
 # a count split by a stray space, as "16, 652,016" or "3,703 ,520": joined
 SPLIT_COUNT = re.compile(r"(?<![\d,.])(\d{1,3}(?:,\d{3})*)(?:,\s+|\s+,)(\d{3}(?:,\d{3})*)(?![\d,])")
+# a count run into the word after it, as TSS's "13,361,763shares", or the one before: a space between
+RUN_INTO = re.compile(r"(?<![\d,])(\d{1,3}(?:,\d{3})+)(?=[a-z])", re.I)
+RUN_FROM = re.compile(r"(?<=[a-z])(\d{1,3}(?:,\d{3})+)(?![\d,])", re.I)
 UNITS = re.compile(r"\bunits\b", re.I)
 # counts listed respectively after "of which", each of a class named before: "of which 25,385,377 and 2,358,250
 # respectively are currently issued and outstanding", of Tianyin's Common Stock and its Series A Preferred Stock
@@ -2252,7 +2255,9 @@ def _cover_text(page: str) -> list[str]:
             sentences.append(words[start : m.start()])
             start = m.end()
         sentences.append(words[start:])
-    return [SPLIT_COUNT.sub(r"\1,\2", s.strip()) for s in sentences if s.strip()]
+    return [
+        SPLIT_COUNT.sub(r"\1,\2", RUN_FROM.sub(r" \1", RUN_INTO.sub(r"\1 ", s.strip()))) for s in sentences if s.strip()
+    ]
 
 
 def _counts(sentence: str) -> list[re.Match]:

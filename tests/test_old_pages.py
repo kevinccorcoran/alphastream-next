@@ -1114,6 +1114,16 @@ def test_a_count_of_shares_authorized_is_no_count_outstanding():
     assert _cover(respectively) is None  # each of a class named apart: not paired
 
 
+def test_a_count_run_into_its_word_is_read():
+    tss = "Common Stock, par value $0.0001 per share, outstanding as of March 19, 2010 was 13,361,763shares."
+    assert _cover(tss) == (13_361_763, date(2010, 3, 19), "")
+    assert _cover("As of May 3, 2010, there were outstanding12,345,678 shares of common stock.") == (
+        12_345_678,
+        date(2010, 5, 3),
+        "",
+    )
+
+
 def test_a_count_split_by_a_stray_space_is_one_count():
     split = "The registrant had 16, 652,016 shares of Common Stock issued and outstanding as of August 13, 2009."
     assert _cover(split) == (16_652_016, date(2009, 8, 13), "")
