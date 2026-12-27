@@ -22,7 +22,8 @@ such as a bank's inventory, one its filed statement leaves out because it held n
 company first gives it, beside its filed statement.
 
 A wrong figure is judged only by what was public when it went public, and is emptied from that version on, unless the
-company's own figures show how far off it is: then it is corrected. Four checks find the wrong figures the checks on the
+company's own figures show how far off it is: then it is corrected. An emptied one's record sits in that version, and
+in the quarter's newest version while its blank stands there. Four checks find the wrong figures the checks on the
 filings (checks.py) let through:
   - too big: a figure over a million dollars, over ten times the total assets known for its quarter, and over 500 times
     each of the company's two quarters before it, as filed by then, each at least 100,000 dollars: a slip of a
@@ -65,8 +66,11 @@ Each blank figure of a quarter's newest version is put down to one cause, the fi
     before, after quarters that filed its statement: a quarterly report gave its year so far, so it is never only
     yearly. The build works such a quarter out only on the lines where a quarter that left the line out counts as
     nothing (clean.ANCHORS). On the others, such as capex, it stays blank and is kept here
+  - fourth quarter: a sum's fourth quarter blank though its year and three quarters are filed, with no nine months.
+    A filing gave its quarters, so it is never only yearly, even where no quarterly report of the year is held: FTE
+    Networks filed no quarterly report for 2019, and its annual report gave the year's cash flow and its first three
+    quarters. The build works out no fourth quarter of a cash flow line from its quarters alone (clean.CASH_FLOW_LINES)
   - only yearly: a sum the year's annual report gives and none of its quarterly reports do
-  - fourth quarter: a sum's fourth quarter blank though its year and three quarters are filed, with no nine months
   - year to date: a sum whose year so far is filed and not its quarter
   - never filed, before first filed: a figure the company never gives, or one blank before it first gives it
   - investment income, unread name: revenue a company with no sales yet files for the quarter only as its total
@@ -875,16 +879,67 @@ def leave_out_wrong(con: duckdb.DuckDBPyConnection) -> None:
 
 
 def leave_out_wrong_of(con: duckdb.DuckDBPyConnection, versions: str) -> None:
-    """After the old report pages filled clean.quarter_values (clean._fill_from_pages): judges only the versions they
-    added, the table versions, beside every figure known then, and adds what it finds to wrong_figures. The filings'
-    versions keep the judgement they had without the pages. Then kept_values again."""
+    """After the old report pages filled clean.quarter_values (clean._fill_from_pages): judges the versions they added,
+    the table versions, beside every figure known then, and adds what it finds to wrong_figures. The filings' versions
+    keep the judgement they had without the pages, and take one more: a share count, or an EPS worked out over one, too
+    small only beside the pages' figures (the temp table shown_by_pages). Provectus's report for its first quarter of
+    2011 printed an EPS of -0.05 beside a loss of 5.0 million dollars, 100 million shares, and an annual report two
+    years on gave that quarter's average count as 97,991. clean._fill_fundamentals corrects or empties such a figure
+    where the filings' build kept it. Then kept_values again."""
+    con.execute(f"create or replace temp table judged as {_wrong_figures()}")
+    con.execute(f"""
+        create or replace temp table shown_by_pages as
+        select w.*
+        from judged w
+        -- rule: Takes a filing's version, never one the pages added
+        anti join {versions} v on v.cik = w.cik and v.concept = w.concept and v.q_end = w.q_end
+                              and v.public_at = w.public_at
+        -- rule: Not judged without the pages: the filings keep each judgement they had
+        anti join wrong_figures o on o.cik = w.cik and o.concept = w.concept and o.q_end = w.q_end
+                                 and o.public_at = w.public_at
+        -- rule: Takes a share count, or EPS over one, the pages' figures show too small
+        where w.found_by = 'too small'""")
     con.execute(f"""
         insert into wrong_figures
-        select w.* from ({_wrong_figures()}) w
-        -- rule: Judges only the versions the pages added: the filings' keep their own judgement
+        select w.* from judged w
+        -- rule: Judges the versions the pages added beside every figure known then
         semi join {versions} v on v.cik = w.cik and v.concept = w.concept and v.q_end = w.q_end
-                              and v.public_at = w.public_at""")
+                              and v.public_at = w.public_at
+        union all
+        -- rule: And a filing's count, or EPS over one, only the pages show too small
+        select * from shown_by_pages""")
+    con.execute("drop table judged")
     _keep(con)
+
+
+def shown_figures(filed: str) -> str:
+    """SQL: the table filed, clean.fundamentals as the filings' build made it, with each figure of shown_by_pages
+    corrected or emptied in each version it stands in (clean._fill_fundamentals)."""
+    figures = (*CHECKS["too small"].figures, *EPS)
+    joins = "\n            ".join(
+        f"left join shown s_{f} on s_{f}.concept = '{f}' and s_{f}.cik = f.cik and s_{f}.q_end = f.quarter_end\n"
+        f"                 and f.public_at >= s_{f}.since and (s_{f}.until is null or f.public_at < s_{f}.until)\n"
+        f"                 and f.{f} = s_{f}.val"
+        for f in figures
+    )
+    cells = ",\n                ".join(
+        f"case when s_{f}.cik is null then f.{f} else s_{f}.mended end as {f}" for f in figures
+    )
+    return f"""
+        with shown as (   -- each figure the pages show wrong, until the next version of it
+            select s.cik, s.concept, s.q_end, s.public_at as since, s.val,
+                   -- rule: Corrects it where its check gives a factor, else empties it
+                   s.val * s.factor as mended,
+                   (select min(v.public_at) from clean.quarter_values v where v.cik = s.cik and v.concept = s.concept
+                    and v.q_end = s.q_end and v.public_at > s.public_at) as until
+            from shown_by_pages s
+        )
+        select f.* replace (
+                -- rule: Corrects or empties a filing's count, or EPS over one, the pages show too small
+                {cells})
+        from {filed} f
+        -- rule: In each version where that figure is the one that stands
+        {joins}"""
 
 
 def _keep(con: duckdb.DuckDBPyConnection) -> None:
@@ -1175,6 +1230,37 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         where n.cost_of_revenue is null and n.revenue is not null and n.gross_profit is not null
           -- rule: Leaves a quarter whose cost clean works out as revenue less gross profit (cost_agrees)
           and not (n.revenue > n.gross_profit and n.cik in (select cik from cost_agrees))""")
+    con.execute("""
+        create or replace temp table wrong_records as
+        with emptied_blanks as (   -- each blank of a newest version whose figure a check emptied in some version
+            select p.*
+            from figure_places p
+            semi join wrong_figures w on w.cik = p.cik and w.q_end = p.quarter_end and w.concept = p.figure
+                                     and w.factor is null
+            where p.val is null
+        ),
+        placed as (
+            select f.cik, f.quarter_end, w.concept as figure, f.version, w.public_at, w.found_by, w.val
+            from wrong_figures w
+            -- where the pages fill the version before until it is the same, the wrong figure's version is dropped
+            -- (clean._fill_fundamentals): its blank stands in the version before, and so does its record
+            -- rule: Keeps a wrong figure in its version, or in the one before where its own was dropped
+            asof join clean.fundamentals f on f.cik = w.cik and f.quarter_end = w.q_end and f.public_at <= w.public_at
+            -- rule: Keeps none a check corrected: it is no longer wrong
+            where w.factor is null
+            union all
+            -- a later version of the quarter, made when another of its figures changed, still holds the blank
+            select b.cik, b.quarter_end, b.figure, b.version, w.public_at, w.found_by, w.val
+            from emptied_blanks b
+            -- rule: And in the quarter's newest version, while the emptied figure stands there
+            asof join clean.quarter_values v on v.cik = b.cik and v.concept = b.figure and v.q_end = b.quarter_end
+                                            and v.public_at <= b.public_at
+            join wrong_figures w on w.cik = v.cik and w.concept = v.concept and w.q_end = v.q_end
+                                and w.public_at = v.public_at and w.factor is null
+        )
+        select * from placed
+        -- rule: Keeps one per version and check: the first found
+        qualify row_number() over (partition by cik, quarter_end, figure, version, found_by order by public_at) = 1""")
     con.execute(f"""
         create or replace temp table blank_figures as
         with causes as (
@@ -1195,10 +1281,10 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                        when s.cik is not null then 'other name'
                        -- rule: A sum's six or nine months filed with no months before, whatever its year shows
                        when ys.cik is not null then 'year to date'
-                       -- rule: A sum only the year's annual report gives
-                       when y.cik is not null then 'only yearly'
                        -- rule: A sum's fourth quarter blank though its year and three quarters are filed
                        when q.cik is not null then 'fourth quarter'
+                       -- rule: A sum only the year's annual report gives
+                       when y.cik is not null then 'only yearly'
                        -- rule: A sum whose year so far is filed, not its quarter
                        when p.figure in {_listed(SUMS)} and p.given and p.fiscal_quarter is distinct from 'Q4'
                             and (l.year_to_date or l.year) and not l.quarter then 'year to date'
@@ -1224,9 +1310,9 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                    on ys.cik = p.cik and ys.quarter_end = p.quarter_end and ys.figure = p.figure
             left join fourth_quarters q on q.cik = p.cik and q.quarter_end = p.quarter_end and q.figure = p.figure
             left join cost_blanks b on p.figure = 'cost_of_revenue' and b.cik = p.cik and b.quarter_end = p.quarter_end
-            -- rule: Checks each blank, but a figure found wrong and emptied only by its own check
-            anti join wrong_figures w on w.cik = p.cik and w.q_end = p.quarter_end and w.concept = p.figure
-                                     and w.factor is null
+            -- rule: Checks each blank, but one a wrong figure's record stands for in its version
+            anti join wrong_records w on w.cik = p.cik and w.quarter_end = p.quarter_end and w.figure = p.figure
+                                     and w.version = p.version
             where p.val is null
         ),
         mended as (
@@ -1292,17 +1378,9 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             -- rule: Keeps the faulty blanks, never an expected one
             where action <> 'expected'
             union all
-            select f.cik, f.quarter_end, w.concept, f.version, w.public_at, w.found_by, 'remove record', null, null, w.val
-            from wrong_figures w
-            -- where the pages fill the version before until it is the same, the wrong figure's version is dropped
-            -- (clean._fill_fundamentals): its blank stands in the version before, and so does its record
-            -- rule: Keeps a wrong figure in its version, or in the one before where its own was dropped
-            asof join clean.fundamentals f on f.cik = w.cik and f.quarter_end = w.q_end and f.public_at <= w.public_at
-            -- rule: Keeps none a check corrected: it is no longer wrong
-            where w.factor is null
-            -- rule: Keeps one per version and check: the first found
-            qualify row_number() over (partition by f.cik, f.quarter_end, w.concept, f.version, w.found_by
-                                       order by w.public_at) = 1
+            -- rule: Keeps each wrong figure's record, emptied in the numbers
+            select cik, quarter_end, figure, version, public_at, found_by, 'remove record', null, null, val
+            from wrong_records
         ),
         core as (
             select f.cik, f.figure
