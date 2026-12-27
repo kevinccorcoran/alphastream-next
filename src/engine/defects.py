@@ -79,12 +79,11 @@ def _fiscal_ties() -> str:
             where form in {forms()} and report_date is not null
             group by all
         ),
+        names as (select cik, accn, max(fy) as fy, max(fp) as fp from figures group by all),
         quarters as (   -- with the fiscal names it gives
-            select q.cik, q.q_end, max(f.fy) as fiscal_year,
-                   case max(f.fp) when 'FY' then 'Q4' else max(f.fp) end as fiscal_quarter
+            select q.cik, q.q_end, n.fy as fiscal_year, case n.fp when 'FY' then 'Q4' else n.fp end as fiscal_quarter
             from firsts q
-            left join figures f on f.cik = q.cik and f.accn = q.accn
-            group by all
+            left join names n on n.cik = q.cik and n.accn = q.accn
         ),
         year_ends as (
             select distinct cik, report_date as year_end from dates where form = '10-K' and report_date is not null
