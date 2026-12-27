@@ -87,7 +87,7 @@ Read out once, on 2026-12-27 at 18:14.
 
 ## The narrowing
 
-Written on 2026-12-27 at 18:25, before the second draw.
+Written on 2026-12-27 at 18:23, before the second draw.
 
 - The rule: a transition report's months are found by the form the SEC's index gives the report (`report_dates`),
   not the form its figures carry. A sum or average over months that are no quarter, ending on a transition report's
@@ -104,7 +104,7 @@ Written on 2026-12-27 at 18:25, before the second draw.
 
 ## The second draw's hand values
 
-Written on 2026-12-27 at 18:45, before the rebuild with the narrowed rule.
+Written on 2026-12-27 at 18:27, before the rebuild with the narrowed rule.
 
 - 30 reports, 25 10-KTs and 5 10-QTs. Net income: 18 figures and 11 blank, by the rule above. 2 reports give a figure
   under none of the names the clean layer reads: OBH's 10-KT gives no total assets, and Kraft Heinz Foods' 10-KT neither
@@ -128,3 +128,36 @@ not scored, and no report of the frame has a 10-K or 10-Q of its company dated w
   same figures, and got two rows. A transition report dated 10 days or fewer from a 10-K or 10-Q of the same company
   now adds no quarter of its own. Of the first rebuild's 209 new quarters, it is the only one that close to another.
 - `src/engine/clean.py` changes in the commit of this note and the one before it.
+
+## Result
+
+Read on 2026-12-27 at 21:56, from production's copy of 17:48 rebuilt at commit a97aa45: the narrowed rule and the two
+changes above. `hand.tsv` and `hand2.tsv` hash as written before the builds.
+
+- The second draw: 60 of 60 figures match. **Pass.** All 30 reports have a row at their own version. Of the 11 net
+  incomes the hand found blank, 6 stay blank at the quarter's newest version with the record "transition period", and
+  a later report fills 5. `docs/transition_reports_test/scored2.tsv`.
+- The first draw, scored again the same way, apart: 60 of 60, Mama's Creations' net income among them.
+  `docs/transition_reports_test/scored1_again.tsv`.
+- #329's rows: 168 before, 0 after.
+- New quarters: 206 at 201 companies, 205 on a transition report's own date. The other, MidCap Financial's to
+  2019-03-31, holds only the share count its 10-KT gives for that date. No quarter is gone.
+- The balance sheet balances within 1% in 179 of 195 new quarters where all three are given: 91.8%, against 90.2% of
+  every quarter.
+- Flows across a year, as written above: 335 of 455 years with four quarters add up within 1%, against 92.3% of the
+  same companies' other years. Most misses mix moments: a year a later report gives again, recast or restated, against
+  quarters as first reported. Checked each year as first reported, against the four quarters that tile it as known
+  at that moment: 321 of 403 add up, against 95.8%. Of the 82 misses, 77 are years first given by a later report
+  beside its own year. Zurn's 2020 revenue was first given by its 2021 annual report, recast without the business it
+  sold, while its quarter to 2020-03-31 stands as first reported; its net income and cash flows for 2020 add up. The
+  other 5 are twelve months a 10-KT or a 10-Q gives that disagree with the company's own quarters, as Biotricity's.
+  Traced by hand: Zurn, RiskOn International and Biotricity among the 82, and Rentech and Smithfield among the plain
+  check's misses. In each, the new quarter's figure is its report's own.
+- Names: 178 new quarters are Q4, the last of the year the report closes. 112 share their name with another quarter of
+  the company, as the report names it: Mosaic's 10-KT names its quarter to 2013-12-31 fiscal 2013 Q4, as its 10-K
+  named the one to 2013-05-31. Production's copy has 3,725 quarters that share a name. 61 quarters at 34 companies
+  that file a 10-KT are named anew: quarters their first report left unnamed, now counted from the 10-KT's year end.
+- 325 quarters from 10-Ks and 10-Qs, at 132 companies, change at their newest version, 288 of them at a company that
+  files a 10-KT: mostly earlier quarters a 10-KT gives again.
+- Times: the narrowing and the second draw's hand values were first written as 18:25 and 18:45, guesses. Their
+  commits, 11f8d2d and 34ecc14, went in at 18:23 and 18:27, and the sections now say so.
