@@ -3523,6 +3523,34 @@ def test_a_page_s_total_liabilities_only_fill(tmp_path, pages_of_2024):
     assert liabilities[date(2024, 6, 30)] == [650, 600]  # printed, it still only fills
 
 
+def test_a_page_s_printed_total_liabilities_fills_where_the_company_s_worked_out_totals_disagreed(
+    tmp_path, pages_of_2024
+):
+    # the test of a company's worked-out totals judges only those. Emmis's agreed with its filed ones in 58 of 70
+    # quarters, and the totals its pages printed were dropped with them (#325)
+    filed = [("A4", None, "2024-03-31", 700), ("A4", None, "2024-06-30", 800)]
+    bottom = [("A4", None, "2024-03-31", 1000), ("A4", None, "2024-06-30", 1100)]
+    equity = [("A4", None, "2024-03-31", 450), ("A4", None, "2024-06-30", 500)]
+    facts = _us_gaap(Liabilities=filed, LiabilitiesAndStockholdersEquity=bottom, StockholdersEquity=equity)
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("total_assets", "2024-03-31", 0, 1000), ("total_liabilities", "2024-03-31", 0, 600)])
+    _page_figures(
+        con,
+        "A2",
+        [("total_assets", "2024-06-30", 0, 1100), ("total_liabilities", "2024-06-30", 0, 650, "worked out")],
+    )
+    # the third quarter's page prints a balance sheet of a month and a half before the date its report is filed under
+    _page_figures(con, "A3", [("total_assets", "2024-08-15", 0, 1150), ("total_liabilities", "2024-08-15", 0, 640)])
+    clean.build(con)
+    liabilities = {}
+    for q, _, v in _quarters(con, "total_liabilities"):
+        liabilities.setdefault(q, []).append(v)
+    # its worked-out totals agreed with its filed ones on no date: 550 against 700, 600 against 800
+    assert liabilities[date(2024, 3, 31)] == [600, 700]  # printed, it fills until the filed total comes
+    assert liabilities[date(2024, 6, 30)] == [None, 800]  # worked out from the page, the test drops it
+    assert set(liabilities[date(2024, 9, 30)]) == {None}  # printed for another date, the test drops it too
+
+
 def test_a_10_q_page_s_cash_flow_is_read_only_over_its_year_so_far(tmp_path, pages_of_2024):
     # a 10-Q's cash flow statement gives the year so far. The reader took Domino's two fiscal quarters to June 2010
     # for three months: as the quarter's own figure it stood over the later report's year so far
