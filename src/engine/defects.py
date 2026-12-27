@@ -699,6 +699,90 @@ PROBLEMS = {
             where f.retained_earnings is null and s.acceptance_datetime::timestamptz <= f.public_at)""",
         reads=("raw.sec_file_facts", "raw.sec_filings", "raw.sec_facts"),
     ),
+    283: Problem(
+        "A quarter whose figures from an old report's printed page are a thousand or a million times too big or too "
+        'small: the reader missed the unit the statement prints, as "(add 000)" or "$\'M", or took the thousands of '
+        "another table.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """exists (
+            with changed as (   -- each figure of a page sec-load-old-page-units replaced that it reads otherwise
+                                -- now: as it was, as it is, the quarter it fills (its report's date, as the clean
+                                -- layer dates it) and when the page went public
+                select o.cik, o.figure, s.report_date as q_end, o.days, o.val as was, n.val as now,
+                       min(s.acceptance_datetime::timestamptz) as public_at
+                from raw.sec_old_page_replaced o
+                join raw.sec_filings s on s.cik = o.cik and s.accession_number = o.accession_number
+                left join raw.sec_old_page_figures n on n.cik = o.cik and n.accession_number = o.accession_number
+                     and n.figure = o.figure and n.period_end = o.period_end and n.days = o.days
+                where o.figure is not null and o.val is distinct from n.val
+                group by all
+            ),
+            quarters as (   -- each quarter's figures at those companies, each with when the one before and after came
+                select *, lag(public_at) over w as came_after, lead(public_at) over w as known_until
+                from clean.quarter_values
+                where cik in (select cik from changed)
+                window w as (partition by cik, concept, q_end order by public_at)
+            ),
+            given as (   -- each quarter a filing gives a single quarter's figure for, from when
+                select cik, concept, period_end, min(public_at) as public_at
+                from clean.reported
+                where nq = 1 and cik in (select cik from changed)
+                  and accn not in (select accession_number from raw.sec_old_page_figures)
+                group by all
+            ),
+            moved as (   -- each quarter's figure that came with such a page, and what it comes to now
+                select v.*, v.val + g.now - g.was as now, v.val * g.now / nullif(g.was, 0) as scaled
+                from changed g
+                join quarters v on v.cik = g.cik and v.concept = g.figure
+                -- for the quarter the page ends
+                where v.q_end = g.q_end and v.public_at = g.public_at
+                union all
+                -- or for the next quarter, its year so far less the page's, where no filing gives the quarter
+                select v.*, v.val - g.now + g.was, null
+                from changed g
+                join quarters v on v.cik = g.cik and v.concept = g.figure
+                left join given r on r.cik = v.cik and r.concept = v.concept and r.period_end = v.q_end
+                where g.days between 1 and 299 and v.public_at >= g.public_at
+                  and date_diff('day', g.q_end, v.q_end) between 80 and 100
+                  and (r.public_at is null or r.public_at > v.public_at)
+            ),
+            came as (   -- each figure that came at a moment of a quarter: whether it is what such a figure, known
+                        -- just before it, comes to now
+                select w.cik, w.concept, w.q_end, w.public_at,
+                       coalesce(bool_or(abs(w.val - m.now) <= 1e-9 * abs(w.val)
+                                        or abs(w.val - m.scaled) <= 1e-9 * abs(w.val)), false) as moved_to
+                from quarters w
+                left join moved m on m.cik = w.cik and m.concept = w.concept and m.q_end = w.q_end
+                     and m.public_at = w.came_after
+                group by all
+            ),
+            goes as (   -- each moment of a quarter that brought nothing else
+                select cik, q_end, public_at from came group by all having bool_and(moved_to)
+            ),
+            found as (
+                -- each version that holds such a figure: the quarter's as known then
+                select f.cik, f.quarter_end, f.public_at
+                from clean.fundamentals f
+                join moved m on m.cik = f.cik and m.q_end = f.quarter_end and m.public_at <= f.public_at
+                     and (m.known_until is null or f.public_at < m.known_until)
+                union
+                -- and each that goes into the one before it, as it brings nothing that differs from that one now
+                select cik, q_end, public_at from goes
+            )
+            select 1
+            from found s
+            where s.cik = fundamentals.cik and s.quarter_end = fundamentals.quarter_end
+              and s.public_at = fundamentals.public_at
+        )""",
+        reads=(
+            "clean.quarter_values",
+            "clean.reported",
+            "raw.sec_filings",
+            "raw.sec_old_page_figures",
+            "raw.sec_old_page_replaced",
+        ),
+    ),
 }
 
 
