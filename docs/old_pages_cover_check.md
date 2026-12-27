@@ -431,3 +431,68 @@ none of the 740 looked at, and 11 of the 7,735 pages of the 400 companies. Each 
 - None is wrong now, and none that was right before changed. No page of these writes its day in numbers: Thor
   Industries' 10-Q, outside them, now gives 51,460,924 at 2010-01-31, and Wolverine World Wide's 10-Q for its quarter
   to 2007-03-24 54,460,863. The change stands.
+
+## A count with no date, "Aug.", the words "treasury shares", and their check
+
+Written on 27 December 2026 at 17:19 CET, before it runs. The next pull request's second fresh read check failed by
+two covers it left blank: Detroit Edison's "All of the registrant's 138,632,324 outstanding shares of common stock are
+owned by DTE Energy Company", which prints no date, and Northern States Power's "Outstanding at Aug. 3, 2009", where
+the reader ended a sentence at "Aug.". It gave one wrong count, of two classes: John B. Sanfilippo & Son's "8,112,099
+shares of the Registrant's Common Stock ..., excluding 117,900 treasury shares, and 2,597,426 shares of the
+Registrant's Class A Common Stock ... were outstanding" gave Class A's alone. The words "treasury shares" made the
+reader take the first count for one not outstanding, and keep the other.
+
+What changed in the reader:
+- A count the cover gives with no date at all, and no date set apart beside it, is at the report's filing.
+- A sentence does not end at a month's short name: "Aug.", "Sept.".
+- A count whose words leave out its shares in treasury, "excluding 117,900 treasury shares", is not taken for one not
+  outstanding.
+
+How the change is checked, written before it is run: as the checks above, on the same 2,000 compared, 740 looked at
+and 7,735 pages of the 400 companies, the reader as committed with the treasury fix beside this one. Every page whose
+count or day changes is read by hand. The change stands if none of the counts after is wrong.
+
+## That check's first run: four wrong counts after, and what changed
+
+Read by hand on 27 December 2026 by 17:30 CET. 57 covers read differently: 13 of the 2,000 compared, none of the 740
+looked at, 44 of the 400 companies' pages. 52 now read right where the reader left them blank before, 3 of them two
+classes summed. But 4 counts after were wrong, so by the rule above the change did not stand:
+- A count in a parenthesis that leaves it out: "29,075,998 shares of the registrant's common stock outstanding
+  (excluding 247,030 shares held in treasury and 341,703 shares of restricted stock)" gave 29,417,701, the first and
+  the last summed as two classes. Before, it gave 341,703, also wrong.
+- A count's word after it: SunGame's "As of 9 May 2011 - 177,550,014 issued, 250,014 outstanding" gave the count
+  issued. It prints no date the reader knows, so it was blank before.
+- A count split within a group of its digits: "as of January 27 , 200 9, was 74,05 5,733" gave 5,733.
+- A day and a year cut short: Macy's "Outstanding at August 29, 200", with "420,548,193 shares" below it, gave 29,200.
+  The day and the year were joined as one count split by a stray space.
+
+And one count wrong before is now blank: "136,901,654 common shares outstanding, excluding amounts held in Treasury of
+43,866,613" gave 43,866,613 before.
+
+What changed in the reader, besides the change above:
+- Each count within a parenthesis that leaves out what it holds, "(excluding ... and ...)", is left out.
+- A count after "excluding amounts held in Treasury of", up to three words before "Treasury", is left out.
+- A count's words are read after it where the word issued or outstanding follows it, as they are where shares do.
+- A count split within a group of its digits, "74,05 5,733", is joined where the two parts make the group's three.
+- A month's day is not joined to the number after it as one count: "August 29, 200".
+
+How it is checked, written before it is run: again on the same 2,000 compared, 740 looked at and 7,735 pages of the
+400 companies, the reader as committed with the treasury fix beside this one. Every page whose count or day changes
+is read by hand. The change stands if none of the counts after is wrong.
+
+## Result of that check: none wrong
+
+Read out on 27 December 2026 at 17:37 CET. The reader before and after differ on 61 covers: 14 of the 2,000 compared,
+none of the 740 looked at, and 47 of the 7,735 pages of the 400 companies. One page is in two of the lists, so 60
+pages. Each was read by hand, as `old_pages_cover_check/no_date.tsv` lists:
+- 4 gave a wrong count before and give the right one now: 29,075,998, where "(excluding 247,030 shares held in
+  treasury and 341,703 shares of restricted stock)" gave the restricted stock; 136,901,654, where "excluding amounts
+  held in Treasury of 43,866,613" gave the count in treasury; and two covers of "50,355,337 issued and 50,341,132
+  outstanding", which gave the count issued.
+- 57 gave none before and give the cover's count now. 16 print no date at all, and 8 say "as of the date of this
+  filing" or "report": each is at the report's filing. 19 print a date the reader cannot read, as "January 27 , 200 9",
+  "August l, 2008", "February 29, 2007" or a date split over cells: each is at the report's filing too, a few days
+  after the cover's own. 13 write the month short, as "Nov. 2, 2009". And one gives its two classes, Class A's count
+  "excluding 43,637 shares held in treasury", summed. 3 of the 57 are two classes summed.
+- None is wrong now, and none that was right before changed. The first run's four wrong counts are right: 29,075,998,
+  SunGame's 250,014, 74,055,733 and Macy's 420,548,193. The change stands.
