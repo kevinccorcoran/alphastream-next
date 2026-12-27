@@ -739,7 +739,9 @@ PAGE_LINES = old_pages.FIGURES + old_pages.INCOME_LINES + old_pages.BALANCE_LINE
 # The count of shares outstanding a page's cover gives (old_pages.COVER_SHARES), read as the SEC's tables give a cover's
 # count: under dei:EntityCommonStockSharesOutstanding, which shares reads after the balance sheet's own count, at the
 # report's own date. Four samples of 100 pages checked by hand on 27 December 2026 (docs/old_pages_cover_check.md):
-# none wrong in the last three, and a cover not read, as one whose word is joined to its count, leaves shares blank
+# none wrong in the last three, and a cover not read, as one whose word is joined to its count, leaves shares blank.
+# Wrong counts found after them, as Tianyin's count authorized, were fixed: none of the 25 covers the fix changed is
+# wrong now
 PAGE_COVER = (old_pages.COVER_SHARES, "dei:EntityCommonStockSharesOutstanding")
 # A page's line that the clean layer works out from others (DERIVED) gives way once a filing first gives one of those
 # others for its quarter: from then it is worked out, as it was before the page gave it, and the quarter adds up.

@@ -86,3 +86,24 @@ count split by a space, one class of two. The reader was fixed for them, and the
 this: the same companies, parts and copy. The builds as the copy holds their rows read no cover, and stand.
 
 The same scoring, and the same measures, reported apart. Not a second check: the win was read once, above.
+
+## Result of the builds again
+
+Read out on 27 December 2026, once the builds ended. They ran from 16:35 to 16:39 CET.
+
+- The scoring is the first builds' own: on the fourth sample, 63 of the 64 covers of one class give shares, TSS's
+  stays blank, 4 covers of classes are summed and 2 stay blank; on the first three, 214 of 214 right. None wrong.
+- Against the first builds with the covers, shares changes in 20 quarters, at 7 companies, and nothing else changes.
+  8 go from a wrong count to the right one: Coeur d'Alene's 4, Tianyin's 2, Lufkin's 942,313 to 14,942,313 and
+  Assisted Living Concepts' 57,555,376 to 69,321,598. 2 go from blank to the cover's count: Emerson Electric's and
+  Quaker Chemical's. 10 go from a wrong count to blank: Tianyin's 9, whose covers list their counts "respectively",
+  and PHI's.
+- Against the builds without the covers: shares gained in 6,573 versions at 370 companies, and lost in the same 5.
+  Faulty records for shares: 6,233 before, 1,436 after, of which left out 1,042, 617 of them new: 496 called never
+  given before, and 121 blank before the company first gave it. All faulty records: 53,622 before, 49,381 after.
+  The rest as in the first builds: the same 16 quarters come, the same 8 quarters' versions differ, and the same 14
+  basic counts.
+- #317's problem finds 6,583 rows before the fix, in the builds without the covers beside the rows the cover job adds,
+  and 15 after, at 9 companies. Each is a later version of a quarter that a later filing gives a count for in
+  thousands, as Belden's 46,660 for 2009-12-31 in its 10-K for 2010. The clean layer's check leaves that count out as
+  too small, and the cover's count gave way to the filing's, so shares stays blank from then.
