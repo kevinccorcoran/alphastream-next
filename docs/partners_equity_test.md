@@ -3,14 +3,17 @@
 The ticket's bar: go live only if each equity and total liabilities filled, checked on a sample of 50 against its
 printed balance sheet, matches at 99% (#322). In a sample of 50, that is every one.
 
-Written on 2026-12-27 at 14:40, before this draw was made and before any filing of it was opened.
+Written on 2026-12-27 at 14:40, before this draw was made and before any filing of it was opened. Changed at 16:15,
+still before the draw, for a new rule: the builds for the draw showed the old one working out Targa Resources
+Partners' total liabilities from its partners' capital alone, so its minority holders counted as owed.
 
 ## The rule
 
-The clean layer at commit 6071d3d, `src/engine/clean.py` with sha256
-`df2a2fd024339bca9cd70e7612e0feee93de20314d66e2a2b380117215092cdc`. It reads partners' capital, members' equity and
-the older name for either as stand-ins for equity, then each one's twin with minority holders, and works out total
-liabilities from the balance sheet's bottom line less them. It does not change during the test.
+The clean layer at commit 9434ecb, `src/engine/clean.py` with sha256
+`84b7874132de87d70ae2c9596eb3b17e5157d0bee6844e10f1cdc8ff2c2e41c6`. It reads partners' capital, members' equity and
+the older name for either as stand-ins for equity, then each one's twin with minority holders. It works out total
+liabilities from the balance sheet's bottom line less them, but only where the lines less which it is worked out hold
+the minority holders' share: the twin, or minority interests apart. It does not change during the test.
 
 ## The figures
 
