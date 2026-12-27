@@ -3181,7 +3181,9 @@ def test_a_page_s_total_liabilities_only_fill(tmp_path, pages_of_2024):
     assert liabilities[date(2024, 6, 30)] == [650, 600]  # printed, it still only fills
 
 
-def test_a_page_s_printed_total_liabilities_fills_where_the_company_s_worked_out_totals_disagreed(tmp_path, pages_of_2024):
+def test_a_page_s_printed_total_liabilities_fills_where_the_company_s_worked_out_totals_disagreed(
+    tmp_path, pages_of_2024
+):
     # the test of a company's worked-out totals judges only those. Emmis's agreed with its filed ones in 58 of 70
     # quarters, and the totals its pages printed were dropped with them (#325)
     filed = [("A4", None, "2024-03-31", 700), ("A4", None, "2024-06-30", 800)]
