@@ -27,7 +27,8 @@ earnings under a name of the company's own are kept, as Microsoft's from Decembe
 Before each company's first report with figures in the SEC's tables, its 10-Ks and 10-Qs print their figures only on
 the page people read. Those pages, fetched once, sit in their own folder (config.old_pages_dir), and sec-load-old-pages
 reads each one once: the figures it prints go to raw.sec_old_page_figures (src/engine/old_pages.py). Once the reader
-learns more lines, sec-load-old-page-lines reads each page again for those alone."""
+learns more lines, sec-load-old-page-lines reads each page again for those alone. Once it reads units in more ways,
+sec-load-old-page-units reads each page again, and replaces the pages it now reads in another unit."""
 
 import gzip
 import hashlib
@@ -221,6 +222,10 @@ TABLES = {
     "sec_old_page_figures": """cik integer, accession_number varchar, document varchar, figure varchar, val double,
                                period_end date, days integer, unit double, decimals integer, label varchar,
                                statement varchar, how varchar, fetched_at timestamptz""",
+    # each page's rows of raw.sec_old_page_figures as they were before a page read again replaced them, and when
+    "sec_old_page_replaced": """cik integer, accession_number varchar, document varchar, figure varchar, val double,
+                                period_end date, days integer, unit double, decimals integer, label varchar,
+                                statement varchar, how varchar, fetched_at timestamptz, replaced_at timestamptz""",
 }
 SELECT = {  # from a batch of rows to each table's columns
     "sec_facts": """select cik, taxonomy, tag, unit, period_start::date, period_end::date, val, accn, fy, fp, form,
@@ -1150,24 +1155,71 @@ def load_old_page_names(con: duckdb.DuckDBPyConnection, workers: int | None = No
     return found
 
 
+def load_old_page_units(con: duckdb.DuckDBPyConnection, workers: int | None = None) -> int:
+    """Read each old report page loaded already again, and replace the rows of each page whose figures the reader now
+    reads in another unit, as it learned to read the units pages name in more ways (#283): Martin Marietta's
+    statements of 2009, headed "(add 000)", were loaded in whole dollars. The page's rows move to
+    raw.sec_old_page_replaced, the first time it is replaced, and its rows as read now take their place. Every other
+    page stays as it is, row for row. It can run again: a page read as it is kept changes nothing. workers: as
+    load_old_pages. Returns how many pages it replaced."""
+    todo = old_pages_to_load(con, loaded=True)
+    con.execute("create or replace temp table pages_now as select * from raw.sec_old_page_figures limit 0")
+    _read_old_pages(con, todo, (), workers, into="pages_now")
+    con.execute(f"create table if not exists raw.sec_old_page_replaced ({TABLES['sec_old_page_replaced']})")
+    con.execute("""
+        create or replace temp table replaced as
+        select distinct n.cik, n.accession_number
+        from pages_now n
+        join raw.sec_old_page_figures o on o.cik = n.cik and o.accession_number = n.accession_number
+                                       and o.figure = n.figure and o.period_end = n.period_end and o.days = n.days
+        -- rule: Replaces only a page whose figures the reader now reads in another unit
+        where o.unit <> n.unit""")
+    con.execute("""
+        insert into raw.sec_old_page_replaced
+        -- rule: Keeps each page's rows as they were before it was first replaced, with when
+        select o.*, now() as replaced_at
+        from raw.sec_old_page_figures o
+        join replaced r on r.cik = o.cik and r.accession_number = o.accession_number
+        where not exists (select 1 from raw.sec_old_page_replaced k
+                          where k.cik = o.cik and k.accession_number = o.accession_number)""")
+    con.execute("""
+        delete from raw.sec_old_page_figures o
+        -- rule: Takes away the rows of each page replaced
+        where exists (select 1 from replaced r where r.cik = o.cik and r.accession_number = o.accession_number)""")
+    con.execute("""
+        insert into raw.sec_old_page_figures
+        -- rule: Keeps each page replaced as read now
+        select n.* from pages_now n join replaced r on r.cik = n.cik and r.accession_number = n.accession_number""")
+    replaced = con.execute("select count(*) from replaced").fetchone()[0]
+    print(f"old report pages: {replaced:,} read in another unit now, replaced", flush=True)
+    return replaced
+
+
 def _read_old_pages(
     con: duckdb.DuckDBPyConnection,
     todo: list[tuple[int, str, str, date, date, Path]],
     lines: tuple[str, ...],
     workers: int | None,
     how: str | None = None,
+    into: str = "raw.sec_old_page_figures",
 ) -> int:
     """Read the pages, and keep the rows each gives (old_page_rows): every figure, or only the lines named, and only
-    those read that way (how)."""
+    those read that way (how). into: the table they go to, raw.sec_old_page_figures, or a temp table to set them beside
+    the rows kept (load_old_page_units)."""
     workers = workers or int(config.setting("ENGINE_THREADS", "4"))
     read = figures = 0
     batch: list[tuple] = []
+    rule = (
+        "Keeps each figure an old report's printed page gives, with when the page arrived"
+        if into.startswith("raw.")
+        else "Holds each page as read now, to set beside its rows as kept"
+    )
 
     def keep() -> None:
         _insert(
             con,
-            """insert into raw.sec_old_page_figures
-               -- rule: Keeps each figure an old report's printed page gives, with when the page arrived
+            f"""insert into {into}
+               -- rule: {rule}
                select * from batch""",
             OLD_PAGE_ROWS,
             batch,

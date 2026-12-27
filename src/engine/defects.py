@@ -699,6 +699,153 @@ PROBLEMS = {
             where f.retained_earnings is null and s.acceptance_datetime::timestamptz <= f.public_at)""",
         reads=("raw.sec_file_facts", "raw.sec_filings", "raw.sec_facts"),
     ),
+    283: Problem(
+        "A quarter whose figures from an old report's printed page are a thousand or a million times too big or too "
+        'small: the reader missed the unit the statement prints, as "(add 000)" or "$\'M", or took the thousands of '
+        "another table.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        """exists (
+            with read as (   -- each figure the clean layer read from such a page, or found bad there
+                select cik, accn, concept, period_start, period_end from clean.reported
+                where accn in (select accession_number from raw.sec_old_page_replaced)
+                union
+                select cik, accn, concept, period_start, period_end from clean.bad_figures
+                where accn in (select accession_number from raw.sec_old_page_replaced)
+            ),
+            changed as (   -- each figure of a page sec-load-old-page-units replaced that it reads otherwise now, or
+                           -- only before or only now: as it was, as it is, its period (its report's date, as the clean
+                           -- layer dates it, and its days) and when the page went public
+                select coalesce(o.cik, n.cik) as cik, coalesce(o.figure, n.figure) as figure, s.report_date as q_end,
+                       coalesce(o.days, n.days) as days, o.val as was, n.val as now,
+                       min(s.acceptance_datetime::timestamptz) as public_at
+                from (select * from raw.sec_old_page_replaced where figure is not null) o
+                full join (select * from raw.sec_old_page_figures
+                           where figure is not null
+                             and accession_number in (select accession_number from raw.sec_old_page_replaced)) n
+                     on n.cik = o.cik and n.accession_number = o.accession_number and n.figure = o.figure
+                    and n.period_end = o.period_end and n.days = o.days
+                join raw.sec_filings s on s.cik = coalesce(o.cik, n.cik)
+                     and s.accession_number = coalesce(o.accession_number, n.accession_number)
+                left join read r on r.cik = s.cik and r.accn = s.accession_number and r.concept = o.figure
+                     and r.period_end = s.report_date
+                     and (case when o.days = 0 then r.period_start is null
+                               else abs(date_diff('day', r.period_start, r.period_end) + 1 - o.days) <= 10 end)
+                where o.val is distinct from n.val
+                  -- rule: Takes a figure the clean layer read as it was, or found bad, or one read only now from a
+                  -- page it reads
+                  and (r.cik is not null
+                       or (o.figure is null and s.accession_number in (select accn from read)))
+                group by all
+            ),
+            again as (   -- each later report that gives such a figure's period again: when, and what
+                select g.cik, g.figure, g.q_end, g.days, g.public_at as page_at, r.public_at, r.val, g.now
+                from changed g
+                join clean.reported r on r.cik = g.cik and r.concept = g.figure and r.period_end = g.q_end
+                     and r.public_at > g.public_at
+                     and (case when g.days = 0 then r.period_start is null
+                               else abs(date_diff('day', r.period_start, r.period_end) + 1 - g.days) <= 10 end)
+            ),
+            stands as (   -- each such figure, until the first later report gives its period again
+                select g.cik, g.figure, g.q_end, g.days, g.was, g.now, g.public_at, min(a.public_at) as until
+                from changed g
+                left join again a on a.cik = g.cik and a.figure = g.figure and a.q_end = g.q_end
+                     and a.page_at = g.public_at
+                group by all
+            ),
+            quarters as (   -- each quarter's figures at those companies: the one before, when it came, and when the
+                            -- next came
+                select *, lag(val) over w as val_before, lag(public_at) over w as came_after,
+                       lead(public_at) over w as known_until
+                from clean.quarter_values
+                where cik in (select cik from changed)
+                window w as (partition by cik, concept, q_end order by public_at)
+            ),
+            given as (   -- each quarter a report gives a single quarter's figure for, from when
+                select cik, concept, period_end, min(public_at) as public_at
+                from clean.reported
+                where nq = 1 and cik in (select cik from changed)
+                group by all
+            ),
+            moved as (   -- each quarter's figure that came while such a page's stood for it, and what it comes to now
+                select v.*, v.val + g.now - g.was as now, v.val * g.now / nullif(g.was, 0) as scaled
+                from stands g
+                join quarters v on v.cik = g.cik and v.concept = g.figure
+                -- for the quarter the page ends
+                where v.q_end = g.q_end and v.public_at >= g.public_at and (g.until is null or v.public_at < g.until)
+                union all
+                -- or for the next quarter, its year so far less the page's, where no report gives the quarter
+                select v.*, v.val - g.now + g.was, null
+                from stands g
+                join quarters v on v.cik = g.cik and v.concept = g.figure
+                left join given r on r.cik = v.cik and r.concept = v.concept and r.period_end = v.q_end
+                where g.days between 1 and 299 and v.public_at >= g.public_at
+                  and (g.until is null or v.public_at < g.until)
+                  and date_diff('day', g.q_end, v.q_end) between 80 and 100
+                  and (r.public_at is null or r.public_at > v.public_at)
+                union all
+                -- or the quarter's EPS, worked out over its average count from the page's year so far on
+                select v.*, null, null
+                from stands g
+                join quarters v on v.cik = g.cik and v.q_end = g.q_end and v.public_at >= g.public_at
+                     and v.concept = case g.figure when 'shares_basic_average' then 'eps_basic'
+                                                   when 'shares_diluted_average' then 'eps_diluted' end
+            ),
+            came as (   -- each figure that came at a moment of a quarter: whether such a page moves the one known
+                        -- just before it, and whether it is what that one comes to now: as moved, as it was where
+                        -- nothing moved it, or as the later report that gives the page's period again gives it,
+                        -- the page's figure read right
+                select w.cik, w.concept, w.q_end, w.public_at, bool_or(m.cik is not null or a.cik is not null) as moves,
+                       coalesce(bool_or(abs(w.val - m.now) <= 1e-9 * abs(w.val)
+                                        or abs(w.val - m.scaled) <= 1e-9 * abs(w.val)), false)
+                       or (bool_or(m.cik is not null) is not true
+                           and coalesce(abs(w.val - w.val_before) <= 1e-9 * abs(w.val), false))
+                       or coalesce(bool_and(abs(a.val - a.now) <= 1e-9 * abs(a.val)), false) as moved_to
+                from quarters w
+                left join moved m on m.cik = w.cik and m.concept = w.concept and m.q_end = w.q_end
+                     and m.public_at = w.came_after
+                left join again a on a.cik = w.cik and a.figure = w.concept and a.public_at = w.public_at
+                     -- for the quarter the page ends, or the next, from its year so far
+                     and (a.q_end = w.q_end
+                          or (a.days between 1 and 299 and date_diff('day', a.q_end, w.q_end) between 80 and 100))
+                group by w.cik, w.concept, w.q_end, w.public_at, w.val, w.val_before
+            ),
+            goes as (   -- each moment of a quarter that brought nothing else, where such a page moved something
+                select cik, q_end, public_at from came group by all
+                having bool_and(moved_to) and bool_or(moves)
+            ),
+            found as (
+                -- each version that holds such a figure: the quarter's as known then
+                select f.cik, f.quarter_end, f.public_at
+                from clean.fundamentals f
+                join moved m on m.cik = f.cik and m.q_end = f.quarter_end and m.public_at <= f.public_at
+                     and (m.known_until is null or f.public_at < m.known_until)
+                union
+                -- and each that goes into the one before it, as it brings nothing that differs from that one now
+                select cik, q_end, public_at from goes
+                union
+                -- and each from such a page on whose EPS is blank, which the count read again may work out
+                select f.cik, f.quarter_end, f.public_at
+                from clean.fundamentals f
+                join stands g on g.cik = f.cik and g.q_end = f.quarter_end and g.public_at <= f.public_at
+                     and g.now > 0
+                where (g.figure = 'shares_basic_average' and f.eps_basic is null)
+                   or (g.figure = 'shares_diluted_average' and f.eps_diluted is null)
+            )
+            select 1
+            from found s
+            where s.cik = fundamentals.cik and s.quarter_end = fundamentals.quarter_end
+              and s.public_at = fundamentals.public_at
+        )""",
+        reads=(
+            "clean.bad_figures",
+            "clean.quarter_values",
+            "clean.reported",
+            "raw.sec_filings",
+            "raw.sec_old_page_figures",
+            "raw.sec_old_page_replaced",
+        ),
+    ),
 }
 
 

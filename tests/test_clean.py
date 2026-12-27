@@ -2872,6 +2872,24 @@ def test_a_page_s_retained_earnings_by_a_name_learned_later_fills_as_one_by_a_na
     assert got[date(2024, 6, 30)] == [-400]
 
 
+def test_a_page_read_again_in_another_unit_fills_its_quarter_as_read_now(tmp_path, pages_of_2024):
+    # sec-load-old-page-units replaced a page it now reads in another unit, as Martin Marietta's "(add 000)": the
+    # page's rows as they were stay in raw.sec_old_page_replaced, which the clean layer does not read
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("total_assets", "2024-03-31", 0, 1000)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("total_assets", "2024-06-30", 0, 1100)])
+    con.execute(f"create table raw.sec_old_page_replaced ({sec.TABLES['sec_old_page_replaced']})")
+    con.execute(
+        "insert into raw.sec_old_page_replaced select *, now() from raw.sec_old_page_figures where accession_number = 'A1'"
+    )
+    con.execute("update raw.sec_old_page_figures set val = val * 1000 where accession_number = 'A1'")
+    clean.build(con)
+    got = {q: rest for q, v, *rest in _quarters(con, "revenue, total_assets") if v == 1}
+    assert got[date(2024, 3, 31)] == [100_000, 1_000_000]  # as read now
+    assert got[date(2024, 6, 30)] == [110, 1100]
+
+
 def test_a_quarter_its_first_report_leaves_unnamed_is_named_from_the_company_s_year_end(tmp_path, pages_of_2024):
     # Microsoft's quarters before its first data file came only on printed pages, so the SEC names them nothing. Each
     # one's place is counted back from the end of its fiscal year, the annual report's date, and the year is numbered
