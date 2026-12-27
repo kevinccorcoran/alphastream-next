@@ -1268,6 +1268,31 @@ def test_debt_under_another_name_is_never_read_at_a_company_that_never_showed_it
     assert zeros[Q2_END] == [(None, None)]  # a zero beside a zero shows nothing
 
 
+def test_a_like_name_fills_a_quarter_only_once_the_company_has_shown_twice_it_agrees(tmp_path):
+    # NiSource's 10-Q for the quarter to 2011-09-30 gives its net property, plant and equipment, 11,548.7 million,
+    # only under a utility's name for it. Over all companies that name agreed with the figure beside it on 264 of
+    # 1,289 dates, as a part at most of them. At NiSource it agreed on 17 of 18
+    def q3(beside):
+        ends = [("A1", "2024-03-31"), ("A2", "2024-06-30"), ("A3", "2024-09-30")]
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Assets=[(accn, None, end, 20_000.0) for accn, end in ends],
+                PropertyPlantAndEquipmentNet=[(accn, None, end, 11_200.0) for accn, end, _ in beside],
+                PublicUtilitiesPropertyPlantAndEquipmentNet=[
+                    *[(accn, None, end, val) for accn, end, val in beside],
+                    ("A3", None, "2024-09-30", 11_548.7),
+                ],
+            ),
+        )
+        return {q: ppe for q, _, ppe in _quarters(con, "property_plant_equipment")}[Q3_END]
+
+    agreed = [("A1", "2024-03-31", 11_200.0), ("A2", "2024-06-30", 11_200.0)]
+    assert q3(agreed) == 11_548.7  # it came within 1% of the company's own figure twice, so it fills the quarter
+    assert q3(agreed[:1]) is None  # once shows too little
+    assert q3([("A1", "2024-03-31", 4_000.0), ("A2", "2024-06-30", 4_100.0)]) is None  # a part here: never read
+
+
 def test_two_debt_lines_with_different_figures_are_two_parts_and_neither_is_read(tmp_path):
     def q2(credit_line, credit_line_in_q1=None):
         before = [("A1", None, "2024-03-31", credit_line_in_q1)] if credit_line_in_q1 is not None else []

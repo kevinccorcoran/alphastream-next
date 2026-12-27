@@ -244,3 +244,56 @@ def test_283_takes_a_page_s_figure_until_a_later_report_gives_its_period_again(t
     ]
     a6_versions = con.execute("select count(*) from clean.fundamentals where public_at::date = '2025-11-03'").fetchone()
     assert a6_versions == (1,)  # A6's version stands, unfound
+
+
+def _like_filled(tmp_path, monkeypatch, facts):
+    """#315's rows before the rebuild, and the versions the rebuild changes or takes away, once the clean layer reads
+    the like names (clean.LIKE_NAMES): before, it read none of them."""
+    like = {name for names in clean.LIKE_NAMES.values() for name in names}
+    rows = "select quarter_end, public_at, columns(* exclude (cik, quarter_end, version, public_at))"
+    with monkeypatch.context() as before:
+        before.setattr(
+            clean, "STAND_INS", {c: [n for n in names if n not in like] for c, names in clean.STAND_INS.items()}
+        )
+        before.setattr(clean, "SHOWN", {c: names for c, names in clean.SHOWN.items() if c not in clean.LIKE_NAMES})
+        con = _warehouse(tmp_path, facts)
+    was = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
+    found = f"select quarter_end, public_at from clean.fundamentals where {defects.PROBLEMS[315].where}"
+    found = set(con.execute(found).fetchall())
+    clean.build(con)
+    now = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
+    return found, {key for key, rest in was.items() if now.get(key) != rest}
+
+
+def test_315_finds_each_version_a_like_name_fills_and_no_other(tmp_path, monkeypatch):
+    # NiSource gives its net equipment only under a utility's name for it in its 10-Q for September 2011. Before the
+    # rebuild, #315 finds the versions that name fills once it has agreed twice with the company's own figure: the
+    # third quarter's. An interest line beside it, given once, agreed too rarely to fill anything
+    ends = [("A1", "2024-03-31"), ("A2", "2024-06-30"), ("A3", "2024-09-30")]
+    beside = [(accn, None, end, 11_200.0) for accn, end in ends[:2]]
+    facts = _us_gaap(
+        Assets=[(accn, None, end, 20_000.0) for accn, end in ends],
+        PropertyPlantAndEquipmentNet=beside,
+        PublicUtilitiesPropertyPlantAndEquipmentNet=[*beside, ("A3", None, "2024-09-30", 11_548.7)],
+        InterestExpense=[("A1", "2024-01-01", "2024-03-31", 30.0)],
+        InterestAndDebtExpense=[("A1", "2024-01-01", "2024-03-31", 30.0), ("A3", "2024-07-01", "2024-09-30", 38.0)],
+    )
+    found, changed = _like_filled(tmp_path, monkeypatch, facts)
+    assert found == changed
+    assert {q for q, _ in found} == {date(2024, 9, 30)}
+
+
+def test_315_finds_a_version_whose_worked_out_figure_a_like_name_replaces(tmp_path, monkeypatch):
+    # Century Casinos' 10-Q for the first quarter of 2011 gives its costs and expenses, 16,451,000, and no operating
+    # expenses of its own. Gross profit less operating income worked them out before; the like name gives them now
+    quarters = [("A1", "2024-01-01", "2024-03-31"), ("A2", "2024-04-01", "2024-06-30")]
+    third = ("A3", "2024-07-01", "2024-09-30")
+    facts = _us_gaap(
+        OperatingExpenses=[(*q, 15_000.0) for q in quarters],
+        CostsAndExpenses=[*[(*q, 15_000.0) for q in quarters], (*third, 16_451.0)],
+        GrossProfit=[(*third, 20_000.0)],
+        OperatingIncomeLoss=[(*third, 3_000.0)],
+    )
+    found, changed = _like_filled(tmp_path, monkeypatch, facts)
+    assert found == changed
+    assert {q for q, _ in found} == {date(2024, 9, 30)}

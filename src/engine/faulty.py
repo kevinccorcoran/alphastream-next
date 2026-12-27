@@ -6,9 +6,11 @@ faulty when it is wrong, or blank where the company's reports do not explain it.
 What is done with a faulty figure (action):
   - fixable: an approved fix's own rule fills it (FIXES, fix_ticket). Once the fix is in, it is filled and leaves the
     table. Whatever the fix leaves blank is a record removed
-  - look: a name like the figure's, which the clean layer never reads, is filed for the quarter (similar_name). It
-    stays faulty until someone looks at it. A name looked at and found to be another line, or only a part of one, is
-    no like name (ANOTHER_LINE), as a SPAC's redemptions are beside its buybacks
+  - look: a name like the figure's, which the clean layer never reads, or reads only where a company has shown it
+    agrees (clean.LIKE_NAMES), is filed for the quarter (similar_name). It stays faulty until someone looks at it. A
+    name looked at and found to be another line, or only a part of one, is no like name (ANOTHER_LINE), as a SPAC's
+    redemptions are beside its buybacks. Nor is one that often disagreed with the figure beside it over all
+    companies, but at a company where it nearly always agreed with the company's own figure (SIMILAR_AT_COMPANY)
   - remove record: the company's quarter is left out of anything that needs the figure. A wrong figure is emptied in
     clean.fundamentals, so every table and view built on the numbers does without it. A blank one is blank already
 Taking a company out of the ranks is only proposed (remove_ticker): one faulty with no fix in at least half its
@@ -438,6 +440,9 @@ ANOTHER_LINE = {
 SIMILAR_PAIRS = 30
 SIMILAR_AGREES = 0.9
 SIMILAR_SAME = 0.01
+# but it stays a like name at a company where it came within 1% of the company's own figure at least this often,
+# and nine times in ten. NiSource's utility equipment agreed on 17 of 18, though on 264 of 1,289 over all (#315)
+SIMILAR_AT_COMPANY = 2
 # Too big: over this many dollars, ten times the quarter's assets (checks.ABOVE_ASSETS), and this many times each of
 # the company's quarters before it within this many days, each at least this many dollars
 TOO_BIG_FLOOR = 1e6
@@ -535,8 +540,8 @@ CHECKS = {
 COST_BLANKS = ("gross profit equals revenue", "gross profit tops revenue", "cost disagreed")
 EXPECTED = ("only yearly", "gross profit equals revenue")  # blanks that are the company as it is, whatever the figure
 EXPECTED_BEYOND_CORE = ("never filed", "left out")  # and outside the core figures, with one before first filed
-# Blanks a like name filed for the quarter may explain
-LOOKED_AT = ("other name", "never filed", "before first filed", "left out", *COST_BLANKS)
+# Blanks a like name filed for the quarter may explain: a quarterly report that gives one gives the quarter
+LOOKED_AT = ("other name", "only yearly", "never filed", "before first filed", "left out", *COST_BLANKS)
 # The ticket each faulty figure counts under: by check and figure, else by check, else by figure. Each figure has a
 # ticket of its own for its blanks
 TICKETS: dict[str | tuple[str, str], int] = {
@@ -605,6 +610,14 @@ def ticket(found_by: str, figure: str) -> int | None:
 
 def _listed(names) -> str:
     return "(" + ", ".join(f"'{n}'" for n in names) + ")"
+
+
+def _like_names() -> list[str]:
+    """The like names the clean layer reads where a company has shown they agree (clean.LIKE_NAMES), each as
+    figure:taxonomy:tag."""
+    from . import clean  # loaded by the time anything asks for the SQL
+
+    return [f"{figure}:{name}" for figure, names in clean.LIKE_NAMES.items() for name in names]
 
 
 def _rows(rows: list[tuple]) -> str:
@@ -1053,6 +1066,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                                                        between {QUARTER[0]} and {YEAR[1]} end
           -- rule: Above zero, or below for a per share figure, as the clean layer reads such a name
           and (f.val > 0 or (c.concept in {_listed(clean.FILLS_BELOW_ZERO)} and f.val <> 0))
+          -- rule: Leaves a like name the clean layer reads to the like names: elsewhere it is another line
+          and c.concept || ':' || c.taxonomy || ':' || c.tag not in {_listed(_like_names())}
           -- rule: Only for a date or period the clean layer read no figure for, under any name
           and not exists (select 1 from clean.reported r where r.cik = f.cik and r.concept = c.concept
                           and r.period_end = f.period_end and r.period_start is not distinct from f.period_start)""")
@@ -1073,8 +1088,9 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             -- rule: Finds the names like each figure's, in its unit, for a date or a period as the figure is
             join (values {patterns}) p(figure, pattern) on n.name ilike p.pattern
             join kinds k on k.figure = p.figure and k.unit = n.unit and (k.kind = 'stock') = n.instant
-            -- rule: Takes only the names the clean layer never reads
+            -- rule: Takes only the names the clean layer never reads, or reads only where they agree
             anti join clean.concepts c on c.taxonomy = n.taxonomy and c.tag = n.tag
+                                      and k.figure || ':' || n.name not in {_listed(_like_names())}
             -- rule: Leaves out a name looked at and found to be another line, or a part of one
             anti join (values {looked_at}) x(figure, name) on x.figure = k.figure and x.name = n.name
             -- rule: Leaves out a name for a change, a payment, a gain or a total of two figures
@@ -1088,8 +1104,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             semi join alike a on a.taxonomy = f.taxonomy and a.tag = f.tag
             where f.form in {forms}
         ),
-        pairs as (
-            select a.taxonomy, a.tag, a.figure, count(*) as pairs,
+        at_company as (
+            select f.cik, a.taxonomy, a.tag, a.figure, count(*) as pairs,
                    count(*) filter (where abs(f.val - p.val) <= {SIMILAR_SAME} * abs(p.val)) as agreed
             from alike a
             join filed f on f.taxonomy = a.taxonomy and f.tag = a.tag
@@ -1098,18 +1114,32 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                                 and p.val is not null
             where (a.kind = 'stock') = (f.period_start is null) and (f.period_start is null or {_days(QUARTER)})
             group by all
+        ),
+        dropped as (
+            select taxonomy, tag, figure
+            from at_company
+            group by all
+            -- rule: Drops a name that often disagreed with the figure beside it: it is another thing
+            having sum(pairs) >= {SIMILAR_PAIRS} and sum(agreed) < {SIMILAR_AGREES} * sum(pairs)
         )
-        select a.*
+        -- rule: Keeps every other name for every company
+        select null as cik, a.*
         from alike a
-        -- rule: Drops a name that often disagreed with the figure beside it: it is another thing
-        anti join pairs p on p.taxonomy = a.taxonomy and p.tag = a.tag and p.figure = a.figure
-                         and p.pairs >= {SIMILAR_PAIRS} and p.agreed < {SIMILAR_AGREES} * p.pairs""")
+        anti join dropped d on d.taxonomy = a.taxonomy and d.tag = a.tag and d.figure = a.figure
+        union all
+        -- rule: Keeps a dropped name where its company's own figure nearly always agreed, twice at least
+        select c.cik, a.*
+        from alike a
+        join dropped d on d.taxonomy = a.taxonomy and d.tag = a.tag and d.figure = a.figure
+        join at_company c on c.taxonomy = a.taxonomy and c.tag = a.tag and c.figure = a.figure
+                         and c.agreed >= {SIMILAR_AT_COMPANY} and c.agreed >= {SIMILAR_AGREES} * c.pairs""")
     con.execute(f"""
         create or replace temp table similar_filed as
         select f.cik, f.period_end, s.figure, min(s.name) as name
         from {facts} f
         -- rule: Finds a name like the figure's filed for the quarter's date, or a period ending then
         join similar_names s on s.taxonomy = f.taxonomy and s.tag = f.tag and (s.kind = 'stock') = (f.period_start is null)
+                            and (s.cik is null or s.cik = f.cik)
         {quarters}
         where f.form in {forms}
         group by all""")

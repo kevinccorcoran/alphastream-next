@@ -55,7 +55,8 @@ version that was public on its decision date. Rules built in:
     year per share and the fourth quarter per unit, and the year leaves the quarter to fill. A stand-in in SHOWN,
     such as debt's other names or revenue's other industry names, is read only at a company that gave it beside its
     own figure and agreed within 1%, and only where its filing gives no other such name with another figure for the
-    period: two lines are two parts, such as notes beside loans. For current debt only the names the company reads
+    period: two lines are two parts, such as notes beside loans. A like name, such as a utility's net equipment, is
+    read the same way once it has agreed at least twice (LIKE_NAMES). For current debt only the names the company reads
     at that moment count as a second part (PARTS_READ_ONLY). One in EVERYWHERE, the average count for basic and
     diluted at once, is read at every company, as the EPS for both at once is. It too only fills a date, and is never
     read from a filing that shows it is no such figure: another figure than the company's own counts for the same
@@ -476,6 +477,32 @@ STAND_INS = {
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
 }
+# Like names (faulty.SIMILAR_NAMES) that hold the whole figure at some companies and another line at most. Over all
+# companies each came within 1% of the figure beside it too rarely to read: costs and expenses on 13% of 29,957
+# dates, interest and debt expense on 40% of 2,309, a utility's net equipment on 20% of 1,289 (2026-12-27). At
+# NiSource the utility's equipment agreed on 17 of 18. So a company reads one as SHOWN's are read, once it has shown
+# it agrees, and only from LIKE_AGREED dates on. Each names the whole figure. A name for a part, such as other
+# interest, domestic pretax income or finished goods, is left to a look, as are the three Kevin decides (#315)
+LIKE_NAMES = {
+    "cost_of_revenue": _gaap(
+        "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization",
+        "CostOfGoodsSoldExcludingDepreciationDepletionAndAmortization",
+        "CostOfServicesExcludingDepreciationDepletionAndAmortization",
+    ),
+    "operating_expenses": _gaap("CostsAndExpenses", "OperatingCostsAndExpenses", "UtilitiesOperatingExpense"),
+    "interest_expense": _gaap("InterestAndDebtExpense", "InterestExpenseOperating", "InterestExpenseBorrowings"),
+    "depreciation_amortization": _gaap("UtilitiesOperatingExpenseDepreciationAndAmortization"),
+    "stock_compensation": _gaap(
+        "AdjustmentsToAdditionalPaidInCapitalSharebasedCompensationRequisiteServicePeriodRecognitionValue"
+    ),
+    "buybacks": _gaap("PaymentsForRepurchaseOfEquity"),
+    "receivables": _gaap("AccountsAndOtherReceivablesNetCurrent"),
+    "inventory": _gaap("RetailRelatedInventoryMerchandise", "PublicUtilitiesInventory"),
+    "property_plant_equipment": _gaap("PublicUtilitiesPropertyPlantAndEquipmentNet"),
+    "accounts_payable": _gaap("AccountsPayableCurrentAndNoncurrent", "AccountsPayable"),
+}
+STAND_INS |= {concept: [*STAND_INS.get(concept, []), *names] for concept, names in LIKE_NAMES.items()}
+LIKE_AGREED = 2
 # A stand-in is dropped for a company when it agreed within this share of the total in fewer than 90% of the
 # filing dates where that company gave both in one filing
 STAND_IN_TOLERANCE = 0.01
@@ -513,6 +540,7 @@ SHOWN = {
     "revenue": _gaap(*REVENUE_SHOWN),
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
+    **LIKE_NAMES,
 }
 # SHOWN's numbers where only the names a company reads count as a second part: a name it agreed on is read beside one
 # it never tested or that disagreed. Graded 2026-12-23 on the copy, on the filings that gave such a pair. Beside the
@@ -863,6 +891,12 @@ def _near_fills() -> str:
 def _shown(row: str) -> str:
     """SQL for whether the row's name is one in SHOWN."""
     named = ", ".join(f"'{c}:{name}'" for c, names in SHOWN.items() for name in names)
+    return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def _like(row: str) -> str:
+    """SQL for whether the row's name is one in LIKE_NAMES."""
+    named = ", ".join(f"'{c}:{name}'" for c, names in LIKE_NAMES.items() for name in names)
     return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
 
 
@@ -1363,10 +1397,11 @@ def _trusted(t: str, row: str = "") -> str:
     """SQL: whether a stand-in is kept by how its company's figures agreed by then, t a row of read_trust (beside,
     agreed, near), row the stand-in's (its concept, taxonomy and name, t's by default): it agreed with the total nearly
     always, or it never met one and is not in SHOWN, or it is a revenue name not in SHOWN that came within 2% nearly
-    always."""
+    always. A like name must have agreed on at least LIKE_AGREED dates too."""
     row = row or t
     return (
         f"(case when coalesce({t}.beside, 0) = 0 then not {_shown(row)} "
+        f"when {_like(row)} then {t}.agreed >= {STAND_IN_AGREEMENT} * {t}.beside and {t}.agreed >= {LIKE_AGREED} "
         f"else {t}.agreed >= {STAND_IN_AGREEMENT} * {t}.beside "
         f"or ({row}.concept in {_near_fills()} and {t}.near >= {STAND_IN_AGREEMENT} * {t}.beside "
         f"and not {_shown(row)}) end)"

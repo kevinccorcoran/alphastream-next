@@ -16,14 +16,21 @@ import duckdb
 
 from . import faulty, pool
 from .clean import (
+    CONCEPTS,
     CURRENT_DEBT,
+    DERIVED,
+    LIKE_AGREED,
+    LIKE_NAMES,
     NEVER_NEGATIVE,
     NONCURRENT_DEBT,
     OWN_REPORT_DAYS,
     QUARTER_DAYS,
     SHOWN,
+    STAND_IN_AGREEMENT,
+    STAND_IN_TOLERANCE,
     cost_agrees,
     file_facts,
+    forms,
     joint_reports,
     own_retained,
     read_facts,
@@ -138,12 +145,25 @@ def _left_blank(lines: tuple[str, ...], anchor: str) -> str:
                                     + coalesce(max(p.val) filter (where p.period_start <> m.s), 0)))"""
 
 
-# the numbers with a name in SHOWN, and those names, as clean.concepts holds them (concept:taxonomy:tag)
-_SHOWN_NUMBERS = ", ".join(f"'{c}'" for c in SHOWN)
-_SHOWN_NAMES = ", ".join(f"'{c}:{name}'" for c, names in SHOWN.items() for name in names)
+# the numbers with a name in SHOWN when #120 was kept, before the like names joined them, and those names, as
+# clean.concepts holds them (concept:taxonomy:tag)
+_SHOWN_120 = {concept: names for concept, names in SHOWN.items() if concept not in LIKE_NAMES}
+_SHOWN_NUMBERS = ", ".join(f"'{c}'" for c in _SHOWN_120)
+_SHOWN_NAMES = ", ".join(f"'{c}:{name}'" for c, names in _SHOWN_120.items() for name in names)
 # their figures in raw.sec_facts, under any of their names
 _SHOWN_FACTS = f"""(select * from raw.sec_facts
           where tag in (select tag from clean.concepts where concept in ({_SHOWN_NUMBERS})))"""
+
+
+# the like names a company reads once it has shown they agree (clean.LIKE_NAMES), as SQL rows: figure, taxonomy, tag
+_LIKE = ", ".join(
+    f"('{c}', '{n.split(':')[0]}', '{n.split(':')[1]}')" for c, names in LIKE_NAMES.items() for n in names
+)
+# those of them that are a balance, and SQL for the figure of the like name g names in the version f
+_LIKE_STOCK = "(" + ", ".join(f"'{c}'" for c in LIKE_NAMES if CONCEPTS[c][0] == "stock") + ")"
+_LIKE_FIGURE = "case g.figure " + " ".join(f"when '{c}' then f.{c}" for c in LIKE_NAMES) + " end"
+# those the clean build works out from other figures where no report gives them (clean.DERIVED)
+_WORKED = "(" + ", ".join(f"'{c}'" for c in LIKE_NAMES if c in DERIVED) + ")"
 
 
 # One entry per ticket, added with its fix and never removed, so its kept rows keep their problem
@@ -845,6 +865,51 @@ PROBLEMS = {
             "raw.sec_old_page_figures",
             "raw.sec_old_page_replaced",
         ),
+    ),
+    315: Problem(
+        "A quarter blank though a name like the figure's gives it, at a company where that name agreed with its own "
+        "figure: NiSource's net equipment for September 2011, filed only under a utility's name for it.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with names(figure, taxonomy, tag) as (values {_LIKE}),
+            filed as materialized (   -- each like name's figure above zero, in a report the clean build reads, and
+                                      -- when it went public
+                select x.cik, n.figure, x.tag, x.accn, x.period_start, x.period_end, x.val,
+                       min(s.acceptance_datetime::timestamptz) as public_at
+                from raw.sec_facts x
+                join names n on n.taxonomy = x.taxonomy and n.tag = x.tag
+                join raw.sec_filings s on s.cik = x.cik and s.accession_number = x.accn
+                where x.unit = 'USD' and x.val > 0 and s.form in {forms(amended=True)}
+                group by all
+            ),
+            met as materialized (   -- each time one met the company's own figure above zero in its filing for its
+                                    -- period, and whether within 1%
+                select g.cik, g.figure, g.tag, g.public_at,
+                       abs(g.val - o.val) <= {STAND_IN_TOLERANCE} * o.val as agrees
+                from filed g
+                join raw.sec_facts o on o.cik = g.cik and o.accn = g.accn and o.period_end = g.period_end
+                                    and o.period_start is not distinct from g.period_start and o.unit = 'USD'
+                                    and o.val > 0
+                join clean.concepts c on c.concept = g.figure and c.taxonomy = o.taxonomy and c.tag = o.tag
+                                     and not c.stand_in
+            )
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            -- the name gives the quarter's last day, or a period ending then, in a report public by the version
+            join filed g on g.cik = f.cik and g.period_end = f.quarter_end and g.public_at <= f.public_at
+                        and (g.period_start is null) = (g.figure in {_LIKE_STOCK})
+            -- the version holds no figure for it, or one only worked out from others: no report gave it by then
+            where (case when g.figure in {_WORKED}
+                        then not exists (select 1 from clean.quarter_values q
+                                         where q.cik = f.cik and q.concept = g.figure and q.q_end = f.quarter_end
+                                           and q.public_at <= f.public_at and q.val is not null)
+                        else ({_LIKE_FIGURE}) is null end)
+              -- and by then it had agreed with the company's own figure nearly always, and at least twice
+              and (select count(*) filter (where m.agrees) >= greatest({LIKE_AGREED}, {STAND_IN_AGREEMENT} * count(*))
+                   from met m
+                   where m.cik = g.cik and m.figure = g.figure and m.tag = g.tag and m.public_at <= f.public_at))""",
+        reads=("clean.concepts", "clean.quarter_values", "raw.sec_facts", "raw.sec_filings"),
     ),
 }
 
