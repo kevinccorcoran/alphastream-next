@@ -977,3 +977,107 @@ def test_the_cash_flow_statements_other_lines_are_read_each_in_its_part():
     assert got[("dividends_paid", *six)] == 500_000  # the common shareholders', beside the preferred
     assert got[("buybacks", *six)] == 1_000_000
     assert got[("operating_cash_flow", *six)] == 5_460_000  # as before
+
+
+# ---- The cover's count of shares outstanding (#317), in the words of covers read by hand on 27 December 2026
+
+QUESTION = (
+    "Indicate the number of shares outstanding of each of the issuer's classes of common stock, as of the latest "
+    "practicable date."
+)
+
+
+def _cover(*parts, filed=None, period=None):
+    """The count a cover gives, with its day and how it was found, or None. Each part a paragraph, or a table's rows."""
+    body = "".join(_table(*part) if isinstance(part, list) else f"<p>{part}</p>" for part in parts)
+    page = f"<p>ACME CORP</p><p>(Exact name of registrant as specified in its charter)</p>{body}<p>PART I</p>"
+    found = old_pages.cover_shares(page, filed, period)
+    assert len(found) <= 1
+    return (found[0].val, found[0].end, found[0].how) if found else None
+
+
+def test_the_cover_gives_its_count_of_shares_outstanding_at_its_own_day():
+    airgas = "Shares of common stock outstanding at August 7, 2006: 77,801,186 shares"
+    assert _cover(QUESTION, airgas) == (77_801_186, date(2006, 8, 7), "")
+    [figure] = old_pages.cover_shares(f"<p>(Exact name of registrant)</p><p>{airgas}</p>")
+    assert (figure.figure, figure.days, figure.unit, figure.statement) == (old_pages.COVER_SHARES, 0, 1.0, "cover")
+    table = [["Class", "Outstanding at October 31, 2007"], ["Common Stock, $.01 par value", "14,254,652"]]
+    assert _cover(QUESTION, table) == (14_254_652, date(2007, 10, 31), "")  # a table, the day in its heading
+    before = [["26,324,409"], ["Outstanding shares of common stock as of April 21, 2010"]]
+    assert _cover(before) == (26_324_409, date(2010, 4, 21), "")  # the count alone in the cell before its words
+    market = (
+        "The aggregate market value of the voting stock held by non-affiliates of the registrant, based on "
+        "69,535,491 shares outstanding, was $502.3 million."
+    )
+    acco = "As of February 1, 2008, the registrant had outstanding 54,172,180 shares of Common Stock."
+    assert _cover(market, acco) == (54_172_180, date(2008, 2, 1), "")  # not the market value's count
+
+
+def test_a_date_set_apart_from_the_count_is_its_day_but_not_the_reports_own_period():
+    kids = [
+        ["Common Stock, $.01 Par Value", "13,157,823"],
+        ["(Title of Class)", "(No. of Shares Outstanding at March 14, 2008)"],
+    ]
+    assert _cover(QUESTION, kids) == (13_157_823, date(2008, 3, 14), "")
+    intricon = [
+        ["COMMON SHARES, $1.00 PAR VALUE", "5,161,314 (net of 515,754", "CLASS"],
+        ["treasury shares)", "OUTSTANDING AT October 23, 2006"],
+    ]
+    assert _cover(QUESTION, intricon) == (5_161_314, date(2006, 10, 23), "")  # in the third cell after the count
+    ormat = "As of the date of this filing, the number of outstanding shares of common stock is 45,430,886."
+    assert _cover(ormat, "FOR THE QUARTER ENDED MARCH 31, 2010") is None  # the report's own period: no day
+    trust = (
+        "The number of shares of beneficial interest outstanding as of the close of the period covered by this report:"
+    )
+    assert _cover(trust, "Trustees' Certificates of Beneficial Interest – 1,500,000", period=date(2008, 12, 31)) == (
+        1_500_000,
+        date(2008, 12, 31),
+        "",
+    )
+    later = "As of May 20, 2010, there were 5,000,000 shares of common stock outstanding."
+    assert _cover(later, filed=date(2010, 5, 17)) is None  # a day after the report was filed: none
+    assert _cover(later, filed=date(2010, 5, 21)) == (5_000_000, date(2010, 5, 20), "")
+
+
+def test_the_cover_sums_its_classes_only_where_it_counts_every_class_it_names():
+    tronox = (
+        "As of July 31, 2008, 18,791,874 shares of the company's Class A common stock and 22,889,431 shares of the "
+        "company's Class B common stock were outstanding."
+    )
+    assert _cover(tronox) == (41_681_305, date(2008, 7, 31), "2 classes summed")
+    polymer = (
+        "As of August 1, 2007, there were 19,000,000 shares of Class A common stock, 200,000 shares of Class B common "
+        "stock and 100,000 shares of Class C common stock outstanding. No shares of Class D or Class E common stock "
+        "were outstanding."
+    )
+    assert _cover(polymer) == (19_300_000, date(2007, 8, 1), "3 classes summed")  # none of D or E
+    beasley = [
+        ["Class A Common Stock, $.001 par value, 7,275,707 Shares Outstanding as of May 4, 2007"],
+        ["Class B Common Stock, $.001 par value, 16,712,743 Shares Outstanding as of May 4, 2007"],
+    ]
+    assert _cover(QUESTION, beasley) == (23_988_450, date(2007, 5, 4), "2 classes summed")  # a row each
+    one = "As of May 7, 2010, 55,000,641 shares of Class A common stock were outstanding."
+    assert _cover(one) == (55_000_641, date(2010, 5, 7), "")
+    assert _cover("Class B common stock, par value $0.01 per share", one) is None  # Class B named, not counted
+
+
+def test_the_cover_gives_no_count_of_units_issued_shares_or_shares_not_whole():
+    assert _cover("As of November 4, 2010, there were 40,162,479 common units outstanding.") is None
+    assert _cover("As of October 29, 2007, there were 72.8 million shares of common stock outstanding.") is None
+    issued = "As of May 1, 2008, 12,000,000 shares were issued and 11,500,000 shares were outstanding."
+    assert _cover(issued) == (11_500_000, date(2008, 5, 1), "")  # the one outstanding
+
+
+def test_a_count_the_cover_leaves_out_is_no_count_of_its_own():
+    treasury = (
+        "As of May 5, 2008, there were 32,384,316 shares of the registrant's common stock outstanding (excluding "
+        "81,393 shares held in treasury)."
+    )
+    assert _cover(treasury) == (32_384_316, date(2008, 5, 5), "")
+    blast = (
+        "As of May 13, 2011, 71,425,905 shares of common stock were outstanding, including 1,150,000 approved but "
+        "unissued shares."
+    )
+    assert _cover(blast) == (71_425_905, date(2011, 5, 13), "")
+    coeur = "Common stock, par value $1.00, of which 551,917,299 shares were issued and outstanding at August 5, 2008"
+    assert _cover(QUESTION, coeur) == (551_917_299, date(2008, 8, 5), "")  # "of which" names its class: no count before

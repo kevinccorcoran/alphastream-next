@@ -308,3 +308,11 @@ Against other counts:
 - The counts read are within a fifth of the page's average basic count on 245 of the 252 pages that give both, and
   each of the 7 off has a reason. 29 of the 30 companies with an SEC cover count within 120 days after the page's are
   within 0.8 to 1.25 times it. The one off, Six Flags, is said in the second check.
+
+## One change since, which no check depended on
+
+The cover's pattern for a count was named `COUNT`, as the balance sheet's pattern for the counts of its common stock
+line is, and took its place. So a page read in full with this branch's reader lost its statements, as the tests
+showed: the checks read only the cover, and their counts to compare came from the pages as production loaded them.
+The cover's pattern is now `COVER_COUNT`. The cover's counts read the same as before on each of the 740 pages looked
+at that the frame holds.

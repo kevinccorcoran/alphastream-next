@@ -802,6 +802,11 @@ def _never_negative() -> str:
     return "(" + ", ".join(f"'{c}'" for c in NEVER_NEGATIVE) + ")"
 
 
+def page_lines() -> str:
+    """The figures read from an old report's page (PAGE_LINES), as SQL reads a list: not its cover's count (#317)."""
+    return "(" + ", ".join(f"'{line}'" for line in PAGE_LINES) + ")"
+
+
 def _cash_flow_lines() -> str:
     """CASH_FLOW_LINES as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in CASH_FLOW_LINES) + ")"
@@ -1210,7 +1215,9 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
         ),
         pages as (   -- each page read, with its filing
             select f.*
-            from (select distinct cik, accession_number from {PAGE_FIGURES} where figure is not null) p
+            from (select distinct cik, accession_number from {PAGE_FIGURES}
+                  -- rule: Takes a page by the lines of its statements, not its cover's count (#317)
+                  where figure in {page_lines()}) p
             join filings f on f.cik = p.cik and f.accession_number = p.accession_number
             -- rule: Reads a report's printed page only when the SEC's tables hold none of its figures
             where p.accession_number not in (select distinct accn from raw.sec_facts){data_files}

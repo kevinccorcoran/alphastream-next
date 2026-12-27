@@ -2890,6 +2890,31 @@ def test_a_page_read_again_in_another_unit_fills_its_quarter_as_read_now(tmp_pat
     assert got[date(2024, 6, 30)] == [110, 1100]
 
 
+def test_a_page_s_cover_count_changes_nothing_the_clean_layer_builds(tmp_path, pages_of_2024):
+    # sec-load-old-page-covers adds the count of shares outstanding each page's cover gives, a figure of its own that
+    # the clean layer does not read yet (#317): not even for a page whose statements gave none
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("shares", "2024-03-31", 0, 50)])
+    _page_figures(con, "A2", [])
+
+    def built():
+        clean.build(con)
+        tables = con.execute(
+            "select table_name from duckdb_tables() where schema_name = 'clean' order by all"
+        ).fetchall()
+        return {name: con.execute(f"select * from clean.{name} order by all").fetchall() for (name,) in tables}
+
+    before = built()
+    assert len(before) > 5 and before["reported"] and before["fundamentals"]
+    cover = (
+        "insert into raw.sec_old_page_figures values (1, ?, 'acme10q.htm', ?, ?, ?, 0, 1, 0, 'cover', 'cover', '', ?)"
+    )
+    con.execute(cover, ["A1", old_pages.COVER_SHARES, 52, "2024-04-30", FETCHED])
+    con.execute(cover, ["A2", old_pages.COVER_SHARES, 53, "2024-07-31", FETCHED])
+    assert built() == before
+
+
 def test_a_quarter_its_first_report_leaves_unnamed_is_named_from_the_company_s_year_end(tmp_path, pages_of_2024):
     # Microsoft's quarters before its first data file came only on printed pages, so the SEC names them nothing. Each
     # one's place is counted back from the end of its fiscal year, the annual report's date, and the year is numbered

@@ -18,6 +18,10 @@ CASH_LINES), each the line the clean layer reads under that column's names: only
 plainly, in its part of the statement. A balance sheet line in its current assets or current liabilities, a cash flow
 line among the operating, investing or financing lines above that part's total. They count for nothing in choosing
 which statement to read, so the core figures stay as they were.
+
+The cover gives one more figure: the count of common shares outstanding, at the day it says, with each class's count
+summed where it gives every class's (cover_shares). Not a count of units or one not in whole shares. The clean layer
+does not read it yet (#317).
 """
 
 from __future__ import annotations
@@ -2181,7 +2185,8 @@ ABBREVIATED = re.compile(
 SENTENCE_END = re.compile(r"(?<=[.;])\s+(?=[A-Z(\d])")
 SHARES_SAID = re.compile(r"\boutstanding\b", re.I)
 COVER_DATE = re.compile(r"\b" + MONTH + r"\s*,?\s*(\d{1,2})\s*,?\s*((?:19|20)\d\d)\b", re.I)
-COUNT = re.compile(r"(?<![\w.,$/-])(\d{1,3}(?:,\d{3})+|\d+)(?![\w/-]|[.,]\d)")
+# a count on the cover: digits with thousands commas, or plain ones, apart from the words beside it
+COVER_COUNT = re.compile(r"(?<![\w.,$/-])(\d{1,3}(?:,\d{3})+|\d+)(?![\w/-]|[.,]\d)")
 ALONE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\s+shares)?", re.I)  # a count alone in its cell
 SHARES_AFTER = re.compile(r"^\s*(?:shares|common\s+shares|ordinary\s+shares)\b", re.I)
 # a count a sentence leaves out, within the one it counts or apart from it: "excluding 43,637 shares held in treasury"
@@ -2249,7 +2254,7 @@ def _counts(sentence: str) -> list[re.Match]:
     amount of money, date or year, nor a count it leaves out, as "excluding 20,548,963 shares held by" subsidiaries."""
     masked = COVER_DATE.sub(lambda m: " " * len(m.group(0)), sentence)
     found = []
-    for m in COUNT.finditer(masked):
+    for m in COVER_COUNT.finditer(masked):
         digits = m.group(1)
         if MONEY.search(masked[max(0, m.start() - 3) : m.start()]):
             continue
