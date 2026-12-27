@@ -46,3 +46,20 @@ That list is written to `docs/page_liabilities_test/printed.tsv` and its sha256 
 
 - Once, when the 50 are checked: pass or fail, the count as n of 50, and every miss with its page and cause.
 - The figures are kept in `docs/page_liabilities_test/drawn.tsv`.
+
+## Result
+
+Read on 2026-12-27 at 12:40. The page list's sha256 is in `docs/page_liabilities_test/printed_sha256.txt`, noted before
+any figure drawn was looked at.
+
+Fail: 49 of 50 equal. Each of the 49 is the number on the page's total liabilities line, to the dollar.
+
+The miss: the 10-Q 0001168542-10-000050, of the company numbered 1137083, which the SEC's filing list dates
+2010-09-08, the day it was signed. Its balance sheet is for 31 July 2010, and prints total liabilities of 34,981,767:
+the figure drawn, to the dollar. But the page prints no column for the date the clean layer files it under, so it is
+a miss. The rule, as written, fills a page's total on the date its filing is listed under, and for such a page that is
+a quarter that does not exist (#335).
+
+So the rule changes: a total a page printed stands outside the test only where its balance sheet is dated within 7
+days of the report's own date (`OWN_REPORT_DAYS`). A second test, written before it runs, follows in
+`docs/page_liabilities_test_2.md`.

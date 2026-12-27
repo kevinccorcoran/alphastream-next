@@ -1,0 +1,51 @@
+cik	accession	report_date	label	printed	unit	dollars	note
+1124608	0001144204-08-029655	2008-03-31	Total liabilities	8,308,584	none	8308584	column March 31, 2008 (second column; first is December 31, 2007)
+771950	0000950123-06-013818	2006-09-30	TOTAL LIABILITIES	508,520	in thousands	508520000	column September 30, 2006
+1157075	0001262463-11-000184	2011-07-31	Total Liabilities	3,402,193	none	3402193	column July 31, 2011
+732026	0001415889-11-000360	2011-03-31	TOTAL LIABILITIES	11,355	in thousands	11355000	column March 31, 2011; a balance sheet data table in a note also prints total liabilities, not used
+1490161	0001214659-10-002803	2010-09-30	Total liabilities	4,486,345	none	4486345	one-column condensed balance sheet at September 30, 2010; not titled consolidated, but it is the only balance sheet
+1345122	0001193125-13-093853	2012-12-31	Total liabilities	498,989	in thousands	498989000	column December 31, 2012
+216324	0001104659-10-044634	2010-06-30	Total liabilities	50,479	in thousands	50479000	column June 30, 2010
+813781	0000950144-06-010633	2006-09-30	Total liabilities	1,760,277	in thousands	1760277000	column September 30, 2006
+1005010	0001144204-08-012707	2007-12-31	Total liabilities	109,565	in thousands	109565000	column December 31, 2007
+886128	0001144204-08-014518	2008-01-31	Total liabilities	53,704	in thousands	53704000	column January 31, 2008; heading says Dollars in thousands
+885074	0001193125-09-027175	2008-12-31	Total liabilities	3,726	in thousands	3726000	column December 31, 2008
+886128	0000950123-10-084972	2010-07-31	Total liabilities	60,897	in thousands	60897000	column July 31, 2010; heading says Amounts in thousands
+1365916	0001193125-10-255779	2010-09-30	Total liabilities	47,799	in thousands	47799000	column September 30, 2010
+1220754	0001193125-09-227490	2009-09-30	Total liabilities	339,186,426	none	339186426	column September 30, 2009 (second column; first is December 31, 2008)
+732026	0001415889-10-000034	2009-12-31	TOTAL LIABILITIES	9,878	in thousands	9878000	column December 31, 2009; htmltext crashed on this page (TypeError), so I read it with a plain tag stripper
+1362705	0001193125-09-105213	2009-03-31	Total liabilities	246,748	in thousands	246748000	column March 31, 2009; heading says In 000's
+1272597	0000950123-11-030834	2010-12-31	Total liabilities	28,520,123	none	28520123	column December 31, 2010; a discontinued-operations note also prints total liabilities, not used
+39899	0001193125-07-240423	2007-09-30	Total liabilities	7,060,033	in thousands	7060033000	column Sept. 30, 2007; heading says In thousands of dollars
+225648	0000950137-09-003170	2009-03-31	Total Liabilities	2,930,551	in thousands	2930551000	column March 31, 2009
+722572	0001019687-10-004102	2010-09-30	Total liabilities	10,701,226	none	10701226	column September 30, 2010
+792985	0001193125-06-106544	2006-03-31	Total liabilities	1,923,898	in thousands	1923898000	column March 31, 2006
+1140098	0001013762-10-001810	2010-06-30	Total liabilities	43,139,165	none	43139165	column June 30, 2010
+1101723	0000950123-10-044452	2010-03-31	Total liabilities	1,453,540	in thousands	1453540000	column March 31, 2010; page also has condensed consolidating balance sheets, used the consolidated one
+840467	0001193125-07-106284	2007-03-31	Total liabilities	2,127.7	in millions	2127700000	column March 31, 2007
+1075531	0001104659-07-060162	2007-06-30	Total liabilities	762,462	in thousands	762462000	column June 30, 2007
+1085770	0000950134-07-016681	2007-06-30	Total liabilities	88,247	in thousands	88247000	column June 30, 2007
+851968	0001193125-08-099356	2008-03-29	Total liabilities	4,068,439	in thousands	4068439000	column March 29, 2008
+357108	0000950123-10-048467	2010-03-28	Total liabilities	13,111,400	none	13111400	column March 28, 2010; no unit named, figures printed rounded to hundreds
+31235	0000031235-08-000071	2008-03-31	Total liabilities	9,764	in millions	9764000000	column March 31, 2008; statement titled Consolidated Statement of Financial Position
+1335190	0001019687-10-002981	2010-06-30	Total liabilities	80,050,333	none	80050333	column June 30, 2010
+1099590	0001193125-07-203970	2007-06-30	Total liabilities	35,355,872	none	35355872	column June 30, 2007
+822708	0001144204-08-047087	2008-06-30	Total liabilities	2,392,639	none	2392639	column June 30, 2008
+1137083	0001168542-10-000050	2010-09-08		none			no column for 2010-09-08 (that is the signing and share-count date); the 10-Q is for the quarter ended July 31, 2010 and its balance sheet columns are July 31, 2010 and April 30, 2010; at July 31, 2010 'Total Liabilities' prints 34,981,767, no unit named (whole dollars)
+895665	0000950123-09-033522	2009-06-27	Total Liabilities	3,290,000	none	3290000	column June 27, 2009; no unit named, figures printed rounded to thousands
+94784	0000950123-10-104786	2010-09-30	Total liabilities	41,602,942	none	41602942	column September 30, 2010
+1036960	0001193125-10-040357	2009-12-27	Total liabilities	733.5	in millions	733500000	column December 27, 2009
+1013871	0000950123-06-009930	2006-06-30	Total Liabilities	13,338	in millions	13338000000	column June 30, 2006; page also has condensed consolidating balance sheets, used the condensed consolidated one
+1100441	0001193125-09-055449	2008-12-31	Total liabilities	53,030	in thousands	53030000	column December 31, 2008
+1090908	0001437749-11-000840	2010-12-31	Total liabilities	10,002	in thousands	10002000	column December 31, 2010
+353230	0000930413-07-006572	2007-06-30	Total liabilities	4,210,191	in thousands	4210191000	column June 30, 2007; page also has condensed consolidating balance sheets, used the consolidated one
+225648	0000950137-06-011591	2006-09-30	Total Liabilities	3,909,236	in thousands	3909236000	column September 30, 2006
+1024732	0001193125-07-171848	2007-06-30	Total liabilities	45,793	in thousands	45793000	column June 30, 2007; heading says Dollars in thousands
+875320	0001104659-06-033312	2006-03-31	Total liabilities	291,746	in thousands	291746000	column March 31, 2006
+66382	0000926044-07-000377	2007-09-01	Total Liabilities	537.2	in millions	537200000	column September 1, 2007; heading says Dollars in Millions
+1038133	0001038133-07-000015	2007-06-30	Total liabilities	27,945	in thousands	27945000	column June 30, 2007 (second column; first is December 31, 2006)
+1316898	0001193125-10-256143	2010-10-05	Total liabilities	72,135	in thousands	72135000	column October 5, 2010
+1304421	0001362310-09-003899	2008-12-31	Total liabilities	1,166,341	in thousands	1166341000	column December 31, 2008; page also has two partnerships' balance sheets, used the company's consolidated one
+931059	0001144204-06-047642	2006-09-30	Total liabilities	5,627	in thousands	5627000	column September 30, 2006
+934549	0001019687-06-002642	2006-09-30	Total liabilities	11,037	in thousands	11037000	column September 30, 2006; page also has consolidating and group balance sheets, used the consolidated one
+927720	0000950123-09-061777	2009-09-30	Total liabilities	441,095	in thousands	441095000	column September 30, 2009
