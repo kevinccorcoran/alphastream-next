@@ -17,6 +17,7 @@ import duckdb
 from . import faulty, pool
 from .clean import (
     CURRENT_DEBT,
+    DATED_AT_FILING,
     FILE_FACTS,
     NEVER_NEGATIVE,
     NONCURRENT_DEBT,
@@ -34,6 +35,7 @@ from .clean import (
     read_facts,
     renames,
     report_dates,
+    still_barred,
 )
 from .pages import TURNED
 from .pool import SPAC_NAME
@@ -708,7 +710,8 @@ PROBLEMS = {
     320: Problem(
         "A quarter whose own old report's printed page the clean layer holds but does not read, so its figures stay "
         "blank and their faulty records say the company filed nothing: a rename that only changes the spelling, "
-        'spacing or legal form of its name bars it, as "KFORCE  INC" to KFORCE INC barred Kforce\'s pages back to 2006.',
+        'spacing or legal form of its name bars it, as "KFORCE  INC" to KFORCE INC barred Kforce\'s pages back to 2006. '
+        "Not a page dated at its filing, nor one of a company still barred: those stay barred.",
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         f"""(cik, quarter_end) in (
@@ -739,6 +742,9 @@ PROBLEMS = {
                                                      group by all having count(distinct cik) > 1)
                       and s.accession_number not in (select accn from clean.reported
                                                      union select accn from clean.bad_figures)
+                      -- dated at the end of its period, of a company not still barred (clean.page_facts)
+                      and date_diff('day', s.report_date, s.filing_date) > {DATED_AT_FILING}
+                      and s.cik not in {still_barred()}
                 )
                 select p.cik, p.report_date
                 from pages p
