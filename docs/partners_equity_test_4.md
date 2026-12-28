@@ -32,3 +32,16 @@ sheet's bottom line counts under the older name too (`PARTNERS_BOTTOM`). It does
 As in the third test, with the list in `docs/partners_equity_test_4/printed.tsv`, its sha256 in
 `docs/partners_equity_test_4/printed_sha256.txt` and the figures in `docs/partners_equity_test_4/drawn.tsv`.
 Pass: every figure checked is equal.
+
+## Result
+
+Read on 2026-12-28 at 11:08. The list of printed lines and its sha256 were committed before any figure drawn was
+looked at (`docs/partners_equity_test_4/printed_sha256.txt`). The change added 34 figures, at 9 companies. All were
+checked.
+
+Fail: 31 of 34 equal. The misses are all Sunoco Logistics Partners' 10-Qs, under Energy Transfer Operating's company
+number, to September 2010, December 2010 and March 2011 (n 31, 32 and 10). Each gives the total with minority holders
+as partners' capital, such as 1,041 million to March 2011, where the owners' share is 963 million. It prints its
+minority holders' 78 million but gives no line for them, and gives its bottom line under the older name.
+
+The change is taken back: the rule stays the third test's, at commit eff8d85.
