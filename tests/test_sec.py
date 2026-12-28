@@ -708,7 +708,13 @@ def test_the_average_counts_and_eps_names_are_those_the_clean_layer_reads():
             *clean.CONCEPTS[counts][2],
             *clean.STAND_INS[counts],
         }
-        assert {f"us-gaap:{n}" for n in sec.PER_SHARE[basis]} == {*clean.CONCEPTS[eps][2], *clean.STAND_INS[eps]}
+        # less #323's, read only where their filing's own net income over its own count agrees: no data file is
+        # fetched for them
+        checked = {f"us-gaap:{n}" for n in (*clean.CONTINUING[eps], *clean.PER_UNIT_OTHER[eps])}
+        assert {f"us-gaap:{n}" for n in sec.PER_SHARE[basis]} == {
+            *clean.CONCEPTS[eps][2],
+            *clean.STAND_INS[eps],
+        } - checked
 
 
 def test_requests_from_several_threads_take_turns_and_stay_spaced(monkeypatch):

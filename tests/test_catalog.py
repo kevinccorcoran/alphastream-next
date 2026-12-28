@@ -217,6 +217,7 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
         "read_apart",
         "read_candidates",  # a later pass's: each pass reads a share of the companies
         "partners_unread",
+        "eps_unread",
         "read_states",
         "reported_all",
         "turned",
