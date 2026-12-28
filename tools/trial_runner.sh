@@ -10,6 +10,11 @@
 # they end takes it. So does a request made while a production run or job goes, which a deploy would refuse. Deploys
 # go first, then at most one trial a night, the oldest asked: a second trial would replace staging's copy, and the
 # first fix could then not be deployed ("staging has changed since the try").
+#
+# A request also waits while the Mac runs on its battery, since it would sleep mid-way, and while the old system's
+# Sunday run goes. With quiet hours set it looks twice, two minutes apart, before the first start: this may be the
+# moment the Mac woke, and the scheduler starts a missed daily run a little later. A deploy would then be refused,
+# and its request lost. While a trial or deploy runs, the Mac is kept awake.
 set -uo pipefail
 export PATH="/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 main=$(cd "$(dirname "$0")/.." && pwd)
@@ -28,14 +33,36 @@ busy() {  # a production run going or waiting, or a job by hand. No answer from 
   local runs
   runs=$(curl -s -m 10 -H 'Content-Type: application/json' -d "$query" http://localhost:3000/graphql) || return 0
   [[ $runs == *'"results":[]'* ]] || return 0
-  [ -n "$(docker ps -q --filter label=com.docker.compose.project=engine --filter label=com.docker.compose.oneoff=True)" ]
+  [ -n "$(docker ps -q --filter label=com.docker.compose.project=alphastream-data-job --filter label=com.docker.compose.oneoff=True)" ]
+}
+on_battery() {  # only a Mac says so. Anywhere else: no
+  command -v pmset >/dev/null 2>&1 || return 1
+  [[ $(pmset -g ps 2>/dev/null | head -n 1) == *"Battery Power"* ]]
+}
+sunday_run() {  # the old system's Sunday run goes (its tools/sunday_run.sh). It needs the Mac's memory to itself
+  pgrep -f sunday_run.sh >/dev/null 2>&1
+}
+steady=
+settle() {  # before this start of the runner takes its first request: look again two minutes on, and keep the Mac awake
+  [ -n "$steady" ] && return 0
+  if [ -n "$hours" ]; then
+    sleep 120
+    quiet && return 1
+    on_battery && return 1
+    busy && return 1
+  fi
+  command -v caffeinate >/dev/null 2>&1 && caffeinate -s -w $$ &
+  steady=1
 }
 
 while :; do
   quiet && break
+  on_battery && break
+  sunday_run && break
   busy && break
   set -- "$requests"/*.deploy
   if [ -e "$1" ]; then
+    settle || break
     pr=$(basename "$1" .deploy)
     sha=$(sed -n 1p "$1" | tr -d '[:space:]')
     rows=$(sed -n 2p "$1" | tr -d '[:space:]')
@@ -48,6 +75,7 @@ while :; do
   [ -e "$1" ] || break
   today=$(TZ=Europe/Amsterdam date +%F)
   [ -n "$hours" ] && [ "$(cat "$tried" 2>/dev/null)" = "$today" ] && break   # tonight's trial is done
+  settle || break
   oldest=$(ls -tr "$requests"/*.trial | head -n 1)
   pr=$(basename "$oldest" .trial)
   columns=$(head -n 1 "$oldest" | tr -d '[:space:]')
