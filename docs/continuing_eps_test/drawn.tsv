@@ -1,0 +1,51 @@
+n	column	company	quarter_end	figure	read_as	accession	result	page
+1	eps_diluted	Tribune Publishing Co	2016-03-27	-0.22	IncomeLossFromContinuingOperationsPerDilutedShare	0001593195-16-000138	equal	Net income (loss) per common share: Diluted: (0.22)
+2	eps_diluted	BOSTON OMAHA Corp	2013-09-30	-0.01	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001445866-13-001320	equal	Fully Diluted Income (Loss) per Share: (0.01)
+3	eps_diluted	Core Natural Resources, Inc.	2019-06-30	1.56	IncomeLossFromContinuingOperationsPerDilutedShare	0001710366-19-000015	equal	Earnings per Share: Total Dilutive Earnings per Share: 1.56
+4	eps_basic	HEXCEL CORP /DE/	2021-03-31	-0.17	IncomeLossFromContinuingOperationsPerBasicShare	0001564590-21-019427	equal	Basic net (loss) income per common share: (0.17)
+5	eps_diluted	Bloomin' Brands, Inc.	2015-03-29	0.47	IncomeLossFromContinuingOperationsPerDilutedShare	0001546417-15-000070	equal	Earnings per share: Diluted: 0.47
+6	eps_diluted	Orexigen Therapeutics, Inc.	2011-12-31	-0.24	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001193125-12-223538	MISS	
+7	eps_diluted	Atara Biotherapeutics, Inc.	2016-03-31	-0.58	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001564590-16-018294	equal	Net loss per common share: Basic and diluted net loss per common share: (0.58)
+8	eps_basic	NATURAL RESOURCE PARTNERS LP	2012-09-30	0.48	NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted	0001193125-13-433140	equal	Basic and diluted net income per limited partner unit: 0.48
+9	eps_basic	Orexigen Therapeutics, Inc.	2011-12-31	-0.09	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001193125-13-107746	equal	Selected quarterly financial data: Net loss per share—basic and diluted(1): (0.09)
+10	eps_diluted	Cheniere Energy Partners, L.P.	2023-09-30	1.19	NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted	0001383650-23-000050	equal	Basic and diluted net income (loss) per common unit (1): 1.19
+11	eps_diluted	TSR INC	2012-11-30	-0.09	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001213900-13-000106	equal	Basic and diluted net income (loss) per TSR, Inc. common share: (0.09)
+12	eps_diluted	REGENT TECHNOLOGIES INC	2013-06-30	0.01	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001076542-14-000130	equal	Net income (loss) per common share (basic and diluted): 0.01
+13	eps_basic	CRA INTERNATIONAL, INC.	2012-03-31	0.05	IncomeLossFromContinuingOperationsPerBasicShare	0001047469-12-005663	equal	Net income per share attributable to CRA International, Inc.: Basic: 0.05
+14	eps_basic	TRANSATLANTIC PETROLEUM LTD.	2012-06-30	0.02	IncomeLossFromContinuingOperationsPerBasicShare	0001193125-12-386365	MISS	
+15	eps_diluted	ANTARES PHARMA, INC.	2011-12-31	0.0	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001193125-13-105398	equal	2011: Net loss per common share (1): (0.00)
+16	eps_diluted	Mistras Group, Inc.	2013-11-30	0.32	IncomeLossFromContinuingOperationsPerDilutedShare	0001104659-14-001415	equal	Earnings per common share: Diluted: 0.32
+17	eps_diluted	CHICAGO RIVET & MACHINE CO	2023-09-30	-1.0	IncomeLossFromContinuingOperationsPerDilutedShare	0001193125-23-272400	equal	Per share data: Diluted net income (loss) per share: (1.00)
+18	eps_diluted	GENCOR INDUSTRIES INC	2012-06-30	0.13	IncomeLossFromContinuingOperationsPerDilutedShare	0001193125-12-354436	equal	Diluted Income per Common Share: Net income per share: 0.13
+19	eps_basic	GENESIS ENERGY LP	2017-09-30	0.01	NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted	0001022321-17-000135	equal	NET INCOME PER COMMON UNIT (Note 10): Basic and Diluted: 0.01
+20	eps_basic	Zhong Ya International Ltd	2015-06-30	0.0	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001661582-16-000005	equal	Basic and Diluted Loss per common share: --
+21	eps_diluted	OCI Partners LP	2016-03-31	-0.07	NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted	0001578932-16-000016	equal	Earnings per limited partner unit: Common unit (basic and diluted): (0.07)
+22	eps_basic	ENERGY FUELS INC	2016-12-31	-0.19	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001385849-17-000006	equal	Net loss per share: (0.19)
+23	eps_basic	ACUITY INC. (DE)	2021-02-28	1.75	IncomeLossFromContinuingOperationsPerBasicShare	0001144215-21-000041	equal	Earnings per share: Basic earnings per share: 1.75
+24	eps_diluted	BRAINSTORM CELL THERAPEUTICS INC.	2015-03-31	0.12	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001144204-15-030742	MISS	Basic and diluted net loss per share from continuing operations: 0.12
+25	eps_diluted	Breitburn Energy Partners LP	2013-06-30	0.75	IncomeLossFromContinuingOperationsPerDilutedShare	0001357371-13-000018	equal	Diluted net income per unit (note 13): 0.75
+26	eps_diluted	Enphase Energy, Inc.	2023-09-30	0.8	IncomeLossFromContinuingOperationsPerDilutedShare	0001463101-23-000165	equal	Net income per share: Diluted: 0.80
+27	eps_diluted	U.S. RARE EARTHS, INC	2013-03-31	-0.03	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001354488-13-003032	equal	PER SHARE DATA: BASIC AND DILUTED (LOSS) PER SHARE: (0.03)
+28	eps_basic	Tesla, Inc.	2010-12-31	-0.54	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001193125-12-137560	MISS	
+29	eps_basic	BIQI INTERNATIONAL HOLDINGS CORP	2013-03-31	-0.02	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001193805-13-000942	equal	Basic and diluted earnings (loss) per share – continuing operations: (0.02)
+30	eps_diluted	DENDREON CORP	2013-03-31	-0.48	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001193125-13-209257	equal	Basic and diluted net loss per share: (0.48)
+31	eps_basic	Wenyuan Group Corp.	2015-06-30	-0.17	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001551163-16-000469	equal	LOSS PER SHARE - BASIC AND DILUTED: (.17)
+32	eps_basic	RTI INTERNATIONAL METALS INC	2014-09-30	0.4	IncomeLossFromContinuingOperationsPerBasicShare	0001193125-14-401029	equal	Earnings per share attributable to continuing operations: Basic: 0.40
+33	eps_diluted	MABVAX THERAPEUTICS HOLDINGS, INC.	2014-09-30	-1.54	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001193125-15-105139	equal	Basic and diluted net loss per share: (1.54)
+34	eps_basic	CION Investment Corp	2023-09-30	0.87	IncomeLossFromContinuingOperationsPerBasicShare	0001534254-24-000008	equal	Net (decrease) increase in net assets resulting from operations per share of common stock(1): 0.87
+35	eps_diluted	Western Midstream Operating, LP	2017-06-30	0.49	NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted	0001414475-17-000046	equal	Net income (loss) per common unit – basic and diluted (4): 0.49
+36	eps_diluted	Samson Oil & Gas LTD	2013-06-30	-0.11	IncomeLossFromContinuingOperationsPerDilutedShare	0001144204-13-051384	MISS	
+37	eps_basic	MICROVISION, INC.	2021-03-31	-0.04	IncomeLossFromContinuingOperationsPerBasicShare	0001136261-21-000060	equal	Net loss per share - basic and diluted: (0.04)
+38	eps_diluted	U.S. RARE EARTHS, INC	2010-09-30	0.0	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001098881-11-000014	equal	PER SHARE DATA: BASIC AND DILUTED INCOME (LOSS) PER SHARE: (0.00)
+39	eps_basic	AMAG PHARMACEUTICALS, INC.	2014-06-30	-0.07	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001104659-14-056949	equal	Net loss per share: Basic and diluted: (0.07)
+40	eps_basic	PBF Logistics LP	2015-06-30	0.58	IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted	0001582568-16-000077	equal	Net income per limited partner unit: Common (basic): 0.58; Net income per limited partner unit: Subordinated - PBF LLC (basic and diluted): 0.58
+41	eps_diluted	CHICAGO RIVET & MACHINE CO	2015-06-30	0.59	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001193125-15-283047	equal	Per share data, basic and diluted: Net income per share: 0.59
+42	eps_basic	NEOGENOMICS INC	2020-09-30	0.02	IncomeLossFromContinuingOperationsPerBasicShare	0001077183-20-000206	equal	NET INCOME (LOSS) PER SHARE: Basic: 0.02
+43	eps_diluted	Quanterix Corp	2019-09-30	-0.37	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001558370-19-010540	equal	Net loss per share, basic and diluted: (0.37)
+44	eps_diluted	Dealertrack Technologies, Inc	2014-09-30	0.04	IncomeLossFromContinuingOperationsPerDilutedShare	0001144204-14-065400	equal	Diluted net income (loss) per share: 0.04
+45	eps_diluted	Agassi Sports Entertainment Corp.	2025-06-30	-0.03	IncomeLossFromContinuingOperationsPerDilutedShare	0001472375-25-000101	equal	Net loss per share- basic and fully diluted: (0.03)
+46	eps_basic	NGL Energy Partners LP	2014-03-31	0.46	IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted	0001104659-15-042429	equal	Income (loss) per common unit, basic and diluted: 0.46
+47	eps_basic	AgroFresh Solutions, Inc.	2016-06-30	-0.51	IncomeLossFromContinuingOperationsPerBasicShare	0001592016-16-000022	equal	Net loss per common share: Basic: (0.51)
+48	eps_diluted	NATURAL RESOURCE PARTNERS LP	2015-06-30	0.25	NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted	0001193125-15-281900	equal	Basic and diluted net income per common unit: 0.25
+49	eps_diluted	SecureWorks Corp	2020-07-31	-20.0	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001468666-21-000012	MISS	Net loss per common share (basic and diluted) (1): (0.02)
+50	eps_diluted	SteadyMed Ltd.	2015-06-30	-0.51	IncomeLossFromContinuingOperationsPerBasicAndDilutedShare	0001104659-15-059564	equal	Net loss per share: Basic and diluted net loss per Ordinary Share: 0.51

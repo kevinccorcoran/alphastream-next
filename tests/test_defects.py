@@ -265,6 +265,26 @@ def test_283_takes_a_page_s_figure_until_a_later_report_gives_its_period_again(t
     assert a6_versions == (1,)  # A6's version stands, unfound
 
 
+def test_323_finds_a_version_with_no_eps_whose_report_gives_it_from_continuing_operations(tmp_path):
+    # the build now reads EPS from continuing operations where no business was sold, so the problem finds a version
+    # only while EPS is blank, as the build left it before the fix: here emptied by hand. A report that shows a business
+    # sold is no problem
+    q1, q2 = ("2024-01-01", "2024-03-31"), ("2024-04-01", "2024-06-30")
+    names = {
+        "Revenues": ("USD", [("A1", *q1, 100), ("A2", *q2, 110)]),
+        "IncomeLossFromContinuingOperationsPerBasicShare": ("USD/shares", [("A1", *q1, 1.32), ("A2", *q2, 0.50)]),
+        "IncomeLossFromDiscontinuedOperationsNetOfTaxPerBasicShare": ("USD/shares", [("A2", *q2, 0.10)]),
+        "NetIncomeLoss": ("USD", [("A1", *q1, 132)]),  # its income over its count agrees
+        "WeightedAverageNumberOfSharesOutstandingBasic": ("shares", [("A1", *q1, 100)]),
+    }
+    facts = {"us-gaap": {tag: {"units": {unit: test_clean._entries(rows)}} for tag, (unit, rows) in names.items()}}
+    con = _warehouse(tmp_path, {"cik": 1, "facts": facts})
+    found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[323].where}"
+    assert con.execute(found).fetchall() == []
+    con.execute("update clean.fundamentals set eps_basic = null")
+    assert con.execute(found).fetchall() == [(date(2024, 3, 31),)]
+
+
 def _like_filled(tmp_path, monkeypatch, facts):
     """#315's rows before the rebuild, and the versions the rebuild changes or takes away, once the clean layer reads
     the like names (clean.LIKE_NAMES): before, it read none of them."""

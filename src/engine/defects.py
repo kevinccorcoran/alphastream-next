@@ -16,6 +16,7 @@ import duckdb
 
 from . import faulty, pool
 from .clean import (
+    CONTINUING,
     CURRENT_DEBT,
     DATED_AT_FILING,
     FILE_FACTS,
@@ -26,12 +27,16 @@ from .clean import (
     OWN_REPORT_DAYS,
     PAGE_FIGURES,
     PAGES_BEFORE,
+    PER_UNIT_OTHER,
     QUARTER_DAYS,
     SHOWN,
     STAND_IN_AGREEMENT,
     STAND_IN_TOLERANCE,
     ZONE,
     cost_agrees,
+    eps_agrees,
+    eps_basis,
+    eps_dated,
     file_facts,
     forms,
     joint_reports,
@@ -73,6 +78,10 @@ _LINES = ", ".join(f"('{line}', '{CASH_FLOW_ANCHOR}')" for line in PAYMENTS)
 _HELD = " or ".join(f"(w.concept = '{line}' and f.{line} is not null)" for line in PAYMENTS)
 # the companies the pool leaves out, as the clean build leaves them out (clean.left_out): none of their figures is read
 _OUTSIDE = "select cik from clean.pool where not in_pool"
+
+
+# The EPS names #323 reads, CONTINUING's and PER_UNIT_OTHER's, as SQL
+_EPS_NAMES = ", ".join(sorted({f"'{n}'" for names in (*CONTINUING.values(), *PER_UNIT_OTHER.values()) for n in names}))
 
 
 def _own_statements(ciks: str, anchor: str = CASH_FLOW_ANCHOR) -> str:
@@ -1049,6 +1058,46 @@ PROBLEMS = {
             "raw.sec_filings",
             "raw.sec_old_page_figures",
         ),
+    ),
+    323: Problem(
+        "A quarter's basic or diluted EPS left blank while its report gives it from continuing operations, with no "
+        "business sold, or under a partnership's other names per unit.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with basis as ({eps_basis("raw.sec_facts", f"select accn from raw.sec_facts where tag in ({_EPS_NAMES})")}),
+            sold as (   -- the periods each filing shows a business sold, closed or up for sale in
+                select distinct cik, accn, period_end from raw.sec_facts
+                where tag ilike '%DiscontinuedOperation%' and val <> 0
+            ),
+            read as (   -- each quarter's EPS under one of those names as the build reads them, and when first public:
+                        -- for a date its report prints, where its net income over its count agrees (clean.eps_dated,
+                        -- clean.eps_agrees), and from continuing operations only where it shows no business sold
+                select f.cik, f.tag, f.period_end, min(s.acceptance_datetime::timestamptz) as public_at
+                from raw.sec_facts f
+                join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+                join basis b on b.cik = f.cik and b.accn = f.accn and b.period_start = f.period_start
+                            and b.period_end = f.period_end
+                where f.taxonomy = 'us-gaap' and f.unit = 'USD/shares' and f.tag in ({_EPS_NAMES})
+                  and abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}) <= 20
+                  and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+                  and {eps_dated("f.period_end", "s.report_date")} and {eps_agrees("b", "f")}
+                  and not (f.tag in ({", ".join(sorted({f"'{n}'" for ns in CONTINUING.values() for n in ns}))})
+                           and exists (select 1 from sold d where d.cik = f.cik and d.accn = f.accn
+                                         and d.period_end = f.period_end))
+                group by all
+            )
+            -- the quarter's own EPS under one of those names for a figure left blank, in a report public by the row's
+            -- version
+            select x.cik, x.quarter_end, x.version
+            from clean.fundamentals x
+            join read r on r.cik = x.cik and r.period_end = x.quarter_end and r.public_at <= x.public_at
+            where (x.eps_basic is null
+                   and r.tag in ({", ".join(f"'{n}'" for n in (*PER_UNIT_OTHER["eps_basic"], *CONTINUING["eps_basic"]))}))
+               or (x.eps_diluted is null
+                   and r.tag in ({", ".join(f"'{n}'" for n in (*PER_UNIT_OTHER["eps_diluted"], *CONTINUING["eps_diluted"]))}))
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
     ),
     325: Problem(
         "A quarter with no total liabilities, though its own old report page, which the clean layer reads, prints the "

@@ -329,6 +329,49 @@ PER_UNIT = {
     "eps_diluted": "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted",
     "shares_basic_average": "WeightedAverageLimitedPartnershipUnitsOutstanding",
 }
+# A partnership's other names for its EPS per unit, each for basic or diluted or both at once (#323): Natural Resource
+# Partners gives its quarter to September 2013 only so
+PER_UNIT_OTHER = {
+    "eps_basic": (
+        "NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted",
+        "NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasic",
+    ),
+    "eps_diluted": (
+        "NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted",
+        "NetIncomeLossPerOutstandingLimitedPartnershipUnitDiluted",
+    ),
+}
+# EPS from continuing operations, per share or per unit, each for basic or diluted or both at once (#323). A company
+# with no business sold, closed or up for sale gives its EPS so: VeriSign's 10-Q for its quarter to June 2020 gives
+# 1.32 only under these names. So each is read only for a period its filing shows no such business in
+CONTINUING = {
+    "eps_basic": (
+        "IncomeLossFromContinuingOperationsPerBasicShare",
+        "IncomeLossFromContinuingOperationsPerBasicAndDilutedShare",
+        "IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipUnitBasicNetOfTax",
+        "IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasic",
+        "IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted",
+    ),
+    "eps_diluted": (
+        "IncomeLossFromContinuingOperationsPerDilutedShare",
+        "IncomeLossFromContinuingOperationsPerBasicAndDilutedShare",
+        "IncomeLossFromContinuingOperationsNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted",
+        "IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipUnitDiluted",
+        "IncomeLossFromContinuingOperationsPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted",
+    ),
+}
+# Each of those, CONTINUING's and PER_UNIT_OTHER's, is read only for a period its filing prints: one ending on its
+# report date, or a year or two before. And only where its filing gives, for the same period, net income over an
+# average count with its sign, within half to twice its size (EPS_SPAN). The first test of #323 found Orexigen's 10-Q
+# to March 2012 giving its quarter to December 2011, which it prints nowhere, Brainstorm's loss filed as 0.12 and
+# SecureWorks' (0.02) filed as -20 (docs/continuing_eps_test.md)
+EPS_SPAN = 2
+EPS_INCOME = ("NetIncomeLossAvailableToCommonStockholdersBasic", "NetIncomeLoss", "ProfitLoss")  # in that order
+EPS_COUNT = (  # in that order
+    "WeightedAverageNumberOfSharesOutstandingBasic",
+    "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+    "WeightedAverageLimitedPartnershipUnitsOutstanding",
+)
 # The average share count filed for basic and diluted at once, by a company whose two counts are the same, as a loss
 # makes them. Graded 2026-12-23 on the copy beside each company's own count for the same period in the same filing:
 # within 1% of the basic count on 13,713 of the 15,514 periods giving both (88%), and of the diluted on 12,046 of
@@ -450,8 +493,9 @@ STAND_INS = {
     # A partnership's earnings and average units per unit, which it files in place of per share: Enterprise Products
     # Partners files only them. Tested 2026-12-22 on the copy, on the quarters giving both: within 1% of basic
     # earnings per share on 147 of 155, of diluted on 111 of 118, and of basic average shares on 114 of 124
-    "eps_basic": _gaap(PER_UNIT["eps_basic"]),
-    "eps_diluted": _gaap(PER_UNIT["eps_diluted"]),
+    # Then its other names per unit, and EPS from continuing operations, read only where no business was sold (#323)
+    "eps_basic": _gaap(PER_UNIT["eps_basic"], *PER_UNIT_OTHER["eps_basic"], *CONTINUING["eps_basic"]),
+    "eps_diluted": _gaap(PER_UNIT["eps_diluted"], *PER_UNIT_OTHER["eps_diluted"], *CONTINUING["eps_diluted"]),
     # and the average count for basic and diluted at once, read at every company (EVERYWHERE)
     "shares_basic_average": _gaap(BASIC_AND_DILUTED, PER_UNIT["shares_basic_average"]),
     "shares_diluted_average": _gaap(BASIC_AND_DILUTED),
@@ -527,6 +571,8 @@ FILLS_ONLY_NAMES = {
     ),
     "total_assets": _gaap(LIABILITIES_AND_EQUITY),
     **{concept: _gaap(name) for concept, name in PER_UNIT.items()},
+    # and every stand-in of EPS (#323)
+    **{concept: STAND_INS[concept] for concept in CONTINUING},
     "dividends_paid": _gaap("PaymentsOfOrdinaryDividends"),
     "inventory": _gaap("AirlineRelatedInventoryNet"),
 }
@@ -884,6 +930,97 @@ def _length(row: str) -> str:
 def _near_fills() -> str:
     """NEAR_FILLS as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in NEAR_FILLS) + ")"
+
+
+def _continuing(row: str) -> str:
+    """SQL for whether the row's name is one in CONTINUING for its number: EPS from continuing operations."""
+    named = ", ".join(f"'{c}:{name}'" for c, names in CONTINUING.items() for name in _gaap(*names))
+    return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def _eps_checked(row: str) -> str:
+    """SQL for whether the row's name is one in CONTINUING or PER_UNIT_OTHER for its number: read only where checked."""
+    pairs = [(c, name) for c, names in CONTINUING.items() for name in _gaap(*names)]
+    pairs += [(c, name) for c, names in PER_UNIT_OTHER.items() for name in _gaap(*names)]
+    named = ", ".join(f"'{c}:{name}'" for c, name in pairs)
+    return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
+
+
+def _eps_named() -> str:
+    """SQL: each name an EPS is read under, as values (concept, taxonomy, tag, checked): checked for CONTINUING's and
+    PER_UNIT_OTHER's, read only where their checks hold."""
+    checked = {(c, name) for c, listed in (*CONTINUING.items(), *PER_UNIT_OTHER.items()) for name in _gaap(*listed)}
+    named = sorted(
+        (c, name.split(":")[0], tag, (c, name) in checked)
+        for c in CONTINUING
+        for name, _ in names(c)
+        for tag in name.split(":")[1].split("+")
+    )
+    return "values " + ", ".join(f"('{c}', '{taxonomy}', '{tag}', {str(k).lower()})" for c, taxonomy, tag, k in named)
+
+
+# The checks on share counts read a quarter's EPS beside its net income (faulty.py). They read none a filing gave
+# only under CONTINUING's or PER_UNIT_OTHER's names (eps_stood_in), so #323 changes no count: one such stand-in
+# gives them the quarter's EPS only from when one of the number's own names gave the same figure (eps_own_given)
+def eps_stood_in(facts: str = "raw.sec_facts") -> str:
+    """SQL: each filing's quarter that gives an EPS only under CONTINUING's or PER_UNIT_OTHER's names, none of the
+    number's others, so what is read for it is one of their stand-ins: accn, concept, period_start, period_end."""
+    return f"""
+        select f.accn, n.concept, f.period_start, f.period_end
+        from {facts} f
+        join ({_eps_named()}) n (concept, taxonomy, tag, checked) on n.taxonomy = f.taxonomy and n.tag = f.tag
+        where abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}) <= 20
+        group by all
+        -- rule: Finds each filing's quarter giving EPS only under CONTINUING's or PER_UNIT_OTHER's names
+        having bool_and(n.checked)"""
+
+
+def eps_own_given(facts: str = "raw.sec_facts") -> str:
+    """SQL: each figure a report gave for a quarter's EPS under one of the number's own names, none of CONTINUING's or
+    PER_UNIT_OTHER's, with when a report first gave it: cik, concept, q_end, val, public_at."""
+    return f"""
+        select f.cik, n.concept, f.period_end as q_end, f.val, min(s.acceptance_datetime::timestamptz) as public_at
+        from {facts} f
+        join ({_eps_named()}) n (concept, taxonomy, tag, checked) on n.taxonomy = f.taxonomy and n.tag = f.tag
+        join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+        -- rule: Takes each quarter's EPS a report gave under one of the number's own names
+        where not n.checked and s.form in {forms(amended=True)}
+          and abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}) <= 20
+          and f.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
+        group by all"""
+
+
+def eps_basis(facts: str, accns: str | None = None) -> str:
+    """SQL: each filing's net income and average count for each period, the first EPS_INCOME and EPS_COUNT give: cik,
+    accn, period_start, period_end, income, count. accns: only the filings this SQL gives."""
+
+    def first(tags, unit):
+        return "coalesce(" + ", ".join(f"max(val) filter (where tag = '{t}' and unit = '{unit}')" for t in tags) + ")"
+
+    tags = ", ".join(f"'{tag}'" for tag in EPS_INCOME + EPS_COUNT)
+    return f"""
+        select cik, accn, period_start, period_end,
+               {first(EPS_INCOME, "USD")} as income, {first(EPS_COUNT, "shares")} as count
+        from {facts}
+        where taxonomy = 'us-gaap' and tag in ({tags}){f" and accn in ({accns})" if accns else ""}
+        group by all"""
+
+
+def eps_agrees(basis: str, row: str) -> str:
+    """SQL for whether a filing's net income over its count (basis, as eps_basis gives it) agrees with the EPS of row:
+    the same sign, within half to twice (EPS_SPAN)."""
+    return (
+        f"({basis}.count > 0 and sign({basis}.income) = sign({row}.val)"
+        f" and abs({row}.val) * {basis}.count between abs({basis}.income) / {EPS_SPAN}"
+        f" and abs({basis}.income) * {EPS_SPAN})"
+    )
+
+
+def eps_dated(end: str, report_date: str) -> str:
+    """SQL for whether a period ending on end is one its filing prints: ending on its report date, or a year or two
+    before."""
+    days = f"date_diff('day', {end}, {report_date})"
+    return f"({days} between 0 and 740 and abs({days} - 365.25 * round({days} / 365.25)) <= 8)"
 
 
 def _shown(row: str) -> str:
@@ -1985,6 +2122,32 @@ def _reported(con) -> None:
         from (select cik, taxonomy, name, accn, public_at, sum(wrong) as wrong from moves group by all)
         window w as (partition by cik, taxonomy, name, accn order by public_at)""")
         con.execute(f"""
+        create or replace temp table eps_unread as   -- each EPS under CONTINUING's or PER_UNIT_OTHER's names that their
+                                                    -- checks keep out: made apart, so the build stays in its memory
+        with checked as (
+            select n.cik, n.concept, n.accn, n.taxonomy, n.name, n.period_start, n.period_end, n.val, s.report_date
+            from read_candidates n
+            join report_dates s on s.cik = n.cik and s.accession_number = n.accn
+            where {_eps_checked("n")}
+        ),
+        sold as (   -- the periods each such filing shows a business sold, closed or up for sale in
+            select distinct cik, accn, period_end
+            from {facts}
+            where tag ilike '%DiscontinuedOperation%' and val <> 0 and accn in (select accn from checked)
+        ),
+        basis as ({eps_basis(facts, "select accn from checked")})
+        select distinct n.cik, n.concept, n.accn, n.taxonomy, n.name, n.period_start, n.period_end, n.val
+        from checked n
+        left join basis b on b.cik = n.cik and b.accn = n.accn and b.period_start = n.period_start
+                         and b.period_end = n.period_end
+        -- rule: Reads EPS from continuing operations only for a period with no business sold
+        where ({_continuing("n")} and exists (select 1 from sold x where x.cik = n.cik and x.accn = n.accn
+                                              and x.period_end = n.period_end))
+           -- rule: Reads a continuing or per unit EPS only for its report date, or a year or two before
+           or not {eps_dated("n.period_end", "n.report_date")}
+           -- rule: And only where its filing's net income over its count has its sign, within half to twice
+           or not coalesce({eps_agrees("b", "n")}, false)""")
+        con.execute(f"""
         create or replace temp table read_states as   -- what each filing gives for each period, when it went public and
                                                      -- at each later moment a judgement behind it changed
         with quarter_income as (   -- net income for one quarter, as each report gave it
@@ -2077,7 +2240,12 @@ def _reported(con) -> None:
                              and g.quarters is not distinct from {_length("n")}
             left join given_other o on o.cik = n.cik and o.concept = n.concept and o.period_end = n.period_end
             left join paged p on p.cik = n.cik and p.concept = n.concept and p.period_end = n.period_end
+            left join eps_unread u on u.cik = n.cik and u.accn = n.accn and u.concept = n.concept
+                                  and u.taxonomy = n.taxonomy and u.name = n.name and u.period_start = n.period_start
+                                  and u.period_end = n.period_end and u.val = n.val
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
+              -- rule: Reads no continuing or per unit EPS its checks keep out (eps_unread)
+              and u.cik is null
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
                                                    and l.accn = n.accn and l.period_end = n.period_end
