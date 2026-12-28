@@ -2147,6 +2147,13 @@ def _reported(con) -> None:
             from {facts}
             where tag ilike '%DiscontinuedOperation%' and val <> 0
         ),
+        sold_eps as (   -- the same, for each filing that gives EPS from continuing operations: the only ones it is
+                        -- read for, so the build stays in its memory
+            select distinct cik, accn, period_end
+            from {facts}
+            where tag ilike '%DiscontinuedOperation%' and val <> 0
+              and accn in (select n.accn from read_candidates n where {_continuing("n")})
+        ),
         eps_basis as ({eps_basis(facts, f"select n.accn from read_candidates n where {_eps_checked('n')}")}),
         eps_read as (   -- each EPS those checks are for that its filing's net income over its count agrees with
             select distinct n.cik, n.accn, n.period_start, n.period_end, n.val
@@ -2180,7 +2187,7 @@ def _reported(con) -> None:
             left join paged p on p.cik = n.cik and p.concept = n.concept and p.period_end = n.period_end
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
               -- rule: Reads EPS from continuing operations only for a period with no business sold
-              and not ({_continuing("n")} and exists (select 1 from sold x where x.cik = n.cik and x.accn = n.accn
+              and not ({_continuing("n")} and exists (select 1 from sold_eps x where x.cik = n.cik and x.accn = n.accn
                                                        and x.period_end = n.period_end))
               -- rule: Reads a continuing or per unit EPS only for its report date, or a year or two before
               and not ({_eps_checked("n")} and not {eps_dated("n.period_end", "s.report_date")})
