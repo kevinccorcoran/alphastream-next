@@ -1,0 +1,7 @@
+scored 2026-12-25T13:10:15+00:00, reader reader_frozen3.py sha256 e8e3d56ee3acc28460a5f019a96bd483d946104b7e62ae1eac0a772f5f67e41e
+PASS at 99%: 170 of 171 figures counted equal the page (99.42%)
+coverage, apart: the reader gives 170 of the 215 printed figures written down by hand (79.1%); open figures written down: 2
+pages giving figures: 28 of 30
+left out (open, and equal to one of its values): 0
+misses: 1
+  0001021635-09-000249 OGE ENERGY CORP.: cost_of_revenue 2009-03-31 3m reader=353,200,000 page=not printed | reader line: Total cost of goods sold | hand: Total cost of goods sold | under COST OF GOODS SOLD (exclusive of depreciation and amortization show

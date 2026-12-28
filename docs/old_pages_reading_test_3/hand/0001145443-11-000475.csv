@@ -1,0 +1,13 @@
+figure,end,months,printed,unit,line,note,open_values
+research_and_development,2011-03-31,3,2902,1000,Research and development,this year's columns are the second and the fourth,
+research_and_development,2011-03-31,6,8408,1000,Research and development,,
+selling_general_admin,2011-03-31,3,,1000,General and administrative,no selling costs in it,
+selling_general_admin,2011-03-31,6,,1000,General and administrative,no selling costs in it,
+operating_expenses,2011-03-31,3,5207,1000,Total operating expenses,no revenue and no cost of revenue,
+operating_expenses,2011-03-31,6,13290,1000,Total operating expenses,no revenue and no cost of revenue,
+operating_income,2011-03-31,3,,1000,Operating loss before tax provision (benefit),"after other income and expense: the pretax loss, not operating income",
+operating_income,2011-03-31,6,,1000,Operating loss before tax provision (benefit),"after other income and expense: the pretax loss, not operating income",
+interest_expense,2011-03-31,3,0,1000,Interest expense,printed as a dash,
+interest_expense,2011-03-31,6,0,1000,Interest expense,printed as a dash,
+income_tax,2011-03-31,3,3,1000,Tax provision (benefit),an expense: the pretax loss of 5439 less it is the net loss of 5442,
+income_tax,2011-03-31,6,6,1000,Tax provision (benefit),an expense: the pretax loss of 10745 less it is the net loss of 10751,

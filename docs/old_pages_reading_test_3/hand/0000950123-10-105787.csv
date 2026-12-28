@@ -1,0 +1,11 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2010-09-30,3,,1000000,"Cost of sales, excluding depreciation, amortization and cost of timber harvested",with depreciation left out: not the cost of revenue,
+cost_of_revenue,2010-09-30,9,,1000000,"Cost of sales, excluding depreciation, amortization and cost of timber harvested",with depreciation left out: not the cost of revenue,
+selling_general_admin,2010-09-30,3,40,1000000,Selling and administrative expenses,,
+selling_general_admin,2010-09-30,9,109,1000000,Selling and administrative expenses,,
+operating_income,2010-09-30,3,12,1000000,Operating income (loss),,
+operating_income,2010-09-30,9,-171,1000000,Operating income (loss),,
+interest_expense,2010-09-30,3,99,1000000,Interest expense (contractual interest of $159 and $192 ...),,
+interest_expense,2010-09-30,9,417,1000000,Interest expense (contractual interest of $159 and $192 ...),,
+income_tax,2010-09-30,3,5,1000000,Income tax (provision) benefit,an expense: the pretax loss of 824 less it is the loss of 829,
+income_tax,2010-09-30,9,-5,1000000,Income tax (provision) benefit,a benefit: the pretax loss of 1640 plus it is the loss of 1635,

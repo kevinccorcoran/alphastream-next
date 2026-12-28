@@ -1,0 +1,7 @@
+figure,end,months,printed,unit,line,note,open_values
+operating_expenses,2006-09-30,3,144063,1000,Total operating expenses,no cost of revenue line: the total of every operating cost,
+operating_expenses,2006-09-30,9,402855,1000,Total operating expenses,no cost of revenue line: the total of every operating cost,
+operating_income,2006-09-30,3,30609,1000,Income from operations,,
+operating_income,2006-09-30,9,86636,1000,Income from operations,,
+income_tax,2006-09-30,3,12060,1000,Income taxes,an expense: the pretax income of 30910 less it is the net income of 18850,
+income_tax,2006-09-30,9,34710,1000,Income taxes,an expense: the pretax income of 87514 less it is the net income of 52804,

@@ -251,6 +251,59 @@ def test_each_version_of_a_quarter_the_fix_adds_whole_comes_with_it(tmp_path):
     }
 
 
+def test_a_version_whose_figures_the_fix_gives_the_one_before_it_goes_with_the_fix(tmp_path):
+    # The quarter to 2008-06-30 of three companies: each first version, of a 10-Q of 2008, had no net income, and the
+    # version of 2009 came with a later report's. The fix reads each 10-Q's own net income from 2008:
+    # - Early Co's is the same: its version of 2009 now changes no cell, so it goes
+    # - Fill Co's is the same too, and its 10-Q gave EPS as well, which no version had: at the moment of the version
+    #   that goes, the after copy keeps each of its cells and fills one of the ticket's numbers more
+    # - Late Co's is another: at its moment the after copy reads 6 million where the version that goes held 7 million.
+    #   A figure lost, which no ticket accounts for
+    tables = """
+        create schema clean;
+        create table clean.quarter_values as select * from (values
+            (1, 'net_income', date '2008-06-30', 5e6, timestamptz '2009-07-28 12:00'),
+            (2, 'net_income', date '2008-06-30', 2e6, timestamptz '2009-07-29 12:00'),
+            (3, 'net_income', date '2008-06-30', 7e6, timestamptz '2009-07-30 12:00')) t(cik, concept, q_end, val, public_at);
+        create table clean.fundamentals as select cik, quarter_end, version, public_at, revenue::double as revenue,
+            net_income::double as net_income, eps_basic::double as eps_basic from (values
+            (1, date '2008-06-30', 1, timestamptz '2008-07-29 12:00', 9e6, null, null),
+            (1, date '2008-06-30', 2, timestamptz '2009-07-28 12:00', 9e6, 5e6, null),
+            (2, date '2008-06-30', 1, timestamptz '2008-07-30 12:00', 3e6, null, null),
+            (2, date '2008-06-30', 2, timestamptz '2009-07-29 12:00', 3e6, 2e6, null),
+            (3, date '2008-06-30', 1, timestamptz '2008-07-31 12:00', 8e6, null, null),
+            (3, date '2008-06-30', 2, timestamptz '2009-07-30 12:00', 8e6, 7e6, null)
+        ) t(cik, quarter_end, version, public_at, revenue, net_income, eps_basic)"""
+    fixed = """;
+        insert into clean.quarter_values values
+            (1, 'net_income', date '2008-06-30', 5e6, timestamptz '2008-07-29 12:00'),
+            (2, 'net_income', date '2008-06-30', 2e6, timestamptz '2008-07-30 12:00'),
+            (2, 'eps_basic', date '2008-06-30', 0.2, timestamptz '2008-07-30 12:00'),
+            (3, 'net_income', date '2008-06-30', 6e6, timestamptz '2008-07-31 12:00');
+        update clean.fundamentals set net_income = 5e6 where cik = 1 and version = 1;
+        update clean.fundamentals set net_income = 2e6, eps_basic = 0.2 where cik = 2 and version = 1;
+        update clean.fundamentals set net_income = 6e6 where cik = 3 and version = 1;
+        delete from clean.fundamentals where version = 2"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + fixed)
+    assert grouped(trial.compare(before, after, ["net_income", "eps_basic"])) == {
+        ("clean.quarter_values", "net_income", "added", "ticket", 3),
+        ("clean.quarter_values", "eps_basic", "added", "ticket", 1),
+        ("clean.fundamentals", "net_income", "changed", "ticket", 3),  # each first version filled
+        ("clean.fundamentals", "eps_basic", "changed", "ticket", 1),
+        ("clean.fundamentals", "(whole version)", "removed", "ticket", 2),  # Early Co's and Fill Co's
+        ("clean.fundamentals", "(whole version)", "removed", "outside", 1),  # Late Co's 7 million, lost
+    }
+    # Fill Co's EPS is no number of these tickets, so the version that goes is not theirs either
+    found = grouped(trial.compare(before, after, ["net_income"]))
+    assert ("clean.fundamentals", "(whole version)", "removed", "ticket", 1) in found  # Early Co's alone
+    assert ("clean.fundamentals", "(whole version)", "removed", "outside", 2) in found
+    # in quarters the tickets' numbers never touched, no fix of theirs did that
+    assert ("clean.fundamentals", "(whole version)", "removed", "outside", 3) in grouped(
+        trial.compare(before, after, ["revenue"])
+    )
+
+
 def test_every_number_the_clean_step_works_out_names_its_inputs_here():
     assert set(clean.DERIVED) | {"free_cash_flow"} <= set(trial.DERIVED)
 
@@ -372,6 +425,32 @@ def test_a_rank_moves_from_the_day_a_subsidiary_leaves_the_ranks_and_before_it_i
     )
 
 
+def test_a_row_of_a_list_the_tickets_name_is_the_ticket_s_own_change(tmp_path):
+    # a company taken out of the ranks joins the members never ranked: that row is the fix's own change when its
+    # tickets name the list, and outside when they do not. The ranks from its day on follow, as for a subsidiary
+    tables = """
+        create schema clean; create schema features;
+        create table clean.subsidiaries as select * from (values
+            (2, 4, date '2021-03-31', 'files its reports with its parent')) t(cik, parent_cik, since, reason);
+        create table features.ranks as select * from (values
+            (1, date '2020-12-31', 0.0), (3, date '2020-12-31', 0.5), (5, date '2020-12-31', 1.0))
+            t(cik, decision_date, net_margin_rank)"""
+    taken = """;
+        insert into clean.subsidiaries values (5, null, date '2020-01-01', 'taken out of the ranks');
+        delete from features.ranks where cik = 5;
+        update features.ranks set net_margin_rank = 1.0 where cik = 3"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + taken)
+    assert grouped(trial.compare(before, after, ["clean.subsidiaries"])) == {
+        ("clean.subsidiaries", "(whole row)", "added", "ticket", 1),
+        ("features.ranks", "(whole row)", "removed", "built", 1),  # the company taken out, from its day
+        ("features.ranks", "net_margin_rank", "changed", "built", 1),  # another company, in the smaller pool
+    }
+    assert ("clean.subsidiaries", "(whole row)", "added", "outside", 1) in grouped(
+        trial.compare(before, after, ["net_income"])
+    )
+
+
 def test_a_rank_whose_quarter_the_ticket_empties_is_the_ticket_s_and_the_rest_of_its_day_is_built(tmp_path):
     # Daxor's last report covers 2011: a fix that ranks no company on a quarter too old empties its row in 2026, and
     # the others' ranks that day move in the smaller pool
@@ -398,3 +477,66 @@ def test_a_rank_whose_quarter_the_ticket_empties_is_the_ticket_s_and_the_rest_of
     assert ("features.ranks", "quarter_end", "changed", "outside", 1) in grouped(
         trial.compare(before, after, ["net_income"])
     )
+
+
+# A check on the numbers empties a wrong figure in clean.fundamentals alone, from the version it went public in: Slip
+# Co's cash from operations, a slip of a thousand. clean.quarter_values keeps it as filed, so only clean.fundamentals
+# shows the ticket's number move
+EMPTIED = """
+    create schema clean; create schema features;
+    create table clean.quarter_values as select * from (values
+        (1, 'operating_cash_flow', date '2020-06-30', 9e9, timestamptz '2020-08-01 12:00'),
+        (1, 'revenue', date '2020-06-30', 50e6, timestamptz '2020-08-01 12:00'),
+        (2, 'operating_cash_flow', date '2020-06-30', 3e6, timestamptz '2020-08-02 12:00'))
+        t(cik, concept, q_end, val, public_at);
+    create table clean.fundamentals as select cik, quarter_end::date as quarter_end, version,
+        public_at::timestamptz as public_at, revenue::double as revenue, gross_profit::double as gross_profit,
+        operating_cash_flow::double as operating_cash_flow, free_cash_flow::double as free_cash_flow
+        from (values
+        (1, '2020-06-30', 1, '2020-08-01 12:00', 50e6, 20e6, 9e9, 9e9 - 1e6),
+        (2, '2020-06-30', 1, '2020-08-02 12:00', 30e6, 10e6, 3e6, 2e6)
+    ) t(cik, quarter_end, version, public_at, revenue, gross_profit, operating_cash_flow, free_cash_flow);
+    create table features.ratios_as_known as select cik, quarter_end::date as quarter_end, version,
+        public_at::timestamptz as public_at, ttm_operating_cash_flow::double as ttm_operating_cash_flow
+        from (values
+        (1, '2020-09-30', 1, '2020-11-01 12:00', 9.1e9),
+        (1, '2023-09-30', 1, '2023-11-01 12:00', 12e6),
+        (2, '2020-09-30', 1, '2020-11-02 12:00', 12e6)
+    ) t(cik, quarter_end, version, public_at, ttm_operating_cash_flow)"""
+# the check empties it, with free cash flow worked out from it, and the ratio that read it a quarter on. And what no
+# emptied figure explains: a ratio of Slip Co's three years on, and another company's ratio
+CHECKED = """;
+    update clean.fundamentals set operating_cash_flow = null, free_cash_flow = null where cik = 1;
+    update features.ratios_as_known set ttm_operating_cash_flow = null where cik = 1 and quarter_end = '2020-09-30';
+    update features.ratios_as_known set ttm_operating_cash_flow = 13e6 where quarter_end = '2023-09-30' or cik = 2"""
+
+
+def test_a_number_the_checks_empty_in_the_fundamentals_alone_carries_what_is_built_from_it(tmp_path):
+    before = make(tmp_path / "before.duckdb", EMPTIED)
+    after = make(tmp_path / "after.duckdb", EMPTIED + CHECKED)
+    assert grouped(trial.compare(before, after, ["operating_cash_flow"])) == {
+        ("clean.fundamentals", "operating_cash_flow", "changed", "ticket", 1),  # the wrong figure, emptied
+        ("clean.fundamentals", "free_cash_flow", "changed", "built", 1),  # worked out from it
+        ("features.ratios_as_known", "ttm_operating_cash_flow", "changed", "built", 1),  # a quarter on
+        ("features.ratios_as_known", "ttm_operating_cash_flow", "changed", "outside", 2),  # out of reach, or another
+    }
+
+
+def test_a_number_emptied_in_the_fundamentals_that_no_ticket_names_touches_nothing(tmp_path):
+    # the same change tried for a ticket of revenue: the emptied figure is outside, and so is all that follows it
+    before = make(tmp_path / "before.duckdb", EMPTIED)
+    after = make(tmp_path / "after.duckdb", EMPTIED + CHECKED)
+    assert {group for *_, group, _ in grouped(trial.compare(before, after, ["revenue"]))} == {"outside"}
+    # a twin in 2012 dollars that moved alone, as when its prices change, touches nothing either
+    add = "; alter table clean.fundamentals add column operating_cash_flow_real double"
+    priced = "; update clean.fundamentals set operating_cash_flow_real = operating_cash_flow * 1.4"
+    moved = (
+        "; update clean.fundamentals set operating_cash_flow_real = 1 where cik = 2"
+        "; update features.ratios_as_known set ttm_operating_cash_flow = 13e6 where cik = 2"
+    )
+    before = make(tmp_path / "twin_before.duckdb", EMPTIED + add + priced)
+    after = make(tmp_path / "twin_after.duckdb", EMPTIED + add + priced + moved)
+    assert grouped(trial.compare(before, after, ["operating_cash_flow"])) == {
+        ("clean.fundamentals", "operating_cash_flow_real", "changed", "outside", 1),
+        ("features.ratios_as_known", "ttm_operating_cash_flow", "changed", "outside", 1),
+    }

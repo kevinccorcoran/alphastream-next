@@ -1,0 +1,328 @@
+accn,company,figure,end,months,reader,page,status,reader_line,hand
+0001140361-06-011008,CENTRAL EUROPEAN MEDIA ENTERPRISES LTD,current_assets,2006-06-30,0,379372000.0,379372000.0,equal,Total current assets,Total current assets
+0001140361-06-011008,CENTRAL EUROPEAN MEDIA ENTERPRISES LTD,current_liabilities,2006-06-30,0,161364000.0,161364000.0,equal,Total current liabilities,Total current liabilities
+0001140361-06-011008,CENTRAL EUROPEAN MEDIA ENTERPRISES LTD,receivables,2006-06-30,0,120183000.0,120183000.0,equal,"Accounts receivable, net (Note 7)","Accounts receivable, net (Note 7)"
+0001140361-06-011008,CENTRAL EUROPEAN MEDIA ENTERPRISES LTD,property_plant_equipment,2006-06-30,0,84913000.0,84913000.0,equal,"Property, plant and equipment, net (Note 9)","Property, plant and equipment, net (Note 9)"
+0001140361-06-011008,CENTRAL EUROPEAN MEDIA ENTERPRISES LTD,goodwill,2006-06-30,0,846147000.0,846147000.0,equal,Goodwill (Note 4),Goodwill (Note 4)
+0001140361-06-011008,CENTRAL EUROPEAN MEDIA ENTERPRISES LTD,investing_cash_flow,2006-06-30,6,-81568000.0,-81568000.0,equal,Net cash used in continuing investing activities,Net cash used in continuing investing activities | no total: the continuing line
+0001140361-06-011008,CENTRAL EUROPEAN MEDIA ENTERPRISES LTD,financing_cash_flow,2006-06-30,6,138233000.0,138233000.0,equal,Net cash received from continuing financing activities,Net cash received from continuing financing activities | no total: the continuing line
+0001140361-06-011008,CENTRAL EUROPEAN MEDIA ENTERPRISES LTD,depreciation_amortization,2006-06-30,6,74429000.0,74429000.0,equal,Depreciation and amortization,Depreciation and amortization
+0001140361-06-011008,CENTRAL EUROPEAN MEDIA ENTERPRISES LTD,stock_compensation,2006-06-30,6,1418000.0,1418000.0,equal,Stock-based compensation (Note 14),Stock-based compensation (Note 14)
+0001140361-06-011008,CENTRAL EUROPEAN MEDIA ENTERPRISES LTD,capex,2006-06-30,6,18461000.0,18461000.0,equal,"Purchase of property, plant and equipment","Purchase of property, plant and equipment | in brackets"
+0001104659-06-033162,COHERENT INC,current_assets,2006-04-01,0,699180000.0,699180000.0,equal,Total current assets,Total current assets
+0001104659-06-033162,COHERENT INC,current_liabilities,2006-04-01,0,107922000.0,107922000.0,equal,Total current liabilities,Total current liabilities
+0001104659-06-033162,COHERENT INC,short_term_investments,2006-04-01,0,75842000.0,75842000.0,equal,Short-term investments,Short-term investments
+0001104659-06-033162,COHERENT INC,inventory,2006-04-01,0,95633000.0,95633000.0,equal,Inventories,Inventories
+0001104659-06-033162,COHERENT INC,receivables,2006-04-01,0,99005000.0,99005000.0,equal,"Accounts receivable—net of allowances of $3,253 and $3,136, respectively","Accounts receivable—net of allowances of $3,253 and $3,136, respectively"
+0001104659-06-033162,COHERENT INC,investing_cash_flow,2006-04-01,6,40956000.0,40956000.0,equal,Net cash provided by (used in) investing activities,Net cash provided by (used in) investing activities
+0001104659-06-033162,COHERENT INC,financing_cash_flow,2006-04-01,6,178301000.0,178301000.0,equal,Net cash provided by financing activities,Net cash provided by financing activities
+0001104659-06-033162,COHERENT INC,depreciation_amortization,2006-04-01,6,13181000.0,13181000.0,equal,Depreciation and amortization,"Depreciation and amortization | amortization of intangible assets on a line of its own, not added"
+0001104659-06-033162,COHERENT INC,stock_compensation,2006-04-01,6,6735000.0,6735000.0,equal,Stock-based compensation,Stock-based compensation
+0001104659-06-033162,COHERENT INC,capex,2006-04-01,6,8073000.0,8073000.0,equal,Purchases of property and equipment,Purchases of property and equipment | in brackets
+0001104659-06-033162,COHERENT INC,buybacks,2006-04-01,6,22250000.0,22250000.0,equal,Repurchase of common stock,Repurchase of common stock | in brackets
+0000831259-06-000136,MCMORAN EXPLORATION CO /DE/,current_assets,2006-09-30,0,111327000.0,111327000.0,equal,Total current assets,Total current assets
+0000831259-06-000136,MCMORAN EXPLORATION CO /DE/,current_liabilities,2006-09-30,0,157512000.0,157512000.0,equal,Total current liabilities,Total current liabilities
+0000831259-06-000136,MCMORAN EXPLORATION CO /DE/,receivables,2006-09-30,0,44838000.0,44838000.0,equal,Accounts receivable,Accounts receivable
+0000831259-06-000136,MCMORAN EXPLORATION CO /DE/,property_plant_equipment,2006-09-30,0,314354000.0,314354000.0,equal,"Property, plant and equipment, net","Property, plant and equipment, net"
+0000831259-06-000136,MCMORAN EXPLORATION CO /DE/,accounts_payable,2006-09-30,0,104822000.0,104822000.0,equal,Accounts payable,Accounts payable
+0000831259-06-000136,MCMORAN EXPLORATION CO /DE/,investing_cash_flow,2006-09-30,9,-185570000.0,-185570000.0,equal,Net cash used in investing activities,Net cash used in investing activities
+0000831259-06-000136,MCMORAN EXPLORATION CO /DE/,financing_cash_flow,2006-09-30,9,-564000.0,-564000.0,equal,Net cash (used in) provided by financing activities,Net cash (used in) provided by financing activities
+0000831259-06-000136,MCMORAN EXPLORATION CO /DE/,depreciation_amortization,2006-09-30,9,44304000.0,44304000.0,equal,Depreciation and amortization,"Depreciation and amortization | amortization of deferred financing costs apart, not added"
+0001193125-06-049233,SCHOOL SPECIALTY INC,current_assets,2006-01-28,0,237825000.0,237825000.0,equal,Total current assets,Total current assets
+0001193125-06-049233,SCHOOL SPECIALTY INC,current_liabilities,2006-01-28,0,86954000.0,86954000.0,equal,Total current liabilities,Total current liabilities
+0001193125-06-049233,SCHOOL SPECIALTY INC,inventory,2006-01-28,0,123028000.0,123028000.0,equal,Inventories,Inventories
+0001193125-06-049233,SCHOOL SPECIALTY INC,receivables,2006-01-28,0,58053000.0,58053000.0,equal,"Accounts receivable, less allowance for doubtful accounts of $3,697, $4,065 and $4,649, respectively","Accounts receivable, less allowance for doubtful accounts of $3,697, $4,065 and $4,649, respectively"
+0001193125-06-049233,SCHOOL SPECIALTY INC,property_plant_equipment,2006-01-28,0,75103000.0,75103000.0,equal,"Property, plant and equipment, net","Property, plant and equipment, net"
+0001193125-06-049233,SCHOOL SPECIALTY INC,goodwill,2006-01-28,0,608282000.0,608282000.0,equal,Goodwill,Goodwill
+0001193125-06-049233,SCHOOL SPECIALTY INC,intangibles,2006-01-28,0,166571000.0,166571000.0,equal,"Intangible assets, net","Intangible assets, net"
+0001193125-06-049233,SCHOOL SPECIALTY INC,accounts_payable,2006-01-28,0,45406000.0,45406000.0,equal,Accounts payable,Accounts payable
+0001193125-06-049233,SCHOOL SPECIALTY INC,current_debt,2006-01-28,0,560000.0,560000.0,equal,Current maturities - long-term debt,Current maturities - long-term debt
+0001193125-06-049233,SCHOOL SPECIALTY INC,long_term_debt,2006-01-28,0,380589000.0,380589000.0,equal,Long-term debt - less current maturities,Long-term debt - less current maturities
+0001193125-06-049233,SCHOOL SPECIALTY INC,investing_cash_flow,2006-01-28,9,-290391000.0,-290391000.0,equal,Net cash used in investing activities,Net cash used in investing activities
+0001193125-06-049233,SCHOOL SPECIALTY INC,financing_cash_flow,2006-01-28,9,187424000.0,187424000.0,equal,Net cash provided by (used in) financing activities,Net cash provided by (used in) financing activities
+0001193125-06-049233,SCHOOL SPECIALTY INC,depreciation_amortization,2006-01-28,9,17211000.0,17211000.0,equal,Depreciation and amortization expense,"Depreciation and amortization expense | amortization of development costs and of debt fees apart, not added"
+0001193125-06-049233,SCHOOL SPECIALTY INC,capex,2006-01-28,9,9789000.0,9789000.0,equal,"Additions to property, plant and equipment","Additions to property, plant and equipment | in brackets"
+0000950144-06-011379,INSTEEL INDUSTRIES INC,current_assets,2006-09-30,0,98091000.0,98091000.0,equal,Total current assets,Total current assets
+0000950144-06-011379,INSTEEL INDUSTRIES INC,current_liabilities,2006-09-30,0,41153000.0,41153000.0,equal,Total current liabilities,Total current liabilities
+0000950144-06-011379,INSTEEL INDUSTRIES INC,inventory,2006-09-30,0,46797000.0,46797000.0,equal,Inventories,Inventories
+0000950144-06-011379,INSTEEL INDUSTRIES INC,receivables,2006-09-30,0,37519000.0,37519000.0,equal,"Accounts receivable, net","Accounts receivable, net"
+0000950144-06-011379,INSTEEL INDUSTRIES INC,property_plant_equipment,2006-09-30,0,55217000.0,55217000.0,equal,"Property, plant and equipment, net","Property, plant and equipment, net"
+0000950144-06-011379,INSTEEL INDUSTRIES INC,accounts_payable,2006-09-30,0,30691000.0,30691000.0,equal,Accounts payable,Accounts payable
+0000950144-06-011379,INSTEEL INDUSTRIES INC,current_debt,2006-09-30,0,0.0,0.0,equal,Current portion of long-term debt,Current portion of long-term debt | a dash for the year
+0000950144-06-011379,INSTEEL INDUSTRIES INC,long_term_debt,2006-09-30,0,0.0,0.0,equal,Long-term debt,Long-term debt | a dash for the year
+0000950144-06-011379,INSTEEL INDUSTRIES INC,investing_cash_flow,2006-09-30,12,-13509000.0,-13509000.0,equal,Net cash used for investing activities,"Net cash used for investing activities | the total, with discontinued operations"
+0000950144-06-011379,INSTEEL INDUSTRIES INC,financing_cash_flow,2006-09-30,12,-22008000.0,-22008000.0,equal,Net cash used for financing activities,Net cash used for financing activities | the total
+0000950144-06-011379,INSTEEL INDUSTRIES INC,depreciation_amortization,2006-09-30,12,4578000.0,4578000.0,equal,Depreciation and amortization,Depreciation and amortization
+0000950144-06-011379,INSTEEL INDUSTRIES INC,stock_compensation,2006-09-30,12,1173000.0,1173000.0,equal,Stock-based compensation expense,Stock-based compensation expense
+0000950144-06-011379,INSTEEL INDUSTRIES INC,capex,2006-09-30,12,18959000.0,18959000.0,equal,Capital expenditures,Capital expenditures | in brackets
+0000950144-06-011379,INSTEEL INDUSTRIES INC,dividends_paid,2006-09-30,12,2222000.0,2222000.0,equal,Cash dividends paid,Cash dividends paid | in brackets
+0000950144-06-011379,INSTEEL INDUSTRIES INC,buybacks,2006-09-30,12,8529000.0,8529000.0,equal,Repurchase of common stock,Repurchase of common stock | in brackets
+0000892569-07-000623,INGRAM MICRO INC,current_assets,2007-03-31,0,6692462000.0,6692462000.0,equal,Total current assets,Total current assets
+0000892569-07-000623,INGRAM MICRO INC,current_liabilities,2007-03-31,0,4148638000.0,4148638000.0,equal,Total current liabilities,Total current liabilities
+0000892569-07-000623,INGRAM MICRO INC,inventory,2007-03-31,0,2496213000.0,2496213000.0,equal,Inventories,Inventories
+0000892569-07-000623,INGRAM MICRO INC,receivables,2007-03-31,0,3443111000.0,3443111000.0,equal,"Trade accounts receivable (less allowances of $80,892 and $78,296)","Trade accounts receivable (less allowances of $80,892 and $78,296)"
+0000892569-07-000623,INGRAM MICRO INC,property_plant_equipment,2007-03-31,0,176596000.0,176596000.0,equal,"Property and equipment, net","Property and equipment, net"
+0000892569-07-000623,INGRAM MICRO INC,goodwill,2007-03-31,0,665077000.0,665077000.0,equal,Goodwill,Goodwill
+0000892569-07-000623,INGRAM MICRO INC,accounts_payable,2007-03-31,0,3504847000.0,3504847000.0,equal,Accounts payable,Accounts payable
+0000892569-07-000623,INGRAM MICRO INC,current_debt,2007-03-31,0,143477000.0,143477000.0,equal,Current maturities of long-term debt,Current maturities of long-term debt
+0000892569-07-000623,INGRAM MICRO INC,long_term_debt,2007-03-31,0,463784000.0,463784000.0,equal,"Long-term debt, less current maturities","Long-term debt, less current maturities"
+0000892569-07-000623,INGRAM MICRO INC,investing_cash_flow,2007-03-31,3,-41760000.0,-41760000.0,equal,Cash used by investing activities,Cash used by investing activities
+0000892569-07-000623,INGRAM MICRO INC,financing_cash_flow,2007-03-31,3,108886000.0,108886000.0,equal,Cash provided by financing activities,Cash provided by financing activities
+0000892569-07-000623,INGRAM MICRO INC,depreciation_amortization,2007-03-31,3,15201000.0,15201000.0,equal,Depreciation and amortization,Depreciation and amortization
+0000892569-07-000623,INGRAM MICRO INC,capex,2007-03-31,3,16354000.0,16354000.0,equal,Purchases of property and equipment,Purchases of property and equipment | in brackets
+0000950123-07-008623,AEROPOSTALE INC,current_assets,2007-05-05,0,347385000.0,347385000.0,equal,Total current assets,Total current assets
+0000950123-07-008623,AEROPOSTALE INC,current_liabilities,2007-05-05,0,113491000.0,113491000.0,equal,Total current liabilities,Total current liabilities
+0000950123-07-008623,AEROPOSTALE INC,short_term_investments,2007-05-05,0,56565000.0,56565000.0,equal,Short-term investments,Short-term investments
+0000950123-07-008623,AEROPOSTALE INC,inventory,2007-05-05,0,107575000.0,107575000.0,equal,Merchandise inventory,Merchandise inventory
+0000950123-07-008623,AEROPOSTALE INC,intangibles,2007-05-05,0,1400000.0,1400000.0,equal,Intangible assets,Intangible assets
+0000950123-07-008623,AEROPOSTALE INC,accounts_payable,2007-05-05,0,43416000.0,43416000.0,equal,Accounts payable,Accounts payable
+0000950123-07-008623,AEROPOSTALE INC,investing_cash_flow,2007-05-05,3,554000.0,554000.0,equal,Net cash provided by (used in) investing activities,Net cash provided by (used in) investing activities
+0000950123-07-008623,AEROPOSTALE INC,financing_cash_flow,2007-05-05,3,-1921000.0,-1921000.0,equal,Net cash (used in) provided by financing activities,Net cash (used in) provided by financing activities
+0000950123-07-008623,AEROPOSTALE INC,depreciation_amortization,2007-05-05,3,8224000.0,8224000.0,equal,Depreciation and amortization,Depreciation and amortization
+0000950123-07-008623,AEROPOSTALE INC,stock_compensation,2007-05-05,3,1954000.0,1954000.0,equal,Stock-based compensation,Stock-based compensation
+0000950123-07-008623,AEROPOSTALE INC,buybacks,2007-05-05,3,5674000.0,5674000.0,equal,Purchase of treasury stock,Purchase of treasury stock | in brackets
+0001193125-07-175880,Google Inc.,current_assets,2007-06-30,0,14857523000.0,14857523000.0,equal,Total current assets,Total current assets
+0001193125-07-175880,Google Inc.,current_liabilities,2007-06-30,0,1319195000.0,1319195000.0,equal,Total current liabilities,Total current liabilities
+0001193125-07-175880,Google Inc.,short_term_investments,2007-06-30,0,8009883000.0,8009883000.0,equal,Marketable securities,"Marketable securities | the second column is June 30, 2007"
+0001193125-07-175880,Google Inc.,receivables,2007-06-30,0,1648680000.0,1648680000.0,equal,"Accounts receivable, net of allowance of $16,914 and $26,747","Accounts receivable, net of allowance of $16,914 and $26,747"
+0001193125-07-175880,Google Inc.,property_plant_equipment,2007-06-30,0,3219280000.0,3219280000.0,equal,"Property and equipment, net","Property and equipment, net"
+0001193125-07-175880,Google Inc.,goodwill,2007-06-30,0,1723124000.0,1723124000.0,equal,Goodwill,Goodwill
+0001193125-07-175880,Google Inc.,intangibles,2007-06-30,0,339579000.0,339579000.0,equal,"Intangible assets, net","Intangible assets, net"
+0001193125-07-175880,Google Inc.,accounts_payable,2007-06-30,0,136483000.0,136483000.0,equal,Accounts payable,Accounts payable
+0001193125-07-175880,Google Inc.,investing_cash_flow,2007-06-30,6,-1716471000.0,-1716471000.0,equal,Net cash used in investing activities,Net cash used in investing activities
+0001193125-07-175880,Google Inc.,financing_cash_flow,2007-06-30,6,208639000.0,208639000.0,equal,Net cash provided by financing activities,Net cash provided by financing activities
+0001193125-07-175880,Google Inc.,stock_compensation,2007-06-30,6,425390000.0,425390000.0,equal,Stock-based compensation,Stock-based compensation | the second column is 2007
+0001193125-07-175880,Google Inc.,capex,2007-06-30,6,1171991000.0,1171991000.0,equal,Purchases of property and equipment,Purchases of property and equipment | in brackets
+0001193125-07-135727,COST PLUS INC/CA/,current_assets,2007-05-05,0,304808000.0,304808000.0,equal,Total current assets,Total current assets
+0001193125-07-135727,COST PLUS INC/CA/,current_liabilities,2007-05-05,0,112317000.0,112317000.0,equal,Total current liabilities,Total current liabilities
+0001193125-07-135727,COST PLUS INC/CA/,inventory,2007-05-05,0,260302000.0,260302000.0,equal,"Merchandise inventories, net","Merchandise inventories, net"
+0001193125-07-135727,COST PLUS INC/CA/,property_plant_equipment,2007-05-05,0,232630000.0,232630000.0,equal,"Property and equipment, net","Property and equipment, net"
+0001193125-07-135727,COST PLUS INC/CA/,goodwill,2007-05-05,0,0.0,0.0,equal,"Goodwill, net","Goodwill, net | a dash for the period"
+0001193125-07-135727,COST PLUS INC/CA/,accounts_payable,2007-05-05,0,53074000.0,53074000.0,equal,Accounts payable,Accounts payable
+0001193125-07-135727,COST PLUS INC/CA/,current_debt,2007-05-05,0,510000.0,510000.0,equal,Current portion of long-term debt,Current portion of long-term debt | the revolving line of credit apart is not added
+0001193125-07-135727,COST PLUS INC/CA/,long_term_debt,2007-05-05,0,116064000.0,116064000.0,equal,Long-term debt,"Long-term debt | capital lease obligations apart, not added"
+0001193125-07-135727,COST PLUS INC/CA/,investing_cash_flow,2007-05-05,3,-14458000.0,-14458000.0,equal,Net cash used in investing activities,Net cash used in investing activities
+0001193125-07-135727,COST PLUS INC/CA/,financing_cash_flow,2007-05-05,3,19066000.0,19066000.0,equal,Net cash provided by financing activities,Net cash provided by financing activities
+0001193125-07-135727,COST PLUS INC/CA/,depreciation_amortization,2007-05-05,3,8925000.0,8925000.0,equal,Depreciation and amortization,Depreciation and amortization
+0001193125-07-135727,COST PLUS INC/CA/,stock_compensation,2007-05-05,3,466000.0,466000.0,equal,Share-based compensation expense,Share-based compensation expense
+0001193125-07-135727,COST PLUS INC/CA/,capex,2007-05-05,3,14494000.0,14494000.0,equal,Purchases of property and equipment,Purchases of property and equipment | in brackets
+0001193125-07-170352,CDI CORP,current_assets,2007-06-30,0,325599000.0,325599000.0,equal,Total current assets,Total current assets
+0001193125-07-170352,CDI CORP,current_liabilities,2007-06-30,0,115591000.0,115591000.0,equal,Total current liabilities,Total current liabilities
+0001193125-07-170352,CDI CORP,receivables,2007-06-30,0,260941000.0,260941000.0,equal,"Accounts receivable, less allowance for doubtful accounts of $3,336 - June 30, 2007; $3,526 - December 31, 2006","Accounts receivable, less allowance for doubtful accounts of $3,336 - June 30, 2007; $3,526 - December 31, 2006"
+0001193125-07-170352,CDI CORP,property_plant_equipment,2007-06-30,0,39226000.0,39226000.0,equal,"Property and equipment, net","Property and equipment, net"
+0001193125-07-170352,CDI CORP,goodwill,2007-06-30,0,74820000.0,74820000.0,equal,Goodwill,Goodwill
+0001193125-07-170352,CDI CORP,accounts_payable,2007-06-30,0,37434000.0,37434000.0,equal,Accounts payable,Accounts payable
+0001193125-07-170352,CDI CORP,investing_cash_flow,2007-06-30,6,-3821000.0,-3821000.0,equal,Net cash used in investing activities,Net cash used in investing activities
+0001193125-07-170352,CDI CORP,financing_cash_flow,2007-06-30,6,6825000.0,6825000.0,equal,Net cash provided by financing activities,Net cash provided by financing activities
+0001193125-07-170352,CDI CORP,depreciation_amortization,2007-06-30,6,5536000.0,5536000.0,equal,Depreciation and amortization,Depreciation and amortization
+0001193125-07-170352,CDI CORP,stock_compensation,2007-06-30,6,1562000.0,1562000.0,equal,Stock-based compensation,Stock-based compensation
+0001193125-07-170352,CDI CORP,capex,2007-06-30,6,4773000.0,4773000.0,equal,Additions to property and equipment,Additions to property and equipment | in brackets
+0001193125-07-170352,CDI CORP,dividends_paid,2007-06-30,6,4432000.0,4432000.0,equal,Dividends paid to shareholders,Dividends paid to shareholders | in brackets
+0001104659-08-007808,CUBIC CORP /DE/,current_assets,2007-12-31,0,455742000.0,455742000.0,equal,Total current assets,Total current assets
+0001104659-08-007808,CUBIC CORP /DE/,current_liabilities,2007-12-31,0,158385000.0,158385000.0,equal,Total current liabilities,Total current liabilities
+0001104659-08-007808,CUBIC CORP /DE/,short_term_investments,2007-12-31,0,0.0,0.0,equal,Short-term investments,Short-term investments | a dash for the period
+0001104659-08-007808,CUBIC CORP /DE/,inventory,2007-12-31,0,32456000.0,32456000.0,equal,Inventories,Inventories
+0001104659-08-007808,CUBIC CORP /DE/,receivables,2007-12-31,0,267776000.0,267776000.0,equal,Accounts receivable - net,Accounts receivable - net
+0001104659-08-007808,CUBIC CORP /DE/,investing_cash_flow,2007-12-31,3,25372000.0,25372000.0,equal,NET CASH PROVIDED BY INVESTING ACTIVITIES,NET CASH PROVIDED BY INVESTING ACTIVITIES
+0001104659-08-007808,CUBIC CORP /DE/,financing_cash_flow,2007-12-31,3,-5562000.0,-5562000.0,equal,NET CASH USED IN FINANCING ACTIVITIES,NET CASH USED IN FINANCING ACTIVITIES
+0001104659-08-007808,CUBIC CORP /DE/,depreciation_amortization,2007-12-31,3,2106000.0,2106000.0,equal,Depreciation and amortization,Depreciation and amortization
+0001308606-08-000053,Cole Credit Property Trust II Inc,investing_cash_flow,2008-09-30,9,-1053710000.0,-1053710000.0,equal,Net cash used in investing activities,Net cash used in investing activities
+0001308606-08-000053,Cole Credit Property Trust II Inc,financing_cash_flow,2008-09-30,9,998290000.0,998290000.0,equal,Net cash provided by financing activities,Net cash provided by financing activities
+0001308606-08-000053,Cole Credit Property Trust II Inc,depreciation_amortization,2008-09-30,9,29056000.0,29056000.0,equal,Depreciation,Depreciation | no line of depreciation and amortization together: depreciation alone; Amortization 15054 apart
+0001308606-08-000053,Cole Credit Property Trust II Inc,stock_compensation,2008-09-30,9,6000.0,6000.0,equal,Stock compensation expense,Stock compensation expense
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",current_assets,2008-06-30,0,350751000.0,350751000.0,equal,Total current assets,Total current assets
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",current_liabilities,2008-06-30,0,139050000.0,139050000.0,equal,Total current liabilities,Total current liabilities
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",inventory,2008-06-30,0,88161000.0,88161000.0,equal,"Inventories, net","Inventories, net"
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",receivables,2008-06-30,0,102386000.0,102386000.0,equal,"Accounts receivable, net of allowance for doubtful accounts of $1,819 and $1,475, respectively","Accounts receivable, net of allowance for doubtful accounts of $1,819 and $1,475, respectively"
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",property_plant_equipment,2008-06-30,0,104794000.0,104794000.0,equal,"Property, plant and equipment, net of accumulated depreciation and amortization of $48,470 and $31,037, respectively","Property, plant and equipment, net of accumulated depreciation and amortization of $48,470 and $31,037, respectively"
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",goodwill,2008-06-30,0,740700000.0,740700000.0,equal,Goodwill,Goodwill
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",intangibles,2008-06-30,0,578481000.0,578481000.0,equal,"Intangible assets, net of accumulated amortization of $243,437 and $156,776, respectively","Intangible assets, net of accumulated amortization of $243,437 and $156,776, respectively"
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",accounts_payable,2008-06-30,0,42485000.0,42485000.0,equal,Trade accounts payable,Trade accounts payable
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",current_debt,2008-06-30,0,6475000.0,6475000.0,equal,Short-term debt and current portion of long-term debt,Short-term debt and current portion of long-term debt
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",long_term_debt,2008-06-30,0,584225000.0,584225000.0,equal,Long-term debt,Long-term debt
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",investing_cash_flow,2008-06-30,9,-27371000.0,-27371000.0,equal,Net cash used in investing activities,Net cash used in investing activities
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",financing_cash_flow,2008-06-30,9,-9219000.0,-9219000.0,equal,Net cash used in financing activities,Net cash used in financing activities
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",depreciation_amortization,2008-06-30,9,79320000.0,79320000.0,equal,Depreciation and amortization,Depreciation and amortization
+0001193125-08-168218,"SIRONA DENTAL SYSTEMS, INC.",capex,2008-06-30,9,26974000.0,26974000.0,equal,"Investment in property, plant and equipment","Investment in property, plant and equipment | in brackets"
+0001193125-08-114647,DREAMS INC,current_assets,2008-03-31,0,33883000.0,33883000.0,equal,Total current assets,Total current assets
+0001193125-08-114647,DREAMS INC,current_liabilities,2008-03-31,0,7067000.0,7067000.0,equal,Total current liabilities,Total current liabilities
+0001193125-08-114647,DREAMS INC,inventory,2008-03-31,0,26273000.0,26273000.0,equal,Inventories,Inventories
+0001193125-08-114647,DREAMS INC,receivables,2008-03-31,0,2648000.0,2648000.0,equal,"Accounts receivable, net","Accounts receivable, net"
+0001193125-08-114647,DREAMS INC,property_plant_equipment,2008-03-31,0,4038000.0,4038000.0,equal,"Property and equipment, net","Property and equipment, net"
+0001193125-08-114647,DREAMS INC,goodwill,2008-03-31,0,8766000.0,8766000.0,equal,"Goodwill, net","Goodwill, net"
+0001193125-08-114647,DREAMS INC,intangibles,2008-03-31,0,5451000.0,5451000.0,equal,"Other intangible assets, net","Other intangible assets, net | the only intangible line"
+0001193125-08-114647,DREAMS INC,accounts_payable,2008-03-31,0,4181000.0,4181000.0,equal,Accounts payable,Accounts payable
+0001193125-08-114647,DREAMS INC,current_debt,2008-03-31,0,315000.0,315000.0,equal,Current portion of long-term debt,Current portion of long-term debt
+0001193125-08-114647,DREAMS INC,long_term_debt,2008-03-31,0,2204000.0,2204000.0,equal,"Long-term debt, less current portion","Long-term debt, less current portion | capital lease obligation and line of credit apart, not added"
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,current_assets,2008-06-30,0,17996000000.0,17996000000.0,equal,Total current assets,Total current assets
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,current_liabilities,2008-06-30,0,29900000000.0,29900000000.0,equal,Total current liabilities,Total current liabilities
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,short_term_investments,2008-06-30,0,1492000000.0,1492000000.0,equal,Short-term investments,Short-term investments
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,inventory,2008-06-30,0,2216000000.0,2216000000.0,equal,Inventories,Inventories
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,receivables,2008-06-30,0,11584000000.0,11584000000.0,equal,"Accounts receivable, net of allowances of $963 and $1,025","Accounts receivable, net of allowances of $963 and $1,025"
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,goodwill,2008-06-30,0,5218000000.0,5218000000.0,equal,Goodwill,Goodwill
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,long_term_debt,2008-06-30,0,33778000000.0,33778000000.0,equal,Long-term debt,Long-term debt
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,investing_cash_flow,2008-06-30,6,-22268000000.0,-22268000000.0,equal,Net cash used in investing activities,Net cash used in investing activities | the total
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,financing_cash_flow,2008-06-30,6,9645000000.0,9645000000.0,equal,Net cash provided by (used in) financing activities,Net cash provided by (used in) financing activities | the total
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,depreciation_amortization,2008-06-30,6,7166000000.0,7166000000.0,equal,Depreciation and amortization expense,Depreciation and amortization expense
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,capex,2008-06-30,6,8397000000.0,"open: 8,397,000,000.00",left out,Capital expenditures (including capitalized software),Capital expenditures (including capitalized software) | open: holds capitalized software as well as property
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,dividends_paid,2008-06-30,6,2464000000.0,2464000000.0,equal,Dividends paid,Dividends paid | in brackets
+0001193125-08-160315,VERIZON COMMUNICATIONS INC,buybacks,2008-06-30,6,1117000000.0,1117000000.0,equal,Purchase of common stock for treasury,Purchase of common stock for treasury | in brackets
+0001193125-09-227229,VICAL INC,current_assets,2009-09-30,0,50357000.0,50357000.0,equal,Total current assets,Total current assets
+0001193125-09-227229,VICAL INC,current_liabilities,2009-09-30,0,9467000.0,9467000.0,equal,Total current liabilities,Total current liabilities
+0001193125-09-227229,VICAL INC,short_term_investments,2009-09-30,0,22392000.0,22392000.0,equal,"Marketable securities, available-for-sale","Marketable securities, available-for-sale | restricted cash and marketable securities apart, not added"
+0001193125-09-227229,VICAL INC,property_plant_equipment,2009-09-30,0,9575000.0,9575000.0,equal,"Property and equipment, net","Property and equipment, net"
+0001193125-09-227229,VICAL INC,intangibles,2009-09-30,0,3863000.0,3863000.0,equal,"Intangible assets, net","Intangible assets, net"
+0001193125-09-227229,VICAL INC,investing_cash_flow,2009-09-30,9,-13063000.0,-13063000.0,equal,Net cash (used in) provided by investing activities,Net cash (used in) provided by investing activities
+0001193125-09-227229,VICAL INC,financing_cash_flow,2009-09-30,9,28657000.0,28657000.0,equal,Net cash provided by financing activities,Net cash provided by financing activities
+0001193125-09-227229,VICAL INC,depreciation_amortization,2009-09-30,9,1989000.0,1989000.0,equal,Depreciation and amortization,Depreciation and amortization
+0001193125-09-227229,VICAL INC,capex,2009-09-30,9,207000.0,207000.0,equal,Purchases of property and equipment,Purchases of property and equipment | in brackets
+0001140361-09-027697,NEW JERSEY RESOURCES CORP,investing_cash_flow,2009-09-30,12,-121277000.0,-121277000.0,equal,Cash flows used in investing activities,Cash flows used in investing activities
+0001140361-09-027697,NEW JERSEY RESOURCES CORP,financing_cash_flow,2009-09-30,12,-152404000.0,-152404000.0,equal,Cash flows (used in) from financing activities,Cash flows (used in) from financing activities
+0001140361-09-027697,NEW JERSEY RESOURCES CORP,depreciation_amortization,2009-09-30,12,31142000.0,31142000.0,equal,Depreciation and amortization,Depreciation and amortization
+0001140361-09-027697,NEW JERSEY RESOURCES CORP,buybacks,2009-09-30,12,30670000.0,30670000.0,equal,Purchases of treasury stock,Purchases of treasury stock | in brackets
+0001140361-09-027697,NEW JERSEY RESOURCES CORP,current_assets,2009-09-30,0,684189000.0,684189000.0,equal,Total current assets,Total current assets
+0001140361-09-027697,NEW JERSEY RESOURCES CORP,current_liabilities,2009-09-30,0,556165000.0,556165000.0,equal,Total current liabilities,Total current liabilities
+0001140361-09-027697,NEW JERSEY RESOURCES CORP,property_plant_equipment,2009-09-30,0,1064439000.0,1064439000.0,equal,"Property, plant and equipment, net","Property, plant and equipment, net | the named total, utility plant within it"
+0001140361-09-027697,NEW JERSEY RESOURCES CORP,current_debt,2009-09-30,0,6510000.0,6510000.0,equal,Current maturities of long-term debt,"Current maturities of long-term debt | short-term debt apart, not added"
+0001104659-09-031115,CHEESECAKE FACTORY INC,current_assets,2009-03-31,0,179890000.0,179890000.0,equal,Total current assets,Total current assets
+0001104659-09-031115,CHEESECAKE FACTORY INC,current_liabilities,2009-03-31,0,172434000.0,172434000.0,equal,Total current liabilities,Total current liabilities
+0001104659-09-031115,CHEESECAKE FACTORY INC,inventory,2009-03-31,0,26388000.0,26388000.0,equal,Inventories,Inventories
+0001104659-09-031115,CHEESECAKE FACTORY INC,receivables,2009-03-31,0,6612000.0,6612000.0,equal,Accounts receivable,"Accounts receivable | income tax and other receivables apart, not added"
+0001104659-09-031115,CHEESECAKE FACTORY INC,property_plant_equipment,2009-03-31,0,852369000.0,852369000.0,equal,"Property and equipment, net","Property and equipment, net"
+0001104659-09-031115,CHEESECAKE FACTORY INC,accounts_payable,2009-03-31,0,33682000.0,33682000.0,equal,Accounts payable,Accounts payable
+0001104659-09-031115,CHEESECAKE FACTORY INC,long_term_debt,2009-03-31,0,250000000.0,250000000.0,equal,Long-term debt,"Long-term debt | deemed landlord financing liability apart, not added"
+0001104659-09-031115,CHEESECAKE FACTORY INC,investing_cash_flow,2009-03-31,3,-9588000.0,-9588000.0,equal,Cash used in investing activities,Cash used in investing activities
+0001104659-09-031115,CHEESECAKE FACTORY INC,financing_cash_flow,2009-03-31,3,-22693000.0,-22693000.0,equal,Cash provided by/(used in) financing activities,Cash provided by/(used in) financing activities
+0001104659-09-031115,CHEESECAKE FACTORY INC,depreciation_amortization,2009-03-31,3,18603000.0,18603000.0,equal,Depreciation and amortization,Depreciation and amortization
+0001104659-09-031115,CHEESECAKE FACTORY INC,stock_compensation,2009-03-31,3,3347000.0,3347000.0,equal,Stock-based compensation,Stock-based compensation
+0001104659-09-031115,CHEESECAKE FACTORY INC,capex,2009-03-31,3,10588000.0,10588000.0,equal,Additions to property and equipment,Additions to property and equipment | in brackets
+0001104659-09-031115,CHEESECAKE FACTORY INC,buybacks,2009-03-31,3,0.0,0.0,equal,Purchase of treasury stock,Purchase of treasury stock | a dash for the period
+0001193125-09-238527,HOT TOPIC INC /CA/,current_assets,2009-10-31,0,203503000.0,203503000.0,equal,Total current assets,Total current assets
+0001193125-09-238527,HOT TOPIC INC /CA/,current_liabilities,2009-10-31,0,62808000.0,62808000.0,equal,Total current liabilities,Total current liabilities
+0001193125-09-238527,HOT TOPIC INC /CA/,short_term_investments,2009-10-31,0,5056000.0,5056000.0,equal,Short-term investments,Short-term investments
+0001193125-09-238527,HOT TOPIC INC /CA/,inventory,2009-10-31,0,91393000.0,91393000.0,equal,Inventory,Inventory
+0001193125-09-238527,HOT TOPIC INC /CA/,property_plant_equipment,2009-10-31,0,145253000.0,145253000.0,equal,"Property and equipment, net","Property and equipment, net"
+0001193125-09-238527,HOT TOPIC INC /CA/,accounts_payable,2009-10-31,0,27932000.0,27932000.0,equal,Accounts payable,Accounts payable
+0001193125-09-238527,HOT TOPIC INC /CA/,investing_cash_flow,2009-10-31,9,-15817000.0,-15817000.0,equal,Net cash used in investing activities,Net cash used in investing activities
+0001193125-09-238527,HOT TOPIC INC /CA/,financing_cash_flow,2009-10-31,9,2030000.0,2030000.0,equal,Net cash provided by financing activities,Net cash provided by financing activities
+0001193125-09-238527,HOT TOPIC INC /CA/,depreciation_amortization,2009-10-31,9,28438000.0,28438000.0,equal,Depreciation and amortization,Depreciation and amortization
+0001193125-09-238527,HOT TOPIC INC /CA/,stock_compensation,2009-10-31,9,3061000.0,3061000.0,equal,Stock-based compensation,Stock-based compensation
+0001193125-09-238527,HOT TOPIC INC /CA/,capex,2009-10-31,9,19518000.0,19518000.0,equal,Purchases of property and equipment,Purchases of property and equipment | in brackets
+0001307942-09-000142,BLONDER TONGUE LABORATORIES INC,current_assets,2009-09-30,0,14418000.0,14418000.0,equal,Total current assets,Total current assets
+0001307942-09-000142,BLONDER TONGUE LABORATORIES INC,current_liabilities,2009-09-30,0,2734000.0,2734000.0,equal,Total current liabilities,Total current liabilities
+0001307942-09-000142,BLONDER TONGUE LABORATORIES INC,inventory,2009-09-30,0,9642000.0,9642000.0,equal,Inventories (Note 4),Inventories (Note 4) | the current inventories; the non-current apart
+0001307942-09-000142,BLONDER TONGUE LABORATORIES INC,receivables,2009-09-30,0,2926000.0,2926000.0,equal,"Accounts receivable, net of allowance for doubtful accounts of $187 and $304, respectively","Accounts receivable, net of allowance for doubtful accounts of $187 and $304, respectively"
+0001307942-09-000142,BLONDER TONGUE LABORATORIES INC,investing_cash_flow,2009-09-30,9,-182000.0,-182000.0,equal,Net cash used in investing activities,Net cash used in investing activities
+0001307942-09-000142,BLONDER TONGUE LABORATORIES INC,financing_cash_flow,2009-09-30,9,-662000.0,-662000.0,equal,Net cash provided by (used in) financing activities,Net cash provided by (used in) financing activities
+0001307942-09-000142,BLONDER TONGUE LABORATORIES INC,depreciation_amortization,2009-09-30,9,314000.0,314000.0,equal,Depreciation,Depreciation | no line of depreciation and amortization together: depreciation alone; Amortization 132 apart
+0001307942-09-000142,BLONDER TONGUE LABORATORIES INC,stock_compensation,2009-09-30,9,127000.0,127000.0,equal,Stock compensation expense,Stock compensation expense
+0001307942-09-000142,BLONDER TONGUE LABORATORIES INC,capex,2009-09-30,9,200000.0,200000.0,equal,Capital expenditures,Capital expenditures | in brackets
+0001193125-10-181143,ANGIODYNAMICS INC,current_assets,2010-05-31,0,171360000.0,171360000.0,equal,Total current assets,Total current assets
+0001193125-10-181143,ANGIODYNAMICS INC,current_liabilities,2010-05-31,0,26026000.0,26026000.0,equal,Total current liabilities,Total current liabilities
+0001193125-10-181143,ANGIODYNAMICS INC,short_term_investments,2010-05-31,0,41311000.0,41311000.0,equal,"Marketable securities, at fair value","Marketable securities, at fair value | the subtotal with cash is not it"
+0001193125-10-181143,ANGIODYNAMICS INC,inventory,2010-05-31,0,29216000.0,29216000.0,equal,Inventories,Inventories
+0001193125-10-181143,ANGIODYNAMICS INC,receivables,2010-05-31,0,29838000.0,29838000.0,equal,"Accounts receivable, net of allowances of $558 and $602, respectively","Accounts receivable, net of allowances of $558 and $602, respectively"
+0001193125-10-181143,ANGIODYNAMICS INC,property_plant_equipment,2010-05-31,0,24193000.0,24193000.0,equal,"PROPERTY, PLANT AND EQUIPMENT-AT COST, less accumulated depreciation","PROPERTY, PLANT AND EQUIPMENT-AT COST, less accumulated depreciation"
+0001193125-10-181143,ANGIODYNAMICS INC,goodwill,2010-05-31,0,161974000.0,161974000.0,equal,GOODWILL,GOODWILL
+0001193125-10-181143,ANGIODYNAMICS INC,intangibles,2010-05-31,0,58352000.0,58352000.0,equal,"INTANGIBLE ASSETS, less accumulated amortization","INTANGIBLE ASSETS, less accumulated amortization"
+0001193125-10-181143,ANGIODYNAMICS INC,accounts_payable,2010-05-31,0,12044000.0,12044000.0,equal,Accounts payable,Accounts payable
+0001193125-10-181143,ANGIODYNAMICS INC,long_term_debt,2010-05-31,0,6550000.0,6550000.0,equal,"LONG-TERM DEBT, net of current portion","LONG-TERM DEBT, net of current portion"
+0001193125-10-181143,ANGIODYNAMICS INC,investing_cash_flow,2010-05-31,12,-11777000.0,-11777000.0,equal,Net cash used in investing activities,Net cash used in investing activities
+0001193125-10-181143,ANGIODYNAMICS INC,financing_cash_flow,2010-05-31,12,2718000.0,2718000.0,equal,Net cash provided by (used in) financing activities,Net cash provided by (used in) financing activities
+0001193125-10-181143,ANGIODYNAMICS INC,depreciation_amortization,2010-05-31,12,12459000.0,12459000.0,equal,Depreciation and amortization,Depreciation and amortization
+0001193125-10-181143,ANGIODYNAMICS INC,stock_compensation,2010-05-31,12,4876000.0,4876000.0,equal,Stock based compensation,Stock based compensation
+0001193125-10-181143,ANGIODYNAMICS INC,capex,2010-05-31,12,5042000.0,5042000.0,equal,"Additions to property, plant and equipment","Additions to property, plant and equipment | in brackets"
+0000950123-10-049799,Cole Credit Property Trust II Inc,investing_cash_flow,2010-03-31,3,-336000.0,-336000.0,equal,Net cash used in investing activities,Net cash used in investing activities
+0000950123-10-049799,Cole Credit Property Trust II Inc,financing_cash_flow,2010-03-31,3,-21069000.0,-21069000.0,equal,Net cash used in financing activities,Net cash used in financing activities
+0000950123-10-049799,Cole Credit Property Trust II Inc,depreciation_amortization,2010-03-31,3,14026000.0,14026000.0,equal,Depreciation,Depreciation | no line of depreciation and amortization together: depreciation alone; the amortization lines apart
+0000950123-10-049799,Cole Credit Property Trust II Inc,stock_compensation,2010-03-31,3,4000.0,4000.0,equal,Stock compensation expense,Stock compensation expense
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,current_assets,2009-12-31,0,1280581000.0,1280581000.0,equal,Total current assets,Total current assets
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,current_liabilities,2009-12-31,0,472180000.0,472180000.0,equal,Total current liabilities,Total current liabilities
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,short_term_investments,2009-12-31,0,25275000.0,25275000.0,equal,Marketable securities,Marketable securities | among the current assets; the non-current apart
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,inventory,2009-12-31,0,84893000.0,84893000.0,equal,Inventories,Inventories
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,receivables,2009-12-31,0,323501000.0,323501000.0,equal,"Accounts receivable, net of allowance of $1,023 and $1,465 at December 31, 2009 and 2008","Accounts receivable, net of allowance of $1,023 and $1,465 at December 31, 2009 and 2008"
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,property_plant_equipment,2009-12-31,0,47529000.0,47529000.0,equal,"PROPERTY AND EQUIPMENT, Net","PROPERTY AND EQUIPMENT, Net"
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,goodwill,2009-12-31,0,302534000.0,302534000.0,equal,GOODWILL,GOODWILL
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,accounts_payable,2009-12-31,0,176076000.0,176076000.0,equal,Accounts payable,Accounts payable
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,investing_cash_flow,2009-12-31,12,-245509000.0,-245509000.0,equal,Net cash (used in) provided by investing activities,Net cash (used in) provided by investing activities
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,financing_cash_flow,2009-12-31,12,-117128000.0,-117128000.0,equal,Net cash used in financing activities,Net cash used in financing activities
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,depreciation_amortization,2009-12-31,12,80381000.0,80381000.0,equal,Depreciation and amortization,Depreciation and amortization
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,stock_compensation,2009-12-31,12,19593000.0,19593000.0,equal,Stock-based compensation,Stock-based compensation
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,capex,2009-12-31,12,12415000.0,12415000.0,equal,Purchases of property and equipment,Purchases of property and equipment | in brackets
+0001193125-10-043420,ENDO PHARMACEUTICALS HOLDINGS INC,buybacks,2009-12-31,12,0.0,0.0,equal,Purchase of common stock,Purchase of common stock | a dash for the year
+0001193125-10-187453,TRIMERIS INC,current_assets,2010-06-30,0,49823000.0,49823000.0,equal,Total current assets,Total current assets
+0001193125-10-187453,TRIMERIS INC,current_liabilities,2010-06-30,0,1643000.0,1643000.0,equal,Total current liabilities,Total current liabilities
+0001193125-10-187453,TRIMERIS INC,accounts_payable,2010-06-30,0,102000.0,102000.0,equal,Accounts payable,Accounts payable
+0001193125-10-187453,TRIMERIS INC,investing_cash_flow,2010-06-30,6,478000.0,478000.0,equal,Net cash provided by investing activities,Net cash provided by investing activities
+0001193125-10-187453,TRIMERIS INC,financing_cash_flow,2010-06-30,6,0.0,0.0,equal,Net cash (used in) provided by financing activities,Net cash (used in) provided by financing activities | a dash for the period
+0001193125-10-187453,TRIMERIS INC,stock_compensation,2010-06-30,6,514000.0,514000.0,equal,Stock compensation expense,Stock compensation expense
+0000950123-10-018128,TIMBERLAND CO,current_assets,2009-12-31,0,670337000.0,670337000.0,equal,Total current assets,Total current assets
+0000950123-10-018128,TIMBERLAND CO,current_liabilities,2009-12-31,0,227807000.0,227807000.0,equal,Total current liabilities,Total current liabilities
+0000950123-10-018128,TIMBERLAND CO,inventory,2009-12-31,0,158541000.0,158541000.0,equal,"Inventory, net","Inventory, net"
+0000950123-10-018128,TIMBERLAND CO,receivables,2009-12-31,0,149178000.0,149178000.0,equal,"Accounts receivable, net of allowance for doubtful accounts of $12,175 in 2009 and $14,482 in 2008","Accounts receivable, net of allowance for doubtful accounts of $12,175 in 2009 and $14,482 in 2008 | the name runs over two lines, the number on the second"
+0000950123-10-018128,TIMBERLAND CO,property_plant_equipment,2009-12-31,0,69820000.0,69820000.0,equal,"Property, plant and equipment, net","Property, plant and equipment, net"
+0000950123-10-018128,TIMBERLAND CO,goodwill,2009-12-31,0,44353000.0,44353000.0,equal,Goodwill,Goodwill
+0000950123-10-018128,TIMBERLAND CO,intangibles,2009-12-31,0,45532000.0,45532000.0,equal,"Intangible assets, net","Intangible assets, net"
+0000950123-10-018128,TIMBERLAND CO,accounts_payable,2009-12-31,0,79911000.0,79911000.0,equal,Accounts payable,Accounts payable
+0000950123-10-018128,TIMBERLAND CO,investing_cash_flow,2009-12-31,12,-20080000.0,-20080000.0,equal,Net cash used by investing activities,Net cash used by investing activities
+0000950123-10-018128,TIMBERLAND CO,financing_cash_flow,2009-12-31,12,-43076000.0,-43076000.0,equal,Net cash used by financing activities,Net cash used by financing activities
+0000950123-10-018128,TIMBERLAND CO,depreciation_amortization,2009-12-31,12,28783000.0,28783000.0,equal,Depreciation and amortization,Depreciation and amortization
+0000950123-10-018128,TIMBERLAND CO,stock_compensation,2009-12-31,12,5942000.0,5942000.0,equal,Share-based compensation,Share-based compensation
+0000950123-10-018128,TIMBERLAND CO,capex,2009-12-31,12,17677000.0,17677000.0,equal,"Additions to property, plant and equipment","Additions to property, plant and equipment | in brackets"
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,current_assets,2010-12-31,0,1531964000.0,1531964000.0,equal,Total current assets,Total current assets
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,current_liabilities,2010-12-31,0,1073662000.0,1073662000.0,equal,Total current liabilities,Total current liabilities
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,receivables,2010-12-31,0,1011662000.0,1011662000.0,equal,"Accounts receivable, net of allowance","Accounts receivable, net of allowance"
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,property_plant_equipment,2010-12-31,0,159794000.0,159794000.0,equal,"Property and equipment, net","Property and equipment, net"
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,goodwill,2010-12-31,0,1163457000.0,1163457000.0,equal,Goodwill,Goodwill
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,intangibles,2010-12-31,0,247399000.0,247399000.0,equal,"Intangible assets, net","Intangible assets, net"
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,current_debt,2010-12-31,0,263603000.0,263603000.0,equal,Current portion of long-term debt,Current portion of long-term debt
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,long_term_debt,2010-12-31,0,965652000.0,965652000.0,equal,"Long-term debt, net of current portion","Long-term debt, net of current portion"
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,investing_cash_flow,2010-12-31,9,-60049000.0,-60049000.0,equal,Net cash (used in) provided by investing activities,Net cash (used in) provided by investing activities
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,financing_cash_flow,2010-12-31,9,-70819000.0,-70819000.0,equal,Net cash used in financing activities,Net cash used in financing activities
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,depreciation_amortization,2010-12-31,9,59768000.0,59768000.0,equal,Depreciation and amortization,Depreciation and amortization
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,stock_compensation,2010-12-31,9,39203000.0,39203000.0,equal,Stock-based compensation expense,Stock-based compensation expense
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,capex,2010-12-31,9,61433000.0,61433000.0,equal,Purchases of property and equipment,Purchases of property and equipment | in brackets
+0000950123-11-012167,Booz Allen Hamilton Holding Corp,dividends_paid,2010-12-31,9,0.0,0.0,equal,Cash dividends paid,Cash dividends paid | a dash for the period
+0001193125-11-078414,AP PHARMA INC /DE/,current_assets,2010-12-31,0,2501000.0,2501000.0,equal,Total current assets,Total current assets
+0001193125-11-078414,AP PHARMA INC /DE/,current_liabilities,2010-12-31,0,1560000.0,1560000.0,equal,Total current liabilities,Total current liabilities
+0001193125-11-078414,AP PHARMA INC /DE/,receivables,2010-12-31,0,110000.0,110000.0,equal,"Accounts receivable, net","Accounts receivable, net"
+0001193125-11-078414,AP PHARMA INC /DE/,property_plant_equipment,2010-12-31,0,357000.0,357000.0,equal,"Property and equipment, net","Property and equipment, net"
+0001193125-11-078414,AP PHARMA INC /DE/,accounts_payable,2010-12-31,0,159000.0,159000.0,equal,Accounts payable,Accounts payable
+0001193125-11-078414,AP PHARMA INC /DE/,investing_cash_flow,2010-12-31,12,-78000.0,-78000.0,equal,Net cash provided by (used in) investing activities,Net cash provided by (used in) investing activities
+0001193125-11-078414,AP PHARMA INC /DE/,financing_cash_flow,2010-12-31,12,77000.0,77000.0,equal,Net cash provided by financing activities,Net cash provided by financing activities
+0001193125-11-078414,AP PHARMA INC /DE/,depreciation_amortization,2010-12-31,12,227000.0,227000.0,equal,Depreciation and amortization,Depreciation and amortization
+0001193125-11-078414,AP PHARMA INC /DE/,stock_compensation,2010-12-31,12,1749000.0,1749000.0,equal,Stock-based compensation,Stock-based compensation
+0001193125-11-078414,AP PHARMA INC /DE/,capex,2010-12-31,12,78000.0,78000.0,equal,Purchases of property and equipment,Purchases of property and equipment | in brackets
+0001005284-11-000058,UNIVERSAL DISPLAY CORP \PA\,current_assets,2011-03-31,0,332593915.0,332593915.0,equal,Total current assets,Total current assets
+0001005284-11-000058,UNIVERSAL DISPLAY CORP \PA\,current_liabilities,2011-03-31,0,25437460.0,25437460.0,equal,Total current liabilities,Total current liabilities
+0001005284-11-000058,UNIVERSAL DISPLAY CORP \PA\,short_term_investments,2011-03-31,0,66819553.0,66819553.0,equal,Short-term investments,Short-term investments | the page prints whole dollars
+0001005284-11-000058,UNIVERSAL DISPLAY CORP \PA\,receivables,2011-03-31,0,5985388.0,5985388.0,equal,Accounts receivable,Accounts receivable
+0001005284-11-000058,UNIVERSAL DISPLAY CORP \PA\,property_plant_equipment,2011-03-31,0,9814557.0,9814557.0,equal,"PROPERTY AND EQUIPMENT, net of accumulated depreciation of $17,680,439 and $17,335,662","PROPERTY AND EQUIPMENT, net of accumulated depreciation of $17,680,439 and $17,335,662 | the name runs over two lines"
+0001005284-11-000058,UNIVERSAL DISPLAY CORP \PA\,accounts_payable,2011-03-31,0,2277646.0,2277646.0,equal,Accounts payable,Accounts payable
+0001005284-11-000058,UNIVERSAL DISPLAY CORP \PA\,investing_cash_flow,2011-03-31,3,-14865428.0,-14865428.0,equal,Net cash used in investing activities,Net cash used in investing activities
+0001005284-11-000058,UNIVERSAL DISPLAY CORP \PA\,financing_cash_flow,2011-03-31,3,250984837.0,250984837.0,equal,Net cash provided by (used in) financing activities,Net cash provided by (used in) financing activities
+0001005284-11-000058,UNIVERSAL DISPLAY CORP \PA\,depreciation_amortization,2011-03-31,3,371901.0,371901.0,equal,Depreciation,Depreciation | no line of depreciation and amortization together: depreciation alone; amortization of intangibles apart
+0001005284-11-000058,UNIVERSAL DISPLAY CORP \PA\,capex,2011-03-31,3,475365.0,475365.0,equal,Purchase of property and equipment,Purchase of property and equipment | in brackets
+0001144204-11-007090,SENESCO TECHNOLOGIES INC,current_assets,2010-12-31,0,6145453.0,6145453.0,equal,Total Current Assets,Total Current Assets | the page prints whole dollars
+0001144204-11-007090,SENESCO TECHNOLOGIES INC,current_liabilities,2010-12-31,0,3196336.0,3196336.0,equal,Total Current Liabilities,Total Current Liabilities
+0001144204-11-007090,SENESCO TECHNOLOGIES INC,intangibles,2010-12-31,0,4759268.0,4759268.0,equal,"Intangibles, net","Intangibles, net"
+0001144204-11-007090,SENESCO TECHNOLOGIES INC,accounts_payable,2010-12-31,0,625995.0,625995.0,equal,Accounts payable,Accounts payable
+0001144204-11-007090,SENESCO TECHNOLOGIES INC,investing_cash_flow,2010-12-31,6,-260302.0,-260302.0,equal,Net cash (used in) provided by investing activities,Net cash (used in) provided by investing activities
+0001144204-11-007090,SENESCO TECHNOLOGIES INC,financing_cash_flow,2010-12-31,6,149277.0,149277.0,equal,Net cash provided by financing activities,Net cash provided by financing activities
+0001144204-11-007090,SENESCO TECHNOLOGIES INC,depreciation_amortization,2010-12-31,6,69304.0,69304.0,equal,Depreciation and amortization,Depreciation and amortization | the third column runs from inception: not a period of the report
+0001144204-11-007090,SENESCO TECHNOLOGIES INC,stock_compensation,2010-12-31,6,404734.0,404734.0,equal,Stock-based compensation expense,Stock-based compensation expense
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,current_assets,2010-12-31,0,506792000.0,506792000.0,equal,Total current assets,Total current assets
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,current_liabilities,2010-12-31,0,165855000.0,165855000.0,equal,Total current liabilities,Total current liabilities
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,inventory,2010-12-31,0,156171000.0,156171000.0,equal,Inventories,Inventories
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,receivables,2010-12-31,0,176716000.0,176716000.0,equal,"Accounts receivable, less allowance for doubtful accounts ($13,951 in 2010; $12,246 in 2009)","Accounts receivable, less allowance for doubtful accounts ($13,951 in 2010; $12,246 in 2009)"
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,property_plant_equipment,2010-12-31,0,488121000.0,488121000.0,equal,"Property, plant and equipment, at cost, net","Property, plant and equipment, at cost, net"
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,goodwill,2010-12-31,0,115616000.0,115616000.0,equal,Goodwill,Goodwill
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,intangibles,2010-12-31,0,4182000.0,4182000.0,equal,Intangibles,Intangibles
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,accounts_payable,2010-12-31,0,44294000.0,44294000.0,equal,Accounts payable,Accounts payable
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,current_debt,2010-12-31,0,12000.0,12000.0,equal,Current maturities of long-term debt,"Current maturities of long-term debt | notes and loans payable apart, not added"
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,long_term_debt,2010-12-31,0,423647000.0,423647000.0,equal,Long-term debt,Long-term debt
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,investing_cash_flow,2010-12-31,12,28065000.0,28065000.0,equal,Net cash provided by/(used in) investing activities,Net cash provided by/(used in) investing activities
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,financing_cash_flow,2010-12-31,12,-93517000.0,-93517000.0,equal,Net cash (used in)/provided by financing activities,Net cash (used in)/provided by financing activities
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,depreciation_amortization,2010-12-31,12,54447000.0,54447000.0,equal,Depreciation,Depreciation | no line of depreciation and amortization together: depreciation alone; Amortization 8549 apart
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,capex,2010-12-31,12,27334000.0,27334000.0,equal,"Purchases of property, plant and equipment","Purchases of property, plant and equipment | purchased software apart, not added; in brackets"
+0001144204-11-012289,ALBANY INTERNATIONAL CORP /DE/,dividends_paid,2010-12-31,12,14885000.0,14885000.0,equal,Dividends paid,Dividends paid | in brackets

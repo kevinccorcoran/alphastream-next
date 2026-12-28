@@ -1,0 +1,6 @@
+rescored as a check only 2026-12-25T13:40:22+00:00, reader reader_fixed3.py sha256 3bf56e08a3229a25c39fac17c152932246cb89a87b2da67e208d188e40cdccb6
+PASS at 99%: 170 of 170 figures counted equal the page (100.00%)
+coverage, apart: the reader gives 170 of the 215 printed figures written down by hand (79.1%); open figures written down: 2
+pages giving figures: 28 of 30
+left out (open, and equal to one of its values): 0
+misses: 0

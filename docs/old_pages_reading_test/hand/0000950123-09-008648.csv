@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2009-03-31,3,7138269,1,Product revenues,the only revenue line
+pretax_income,2009-03-31,3,,,,not printed: no tax line and no before-tax line
+net_income,2009-03-31,3,-1606931,1,NET LOSS,
+eps_basic,2009-03-31,3,-0.07,1,BASIC AND DILUTED NET LOSS PER COMMON SHARE,
+eps_diluted,2009-03-31,3,-0.07,1,BASIC AND DILUTED NET LOSS PER COMMON SHARE,
+shares_basic_average,2009-03-31,3,24089452,1,WEIGHTED AVERAGE NUMBER OF COMMON SHARES OUTSTANDING BASIC AND DILUTED,whole dollars and shares (no thousands heading)
+shares_diluted_average,2009-03-31,3,24089452,1,WEIGHTED AVERAGE NUMBER OF COMMON SHARES OUTSTANDING BASIC AND DILUTED,
+operating_cash_flow,2009-03-31,3,-840844,1,NET CASH (USED IN) PROVIDED BY OPERATING ACTIVITIES,
+cash,2009-03-31,0,3670824,1,Cash and cash equivalents,restricted cash is a separate line
+total_assets,2009-03-31,0,26113458,1,TOTAL ASSETS,
+total_liabilities,2009-03-31,0,9878606,1,TOTAL LIABILITIES,
+equity,2009-03-31,0,16234852,1,TOTAL SHAREHOLDERS' EQUITY,
+retained_earnings,2009-03-31,0,-143457856,1,Accumulated deficit,
+shares,2009-03-31,0,24089452,1,Issued and outstanding: 24089452 shares of common shares at March 31 2009,

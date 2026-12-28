@@ -1,0 +1,13 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2006-06-30,3,,1000000,Costs of services and products (exclusive of depreciation included below),with depreciation left out: not the cost of revenue,
+cost_of_revenue,2006-06-30,6,,1000000,Costs of services and products (exclusive of depreciation included below),with depreciation left out: not the cost of revenue,
+selling_general_admin,2006-06-30,3,2913,1000000,"Selling, general and administrative",,
+selling_general_admin,2006-06-30,6,6070,1000000,"Selling, general and administrative",,
+operating_expenses,2006-06-30,3,,1000000,,the total under Operating expenses has no name and holds the costs of services and products,
+operating_expenses,2006-06-30,6,,1000000,,the total under Operating expenses has no name and holds the costs of services and products,
+operating_income,2006-06-30,3,712,1000000,Operating income,,
+operating_income,2006-06-30,6,1196,1000000,Operating income,,
+interest_expense,2006-06-30,3,399,1000000,Interest expense,,
+interest_expense,2006-06-30,6,793,1000000,Interest expense,,
+income_tax,2006-06-30,3,155,1000000,Income tax expense,an expense: the pretax income of 446 less it is the 291 from continuing operations,
+income_tax,2006-06-30,6,241,1000000,Income tax expense,an expense: the pretax income of 696 less it is the 455 from continuing operations,

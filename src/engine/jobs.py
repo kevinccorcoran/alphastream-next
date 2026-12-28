@@ -1,4 +1,4 @@
-"""The engine's jobs. Each one is a single command: docker compose run --rm engine <job>"""
+"""The engine's jobs. Each one is a single command: docker compose run --rm job <job>"""
 
 import shutil
 from datetime import UTC, datetime
@@ -128,6 +128,46 @@ def sec_fetch_pages() -> None:
     run(sec.pull_pages)
 
 
+def sec_fetch_files() -> None:
+    """Fetch the data file of each report whose figures the SEC's tables hold none of, and keep its figures. And of each
+    report whose balance sheet there gives equity and no retained earnings, at a company that gives it by the standard
+    name before and after, for its retained earnings under the company's own name. And of each report whose statements
+    there give an EPS and no average share count, for its average share counts under the company's own names. Each
+    daily run fetches the new ones; this fetches all of them, the first time: about 300 reports filed since 2012, 3,138
+    for retained earnings and 7,730 for average share counts, eight at once."""
+    sec_allowed()
+    run(sec.pull_files)
+
+
+def sec_load_old_pages() -> None:
+    """Read each old report page on disk not read yet, and keep the core figures it prints. The pages of 10-Ks and
+    10-Qs filed before each company's first report with figures in the SEC's tables were fetched once into their own
+    folder. Nothing is fetched: run it again once more pages are there. About a tenth of a second a page, four at once."""
+    run(sec.load_old_pages)
+
+
+def sec_load_old_page_lines() -> None:
+    """Read each old report page loaded already again, for the lines the reader learned since the first load alone,
+    and add their rows. The rows kept already stay as they are. Run it once each time the reader learns more lines.
+    Nothing is fetched. About as long as the first load."""
+    run(sec.load_old_page_lines)
+
+
+def sec_load_old_page_names() -> None:
+    """Read each old report page loaded already that gave no retained earnings again, for the names of it the reader
+    learned since alone, and add their rows. The rows kept already stay as they are. Run it once each time the reader
+    learns more names. Nothing is fetched. A few minutes: only those pages are read."""
+    run(sec.load_old_page_names)
+
+
+def sec_load_old_page_units() -> None:
+    """Read each old report page loaded already again, and replace the rows of each page whose figures the reader now
+    reads in another unit. A replaced page's rows stay as they were in raw.sec_old_page_replaced. The other pages stay
+    as they are. Run it once each time the reader reads units in more ways. Nothing is fetched. About as long as the
+    first load."""
+    run(sec.load_old_page_units)
+
+
 def clean_build() -> None:
     """Rebuild the clean layer from the raw SEC tables: each company's quarters, every version as it went public.
     Then the report views that show it."""
@@ -247,6 +287,11 @@ JOBS = {
     "sec-reload-history": sec_reload_history,
     "sec-fetch-daily": sec_fetch_daily,
     "sec-fetch-pages": sec_fetch_pages,
+    "sec-fetch-files": sec_fetch_files,
+    "sec-load-old-pages": sec_load_old_pages,
+    "sec-load-old-page-lines": sec_load_old_page_lines,
+    "sec-load-old-page-names": sec_load_old_page_names,
+    "sec-load-old-page-units": sec_load_old_page_units,
     "clean-build": clean_build,
     "features-build": features_build,
     "models-build": models_build,

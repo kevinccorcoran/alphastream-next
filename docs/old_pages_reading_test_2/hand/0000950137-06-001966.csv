@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note,open_values
+revenue,2005-12-31,12,6342.5,1000000,Net sales,,
+net_income,2005-12-31,12,251.3,1000000,Net income (loss),,
+pretax_income,2005-12-31,12,418.1,1000000,Income from continuing operations before income taxes,,
+eps_basic,2005-12-31,12,0.92,1,Per common share - Basic: Net income (loss),,
+eps_diluted,2005-12-31,12,0.91,1,Per common share - Diluted: Net income (loss),,
+shares_basic_average,2005-12-31,12,274.4,1000000,Weighted average shares outstanding: Basic,amounts in millions,
+shares_diluted_average,2005-12-31,12,274.9,1000000,Weighted average shares outstanding: Diluted,amounts in millions,
+operating_cash_flow,2005-12-31,12,641.6,1000000,Net Cash Provided by Operating Activities,,
+cash,2005-12-31,0,115.5,1000000,Cash and cash equivalents,,
+total_assets,2005-12-31,0,6445.8,1000000,Total Assets,,
+total_liabilities,2005-12-31,0,4802.6,1000000,Total Liabilities and Stockholders' Equity less Total Stockholders' Equity,"worked out: 6,445.8 less 1,643.2, no minority or temporary equity line (the liabilities add to 4,802.6)",
+equity,2005-12-31,0,1643.2,1000000,Total Stockholders' Equity,,
+retained_earnings,2005-12-31,0,1538.3,1000000,Retained earnings,,
+shares,2005-12-31,0,,1000000,Common stock: Outstanding shares: 2005 - 290.2,"open: the line names 290.2 million outstanding but treasury stock holds 15.7 million, and the cover counts 274.5 million net of treasury shares",290.2|274.5

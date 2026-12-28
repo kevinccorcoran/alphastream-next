@@ -1,0 +1,11 @@
+The cause of each miss, found on its page after the readout.
+
+0001021635-09-000249 OGE ENERGY CORP.: cost_of_revenue 2009-03-31 3m, reader 353,200,000, page not printed.
+  The line "Total cost of goods sold" sits under the heading "COST OF GOODS SOLD (exclusive of depreciation and
+  amortization shown below)". Costs that leave out depreciation are not the cost of revenue. The reader looks for
+  "exclusive of depreciation" in the line itself, not in the heading above it.
+
+Fixed after the readout: the reader now reads that note in the heading above a cost line too (NO_DEPRECIATION in
+src/engine/old_pages.py, with its unit test). Rescored as a check only, with the fixed reader: 170 of the 170 figures
+counted equal the page (fixed_reader_rescored.txt). These 30 pages were seen while fixing, so this is no test of the
+fix itself.

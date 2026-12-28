@@ -203,11 +203,44 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
     catalog.save(con, ran)
     steps = _steps(con)
     assert steps["clean.quarter_values"] == [
+        "moved",  # each report's own date, which says whether a quarter's own report filed its cash flow
+        "file_figures",
+        "page_figures",  # and whether that report was a printed page, which files no statement whole
+        "facts",
+        "report_dates",
+        # each average share count as its own year's reports gave it, read from each filing's readings (#120)
+        "accepted",
+        "read_candidates",
+        "read_parts",
+        "read_beside",
+        "read_trust",
+        "read_nearby",
+        "read_apart",
+        "read_candidates",  # a later pass's: each pass reads a share of the companies
+        "eps_unread",
+        "read_states",
+        "reported_all",
+        "turned",
+        "own_year_counts",
+        "flows",
         "durations",
         "quarters",
         "flow_events",
         "flow_pairs",
         "revenue_below_zero",
+        "clean.quarter_values",
+        # then the old report pages fill its blanks: read alone, with their own checks, their counts beside the
+        # filings', the quarters worked out again with them, and the versions taken from them
+        "own_report",
+        "printed",
+        "filed_counts",
+        "page_bad",
+        "own_year_counts",
+        "page_counts",
+        "own_year_counts",
+        "page_quarters",
+        "filed_firsts",  # when a filing first gives each figure: a page's figure, or one it is worked out from, ends
+        "page_values",
         "clean.quarter_values",
     ]
     assert steps["features.ratios_as_known"] == ["twelve_months", "features.ratios_as_known"]
@@ -302,10 +335,19 @@ def test_the_map_says_each_filter_as_a_where_on_its_table_with_the_value_behind_
     said = _filters(con)
     assert set(said) == {*catalog.LOADED, "clean.pool", "clean.reported", "clean.fundamentals"}
     for name in catalog.LOADED:  # production holds the pool's companies only, from its first tables on
-        assert said[name] == [("where company in pool", "TICKERS_FULL", "POOL", "src/engine/targets.py", 0)]
+        assert said[name] == [
+            ("where company in pool, or files a report with one", "TICKERS_FULL", "POOL", "src/engine/targets.py", 0)
+        ]
     assert said["clean.pool"] == [
         ("where type = ordinary", "POOL_TYPES", '("ordinary",)', "src/engine/targets.py", 0),
         ("where exchange = Nasdaq or NYSE, or delisted", "POOL_EXCHANGES", '("Nasdaq", "NYSE")', catalog.TARGETS, 0),
+        (
+            "where company is not one of the 17 that report in another currency",
+            "POOL_OTHER_CURRENCY",
+            "17 companies",
+            catalog.TARGETS,
+            0,
+        ),
     ]
     assert [(where, variable) for where, variable, *_ in said["clean.reported"]] == [
         ("where number in our list", "CONCEPTS"),
@@ -321,14 +363,73 @@ def test_the_ranks_say_their_first_month_as_a_filter_and_count_the_rows_before_i
     features.build(con)
     catalog.save(con)
     said = _filters(con)
-    assert said["features.ranks"] == [
-        ("where decision date is 2012-09-30 or later", "RANKS_FROM", '"2012-09-30"', catalog.TARGETS, 0)
-    ]
+    assert said["features.ranks"][0] == (
+        "where decision date is 2012-09-30 or later",
+        "RANKS_FROM",
+        '"2012-09-30"',
+        catalog.TARGETS,
+        0,
+    )
     monkeypatch.setattr(targets, "RANKS_FROM", "2020-01-31")  # moved on in the code, not yet applied to the data
     con.execute("insert into features.ranks (cik, decision_date) values (1, '2015-01-31')")
     catalog.save(con)
     assert _filters(con)["features.ranks"][0][0] == "where decision date is 2020-01-31 or later"
     assert _filters(con)["features.ranks"][0][-1] == 1
+
+
+def test_the_ranks_say_who_they_leave_out_and_count_a_rank_that_should_be_gone(con, monkeypatch):
+    clean.build(con)
+    features.build(con)
+    catalog.save(con)
+    said = _filters(con)["features.ranks"]
+    assert said[1:] == [
+        (
+            "where company is not yet a subsidiary filing 50% of its reports with its parent",
+            "SUBSIDIARY_SHARE",
+            "0.5",
+            catalog.TARGETS,
+            0,
+        ),
+        (
+            "where company is not 1125259, which reports another member's figures",
+            "POOL_DUPLICATES",
+            "{1125259: 815097}",
+            catalog.TARGETS,
+            0,
+        ),
+        (
+            "where company is not one Kevin took out of the ranks: none listed",
+            "RANKS_TAKEN_OUT",
+            "0 companies",
+            catalog.TARGETS,
+            0,
+        ),
+    ]
+    # a subsidiary from 2014-03-05: its rank of February 2014 is fine, the one a year on should be gone. And a member
+    # listed as a duplicate in the code, not yet applied to the data
+    con.execute("insert into clean.subsidiaries values (7, 8, '2014-03-05', ?)", [pool.SUBSIDIARY])
+    con.execute(
+        "insert into features.ranks (cik, decision_date) values (7, '2014-02-28'), (7, '2015-03-31'), (5, '2016-01-31')"
+    )
+    monkeypatch.setattr(targets, "POOL_DUPLICATES", {1125259: 815097, 5: 6})
+    catalog.save(con)
+    assert [broken for *_, broken in _filters(con)["features.ranks"]] == [0, 1, 1, 0]
+    # a company Kevin took out of the ranks, listed in the code: any rank of it should be gone
+    monkeypatch.setattr(targets, "RANKS_TAKEN_OUT", {5: "Faulty Co"})
+    catalog.save(con)
+    assert _filters(con)["features.ranks"][3][0] == (
+        "where company is not one of the 1 Kevin took out, most of whose core figures are faulty"
+    )
+    assert _filters(con)["features.ranks"][3][-1] == 1
+    monkeypatch.setattr(targets, "RANKS_TAKEN_OUT", {})
+    catalog.save(con)
+    assert _filters(con)["features.ranks"][3][0] == "where company is not one Kevin took out of the ranks: none listed"
+    monkeypatch.setattr(targets, "POOL_DUPLICATES", {})  # none listed: the map still says the filter
+    catalog.save(con)
+    assert (
+        _filters(con)["features.ranks"][2][0]
+        == "where company is not one that reports another member's figures: none listed"
+    )
 
 
 def test_the_code_that_applies_a_filter_reads_its_value_from_targets(con, monkeypatch):
@@ -345,7 +446,7 @@ def test_the_code_that_applies_a_filter_reads_its_value_from_targets(con, monkey
     assert said["clean.fundamentals"][0][0] == "where form = 10-K"
 
 
-def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsys):
+def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsys, monkeypatch):
     con.execute(
         """insert into clean.pool (cik, type, exchange, in_pool, reason) values
            (1, 'ordinary', 'NYSE', true, 'trades on Nasdaq or NYSE'),
@@ -357,12 +458,16 @@ def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsy
     con.execute("insert into raw.sec_filings (cik, accession_number, form) values (1, 'a', '10-K'), (5, 'b', '10-K')")
     catalog.save(con)
     said = _filters(con)
-    assert [broken for *_, broken in said["clean.pool"]] == [1, 1]  # a REIT is in, and a member trades elsewhere
+    assert [broken for *_, broken in said["clean.pool"]] == [1, 1, 0]  # a REIT is in, and a member trades elsewhere
     assert said["raw.sec_filings"][0][-1] == 1  # a company outside the pool has a filing here
     assert said["raw.sec_companies"][0][-1] == 0
     out = capsys.readouterr().out
     assert "clean.pool (1 rows break 'where type = ordinary')" in out
-    assert "raw.sec_filings (1 rows break 'where company in pool')" in out
+    assert "raw.sec_filings (1 rows break 'where company in pool, or files a report with one')" in out
+    # a member the code says reports in another currency: it should be out of the pool
+    monkeypatch.setattr(targets, "POOL_OTHER_CURRENCY", {1: "Listed Co"})
+    catalog.save(con)
+    assert _filters(con)["clean.pool"][2][-1] == 1
 
 
 def test_dev_s_filter_names_its_own_companies(con, monkeypatch):

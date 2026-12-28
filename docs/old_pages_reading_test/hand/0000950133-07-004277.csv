@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2007-09-30,3,289456,1000,Revenues,
+revenue,2007-09-30,9,790951,1000,Revenues,
+pretax_income,2007-09-30,3,25392,1000,Income before income taxes,
+pretax_income,2007-09-30,9,68258,1000,Income before income taxes,
+net_income,2007-09-30,3,15678,1000,Net income,
+net_income,2007-09-30,9,40960,1000,Net income,
+eps_basic,2007-09-30,3,0.26,1,Basic net income per share,
+eps_basic,2007-09-30,9,0.69,1,Basic net income per share,
+eps_diluted,2007-09-30,3,0.26,1,Diluted net income per share,
+eps_diluted,2007-09-30,9,0.67,1,Diluted net income per share,
+shares_basic_average,2007-09-30,3,,,none printed,the income statements print no share counts
+shares_basic_average,2007-09-30,9,,,none printed,
+shares_diluted_average,2007-09-30,3,,,none printed,
+shares_diluted_average,2007-09-30,9,,,none printed,
+operating_cash_flow,2007-09-30,9,56203,1000,Net cash provided by operating activities,
+cash,2007-09-30,0,197752,1000,Cash and cash equivalents,
+total_assets,2007-09-30,0,778862,1000,Total assets,
+total_liabilities,2007-09-30,0,350141,1000,Total liabilities,
+equity,2007-09-30,0,428721,1000,Total stockholders' equity,
+retained_earnings,2007-09-30,0,-130966,1000,Accumulated deficit,
+shares,2007-09-30,0,58943957,1,"Common Stock ... 58,943,957 and 58,914,991 shares outstanding, respectively",whole: except share data

@@ -1,0 +1,19 @@
+figure,end,months,printed,unit,line,note,open_values
+short_term_investments,2011-03-31,0,66819553,1,Short-term investments,the page prints whole dollars,
+receivables,2011-03-31,0,5985388,1,Accounts receivable,,
+inventory,2011-03-31,0,,1,,none,
+current_assets,2011-03-31,0,332593915,1,Total current assets,,
+property_plant_equipment,2011-03-31,0,9814557,1,"PROPERTY AND EQUIPMENT, net of accumulated depreciation of $17,680,439 and $17,335,662",the name runs over two lines,
+goodwill,2011-03-31,0,,1,,none,
+intangibles,2011-03-31,0,,1,"ACQUIRED TECHNOLOGY, net of accumulated amortization of $16,955,603 and $16,950,718","open: technology, the only intangible line, not named intangible assets",434760
+accounts_payable,2011-03-31,0,2277646,1,Accounts payable,,
+current_debt,2011-03-31,0,,1,,none,
+current_liabilities,2011-03-31,0,25437460,1,Total current liabilities,,
+long_term_debt,2011-03-31,0,,1,,none,
+depreciation_amortization,2011-03-31,3,371901,1,Depreciation,no line of depreciation and amortization together: depreciation alone; amortization of intangibles apart,
+stock_compensation,2011-03-31,3,,1,Stock-based employee compensation 1038968; Stock-based non-employee compensation 473; Stock-based compensation to Board of Directors and Scientific Advisory Board 529480,"open: three lines, no total",1038968|1568921
+capex,2011-03-31,3,475365,1,Purchase of property and equipment,in brackets,
+investing_cash_flow,2011-03-31,3,-14865428,1,Net cash used in investing activities,,
+financing_cash_flow,2011-03-31,3,250984837,1,Net cash provided by (used in) financing activities,,
+dividends_paid,2011-03-31,3,,1,,none,
+buybacks,2011-03-31,3,,1,,none: withholding taxes on stock compensation are not it,

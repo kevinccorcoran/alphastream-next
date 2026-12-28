@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 import duckdb
 import pytest
 
-from engine import catalog, clean, pool, price_index, report, sec
+from engine import catalog, checks, clean, data_files, defects, old_pages, pool, price_index, report, sec
 
 FETCHED = datetime(2026, 11, 3, tzinfo=UTC)
 # A company with a calendar fiscal year: three quarterly reports, the annual report, then a corrected Q2.
@@ -217,6 +217,39 @@ def test_a_name_that_gives_zero_loses_to_one_that_gives_the_number(tmp_path):
         ),
     )
     assert [(q, revenue) for q, _, revenue in _quarters(con, "revenue")] == [(date(2024, 12, 31), 130)]
+
+
+def test_a_quarter_s_net_income_stays_its_owners_share_once_a_report_gave_it(tmp_path):
+    # Walmart's report for its quarter to April 2023 gave 1,673 million for its owners and 1,896 million for the whole
+    # group. Its next two reports gave the quarter again only as the group's, in their statements of equity
+    group = [("A1", "2024-01-01", "2024-03-31", 1896), ("A2", "2024-01-01", "2024-03-31", 1896),
+             ("A3", "2024-01-01", "2024-03-31", 1896)]  # fmt: skip
+    facts = _us_gaap(NetIncomeLoss=[("A1", "2024-01-01", "2024-03-31", 1673)], ProfitLoss=group, Revenues=REVENUE)
+    rows = _quarters(_warehouse(tmp_path, facts), "net_income")
+    assert [income for q, _, income in rows if q == date(2024, 3, 31)] == [1673]
+
+
+def test_a_quarter_filed_only_as_the_whole_group_s_profit_reads_it(tmp_path):
+    # until a report gives the owners' share: then that one
+    facts = _us_gaap(
+        ProfitLoss=[("A1", "2024-01-01", "2024-03-31", 1896)],
+        NetIncomeLoss=[("A2", "2024-01-01", "2024-03-31", 1673)],
+        Revenues=REVENUE,
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "net_income, strftime(public_at, '%Y-%m-%d')")
+    assert [row[2:] for row in rows if row[0] == date(2024, 3, 31)] == [(1896, "2024-05-01"), (1673, "2024-08-01")]
+
+
+def test_the_reported_numbers_are_the_same_read_in_one_pass_or_several(tmp_path, monkeypatch):
+    # a company's numbers are read on their own, so a pass that holds it gives its rows, and the others none
+    facts = _us_gaap(Revenues=REVENUE, NetIncomeLoss=[("A1", "2024-01-01", "2024-03-31", 1673)])
+    seen = []
+    for passes in (1, 2, 3, 4):
+        monkeypatch.setattr(clean, "PASSES", passes)
+        (tmp_path / str(passes)).mkdir()
+        con = _warehouse(tmp_path / str(passes), facts)
+        seen.append(con.sql("select * from clean.reported order by all").fetchall())
+    assert seen[0] and all(rows == seen[0] for rows in seen)
 
 
 def _backwards(facts):
@@ -527,6 +560,586 @@ def test_a_stand_in_counts_only_for_a_company_whose_total_it_agrees_with(tmp_pat
     assert q2_revenue(goods_in_q1=60) is None  # it was only part of the total, so it is never used
 
 
+def test_an_industry_s_revenue_name_fills_a_quarter_only_at_a_company_that_has_shown_it_agrees(tmp_path):
+    # a contractor's contracts revenue is all its revenue at one company, and a part at most others
+    def q2_revenue(contracts_in_q1):
+        facts = {"ContractsRevenue": [("A2", "2024-04-01", "2024-06-30", 110)]}
+        if contracts_in_q1 is not None:
+            facts["ContractsRevenue"].append(("A1", "2024-01-01", "2024-03-31", contracts_in_q1))
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Revenues=[("A1", "2024-01-01", "2024-03-31", 100)],
+                CostOfRevenue=[("A2", "2024-04-01", "2024-06-30", 50)],
+                **facts,
+            ),
+        )
+        return _revenue(con)[date(2024, 6, 30)]
+
+    assert q2_revenue(contracts_in_q1=100) == 110  # it agreed with the company's own total, so it fills the quarter
+    assert q2_revenue(contracts_in_q1=98) is None  # within 2% is not enough for such a name
+    assert q2_revenue(contracts_in_q1=None) is None  # never given beside the total, so never read
+
+
+def test_a_revenue_stand_in_within_2_percent_of_the_total_fills_a_quarter_the_company_s_own_names_left_empty(
+    tmp_path,
+):
+    # Quidel and Tredegar gave sales of goods beside their total, within 2% but not always within 1%, and some
+    # quarters only sales of goods. Ingredion's sat 5% to 6% above its total on every date giving both
+    def q2_revenue(goods_in_q1):
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Revenues=[("A1", "2024-01-01", "2024-03-31", 1000)],
+                SalesRevenueGoodsNet=[
+                    ("A1", "2024-01-01", "2024-03-31", goods_in_q1),
+                    ("A2", "2024-04-01", "2024-06-30", 1100),
+                ],
+                CostOfRevenue=[("A2", "2024-04-01", "2024-06-30", 500)],
+            ),
+        )
+        return {q: revenue for q, _, revenue in _quarters(con, "revenue")}[date(2024, 6, 30)]
+
+    assert q2_revenue(goods_in_q1=1015) == 1100  # 1.5% above the total: the same figure, so it fills the quarter
+    assert q2_revenue(goods_in_q1=985) == 1100  # 1.5% below
+    assert q2_revenue(goods_in_q1=1050) is None  # 5% above, as Ingredion's: another figure, never used
+    assert q2_revenue(goods_in_q1=600) is None  # only a part of the total, never used
+
+
+def test_a_revenue_stand_in_within_2_percent_never_replaces_a_figure_the_company_s_own_names_gave(tmp_path):
+    # sales of goods 1.5% above the total: read for a quarter only until the company's own names give its last day
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[
+                ("A1", "2024-01-01", "2024-03-31", 1000),
+                ("A3", "2024-07-01", "2024-09-30", 1200),
+                ("A3", "2024-01-01", "2024-09-30", 3300),
+                ("A4", "2024-01-01", "2024-12-31", 4600),
+                ("A5", "2024-04-01", "2024-06-30", 1120),
+            ],
+            SalesRevenueGoodsNet=[
+                ("A1", "2024-01-01", "2024-03-31", 1015),
+                ("A2", "2024-04-01", "2024-06-30", 1100),
+                ("A3", "2024-01-01", "2024-03-31", 1015),  # Q1 again, after the company's own name gave it
+                # the fourth quarter alone, after the year and nine months it is worked out from: Tredegar's annual
+                # report of 2013 gave its fourth quarter of 2011 so, 1.3% under the one worked out
+                ("A5", "2024-10-01", "2024-12-31", 1280),
+            ],
+        ),
+    )
+    found = {}
+    for quarter, _, revenue in _quarters(con, "revenue"):
+        found.setdefault(quarter, []).append(revenue)
+    assert found[date(2024, 3, 31)] == [1000]
+    assert found[date(2024, 6, 30)] == [1100, 1120]  # sales of goods until the company's own name gave the quarter
+    assert found[date(2024, 12, 31)] == [1300]  # the year less nine months, as the company's own names gave them
+
+
+def test_a_dropped_revenue_stand_in_fills_a_quarter_where_it_agreed_on_every_date_within_a_year(tmp_path):
+    # sales of goods was a part of the total two years before, so the company drops it, but it agreed in the quarter
+    # before: a company can file one name as its whole revenue for some years and as a part in others
+    def q2_revenue(goods_in_q1, goods_two_years_before):
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Revenues=[("A1", "2024-01-01", "2024-03-31", 1000), ("A1", "2022-01-01", "2022-03-31", 1000)],
+                SalesRevenueGoodsNet=[
+                    ("A1", "2024-01-01", "2024-03-31", goods_in_q1),
+                    ("A1", "2022-01-01", "2022-03-31", goods_two_years_before),
+                    ("A2", "2024-04-01", "2024-06-30", 1100),
+                ],
+                CostOfRevenue=[("A2", "2024-04-01", "2024-06-30", 500)],
+            ),
+        )
+        return {q: revenue for q, _, revenue in _quarters(con, "revenue")}[Q2_END]
+
+    assert q2_revenue(goods_in_q1=1000, goods_two_years_before=600) == 1100  # agreed on every date within a year
+    assert q2_revenue(goods_in_q1=600, goods_two_years_before=1000) is None  # a part within a year: never used
+
+
+def test_a_dropped_revenue_stand_in_s_quarter_stays_blank_when_its_year_s_quarters_miss_the_year(tmp_path):
+    # the company's own names give the year, and its other quarters each on their own: the fourth from the annual
+    # report's quarters. Sales of goods for the second quarter must make the four add up to the year
+    def q2_revenue(goods_in_q2, fourth_quarter_filed=True):
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Revenues=[
+                    ("A1", "2024-01-01", "2024-03-31", 1000),
+                    ("A1", "2022-01-01", "2022-03-31", 1000),
+                    ("A3", "2024-07-01", "2024-09-30", 1200),
+                    ("A4", "2024-01-01", "2024-12-31", 4600),
+                    *([("A4", "2024-10-01", "2024-12-31", 1300)] if fourth_quarter_filed else []),
+                ],
+                SalesRevenueGoodsNet=[
+                    ("A1", "2024-01-01", "2024-03-31", 1000),
+                    ("A1", "2022-01-01", "2022-03-31", 600),
+                    ("A2", "2024-04-01", "2024-06-30", goods_in_q2),
+                ],
+                CostOfRevenue=[("A2", "2024-04-01", "2024-06-30", 500)],
+            ),
+        )
+        return {q: revenue for q, _, revenue in _quarters(con, "revenue")}[Q2_END]
+
+    assert q2_revenue(goods_in_q2=1100) == 1100  # 1,000 + 1,100 + 1,200 + 1,300 is the year's 4,600
+    assert q2_revenue(goods_in_q2=1500) is None  # the four come to 5,000: 9% over the year
+    # with the fourth quarter only worked out from the year, the year cannot test it: the dates near it decide
+    assert q2_revenue(goods_in_q2=1500, fourth_quarter_filed=False) == 1500
+
+
+def test_a_revenue_name_in_shown_never_fills_a_quarter_by_the_dates_within_a_year(tmp_path):
+    # contracts revenue agreed in the quarter before and was a part two years before. A name in SHOWN is read only
+    # where the company agreed on nearly all the dates giving both, never by the dates near one quarter
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[("A1", "2024-01-01", "2024-03-31", 1000), ("A1", "2022-01-01", "2022-03-31", 1000)],
+            ContractsRevenue=[
+                ("A1", "2024-01-01", "2024-03-31", 1000),
+                ("A1", "2022-01-01", "2022-03-31", 600),
+                ("A2", "2024-04-01", "2024-06-30", 1100),
+            ],
+            CostOfRevenue=[("A2", "2024-04-01", "2024-06-30", 500)],
+        ),
+    )
+    assert {q: revenue for q, _, revenue in _quarters(con, "revenue")}[Q2_END] is None
+
+
+# A rule that judges a figure by the company's other figures counts only the reports public by then (#120): a later
+# report changes the judgement from the moment it went public, and never a version before it
+
+
+def _versions(tmp_path, facts, columns, before=None):
+    """Each version of each quarter as (quarter end, the day it went public, these columns), built from these facts,
+    or from only those of the filings that went public before the filing named before."""
+    if before:
+        cutoff = {accn: when for accn, _, _, when, _ in FILINGS}[before]
+        earlier = {accn for accn, _, _, when, _ in FILINGS if when < cutoff}
+        facts = {
+            **facts,
+            "facts": {
+                taxonomy: {
+                    tag: {"units": {u: [r for r in rows if r["accn"] in earlier] for u, rows in t["units"].items()}}
+                    for tag, t in tags.items()
+                }
+                for taxonomy, tags in facts["facts"].items()
+            },
+        }
+        tmp_path = tmp_path / before
+        tmp_path.mkdir()
+    con = _warehouse(tmp_path, facts)
+    return con.execute(
+        f"select quarter_end, strftime(public_at, '%Y-%m-%d'), {columns} from clean.fundamentals order by 1, 2"
+    ).fetchall()
+
+
+def _later_report_changes_nothing_before_it(tmp_path, facts, later, columns):
+    """Each version of each quarter, as _versions gives them, from every filing. Each one public before the later
+    filing is the same as built from only the filings before it, or the test fails."""
+    every = _versions(tmp_path, facts, columns)
+    day = {accn: when[:10] for accn, _, _, when, _ in FILINGS}[later]
+    assert [v for v in every if v[1] < day] == _versions(tmp_path, facts, columns, before=later)
+    return every
+
+
+Q3 = ("2024-07-01", "2024-09-30")
+
+
+def test_a_stand_in_reads_by_the_reports_public_then_and_a_later_one_empties_it_from_when_it_went_public(tmp_path):
+    # sales of goods agreed with the total in the first quarter's report, so it fills the second quarter. The third
+    # quarter's report gives it as only a part: from then the company has agreed on half the dates, and drops it
+    facts = _us_gaap(
+        Revenues=[("A1", *Q1, 100), ("A3", *Q3, 120)],
+        SalesRevenueGoodsNet=[("A1", *Q1, 100), ("A2", *Q2, 110), ("A3", *Q3, 60)],
+        CostOfRevenue=[("A2", *Q2, 50)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A3", "revenue")
+    assert [v for v in every if v[0] == Q2_END] == [(Q2_END, "2024-08-01", 110), (Q2_END, "2024-11-01", None)]
+
+
+def test_debt_under_another_name_is_read_from_when_the_company_showed_it_agrees(tmp_path):
+    # the notes alone in the first quarter's report, and beside the company's own figure only in the second's: the
+    # first quarter has no debt until that report went public, and then the notes' figure
+    facts = _us_gaap(
+        Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)],
+        NotesPayableCurrent=[("A1", None, "2024-03-31", 200), ("A2", None, "2024-06-30", 250)],
+        DebtCurrent=[("A2", None, "2024-06-30", 250)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A2", "current_debt")
+    assert [v for v in every if v[0] == Q1_END] == [(Q1_END, "2024-05-01", None), (Q1_END, "2024-08-01", 200)]
+
+
+def test_a_revenue_name_is_only_a_part_by_the_reports_public_then(tmp_path):
+    # the first quarter's report gives a small loss under Revenues beside sales of goods: by then Revenues is only a
+    # part, so the quarter takes sales of goods. The second quarter's report gives Revenues as the whole: from then it
+    # is the company's total, the first quarter reads it, and sales of goods, a fifth off it there, is dropped
+    facts = _us_gaap(
+        Revenues=[("A1", *Q1, -5), ("A2", *Q2, 110)],
+        SalesRevenueGoodsNet=[("A1", *Q1, 100), ("A2", *Q2, 110)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A2", "revenue")
+    assert [v for v in every if v[0] == Q1_END] == [(Q1_END, "2024-05-01", 100), (Q1_END, "2024-08-01", -5)]
+
+
+def test_a_dropped_revenue_stand_in_s_quarter_is_graded_by_the_dates_public_then(tmp_path):
+    # dropped for a part two years before, sales of goods agreed in the quarter before, so it fills the second
+    # quarter. The third quarter's report gives it as a part within a year: from then the quarter is blank
+    facts = _us_gaap(
+        Revenues=[("A1", *Q1, 1000), ("A1", "2022-01-01", "2022-03-31", 1000), ("A3", *Q3, 1200)],
+        SalesRevenueGoodsNet=[
+            ("A1", *Q1, 1000),
+            ("A1", "2022-01-01", "2022-03-31", 600),
+            ("A2", *Q2, 1100),
+            ("A3", *Q3, 700),
+        ],
+        CostOfRevenue=[("A2", *Q2, 500)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A3", "revenue")
+    assert [v for v in every if v[0] == Q2_END] == [(Q2_END, "2024-08-01", 1100), (Q2_END, "2024-11-01", None)]
+
+
+def test_a_dropped_revenue_stand_in_s_quarter_is_tested_by_its_year_once_the_year_is_public(tmp_path):
+    # as above, with no part within a year. The annual report gives the year and its fourth quarter: the four
+    # quarters come to 5,000, 9% over the year's 4,600, so from then the second quarter is blank
+    facts = _us_gaap(
+        Revenues=[
+            ("A1", *Q1, 1000),
+            ("A1", "2022-01-01", "2022-03-31", 1000),
+            ("A3", *Q3, 1200),
+            ("A4", "2024-01-01", "2024-12-31", 4600),
+            ("A4", "2024-10-01", "2024-12-31", 1300),
+        ],
+        SalesRevenueGoodsNet=[("A1", *Q1, 1000), ("A1", "2022-01-01", "2022-03-31", 600), ("A2", *Q2, 1500)],
+        CostOfRevenue=[("A2", *Q2, 500)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A4", "revenue")
+    assert [v for v in every if v[0] == Q2_END] == [(Q2_END, "2024-08-01", 1500), (Q2_END, "2025-02-15", None)]
+
+
+def test_the_count_for_basic_and_diluted_at_once_is_read_until_the_company_s_own_count_shows_another(tmp_path):
+    # the second quarter's report gives only the count for both at once. The third's gives the company's own basic
+    # count for that quarter, another figure: from then the count for both is not read
+    facts = _us_gaap(Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)])
+    facts["facts"]["us-gaap"].update(
+        {
+            BOTH: {"units": {"shares": _entries([("A2", *Q2, 1000)])}},
+            BASIC: {"units": {"shares": _entries([("A3", *Q2, 2000)])}},
+        }
+    )
+    every = _later_report_changes_nothing_before_it(
+        tmp_path, facts, "A3", "shares_basic_average, shares_diluted_average"
+    )
+    assert [v for v in every if v[0] == Q2_END] == [
+        (Q2_END, "2024-08-01", 1000, 1000),
+        (Q2_END, "2024-11-01", 2000, None),
+    ]
+
+
+def test_a_count_worked_out_from_its_own_year_gives_eps_until_a_later_report_moves_it_to_a_later_year(
+    tmp_path, monkeypatch
+):
+    # the third quarter's report gives its nine months only as the count for both at once, the annual report the
+    # year: the fourth quarter's count is its own year's, with its EPS. Next year's third quarter report gives the
+    # company's own count for those nine months, another figure: from then the count comes from that later year's
+    # report, with no EPS, and the diluted count is blank
+    later = [("E1", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3")]
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + later)
+    year, nine = ("2024-01-01", "2024-12-31"), ("2024-01-01", "2024-09-30")
+    facts = _us_gaap(NetIncomeLoss=INCOME)
+    facts["facts"]["us-gaap"].update(
+        {
+            BOTH: {"units": {"shares": _entries([("A3", *nine, 101)])}},
+            BASIC: {"units": {"shares": _entries([("A4", *year, 103), ("E1", *nine, 104)])}},
+            DILUTED: {"units": {"shares": _entries([("A4", *year, 103)])}},
+        }
+    )
+    columns = "shares_basic_average, shares_diluted_average, eps_basic, eps_diluted"
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "E1", columns)
+    fourth = [v[1:] for v in every if v[0] == date(2024, 12, 31)]
+    own, moved = (103 * 366 - 101 * 274) / 92, (103 * 366 - 104 * 274) / 92
+    assert len(fourth) == 2
+    assert fourth[0] == pytest.approx(("2025-02-15", own, own, 130 / own, 130 / own))
+    assert fourth[1] == pytest.approx(("2025-11-01", moved, None, None, None))
+
+
+# Each way a quarter is worked out is chosen at each moment from the figures that then give their periods: a figure
+# no filing then gives a readable figure for counts as no figure, as if never filed
+
+
+def test_a_fourth_quarter_takes_nine_months_worked_out_from_its_quarters_once_no_filing_gives_them(
+    tmp_path, monkeypatch
+):
+    # the third quarter's report gives its nine months only as sales of goods, which agreed with the total in the
+    # first quarter: the fourth quarter is the year less them. Next year's first quarter report gives sales of goods
+    # as only half the total: from then the nine months is the three quarters added up
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + NEXT_YEAR[:1])
+    facts = _us_gaap(
+        Revenues=[("A1", *Q1, 1000), ("A2", *Q2, 1100), ("A3", *Q3, 1200), ("A4", "2024-01-01", "2024-12-31", 4600),
+                  ("G1", *Q1_2025, 1200)],
+        SalesRevenueGoodsNet=[("A1", *Q1, 1000), ("A3", "2024-01-01", "2024-09-30", 3290), ("G1", *Q1_2025, 600)],
+    )  # fmt: skip
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "G1", "revenue")
+    assert [v for v in every if v[0] == date(2024, 12, 31)] == [
+        (date(2024, 12, 31), "2025-02-15", 1310),
+        (date(2024, 12, 31), "2025-05-01", 1300),
+    ]
+
+
+def test_a_quarter_two_filings_give_with_different_starts_reads_the_newest_that_still_gives_it(tmp_path, monkeypatch):
+    # the second quarter's report gives the quarter only as sales of goods, which agreed with the total in the first
+    # quarter. Next year's second quarter report gives the total for it, from a start a day earlier. Its third gives
+    # sales of goods for the third quarter as only half the total: the quarter keeps the newer filing's figure
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + NEXT_YEAR[1:3])
+    facts = _us_gaap(
+        Revenues=[("A1", *Q1, 1000), ("G2", "2024-03-31", "2024-06-30", 1150), ("G3", *Q3, 1200)],
+        SalesRevenueGoodsNet=[("A1", *Q1, 1000), ("A2", *Q2, 1100), ("G3", *Q3, 600)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "G3", "revenue")
+    assert [v[1:] for v in every if v[0] == Q2_END] == [("2024-08-01", 1100), ("2025-08-01", 1150)]
+
+
+def test_months_before_worked_out_count_until_a_filing_gives_them(tmp_path):
+    # the first quarter's report gave net income and no income tax: the six months' tax is all the second quarter's.
+    # The amended second quarter report gives the first quarter's tax: from then the second is the rest
+    facts = _us_gaap(
+        NetIncomeLoss=FIRST_HALF_INCOME,
+        IncomeTaxExpenseBenefit=[("A2", "2024-01-01", "2024-06-30", 12), ("A5", *Q1, 3)],
+    )
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A5", "income_tax")
+    assert [v[1:] for v in every if v[0] == Q2_END] == [("2024-08-01", 12), ("2025-03-01", 9)]
+
+
+def test_a_quarter_s_count_is_worked_out_from_when_no_filing_gives_its_own(tmp_path):
+    # the second quarter's report gives the quarter's count only as the count for both at once. The third quarter's
+    # report gives the company's own count for the six months, and another first quarter count than the second
+    # quarter's report did: from then the count for both is not read, and the second quarter's is worked out
+    facts = _us_gaap(Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)])
+    facts["facts"]["us-gaap"].update(
+        {
+            BOTH: {"units": {"shares": _entries([("A2", *Q2, 1000), ("A2", *Q1, 980)])}},
+            BASIC: {"units": {"shares": _entries([("A1", *Q1, 980), ("A3", "2024-01-01", "2024-06-30", 995),
+                                                  ("A3", *Q1, 900)])}},
+        }
+    )  # fmt: skip
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A3", "shares_basic_average")
+    second = [v[1:] for v in every if v[0] == Q2_END]
+    assert len(second) == 2
+    assert second[0] == ("2024-08-01", 1000)
+    assert second[1] == pytest.approx(("2024-11-01", (995 * 182 - 900 * 91) / 91))
+
+
+def test_a_count_is_worked_out_another_way_from_when_a_piece_of_the_first_stops_giving_its_period(tmp_path):
+    # the third quarter's count is worked out from its nine months and the six months, given only as the count for
+    # both at once. The annual report gives another first quarter count than the second quarter's report did: from
+    # then the count for both is not read, and the third quarter's comes from the first and second quarters
+    facts = _us_gaap(Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)])
+    facts["facts"]["us-gaap"].update(
+        {
+            BOTH: {"units": {"shares": _entries([("A2", "2024-01-01", "2024-06-30", 1005), ("A2", *Q1, 1000)])}},
+            BASIC: {"units": {"shares": _entries([("A1", *Q1, 1000), ("A3", *Q2, 1030),
+                                                  ("A3", "2024-01-01", "2024-09-30", 1020), ("A4", *Q1, 950)])}},
+        }
+    )  # fmt: skip
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "A4", "shares_basic_average")
+    third = [v[1:] for v in every if v[0] == Q3_END]
+    assert len(third) == 2
+    assert third[0] == pytest.approx(("2024-11-01", (1020 * 274 - 1005 * 182) / 92))
+    assert third[1] == pytest.approx(("2025-02-15", (1020 * 274 - (950 + 1030) * 91) / 92))
+
+
+def test_a_count_two_filings_give_with_different_starts_reads_the_newest_that_still_gives_it(tmp_path, monkeypatch):
+    # the second quarter's report gives the quarter's count only as the count for both at once. Next year's second
+    # quarter report gives the company's own basic count for it, from a start a day earlier. Its third gives another
+    # first quarter count than the second quarter's report did: the quarter keeps the newer filing's count
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + NEXT_YEAR[1:3])
+    facts = _us_gaap(Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)])
+    facts["facts"]["us-gaap"].update(
+        {
+            BOTH: {"units": {"shares": _entries([("A2", *Q2, 1000), ("A2", *Q1, 990)])}},
+            BASIC: {"units": {"shares": _entries([("A1", *Q1, 990), ("G2", "2024-03-31", "2024-06-30", 1005),
+                                                  ("G3", *Q1, 900)])}},
+        }
+    )  # fmt: skip
+    every = _later_report_changes_nothing_before_it(tmp_path, facts, "G3", "shares_basic_average")
+    assert [v[1:] for v in every if v[0] == Q2_END] == [
+        ("2024-08-01", 1000),
+        ("2025-08-01", 1005),
+        ("2025-11-01", 1005),
+    ]
+
+
+def test_a_quarter_s_count_is_never_worked_out_before_a_later_filing_gives_its_own(tmp_path):
+    # the second quarter's report gives the six months' count, so the quarter's could be worked out. The amended
+    # report gives the quarter's own. Counts worked out before the quarter's own was filed matched it in under 90% of
+    # cases, too few for a rule to fill: the quarter has no count until the amended report
+    facts = _us_gaap(Assets=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)])
+    facts["facts"]["us-gaap"].update(
+        {BASIC: {"units": {"shares": _entries([("A1", *Q1, 980), ("A2", "2024-01-01", "2024-06-30", 995),
+                                               ("A5", *Q2, 1012)])}}}
+    )  # fmt: skip
+    every = _versions(tmp_path, facts, "shares_basic_average")
+    assert [v[1:] for v in every if v[0] == Q2_END] == [("2024-08-01", None), ("2025-03-01", 1012)]
+
+
+def _per_unit(tmp_path, **names):
+    """Basic and diluted earnings per share and basic average shares in each version of each quarter, for a company
+    filing these names, each given as its unit and its rows."""
+    facts = {"us-gaap": {tag: {"units": {unit: _entries(rows)}} for tag, (unit, rows) in names.items()}}
+    con = _warehouse(tmp_path, {"cik": 1, "facts": facts})
+    found = {}
+    for quarter, _, *figures in _quarters(con, "eps_basic, eps_diluted, shares_basic_average"):
+        found.setdefault(quarter, []).append(tuple(figures))
+    return found
+
+
+def test_a_partnership_that_files_per_unit_gets_earnings_per_share_and_average_units(tmp_path):
+    # Enterprise Products Partners files its earnings and average units per unit, never per share
+    found = _per_unit(
+        tmp_path,
+        NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax=(
+            "USD/shares",
+            [("A1", "2024-01-01", "2024-03-31", 0.65), ("A2", "2024-04-01", "2024-06-30", -0.12)],
+        ),
+        NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted=(
+            "USD/shares",
+            [("A1", "2024-01-01", "2024-03-31", 0.64)],
+        ),
+        WeightedAverageLimitedPartnershipUnitsOutstanding=("shares", [("A1", "2024-01-01", "2024-03-31", 2170)]),
+    )
+    assert found[Q1_END] == [(0.65, 0.64, 2170)]
+    assert found[Q2_END] == [(-0.12, None, None)]  # a loss per unit fills its quarter too
+
+
+def test_per_share_figures_beside_a_per_unit_one_stand_and_are_never_replaced_by_it(tmp_path):
+    found = _per_unit(
+        tmp_path,
+        EarningsPerShareBasic=("USD/shares", [("A1", "2024-01-01", "2024-03-31", 0.65)]),
+        NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax=(
+            "USD/shares",
+            [
+                ("A1", "2024-01-01", "2024-03-31", 0.65),
+                ("A2", "2024-04-01", "2024-06-30", 0.70),
+                ("A5", "2024-01-01", "2024-03-31", 0.60),  # the first quarter again, per unit, in a later report
+            ],
+        ),
+    )
+    assert found[Q1_END] == [(0.65, None, None)]
+    assert found[Q2_END] == [(0.70, None, None)]  # per unit where it is all there is
+
+
+def test_a_year_per_share_leaves_its_fourth_quarter_per_unit_to_fill(tmp_path):
+    # Mammoth Energy's annual reports give the year per share and the fourth quarter per unit. A rate cannot be
+    # subtracted, so the year gives no quarter's: the fourth quarter reads the per unit figure
+    found = _per_unit(
+        tmp_path,
+        Revenues=("USD", REVENUE),
+        EarningsPerShareBasic=(
+            "USD/shares",
+            [("A1", "2024-01-01", "2024-03-31", 0.65), ("A4", "2024-01-01", "2024-12-31", -2.81)],
+        ),
+        EarningsPerShareDiluted=("USD/shares", [("A4", "2024-01-01", "2024-12-31", -2.81)]),
+        NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax=(
+            "USD/shares",
+            [("A4", "2024-10-01", "2024-12-31", -1.57)],
+        ),
+        NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted=(
+            "USD/shares",
+            [("A4", "2024-10-01", "2024-12-31", -1.57)],
+        ),
+    )
+    assert found[Q1_END] == [(0.65, None, None)]
+    assert found[date(2024, 12, 31)] == [(-1.57, -1.57, None)]
+
+
+def test_eps_from_continuing_operations_fills_a_quarter_whose_report_shows_no_business_sold(tmp_path):
+    # VeriSign's 10-Q for its quarter to June 2020 gives its EPS only from continuing operations. Beside a business sold
+    # that is not the company's EPS, so there it stays blank
+    found = _per_unit(
+        tmp_path,
+        Revenues=("USD", [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 110)]),
+        IncomeLossFromContinuingOperationsPerBasicShare=(
+            "USD/shares",
+            [("A1", "2024-01-01", "2024-03-31", 1.32), ("A2", "2024-04-01", "2024-06-30", 0.50)],
+        ),
+        IncomeLossFromContinuingOperationsPerDilutedShare=("USD/shares", [("A1", "2024-01-01", "2024-03-31", 1.30)]),
+        IncomeLossFromDiscontinuedOperationsNetOfTaxPerBasicShare=(
+            "USD/shares",
+            [("A2", "2024-04-01", "2024-06-30", 0.10)],
+        ),
+        NetIncomeLoss=("USD", [("A1", "2024-01-01", "2024-03-31", 132)]),
+        WeightedAverageNumberOfSharesOutstandingBasic=("shares", [("A1", "2024-01-01", "2024-03-31", 100)]),
+    )
+    assert found[Q1_END] == [(1.32, 1.30, 100)]
+    assert found[Q2_END] == [(None, None, None)]
+
+
+def test_a_partnership_s_eps_per_unit_for_basic_and_diluted_at_once_fills_both(tmp_path):
+    # Natural Resource Partners gives its EPS per limited and general partner unit, for basic and diluted at once
+    found = _per_unit(
+        tmp_path,
+        NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted=(
+            "USD/shares",
+            [("A1", "2024-01-01", "2024-03-31", 0.32)],
+        ),
+        NetIncomeLoss=("USD", [("A1", "2024-01-01", "2024-03-31", 32)]),
+        WeightedAverageLimitedPartnershipUnitsOutstanding=("shares", [("A1", "2024-01-01", "2024-03-31", 100)]),
+    )
+    assert found[Q1_END] == [(0.32, 0.32, 100)]
+
+
+def test_eps_s_own_names_stand_and_eps_from_continuing_operations_fills_only_where_they_agreed(tmp_path):
+    def eps(continuing_in_q1):
+        return _per_unit(
+            tmp_path,
+            Revenues=("USD", [("A2", "2024-04-01", "2024-06-30", 110)]),  # so Q2 has a row
+            EarningsPerShareBasic=("USD/shares", [("A1", "2024-01-01", "2024-03-31", 1.00)]),
+            IncomeLossFromContinuingOperationsPerBasicShare=(
+                "USD/shares",
+                [("A1", "2024-01-01", "2024-03-31", continuing_in_q1), ("A2", "2024-04-01", "2024-06-30", 0.90)],
+            ),
+            NetIncomeLoss=("USD", [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 90)]),
+            WeightedAverageNumberOfSharesOutstandingBasic=(
+                "shares",
+                [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 100)],
+            ),
+        )
+
+    agreed = eps(continuing_in_q1=1.00)
+    assert agreed[Q1_END] == [(1.00, None, 100)]
+    assert agreed[Q2_END] == [(0.90, None, 100)]
+    disagreed = eps(continuing_in_q1=1.10)  # net of preferred dividends, say, in one and not the other
+    assert disagreed[Q1_END] == [(1.00, None, 100)]
+    assert disagreed[Q2_END] == [(None, None, 100)]
+
+
+def test_a_continuing_or_per_unit_eps_is_read_only_for_its_report_s_dates_where_income_over_count_agrees(tmp_path):
+    # Orexigen's 10-Q to March 2012 gave its quarter to December 2011, which it prints nowhere. Brainstorm filed its
+    # loss per share as 0.12, and SecureWorks its (0.02) as -20: net income over the average count says otherwise
+    q1, q2, q3 = ("2024-01-01", "2024-03-31"), ("2024-04-01", "2024-06-30"), ("2024-07-01", "2024-09-30")
+    found = _per_unit(
+        tmp_path,
+        IncomeLossFromContinuingOperationsPerBasicShare=(
+            "USD/shares",
+            [
+                ("A1", *q1, 1.32),
+                ("A2", *q1, 9.99),  # the 10-Q to June prints no first quarter, though its income over count agrees
+                ("A2", *q2, 0.12),  # a loss
+                ("A3", *q3, -20),  # (0.02)
+            ],
+        ),
+        NetIncomeLoss=("USD", [("A1", *q1, 132), ("A2", *q1, 999), ("A2", *q2, -12), ("A3", *q3, -2)]),
+        WeightedAverageNumberOfSharesOutstandingBasic=(
+            "shares",
+            [("A1", *q1, 100), ("A2", *q1, 100), ("A2", *q2, 100), ("A3", *q3, 100)],
+        ),
+    )
+    # the 10-Q to June makes a second version of the first quarter, its net income restated, but never its EPS
+    assert found[Q1_END] == [(1.32, None, 100), (1.32, None, 100)]
+    assert found[Q2_END] == [(None, None, 100)]
+    assert found[Q3_END] == [(None, None, 100)]
+
+
 def _investments(tmp_path, **names):
     """Short-term investments in each version of each quarter, for a company filing these names beside its assets."""
     assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
@@ -598,10 +1211,374 @@ def test_the_older_name_s_zero_or_below_is_no_figure(tmp_path):
     assert ours[Q2_END] == [None]  # and the pair counts against the older name
 
 
+def _revenue_versions(tmp_path, **names):
+    """Revenue in each version of each quarter, for a company filing these names."""
+    found = {}
+    for quarter, _, revenue in _quarters(_warehouse(tmp_path, _us_gaap(**names)), "revenue"):
+        found.setdefault(quarter, []).append(revenue)
+    return found
+
+
+def test_a_utility_that_files_only_its_operating_revenue_gets_revenue(tmp_path):
+    # DTE Energy files its revenue only as a utility's operating revenue
+    operating = [("A1", "2024-01-01", "2024-03-31", 500), ("A2", "2024-04-01", "2024-06-30", 450)]
+    assert _revenue_versions(tmp_path, RegulatedAndUnregulatedOperatingRevenue=operating) == {
+        Q1_END: [500],
+        Q2_END: [450],
+    }
+
+
+def test_revenues_beside_an_industry_name_keeps_revenues(tmp_path):
+    found = _revenue_versions(
+        tmp_path,
+        Revenues=[("A1", "2024-01-01", "2024-03-31", 500)],
+        RegulatedAndUnregulatedOperatingRevenue=[
+            ("A1", "2024-01-01", "2024-03-31", 503),
+            ("A2", "2024-04-01", "2024-06-30", 450),
+        ],
+    )
+    assert found[Q1_END] == [500]  # within 1% beside Revenues, which wins
+    assert found[Q2_END] == [450]  # the industry name where it is all there is
+
+
+def test_an_industry_name_never_replaces_a_figure_revenues_gave_for_its_date(tmp_path):
+    # AES's annual reports repeat its quarters under its utility name, some of them restated
+    found = _revenue_versions(
+        tmp_path,
+        Revenues=[("A1", "2024-01-01", "2024-03-31", 500)],
+        ElectricUtilityRevenue=[("A4", "2024-01-01", "2024-03-31", 480)],
+    )
+    assert found[Q1_END] == [500]
+
+
+def test_a_shipping_company_that_files_only_its_marine_services_gets_revenue_where_its_own_names_give_none(tmp_path):
+    # GulfMark Offshore files its revenue only as marine services. Like the other industry names they only fill a date
+    marine = [("A1", "2024-01-01", "2024-03-31", 500), ("A2", "2024-04-01", "2024-06-30", 450)]
+    assert _revenue_versions(tmp_path, MarineServicesRevenue=marine) == {Q1_END: [500], Q2_END: [450]}
+    # beside the company's own total they agreed, so they fill its gap, but never replace a figure it gave
+    beside = _revenue_versions(
+        tmp_path,
+        Revenues=[("A1", "2024-01-01", "2024-03-31", 502)],
+        MarineServicesRevenue=[
+            ("A1", "2024-01-01", "2024-03-31", 500),
+            ("A2", "2024-04-01", "2024-06-30", 450),
+            ("A4", "2024-01-01", "2024-03-31", 480),
+        ],
+    )
+    assert beside == {Q1_END: [502], Q2_END: [450]}
+
+
 def test_the_older_name_is_never_read_for_a_day_after_its_report_went_public(tmp_path):
     # Penumbra's second quarter report gave its June figure a second time, dated September
     early = _investments(tmp_path, AvailableForSaleSecuritiesCurrent=[("A2", None, "2024-09-30", 156)])
     assert early[Q3_END] == [None]
+
+
+def _dividends(tmp_path, **names):
+    """Dividends paid in each version of each quarter, for a company filing these names beside its assets."""
+    assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
+    con = _warehouse(tmp_path, _us_gaap(Assets=assets, **names))
+    found = {}
+    for quarter, _, paid in _quarters(con, "dividends_paid"):
+        found.setdefault(quarter, []).append(paid)
+    return found
+
+
+def test_a_company_that_files_only_ordinary_dividends_gets_dividends_paid(tmp_path):
+    # Johnson & Johnson files the dividends it pays only as ordinary dividends, for the year so far
+    ordinary = [("A1", "2024-01-01", "2024-03-31", 30), ("A2", "2024-01-01", "2024-06-30", 65)]
+    assert _dividends(tmp_path, PaymentsOfOrdinaryDividends=ordinary) == {Q1_END: [30], Q2_END: [35], Q3_END: [None]}
+
+
+def test_ordinary_dividends_count_only_for_a_company_whose_own_figure_they_agree_with(tmp_path):
+    def q2(ordinary_in_q1):
+        return _dividends(
+            tmp_path,
+            PaymentsOfDividends=[("A1", "2024-01-01", "2024-03-31", 30)],
+            PaymentsOfOrdinaryDividends=[
+                ("A1", "2024-01-01", "2024-03-31", ordinary_in_q1),
+                ("A2", "2024-01-01", "2024-06-30", 65),
+            ],
+        )
+
+    agreed = q2(ordinary_in_q1=30)
+    assert agreed[Q1_END] == [30]  # the company's own name wins beside it
+    assert agreed[Q2_END] == [35]  # the six months less the first quarter, where it is all there is
+    assert q2(ordinary_in_q1=20)[Q2_END] == [None]  # only a part of this company's dividends, so never read
+
+
+def test_ordinary_dividends_never_replace_a_figure_the_company_s_own_names_gave(tmp_path):
+    found = _dividends(
+        tmp_path,
+        PaymentsOfDividends=[("A1", "2024-01-01", "2024-03-31", 30)],
+        PaymentsOfOrdinaryDividends=[("A1", "2024-01-01", "2024-03-31", 30), ("A4", "2024-01-01", "2024-03-31", 33)],
+    )
+    assert found[Q1_END] == [30]
+
+
+def _debt(tmp_path, **names):
+    """Current and long-term debt in each version of each quarter, for a company filing these names beside its
+    assets."""
+    assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
+    con = _warehouse(tmp_path, _us_gaap(Assets=assets, **names))
+    found = {}
+    for quarter, _, current, long_term in _quarters(con, "current_debt, long_term_debt"):
+        found.setdefault(quarter, []).append((current, long_term))
+    return found
+
+
+def test_debt_under_another_name_fills_a_quarter_once_the_company_has_shown_it_agrees(tmp_path):
+    # Oracle's annual reports give its debt due within a year beside its notes, its quarterly reports only the notes
+    def q2(notes_in_q1):
+        found = _debt(
+            tmp_path,
+            DebtCurrent=[("A1", None, "2024-03-31", 200)],
+            NotesPayableCurrent=[("A1", None, "2024-03-31", notes_in_q1), ("A2", None, "2024-06-30", 250)],
+            LongTermDebtNoncurrent=[("A1", None, "2024-03-31", 900)],
+            LongTermNotesPayable=[("A1", None, "2024-03-31", 900), ("A2", None, "2024-06-30", 950)],
+        )
+        assert found[Q1_END] == [(200, 900)]  # the company's own names win beside them
+        return found[Q2_END]
+
+    assert q2(notes_in_q1=200) == [(250, 950)]  # the notes agreed with its own figure, so they fill the quarter
+    assert q2(notes_in_q1=120) == [(None, 950)]  # only a part of this company's debt, so they are never read
+
+
+def test_debt_under_another_name_is_never_read_at_a_company_that_never_showed_it_agrees(tmp_path):
+    # notes alone may be only a part: no name came within 1% of the company's own figure on half the dates giving both
+    alone = _debt(tmp_path, NotesPayableCurrent=[("A2", None, "2024-06-30", 250)])
+    assert alone[Q2_END] == [(None, None)]
+    zeros = _debt(
+        tmp_path,
+        DebtCurrent=[("A1", None, "2024-03-31", 0)],
+        NotesPayableCurrent=[("A1", None, "2024-03-31", 0), ("A2", None, "2024-06-30", 250)],
+    )
+    assert zeros[Q2_END] == [(None, None)]  # a zero beside a zero shows nothing
+
+
+def test_a_like_name_fills_a_quarter_only_once_the_company_has_shown_twice_it_agrees(tmp_path):
+    # NiSource's 10-Q for the quarter to 2011-09-30 gives its net property, plant and equipment, 11,548.7 million,
+    # only under a utility's name for it. Over all companies that name agreed with the figure beside it on 264 of
+    # 1,289 dates, as a part at most of them. At NiSource it agreed on 17 of 18
+    def q3(beside):
+        ends = [("A1", "2024-03-31"), ("A2", "2024-06-30"), ("A3", "2024-09-30")]
+        con = _warehouse(
+            tmp_path,
+            _us_gaap(
+                Assets=[(accn, None, end, 20_000.0) for accn, end in ends],
+                PropertyPlantAndEquipmentNet=[(accn, None, end, 11_200.0) for accn, end, _ in beside],
+                PublicUtilitiesPropertyPlantAndEquipmentNet=[
+                    *[(accn, None, end, val) for accn, end, val in beside],
+                    ("A3", None, "2024-09-30", 11_548.7),
+                ],
+            ),
+        )
+        return {q: ppe for q, _, ppe in _quarters(con, "property_plant_equipment")}[Q3_END]
+
+    agreed = [("A1", "2024-03-31", 11_200.0), ("A2", "2024-06-30", 11_200.0)]
+    assert q3(agreed) == 11_548.7  # it came within 1% of the company's own figure twice, so it fills the quarter
+    assert q3(agreed[:1]) is None  # once shows too little
+    assert q3([("A1", "2024-03-31", 4_000.0), ("A2", "2024-06-30", 4_100.0)]) is None  # a part here: never read
+
+
+def test_a_like_name_counts_beside_the_company_s_own_figure_in_another_filing_from_when_both_are_public(tmp_path):
+    # NiSource's 10-Qs give its net equipment only under a utility's name for it, its 10-Ks under both names. A like
+    # name agrees with the company's own figure for the same date wherever it is filed, from the moment both are
+    # public: here the amended second quarter's report, in March 2025
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Assets=[(accn, None, end, 20_000.0) for accn, end in (("A1", "2024-03-31"), ("A3", "2024-09-30"))],
+            PropertyPlantAndEquipmentNet=[("A5", None, "2024-03-31", 11_200.0), ("A5", None, "2024-06-30", 11_300.0)],
+            PublicUtilitiesPropertyPlantAndEquipmentNet=[
+                ("A1", None, "2024-03-31", 11_200.0),
+                ("A2", None, "2024-06-30", 11_300.0),
+                ("A3", None, "2024-09-30", 11_548.7),
+            ],
+        ),
+    )
+    third = [(v, ppe) for q, v, ppe in _quarters(con, "property_plant_equipment") if q == Q3_END]
+    assert third == [(1, None), (2, 11_548.7)]  # blank as known in November 2024, filled from March 2025
+
+
+def test_a_like_name_only_fills_a_blank_and_never_changes_a_figure_that_stands(tmp_path, pages_of_2024):
+    # Vitro Biopharma's annual report for October 2010 printed its accounts payable, 44,429, only on its page. A later
+    # annual report gave that date 23,031 under accounts payable, a like name the company had shown agrees, and the
+    # related parties' 21,398 apart. A like name only fills a blank: the page's figure stands, in every version
+    agreed = [("A2", None, "2024-06-30", 30_000.0), ("A3", None, "2024-09-30", 31_000.0)]
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(AccountsPayableCurrent=agreed, AccountsPayable=[*agreed, ("A4", None, "2024-03-31", 23_031.0)]),
+    )
+    _page_figures(con, "A1", [("accounts_payable", "2024-03-31", 0, 44_429)])
+    clean.build(con)
+    assert [(v, ap) for q, v, ap in _quarters(con, "accounts_payable") if q == Q1_END] == [(1, 44_429)]
+    # nor does it change a figure another name of the number gave: receivables under the older name stand
+    agreed = [("A2", None, "2024-06-30", 300.0), ("A3", None, "2024-09-30", 310.0)]
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            AccountsReceivableNetCurrent=agreed,
+            AccountsAndOtherReceivablesNetCurrent=[*agreed, ("A4", None, "2024-03-31", 120.0)],
+            AccountsReceivableNet=[("A1", None, "2024-03-31", 100.0)],
+        ),
+    )
+    assert [(v, r) for q, v, r in _quarters(con, "receivables") if q == Q1_END] == [(1, 100.0)]
+
+
+def test_two_debt_lines_with_different_figures_are_two_parts_and_neither_is_read(tmp_path):
+    def q2(credit_line, credit_line_in_q1=None):
+        before = [("A1", None, "2024-03-31", credit_line_in_q1)] if credit_line_in_q1 is not None else []
+        return _debt(
+            tmp_path,
+            DebtCurrent=[("A1", None, "2024-03-31", 200)],
+            NotesPayableCurrent=[("A1", None, "2024-03-31", 200), ("A2", None, "2024-06-30", 250)],
+            LinesOfCreditCurrent=[*before, ("A2", None, "2024-06-30", credit_line)],
+        )[Q2_END]
+
+    # the credit line agreed with the company's own figure too: notes beside a credit line, each only a part
+    assert q2(credit_line=100, credit_line_in_q1=200) == [(None, None)]
+    # a credit line the company does not read, never shown to agree or one that disagreed, takes nothing from notes
+    # it agreed on
+    assert q2(credit_line=100) == [(250, None)]
+    assert q2(credit_line=100, credit_line_in_q1=50) == [(250, None)]
+    assert q2(credit_line=250, credit_line_in_q1=200) == [(250, None)]  # the same figure under two names
+    # long-term debt still takes any other name with another figure for a second part
+    long_term = _debt(
+        tmp_path,
+        LongTermDebtNoncurrent=[("A1", None, "2024-03-31", 900)],
+        LongTermNotesPayable=[("A1", None, "2024-03-31", 900), ("A2", None, "2024-06-30", 950)],
+        LongTermLineOfCredit=[("A2", None, "2024-06-30", 100)],
+    )
+    assert long_term[Q2_END] == [(None, None)]
+
+
+def test_debt_under_another_name_never_replaces_a_figure_the_company_s_own_names_gave(tmp_path):
+    found = _debt(
+        tmp_path,
+        DebtCurrent=[("A1", None, "2024-03-31", 200), ("A4", None, "2024-06-30", 260)],
+        NotesPayableCurrent=[
+            ("A1", None, "2024-03-31", 200),
+            ("A2", None, "2024-06-30", 250),
+            ("A4", None, "2024-03-31", 210),  # the first quarter again, after the company's own name gave it
+        ],
+    )
+    assert found[Q1_END] == [(200, None)]
+    assert found[Q2_END] == [(250, None), (260, None)]  # the notes until the company's own name gave the quarter
+
+
+def _counts(tmp_path, **names):
+    """Basic and diluted average shares in each version of each quarter, for a company filing these names beside its
+    assets."""
+    assets = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100), ("A3", None, "2024-09-30", 1200)]
+    facts = _us_gaap(Assets=assets)
+    facts["facts"]["us-gaap"].update({tag: {"units": {"shares": _entries(rows)}} for tag, rows in names.items()})
+    con = _warehouse(tmp_path, facts)
+    found = {}
+    for quarter, _, basic, diluted in _quarters(con, "shares_basic_average, shares_diluted_average"):
+        found.setdefault(quarter, []).append((basic, diluted))
+    return found
+
+
+BASIC = "WeightedAverageNumberOfSharesOutstandingBasic"
+DILUTED = "WeightedAverageNumberOfDilutedSharesOutstanding"
+BOTH = "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"
+
+
+def test_the_count_for_basic_and_diluted_at_once_fills_both_counts_at_every_company(tmp_path):
+    # read as the EPS for both at once is: whatever the company gave beside it in other periods
+    def q2(both_in_q1):
+        found = _counts(
+            tmp_path,
+            **{BASIC: [("A1", "2024-01-01", "2024-03-31", 1000)], DILUTED: [("A1", "2024-01-01", "2024-03-31", 1000)]},
+            **{BOTH: [("A1", "2024-01-01", "2024-03-31", both_in_q1), ("A2", "2024-04-01", "2024-06-30", 1100)]},
+        )
+        assert found[Q1_END] == [(1000, 1000)]  # the company's own names win beside it
+        return found[Q2_END]
+
+    assert q2(both_in_q1=1000) == [(1100, 1100)]
+    assert q2(both_in_q1=1200) == [(1100, 1100)]  # it disagreed beside them in the first quarter
+    alone = _counts(tmp_path, **{BOTH: [("A2", "2024-04-01", "2024-06-30", 1100)]})
+    assert alone[Q2_END] == [(1100, 1100)]  # never given beside them
+
+
+def test_the_count_for_basic_and_diluted_at_once_only_fills_a_count_the_company_left_blank(tmp_path):
+    found = _counts(
+        tmp_path,
+        **{BASIC: [("A2", "2024-04-01", "2024-06-30", 1100)]},
+        **{BOTH: [("A2", "2024-04-01", "2024-06-30", 1100), ("A3", "2024-04-01", "2024-06-30", 1105)]},
+    )
+    # a later report's figure fills only the diluted count: the basic stays the company's own
+    assert found[Q2_END] == [(1100, 1100), (1100, 1105)]
+
+
+def test_the_count_for_basic_and_diluted_at_once_is_never_read_apart_from_the_company_s_own(tmp_path):
+    def q2(**names):
+        return _counts(
+            tmp_path,
+            **{
+                tag: [("A2" if tag == BOTH else accn, "2024-04-01", "2024-06-30", val)]
+                for tag, (accn, val) in names.items()
+            },
+        )[Q2_END]
+
+    # beside the company's own basic count, another figure is not both counts at once
+    assert q2(**{BASIC: ("A2", 1000), BOTH: (None, 1200)}) == [(1000, None)]
+    assert q2(**{DILUTED: ("A2", 1000), BOTH: (None, 995)}) == [(995, 1000)]  # within 1%
+    # nor from the moment the company's own count for the period, given later, shows another figure: until then it
+    # fills both, as the reports public then gave nothing against it (#120)
+    assert q2(**{BASIC: ("A3", 2000), BOTH: (None, 1000)}) == [(1000, 1000), (2000, None)]
+    # nor anywhere in a filing that gives one such figure: Ernexa's annual report of 2012 gave its counts in thousands
+    thousands = [("A3", "2024-04-01", "2024-06-30", 1), ("A3", "2024-07-01", "2024-09-30", 1.1)]
+    found = _counts(tmp_path, **{BASIC: [("A2", "2024-04-01", "2024-06-30", 1000)], BOTH: thousands})
+    assert found[Q3_END] == [(None, None)]
+    # nor from one on another share basis than the company's own count over more quarters to the same day
+    found = _counts(
+        tmp_path, **{BASIC: [("A3", "2024-01-01", "2024-09-30", 1000)], BOTH: [("A3", "2024-07-01", "2024-09-30", 1)]}
+    )
+    assert found[Q3_END] == [(None, None)]
+    # nor beside a partnership's units, which stand in for its basic count
+    units = "WeightedAverageLimitedPartnershipUnitsOutstanding"
+    found = _counts(
+        tmp_path,
+        **{units: [("A2", "2024-04-01", "2024-06-30", 1000)], BOTH: [("A3", "2024-04-01", "2024-06-30", 42000)]},
+    )
+    assert found[Q2_END] == [(1000, None)]
+
+
+def _assets(tmp_path, **names):
+    """Total assets in each version of each quarter, for a company filing these names."""
+    con = _warehouse(tmp_path, _us_gaap(**names))
+    found = {}
+    for quarter, _, held in _quarters(con, "total_assets"):
+        found.setdefault(quarter, []).append(held)
+    return found
+
+
+def test_a_company_that_files_only_its_balance_sheet_s_bottom_line_gets_total_assets(tmp_path):
+    # CPS Technologies and Fonar file the total of their liabilities and equity, never total assets
+    bottom = [("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)]
+    assert _assets(tmp_path, LiabilitiesAndStockholdersEquity=bottom) == {Q1_END: [1000], Q2_END: [1100]}
+
+
+def test_total_assets_beside_the_bottom_line_keep_their_own_figure(tmp_path):
+    found = _assets(
+        tmp_path,
+        Assets=[("A1", None, "2024-03-31", 1000)],
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1005), ("A2", None, "2024-06-30", 1100)],
+    )
+    assert found[Q1_END] == [1000]  # within 1% beside total assets, which win
+    assert found[Q2_END] == [1100]  # the bottom line where it is all there is
+
+
+def test_the_bottom_line_never_replaces_total_assets_the_company_gave_for_its_date(tmp_path):
+    found = _assets(
+        tmp_path,
+        Assets=[("A1", None, "2024-03-31", 1000)],
+        LiabilitiesAndStockholdersEquity=[("A4", None, "2024-03-31", 950), ("A4", None, "2024-12-31", 1200)],
+    )
+    assert found[Q1_END] == [1000]
+    assert found[date(2024, 12, 31)] == [1200]
 
 
 def _liabilities(tmp_path, **names):
@@ -662,6 +1639,34 @@ def test_a_worked_out_total_never_replaces_one_the_company_filed_for_its_date(tm
         StockholdersEquity=[("A4", None, "2024-03-31", 250)],
     )
     assert later[Q1_END] == [700, 700]  # the later report's equity makes a second version, without its 750
+
+
+def _cost(tmp_path, cost_in_q1=None, gross_in_q2=80):
+    """Cost of revenue by quarter, for a company giving revenue and gross profit for Q1 and Q2, and a cost for Q1."""
+    q1, q2 = ("2024-01-01", "2024-03-31"), ("2024-04-01", "2024-06-30")
+    names = {
+        "Revenues": [("A1", *q1, 100), ("A2", *q2, 110)],
+        "GrossProfit": [("A1", *q1, 70), ("A2", *q2, gross_in_q2)],
+    }
+    if cost_in_q1 is not None:
+        names["CostOfRevenue"] = [("A1", *q1, cost_in_q1)]
+    con = _warehouse(tmp_path, _us_gaap(**names))
+    return {quarter: cost for quarter, _, cost in _quarters(con, "cost_of_revenue")}
+
+
+def test_cost_of_revenue_a_filing_leaves_out_is_revenue_minus_gross_profit(tmp_path):
+    assert _cost(tmp_path) == {Q1_END: 30, Q2_END: 30}  # it never gave a cost, so none disagreed
+
+
+def test_a_company_keeps_worked_out_cost_only_where_its_own_cost_agreed(tmp_path):
+    assert _cost(tmp_path, cost_in_q1=30) == {Q1_END: 30, Q2_END: 30}
+    # its gross profit is not revenue less its own cost, so revenue less gross profit is never its cost
+    assert _cost(tmp_path, cost_in_q1=20) == {Q1_END: 20, Q2_END: None}
+
+
+def test_worked_out_cost_is_only_above_zero(tmp_path):
+    assert _cost(tmp_path, gross_in_q2=110)[Q2_END] is None
+    assert _cost(tmp_path, gross_in_q2=120)[Q2_END] is None
 
 
 # Five reports a parent (company 1) files together with its subsidiary (company 2): both list each one
@@ -759,6 +1764,102 @@ def test_the_map_dates_each_report_by_its_owner_s_figures_as_the_build_does(tmp_
     assert con.execute(forms["breaks"]).fetchone()[0] == 0
 
 
+def test_the_moves_and_the_subsidiaries_read_one_test_of_who_holds_a_joint_report_s_figures(tmp_path):
+    def found(holds):
+        con = _joint_warehouse(tmp_path, holds)
+        con.execute(f"create table clean.pool ({pool.TABLE})")
+        con.execute("insert into clean.pool (cik, in_pool) values (1, true), (2, true)")
+        pool.subsidiaries(con)
+        moved = con.execute(f"select * from ({clean.joint_reports()}) order by all").fetchall()
+        return moved, con.execute("select cik, parent_cik, since from clean.subsidiaries").fetchall()
+
+    # the parent holds four of their five reports: its report the SEC put under the subsidiary moves to it, as before,
+    # and the subsidiary, which filed all of its reports with it, is one from its first
+    assert found({"J1": 1, "J2": 1, "J3": 1, "J4": 1, "J5": 2}) == ([("J5", 2, 1, False)], [(2, 1, date(2024, 5, 1))])
+    # neither holds most of them: nothing moves, and neither is the other's subsidiary
+    assert found({"J1": 1, "J2": 1, "J3": 2, "J4": 2, "J5": 2}) == ([], [])
+
+
+def _co_filed(tmp_path, reports, members, files=None):
+    """Each company's quarters, built from JOINT's five reports with a pool. reports: for each report, the companies
+    that file it and the one the SEC's tables put its figures under, or None. members: the companies in the pool. The
+    others are outside it, as co-filers of a member's reports. files: the companies the last report's own data file
+    was read under, if any."""
+    facts, filed = {}, {}
+    for i, ((accn, form, end, accepted, fp), (filers, holder)) in enumerate(zip(JOINT, reports, strict=True)):
+        row = {"end": end, "val": 1000 + 100 * i, "accn": accn, "fy": 2024, "fp": fp, "form": form}
+        facts.setdefault(holder, []).append({**row, "filed": accepted[:10]})
+        for cik in filers:
+            filed.setdefault(cik, []).append((accn, form, end, accepted))
+    with zipfile.ZipFile(tmp_path / "companyfacts.zip", "w") as z:
+        for cik in filed:
+            doc = {"facts": {"us-gaap": {"Assets": {"units": {"USD": facts.get(cik, [])}}}}}
+            z.writestr(f"CIK{cik:010d}.json", json.dumps(doc))
+    with zipfile.ZipFile(tmp_path / "submissions.zip", "w") as z:
+        for cik, reports_ in filed.items():
+            recent = {
+                "accessionNumber": [accn for accn, *_ in reports_],
+                "form": [form for _, form, *_ in reports_],
+                "reportDate": [end for _, _, end, _ in reports_],
+                "acceptanceDateTime": [at for *_, at in reports_],
+                "filingDate": [at[:10] for *_, at in reports_],
+            }
+            z.writestr(f"CIK{cik:010d}.json", json.dumps({"name": f"Company {cik}", "filings": {"recent": recent}}))
+    con = duckdb.connect()
+    con.execute("create schema raw")
+    con.execute("set timezone = 'UTC'")
+    sec.load_companyfacts(con, tmp_path / "companyfacts.zip", FETCHED)
+    sec.load_submissions(con, tmp_path / "submissions.zip", FETCHED, set(filed))
+    con.execute("create schema clean")
+    con.execute(f"create table clean.pool ({pool.TABLE})")
+    for cik in filed:
+        con.execute("insert into clean.pool (cik, type, in_pool) values (?, 'ordinary', ?)", [cik, cik in members])
+    if files:
+        con.execute(f"create table raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")
+        accn, form, end, accepted, fp = JOINT[-1]
+        rows = [(None, None, None, None), ("Revenues", "2025-01-01", end, 500), ("Assets", None, end, 1500)]
+        for cik in files:
+            for tag, start, end_, val in rows:
+                con.execute(
+                    "insert into raw.sec_file_facts values (?, ?, 'joint_htm.xml', ?, ?, 'USD', ?, ?, ?, '-3', 2024, "
+                    "?, ?, ?, ?)",
+                    [cik, accn, tag and "us-gaap", tag, start, end_, val, fp, form, accepted[:10], FETCHED],
+                )
+    clean.build(con)
+    found = {}
+    for cik, quarter in con.execute(
+        "select distinct cik, quarter_end from clean.fundamentals order by 1, 2"
+    ).fetchall():
+        found.setdefault(cik, []).append(quarter)
+    return found
+
+
+ALL_FIVE = [date(2024, 3, 31), date(2024, 6, 30), date(2024, 9, 30), date(2024, 12, 31), date(2025, 3, 31)]
+
+
+def test_a_co_filer_outside_the_pool_gives_its_figures_to_the_member(tmp_path):
+    # NextEra's quarter to September 2026 sat under Florida Power & Light, outside the pool. NextEra held the rest
+    nextera = _co_filed(tmp_path, [({1, 2}, 1)] * 4 + [({1, 2}, 2)], members={1})
+    assert nextera == {1: ALL_FIVE}
+    # FirstEnergy's sat under FirstEnergy Pennsylvania Electric, outside the pool, the first report the two filed
+    # together. FirstEnergy holds the joint reports it files with Jersey Central Power & Light, a member
+    firstenergy = _co_filed(tmp_path, [({1, 3}, 1)] * 4 + [({1, 2, 3}, 2)], members={1, 3})
+    assert firstenergy == {1: ALL_FIVE}
+
+
+def test_a_joint_report_s_figures_never_go_to_a_company_outside_the_pool(tmp_path):
+    # Prologis's reports sit under Prologis Inc., a REIT outside the pool. Its partnership, a member, holds two
+    prologis = _co_filed(tmp_path, [({1, 2}, 2)] * 4 + [({1, 2}, 1)], members={1})
+    assert prologis == {1: [date(2025, 3, 31)]}  # the partnership keeps its own, and the REIT's are not read
+
+
+def test_a_data_file_s_figures_under_a_company_outside_the_pool_are_not_read(tmp_path):
+    # FirstEnergy's 10-Q of July 2026: the SEC's tables hold none of its figures. Its data file, read under each
+    # company that filed it, gives the member its quarter, and the co-filer outside the pool none
+    firstenergy = _co_filed(tmp_path, [({1, 2}, 1)] * 4 + [({1, 2}, None)], members={1}, files={1, 2})
+    assert firstenergy == {1: ALL_FIVE}
+
+
 def test_split_lines_add_up_and_operating_expenses_are_worked_out(tmp_path):
     q1 = "2024-01-01", "2024-03-31"
     con = _warehouse(
@@ -784,7 +1885,19 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert cost.index("us-gaap:CostOfGoodsSold+CostOfServices") < cost.index("us-gaap:CostOfGoodsSold")
     assert [stand_in for _, stand_in in clean.names("revenue")][-3:] == [True, True, True]
     assert clean.names("short_term_investments")[-1] == ("us-gaap:AvailableForSaleSecuritiesCurrent", True)
+    assert clean.names("total_assets")[-1] == ("us-gaap:LiabilitiesAndStockholdersEquity", True)
+    assert clean.names("shares_basic_average")[-1] == (f"us-gaap:{clean.PER_UNIT['shares_basic_average']}", True)
+    # EPS's first stand-in is #179's per unit name, then its other names per unit, then from continuing operations
+    assert all(clean.names(c)[2] == (f"us-gaap:{clean.PER_UNIT[c]}", True) for c in clean.CONTINUING)
+    assert all(clean.names(c)[-1] == (f"us-gaap:{clean.CONTINUING[c][-1]}", True) for c in clean.CONTINUING)
+    assert set(clean.FILLS_BELOW_ZERO) <= set(clean.FILLS_ONLY_NAMES)
     assert all(clean.CONCEPTS[c][0] == "stock" and c in clean.STAND_INS for c in clean.FILLS_ONLY)
+    assert all(name in clean.STAND_INS[c] for c, names in clean.FILLS_ONLY_NAMES.items() for name in names)
+    assert set(clean.NEAR_FILLS) <= set(clean.STAND_INS)
+    assert clean.STAND_IN_TOLERANCE < clean.NEAR_TOLERANCE
+    assert all(name in clean.STAND_INS[c] for c, names in clean.SHOWN.items() for name in names)
+    assert all(name in clean.STAND_INS[c] for c, names in clean.EVERYWHERE.items() for name in names)
+    assert not set(clean.CURRENT_DEBT) & set(clean.NONCURRENT_DEBT)
 
 
 def test_balance_sheet_and_the_cover_page_share_count_land_on_their_quarter(con):
@@ -802,7 +1915,7 @@ def test_the_type_comes_from_the_pool_and_stays_empty_without_one(con):
     assert con.execute("select distinct type from clean.fundamentals").fetchall() == [(None,)]
     rows = con.execute("select count(*) from clean.fundamentals").fetchone()
     con.execute(f"create table clean.pool ({pool.TABLE})")
-    con.execute("insert into clean.pool (cik, name, type, in_pool) values (1, 'Acme', 'reit', false)")
+    con.execute("insert into clean.pool (cik, name, type, in_pool) values (1, 'Acme', 'reit', true)")
     clean.build(con)
     assert con.execute("select distinct type from clean.fundamentals").fetchall() == [("reit",)]
     assert con.execute("select count(*) from clean.fundamentals").fetchone() == rows  # one row each, as before
@@ -828,9 +1941,154 @@ def test_the_report_layer_shows_each_quarter_s_newest_version(con):
     assert con.execute("select distinct years_ago from report.fundamentals_latest").fetchall() == [(0,)]  # one year
 
 
-def test_earnings_per_share_comes_only_from_a_quarter_s_own_figure(con):
+def test_earnings_per_share_never_comes_from_a_longer_period_s_per_share_figure(con):
+    # the year's 4.6 less its quarters' is no quarter's figure: with no share counts filed, Q3 and Q4 stay blank
     rows = {q: rest for q, v, *rest in _quarters(con, "fiscal_quarter, eps_basic") if v == 1}
     assert [rows[q] for q in sorted(rows)] == [["Q1", 1.0], ["Q2", 1.1], ["Q3", None], ["Q4", None]]
+
+
+# Net income to the nine months and the year, so the fourth quarter's is 130
+INCOME = [("A3", "2024-01-01", "2024-09-30", 330), ("A4", "2024-01-01", "2024-12-31", 460)]
+
+
+def _shares(tmp_path, counts, income=INCOME, kind="basic"):
+    """Each quarter's newest average share count and EPS, basic or diluted, for a company that files these counts."""
+    tag = {
+        "basic": "WeightedAverageNumberOfSharesOutstandingBasic",
+        "diluted": "WeightedAverageNumberOfDilutedSharesOutstanding",
+    }
+    facts = _us_gaap(NetIncomeLoss=income)
+    facts["facts"]["us-gaap"][tag[kind]] = {"units": {"shares": _entries(counts)}}
+    rows = _quarters(_warehouse(tmp_path, facts), f"shares_{kind}_average, eps_{kind}")
+    return {q: (count, eps) for q, _, count, eps in rows}  # the last version of each quarter
+
+
+def test_a_fourth_quarter_s_share_count_is_worked_out_from_its_year_and_its_eps_from_net_income(tmp_path):
+    # Apple's annual reports give no quarter to September: the year's count times its 366 days, less each quarter's
+    # times its days, over the fourth quarter's 92
+    counts = [
+        ("A1", "2024-01-01", "2024-03-31", 100),
+        ("A2", "2024-04-01", "2024-06-30", 102),
+        ("A3", "2024-07-01", "2024-09-30", 104),
+        ("A4", "2024-01-01", "2024-12-31", 103),
+    ]
+    count, eps = _shares(tmp_path, counts)[date(2024, 12, 31)]
+    assert count == pytest.approx((103 * 366 - 100 * 91 - 102 * 91 - 104 * 92) / 92)
+    assert eps == pytest.approx(130 / count)
+    # a quarter with income works out its diluted count and EPS the same way
+    (tmp_path / "diluted").mkdir()
+    assert _shares(tmp_path / "diluted", counts, kind="diluted")[date(2024, 12, 31)] == pytest.approx((count, eps))
+
+
+def test_a_quarter_with_a_loss_takes_its_basic_count_as_its_diluted_count(tmp_path):
+    # the year counts the options of its quarters with income, so the year less them would give the fourth quarter,
+    # a loss of 30, options it never counted: 106 shares. It counts none, so its diluted count is its basic count
+    quarters = [
+        ("A1", "2024-01-01", "2024-03-31"),
+        ("A2", "2024-04-01", "2024-06-30"),
+        ("A3", "2024-07-01", "2024-09-30"),
+    ]
+    year = ("A4", "2024-01-01", "2024-12-31")
+    income = [("A3", "2024-01-01", "2024-09-30", 330), (*year, 300)]
+    basic = [(*q, 100) for q in quarters] + [(*year, 100)]
+    diluted = [(*q, 104) for q in quarters] + [(*year, 104.5)]
+    facts = _us_gaap(NetIncomeLoss=income)
+    counts = {
+        "WeightedAverageNumberOfSharesOutstandingBasic": basic,
+        "WeightedAverageNumberOfDilutedSharesOutstanding": diluted,
+    }
+    for tag, rows in counts.items():
+        facts["facts"]["us-gaap"][tag] = {"units": {"shares": _entries(rows)}}
+    con = _warehouse(tmp_path, facts)
+    columns = "shares_basic_average, shares_diluted_average, eps_basic, eps_diluted"
+    fourth = [rest for q, _, *rest in _quarters(con, columns) if q == date(2024, 12, 31)][-1]
+    assert fourth == pytest.approx([100, 100, -0.3, -0.3])
+
+
+def test_only_share_counts_are_read_over_more_than_one_quarter(tmp_path):
+    # no quarter is worked out from a longer period's EPS, so it stays unread, as before
+    year, gaap = ("A4", "2024-01-01", "2024-12-31"), {}
+    for tag in ("WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfDilutedSharesOutstanding"):
+        gaap[tag] = {"units": {"shares": _entries([("A1", "2024-01-01", "2024-03-31", 100), (*year, 103)])}}
+    for tag in ("EarningsPerShareBasic", "EarningsPerShareDiluted"):
+        gaap[tag] = {"units": {"USD/shares": _entries([(*year, 4.5)])}}
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
+    longer = con.execute(
+        "select distinct concept from clean.reported where kind = 'average' and nq > 1 order by 1"
+    ).fetchall()
+    assert longer == [("shares_basic_average",), ("shares_diluted_average",)]
+
+
+def test_a_quarter_given_only_in_its_year_so_far_takes_its_count_from_it(tmp_path):
+    counts = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-01-01", "2024-06-30", 101)]
+    assert _shares(tmp_path, counts)[date(2024, 6, 30)][0] == pytest.approx((101 * 182 - 100 * 91) / 91)
+
+
+def test_a_worked_out_share_count_stays_blank_after_a_split_or_with_a_quarter_missing(tmp_path):
+    # a 4 for 1 split in the fourth quarter: the year on the new basis, its quarters on the old
+    split = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 100),
+             ("A3", "2024-07-01", "2024-09-30", 100), ("A4", "2024-01-01", "2024-12-31", 400)]  # fmt: skip
+    assert _shares(tmp_path, split)[date(2024, 12, 31)] == (None, None)
+    missing = [r for r in split if r[0] != "A2"][:2] + [("A4", "2024-01-01", "2024-12-31", 100)]  # no second quarter
+    (tmp_path / "missing").mkdir()
+    assert _shares(tmp_path / "missing", missing)[date(2024, 12, 31)] == (None, None)
+
+
+def _q4_counts(tmp_path, monkeypatch, counts, later_filings=(), outstanding=()):
+    """Q4 2024's versions of the average share counts and EPS, as (basic, diluted, basic EPS, diluted EPS, the day it
+    went public), for a company that files these counts under both names, with these filings added."""
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + list(later_filings))
+    facts = _us_gaap(NetIncomeLoss=INCOME)
+    for tag in ("WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfDilutedSharesOutstanding"):
+        facts["facts"]["us-gaap"][tag] = {"units": {"shares": _entries(counts)}}
+    if outstanding:
+        facts["facts"]["us-gaap"]["CommonStockSharesOutstanding"] = {"units": {"shares": _entries(outstanding)}}
+    columns = "shares_basic_average, shares_diluted_average, eps_basic, eps_diluted, strftime(public_at, '%Y-%m-%d')"
+    return [tuple(rest) for q, _, *rest in _quarters(_warehouse(tmp_path, facts), columns) if q == date(2024, 12, 31)]
+
+
+def test_a_basic_count_its_own_year_never_gives_is_read_from_the_first_later_year_s_reports(tmp_path, monkeypatch):
+    # listed after its third quarter: its own reports give the year, next year's Q3 report its nine months. The fourth
+    # quarter's basic count is worked out once that report is out. Its EPS and diluted count are not: they matched the
+    # company's own too rarely worked out so
+    later = [("E1", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3")]
+    counts = [("A4", "2024-01-01", "2024-12-31", 103), ("E1", "2024-01-01", "2024-09-30", 102)]
+    versions = _q4_counts(tmp_path, monkeypatch, counts, later)
+    assert versions[0] == (None, None, None, None, "2025-02-15")  # the year alone: as main read it
+    assert versions[-1] == pytest.approx(((103 * 366 - 102 * 274) / 92, None, None, None, "2025-11-01"))
+    # its own year's reports come first: the nine months they gave stands beside a later year's other figure
+    (tmp_path / "own").mkdir()
+    own = [("A3", "2024-01-01", "2024-09-30", 101), *counts]
+    worked = (103 * 366 - 101 * 274) / 92
+    assert _q4_counts(tmp_path / "own", monkeypatch, own, later)[-1] == pytest.approx(
+        (worked, worked, 130 / worked, 130 / worked, "2025-02-15")
+    )
+
+
+def test_a_basic_count_s_months_before_may_start_a_few_days_off_its_year_s_start(tmp_path, monkeypatch):
+    # the nine months filed from 30 December, the year from 1 January: they count as from the year's start. Its EPS
+    # and diluted count are not worked out
+    counts = [("A3", "2023-12-30", "2024-09-30", 101), ("A4", "2024-01-01", "2024-12-31", 103)]
+    worked = (103 * 366 - 101 * 274) / 92
+    assert _q4_counts(tmp_path, monkeypatch, counts)[-1] == pytest.approx((worked, None, None, None, "2025-02-15"))
+    # further off is another period
+    (tmp_path / "far").mkdir()
+    far = [("A3", "2023-12-20", "2024-09-30", 101), counts[1]]
+    assert _q4_counts(tmp_path / "far", monkeypatch, far)[-1][:4] == (None, None, None, None)
+
+
+def test_a_basic_count_with_many_new_shares_is_kept_between_the_shares_outstanding_at_both_ends(tmp_path, monkeypatch):
+    # the nine months' count 100, the year's 120: the fourth quarter's, 180, is over AVERAGE_STEP from 100. The shares
+    # outstanding went from 110 to 200 in the quarter, so it stands. Its EPS and diluted count are not worked out
+    counts = [("A3", "2024-01-01", "2024-09-30", 100), ("A4", "2024-01-01", "2024-12-31", 120)]
+    worked = (120 * 366 - 100 * 274) / 92
+    outstanding = [("A3", None, "2024-09-30", 110), ("A4", None, "2024-12-31", 200)]
+    versions = _q4_counts(tmp_path, monkeypatch, counts, outstanding=outstanding)
+    assert versions[-1] == pytest.approx((worked, None, None, None, "2025-02-15"))
+    # not between them, it stays blank
+    (tmp_path / "outside").mkdir()
+    outside = [outstanding[0], ("A4", None, "2024-12-31", 150)]
+    assert _q4_counts(tmp_path / "outside", monkeypatch, counts, outstanding=outside)[-1][:4] == (None,) * 4
 
 
 def test_gross_profit_is_worked_out_when_the_filing_leaves_it_out(con):
@@ -999,8 +2257,8 @@ def test_a_later_copy_its_own_report_bears_out_is_the_correction(tmp_path, monke
 
 
 def test_a_figure_filed_again_with_its_sign_turned_that_no_report_settles_is_emptied(tmp_path, monkeypatch):
-    # Centrus Energy's annual report for 2012 gave a loss of 1,200.6 million. A quarterly report of 2013 gave the
-    # year as 1,200 million above zero. Net income has no lines that show its sign, so the year cannot be known
+    # Cinemark's report for the third quarter of 2023 gave its net income for the nine months as -206.2 million. The
+    # next year's report gave 206.2 million. Net income has no lines that show its sign, so it cannot be known
     con, income = _cash_flow(tmp_path, monkeypatch, [("G3", *YEAR_2024, -70)], "NetIncomeLoss")
     assert income[date(2024, 12, 31)] == [(25, "2025-02-15"), (None, "2025-11-01")]  # and so its fourth quarter
     assert income[date(2024, 9, 30)] == [(20, "2024-11-01")]  # the quarters before it stand
@@ -1081,6 +2339,27 @@ def test_a_figure_filed_again_as_it_was_first_filed_is_never_bad(tmp_path, monke
     con, cash = _cash_flow(tmp_path, monkeypatch, year)
     assert cash[date(2024, 12, 31)] == [(25, "2025-02-15"), (None, "2025-11-01"), (25, "2026-02-15")]
     assert _bad(con) == [("wrong sign", "emptied", "G3", -70, 70)]
+
+
+FIRST_QUARTER = ("2024-01-01", "2024-03-31")
+EXACT = [row for row in CASH_FLOW if row[0] != "A1"] + [("A1", *FIRST_QUARTER, 10.25)]
+
+
+def test_a_copy_that_rounds_a_figure_with_its_sign_turned_is_left_out(tmp_path, monkeypatch):
+    # Energy Focus's annual report gave a loss of 1,027,000 dollars for 2025. Its next quarterly report gave that
+    # year as 1,000,000 above zero: a figure from the notes, where a loss is written as a number
+    con, income = _cash_flow(tmp_path, monkeypatch, [("G1", *FIRST_QUARTER, -10)], "NetIncomeLoss", EXACT)
+    assert income[date(2024, 3, 31)] == [(10.25, "2024-05-01")]  # the exact figure stands
+    assert income[date(2024, 6, 30)] == [(14.75, "2024-08-01")]
+    assert _bad(con) == [("wrong sign", "left out", "G1", -10, 10.25)]
+
+
+def test_a_later_copy_is_not_held_against_one_that_only_rounds_a_figure(tmp_path, monkeypatch):
+    # Energy Focus's report after that gave the year as -1,000,000: rounded still, with the sign of the exact figure
+    later = [("G1", *FIRST_QUARTER, -10), ("G2", *FIRST_QUARTER, 10)]
+    con, income = _cash_flow(tmp_path, monkeypatch, later, "NetIncomeLoss", EXACT)
+    assert income[date(2024, 3, 31)] == [(10.25, "2024-05-01"), (10, "2025-08-01")]
+    assert _bad(con) == [("wrong sign", "left out", "G1", -10, 10.25)]
 
 
 def test_a_figure_filed_again_a_thousand_times_smaller_is_left_out(tmp_path, monkeypatch):
@@ -1292,6 +2571,233 @@ def test_revenue_filed_again_smaller_after_a_report_a_thousand_times_too_big_sta
     assert _bad(con) == []
 
 
+Q4_2024 = ("2024-10-01", "2024-12-31")
+
+
+def test_a_quarter_no_report_turned_is_turned_back_when_its_page_and_the_year_so_far_agree(tmp_path, monkeypatch):
+    # Eco-Stim's fourth quarters: a loss filed as a profit that no report ever turned. Here the annual report gives
+    # its fourth quarter as -25 and prints a profit of 25, and the year less the nine months is 25
+    pages = {"A4": _printed("Net income", "25")}
+    rows = CASH_FLOW + [("A4", *Q4_2024, -25)]
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=rows, pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == [("wrong sign", "turned back", "A4", -25, 25)]
+
+
+def test_a_year_no_report_turned_is_turned_back_when_its_page_and_its_quarters_agree(tmp_path, monkeypatch):
+    # here the annual report gives the year as -70 and prints a profit of 70, while the nine months and the fourth
+    # quarter it gives add up to 70
+    pages = {"A4": _printed("Net income", "70")}
+    rows = [row for row in CASH_FLOW if row[0] != "A4"] + [("A4", *YEAR_2024, -70), ("A4", *Q4_2024, 25)]
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=rows, pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == [("wrong sign", "turned back", "A4", -70, 70)]
+
+
+def test_a_page_the_company_s_other_figures_do_not_bear_out_turns_nothing(tmp_path, monkeypatch):
+    # Avaya's annual report for 2020 prints 2,977 under "Net loss" for a period that earned it. Here the fourth quarter
+    # is 25, as the year less the nine months, and the page prints it under "Net loss"
+    pages = {"A4": _printed("Net loss", "25")}
+    rows = CASH_FLOW + [("A4", *Q4_2024, 25)]
+    con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=rows, pages=pages)
+    assert income[date(2024, 12, 31)] == [(25, "2025-02-15")]
+    assert _bad(con) == []
+
+
+THREE_QUARTERS = [
+    ("A1", "2024-01-01", "2024-03-31", 100),
+    ("A2", "2024-04-01", "2024-06-30", 110),
+    ("A3", "2024-07-01", "2024-09-30", 120),
+    ("A4", "2024-01-01", "2024-12-31", 460),
+]
+
+
+def test_a_fourth_quarter_is_the_year_less_its_three_quarters_when_no_nine_months_is_filed(tmp_path):
+    # about 3,200 full years since 2012 gave their three quarters one by one and no nine months, so their fourth
+    # quarter read blank
+    con = _warehouse(tmp_path, _us_gaap(Revenues=THREE_QUARTERS))
+    assert [(q, v) for q, _, v in _quarters(con, "revenue")] == [
+        (date(2024, 3, 31), 100), (date(2024, 6, 30), 110), (date(2024, 9, 30), 120), (date(2024, 12, 31), 130)
+    ]  # fmt: skip
+
+
+def test_a_corrected_quarter_changes_the_fourth_quarter_from_the_moment_it_went_public(tmp_path):
+    # the amended second quarter of 2025-03-01 gives 105: the fourth quarter becomes 460 less 325
+    rows = THREE_QUARTERS + [("A5", "2024-04-01", "2024-06-30", 105)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=rows))
+    q4 = [
+        (v, day)
+        for q, _, v, day in _quarters(con, "revenue, strftime(public_at, '%Y-%m-%d')")
+        if q == date(2024, 12, 31)
+    ]
+    assert q4 == [(130, "2025-02-15"), (135, "2025-03-01")]
+
+
+def test_a_filed_nine_months_still_makes_the_fourth_quarter(con):
+    # every fourth quarter worked out from nine months stays as it is
+    assert _quarters(con, "revenue")[-1][2] == 130
+
+
+def test_no_nine_months_is_worked_out_from_quarters_with_a_gap(tmp_path):
+    # the third quarter starts a day late: not three quarters in a row
+    rows = [r if r[0] != "A3" else ("A3", "2024-07-02", "2024-09-30", 120) for r in THREE_QUARTERS]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=rows))
+    assert date(2024, 12, 31) not in [q for q, *_ in _quarters(con, "revenue")]
+
+
+def test_a_fourth_quarter_is_the_year_less_six_months_and_the_third_quarter_when_no_nine_months_is_filed(tmp_path):
+    rows = [r for r in THREE_QUARTERS if r[0] != "A2"] + [("A2", "2024-01-01", "2024-06-30", 210)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=rows))
+    assert [(q, v) for q, _, v in _quarters(con, "revenue")] == [
+        (date(2024, 3, 31), 100), (date(2024, 6, 30), 110), (date(2024, 9, 30), 120), (date(2024, 12, 31), 130)
+    ]  # fmt: skip
+
+
+def test_a_fourth_quarter_from_three_quarters_that_comes_out_below_zero_stays_blank(tmp_path):
+    # a year of 300 after three quarters of 330: the year is only a part, or the quarters were restated apart from it
+    rows = [r if r[0] != "A4" else ("A4", "2024-01-01", "2024-12-31", 300) for r in THREE_QUARTERS]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=rows))
+    assert date(2024, 12, 31) not in [q for q, *_ in _quarters(con, "revenue")]
+
+
+def test_a_cash_flow_fourth_quarter_from_three_quarters_stays_blank_with_no_nine_months_of_its_own(tmp_path):
+    # Aspen's quarterly reports tagged year to date figures as single quarters: added up, they put its fourth quarter
+    # to June 2024 at 91.1 million, where its reports imply 154.9 million
+    con = _warehouse(tmp_path, _us_gaap(NetCashProvidedByUsedInOperatingActivities=THREE_QUARTERS))
+    assert date(2024, 12, 31) not in [q for q, *_ in _quarters(con, "operating_cash_flow")]
+
+
+def test_a_cash_flow_fourth_quarter_from_three_quarters_stands_where_its_own_nine_months_agrees(tmp_path):
+    # Synaptics' annual report gave its year from 26 June 2016, its third quarter's report the nine months from 1 July:
+    # 46.3 million, what its three quarters add up to
+    rows = THREE_QUARTERS + [("A3", "2023-12-28", "2024-09-30", 330)]
+    con = _warehouse(tmp_path, _us_gaap(NetCashProvidedByUsedInOperatingActivities=rows))
+    assert [(q, v) for q, _, v in _quarters(con, "operating_cash_flow")][-1] == (date(2024, 12, 31), 130)
+
+
+def test_a_cash_flow_fourth_quarter_from_three_quarters_stays_blank_where_its_own_nine_months_disagrees(tmp_path):
+    # Exelon's quarters of 2009 mixed two kinds of depreciation: they added up to 1,743 million, its own nine months
+    # from two days earlier to 1,935 million
+    rows = THREE_QUARTERS + [("A3", "2023-12-28", "2024-09-30", 345)]
+    con = _warehouse(tmp_path, _us_gaap(NetCashProvidedByUsedInOperatingActivities=rows))
+    assert date(2024, 12, 31) not in [q for q, *_ in _quarters(con, "operating_cash_flow")]
+
+
+def _buybacks(tmp_path, buybacks, operating=CASH_FLOW, **other):
+    """Each quarter's newest buybacks, for a company that files these buybacks and cash from operations."""
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=operating, PaymentsForRepurchaseOfCommonStock=buybacks, **other
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "buybacks")
+    return {q: v for q, _, v in rows}  # the last version of each quarter
+
+
+def test_a_quarter_after_one_whose_statement_left_the_line_out_takes_its_year_so_far(tmp_path):
+    # Boston Scientific's report for its first quarter of 2026 filed its cash flow with no buybacks, its six months
+    # 2.0 billion. The first quarter made none: the second is the six months, and the first stays blank
+    buybacks = [
+        ("A2", "2024-01-01", "2024-06-30", 200),
+        ("A3", "2024-01-01", "2024-09-30", 260),
+        ("A4", "2024-01-01", "2024-12-31", 300),
+    ]
+    assert _buybacks(tmp_path, buybacks) == {
+        date(2024, 3, 31): None, date(2024, 6, 30): 200, date(2024, 9, 30): 60, date(2024, 12, 31): 40
+    }  # fmt: skip
+
+
+def test_a_third_quarter_is_its_nine_months_less_the_quarters_before_that_gave_the_line(tmp_path):
+    # the second quarter's report filed its cash flow with no buybacks, so no six months: the first quarter's 50 is all
+    buybacks = [("A1", "2024-01-01", "2024-03-31", 50), ("A3", "2024-01-01", "2024-09-30", 120)]
+    assert _buybacks(tmp_path, buybacks) == {
+        date(2024, 3, 31): 50, date(2024, 6, 30): None, date(2024, 9, 30): 70, date(2024, 12, 31): None
+    }  # fmt: skip
+
+
+def test_another_line_a_quarter_s_statement_left_out_stays_blank_after_it(tmp_path):
+    # counting capex a quarter left out as nothing matched only 40 of 46 quarters companies gave themselves: under 90%
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=CASH_FLOW,
+        PaymentsToAcquirePropertyPlantAndEquipment=[("A2", "2024-01-01", "2024-06-30", 200)],
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "capex")
+    assert {q: v for q, _, v in rows}[date(2024, 6, 30)] is None
+
+
+FIRST_HALF_INCOME = [("A1", "2024-01-01", "2024-03-31", 40), ("A2", "2024-04-01", "2024-06-30", 50)]
+
+
+def test_income_tax_after_a_quarter_whose_income_statement_left_it_out_takes_its_year_so_far(tmp_path):
+    # the first quarter's report gave net income and no income tax: a company with no tax that quarter. Its six
+    # months' tax of 12 is all the second quarter's
+    facts = _us_gaap(NetIncomeLoss=FIRST_HALF_INCOME, IncomeTaxExpenseBenefit=[("A2", "2024-01-01", "2024-06-30", 12)])
+    rows = _quarters(_warehouse(tmp_path, facts), "income_tax")
+    assert {q: v for q, _, v in rows}[date(2024, 6, 30)] == 12
+
+
+def test_income_tax_stays_blank_after_a_quarter_that_filed_only_its_cash_flow(tmp_path):
+    # the first quarter's report gave its cash flow but no net income: whether its income statement left the tax out
+    # cannot be told, so neither can the second quarter's tax
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=CASH_FLOW,
+        NetIncomeLoss=FIRST_HALF_INCOME[1:],
+        IncomeTaxExpenseBenefit=[("A2", "2024-01-01", "2024-06-30", 12)],
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "income_tax")
+    assert {q: v for q, _, v in rows}[date(2024, 6, 30)] is None
+
+
+def test_a_quarter_stays_blank_when_a_report_before_it_filed_no_statement(tmp_path):
+    # no cash from operations for the first quarter: its buybacks cannot be told, so neither can the second quarter's
+    operating = [r for r in CASH_FLOW if r[0] != "A1"]
+    revenue = [("A2", "2024-04-01", "2024-06-30", 110)]  # so the second quarter has a row
+    quarters = _buybacks(tmp_path, [("A2", "2024-01-01", "2024-06-30", 200)], operating, Revenues=revenue)
+    assert quarters[date(2024, 6, 30)] is None
+
+
+def test_a_later_report_s_cash_flow_for_a_quarter_before_never_stands_in_for_its_own_report(tmp_path):
+    # CBIZ's report for its first quarter of 2026 holds no figures in the SEC's tables. Its second quarter's report gave
+    # the first quarter's cash flow too, but whether the first quarter's own statement left buybacks out cannot be told
+    operating = [("A2", "2024-01-01", "2024-03-31", 10), *(r for r in CASH_FLOW if r[0] != "A1")]
+    quarters = _buybacks(tmp_path, [("A2", "2024-01-01", "2024-06-30", 200)], operating)
+    assert quarters[date(2024, 6, 30)] is None
+
+
+def test_a_quarter_before_counts_as_nothing_when_its_own_report_s_data_file_filed_its_statement(tmp_path):
+    # the first quarter's own report holds no figures in the SEC's tables, but its own data file gave its cash flow,
+    # with no buybacks: the second quarter's buybacks are all of its six months
+    operating = [("A2", "2024-01-01", "2024-03-31", 10), *(r for r in CASH_FLOW if r[0] != "A1")]
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=operating,
+        PaymentsForRepurchaseOfCommonStock=[("A2", "2024-01-01", "2024-06-30", 200)],
+    )
+    con = _warehouse(tmp_path, facts)
+    _file_figures(
+        con,
+        "A1",
+        [
+            ("NetCashProvidedByUsedInOperatingActivities", "2024-01-01", "2024-03-31", 10),
+            ("Assets", None, "2024-03-31", 900),
+        ],
+    )
+    clean.build(con)
+    assert {q: v for q, _, v in _quarters(con, "buybacks")}[date(2024, 6, 30)] == 200
+
+
+def test_a_quarter_before_counts_as_nothing_from_when_its_own_report_filed_its_statement(tmp_path, monkeypatch):
+    # the first quarter's own report gave its cash flow only in an amendment of March 2025, restated from what the
+    # second quarter's report gave for it: the second quarter's buybacks wait for the amendment
+    amended = ("A6", "10-Q/A", "2024-03-31", "2025-03-05T20:00:00.000Z", "Q1")
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + [amended])
+    operating = [("A2", "2024-01-01", "2024-03-31", 10), ("A6", "2024-01-01", "2024-03-31", 12),
+                 *(r for r in CASH_FLOW if r[0] != "A1")]  # fmt: skip
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=operating,
+        PaymentsForRepurchaseOfCommonStock=[("A2", "2024-01-01", "2024-06-30", 200)],
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "buybacks, strftime(public_at, '%Y-%m-%d')")
+    assert [row[2:] for row in rows if row[0] == date(2024, 6, 30)] == [(None, "2024-08-01"), (200, "2025-03-05")]
+
+
 def test_a_figure_for_a_day_after_its_report_went_public_is_never_read(tmp_path, monkeypatch):
     # Energy Focus's report of August 2012 gave figures for the quarter ending December 2019. Once a real report
     # covered that quarter, the slip stood as its first version, seven years early
@@ -1360,3 +2866,793 @@ def test_nine_months_that_equal_a_year_filed_after_them_are_not_bad(tmp_path, mo
     con, income = _cash_flow(tmp_path, monkeypatch, [], "NetIncomeLoss", rows=year)
     assert income[date(2024, 12, 31)] == [(0, "2025-02-15")]
     assert _bad(con) == []
+
+
+def _file_figures(con, accn, rows):
+    """Acme's report accn as its own data file gives it, read: one row saying so, then each (tag, start, end, value)."""
+    con.execute(f"create table if not exists raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")
+    form, filed, fp = next((form, at[:10], fp) for a, form, _, at, fp in FILINGS if a == accn)
+    for tag, start, end, val in [(None, None, None, None), *rows]:
+        con.execute(
+            "insert into raw.sec_file_facts values (1, ?, 'acme_htm.xml', ?, ?, 'USD', ?, ?, ?, '-3', 2024, ?, ?, ?, ?)",
+            [accn, tag and "us-gaap", tag, start, end, val, fp, form, filed, FETCHED],
+        )
+
+
+def test_a_report_the_sec_s_tables_hold_none_of_is_read_from_its_own_data_file(tmp_path):
+    # Clorox's annual report of August 2026: the SEC's tables hold none of its figures, its own data file holds them
+    facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": _entries(
+        [r for r in REVENUE if r[0] != "A3"])}}}}}  # fmt: skip
+    con = _warehouse(tmp_path, facts)
+    assert date(2024, 9, 30) not in {q for q, *_ in _quarters(con, "revenue")}
+    _file_figures(
+        con,
+        "A3",
+        [
+            ("Revenues", "2024-07-01", "2024-09-30", 120),
+            ("Revenues", "2024-01-01", "2024-09-30", 330),
+            ("Assets", None, "2024-09-30", 1100),
+        ],
+    )
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "fiscal_quarter, revenue, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 9, 30), 1)] == ["Q3", 120, "2024-11-01"]  # public when its report was
+    assert rows[(date(2024, 12, 31), 1)] == ["Q4", 130, "2025-02-15"]  # and the year less its nine months follows
+
+
+def test_a_report_the_sec_s_tables_hold_any_figure_of_is_read_from_them_alone(con):
+    _file_figures(con, "A3", [("Revenues", "2024-07-01", "2024-09-30", 999), ("Assets", None, "2024-09-30", 5)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, total_assets")}
+    assert rows[(date(2024, 9, 30), 1)] == [120, None]
+
+
+def test_a_data_file_gives_only_the_period_its_report_covers(tmp_path):
+    # Stardust Power's data file of May 2024 gave its first quarter of 2023 with the sign turned: an earlier period
+    # stays as the reports that gave it before
+    facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": _entries(
+        [r for r in REVENUE if r[0] != "A3"])}}}}}  # fmt: skip
+    con = _warehouse(tmp_path, facts)
+    _file_figures(
+        con,
+        "A3",
+        [
+            ("Revenues", "2024-07-01", "2024-09-30", 120),
+            ("Revenues", "2024-01-01", "2024-09-30", 330),
+            ("Revenues", "2024-01-01", "2024-03-31", -100),
+            ("Assets", None, "2024-09-30", 1100),
+        ],
+    )
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 3, 31), 1)] == [100, "2024-05-01"]  # as its own report gave it
+    assert date(2024, 3, 31) not in {q for (q, v) in rows if v > 1}  # and no version from the data file
+    assert rows[(date(2024, 9, 30), 1)] == [120, "2024-11-01"]
+
+
+OWN_RETAINED = "RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax"
+
+
+def _own_retained(con, accn, rows):
+    """Acme's report accn as its data file gives its retained earnings under names of its own, read: one row saying so,
+    then each (name, end, value), under the company's prefix, acme."""
+    con.execute(f"create table if not exists raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")
+    form, filed, fp = next((form, at[:10], fp) for a, form, _, at, fp in FILINGS if a == accn)
+    for tag, end, val in [(None, None, None), *rows]:
+        con.execute(
+            "insert into raw.sec_file_facts values (1, ?, 'acme_htm.xml', ?, ?, 'USD', null, ?, ?, '-3', 2024, ?, ?, ?, ?)",
+            [accn, tag and "acme", tag, end, val, fp, form, filed, FETCHED],
+        )
+
+
+def _retained_by_own_names(tmp_path):
+    """Acme's balance sheets give equity each quarter, and retained earnings by the standard name in March and
+    December. Its data files give it under names of its own: June's on its own date and March's, September's twice
+    on its own date, December's beside the standard name, and the corrected June's only the part before the period's
+    loss, as Gain Therapeutics' did."""
+    equity = [(accn, None, end, 900) for accn, _, end, *_ in FILINGS[:4]]
+    retained = [("A1", None, "2024-03-31", -500), ("A4", None, "2024-12-31", -300)]
+    con = _warehouse(tmp_path, _us_gaap(StockholdersEquity=equity, RetainedEarningsAccumulatedDeficit=retained))
+    _own_retained(con, "A2", [(OWN_RETAINED, "2024-06-30", -410), (OWN_RETAINED, "2024-03-31", -999)])
+    _own_retained(con, "A3", [(OWN_RETAINED, "2024-09-30", -380), (f"{OWN_RETAINED}Other", "2024-09-30", -1)])
+    _own_retained(con, "A4", [(OWN_RETAINED, "2024-12-31", -999)])
+    _own_retained(
+        con, "A5", [("RetainedEarningsAccumulatedDeficitExcludingCurrentPeriodEarningsLoss", "2024-06-30", -9)]
+    )
+    return con
+
+
+def test_a_report_s_retained_earnings_under_a_name_of_the_company_s_own_fills_its_quarter_from_its_data_file(tmp_path):
+    # Microsoft's 10-Q for its quarter to September 2011 gave its retained deficit only as
+    # msft:RetainedEarningsAccumulatedDeficitAndAccumulatedOtherComprehensiveIncomeLossNetOfTax
+    con = _retained_by_own_names(tmp_path)
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "retained_earnings, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 6, 30), 1)] == [-410, "2024-08-01"]  # public when its report was
+    assert rows[(date(2024, 3, 31), 1)] == [-500, "2024-05-01"]  # a day not its report's own: not read
+    assert rows[(date(2024, 9, 30), 1)] == [None, "2024-11-01"]  # two such lines that day: neither is read
+    assert rows[(date(2024, 12, 31), 1)] == [-300, "2025-02-15"]  # the standard name given: the own name is not read
+    assert (date(2024, 6, 30), 2) not in rows  # a name for a part of it, the deficit before the period's loss: not read
+
+
+def test_282_s_problem_is_a_blank_retained_earnings_its_report_s_data_file_gives_under_the_company_s_own_name(tmp_path):
+    con = _retained_by_own_names(tmp_path)
+    clean.build(con)
+    found = f"select quarter_end, version from clean.fundamentals where {defects.PROBLEMS[282].where}"
+    assert con.execute(found).fetchall() == []  # built with the fix, none
+    con.execute("update clean.fundamentals set retained_earnings = null where quarter_end = '2024-06-30'")
+    assert con.execute(found).fetchall() == [(date(2024, 6, 30), 1)]  # as before it: June's blank, and only June's
+
+
+OWN_COUNT = "WeightedAverageNumberSharesOutstandingBasicAndDiluted"
+QUARTER = {"A1": ("2024-01-01", "2024-03-31"), "A2": ("2024-04-01", "2024-06-30"), "A3": ("2024-07-01", "2024-09-30")}
+
+
+def _own_counts(con, accn, rows, fy=2024):
+    """Acme's report accn as its data file gives its average share counts under names of its own, read for them: one
+    row saying so, then each (name, start, end, value), under the company's prefix, acme. fy: the fiscal year the data
+    file names."""
+    con.execute(f"create table if not exists raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")
+    form, filed, fp = next((form, at[:10], fp) for a, form, _, at, fp in FILINGS if a == accn)
+    for tag, start, end, val in [(None, None, None, None), *rows]:
+        con.execute(
+            "insert into raw.sec_file_facts values (1, ?, 'acme_htm.xml', ?, ?, ?, ?, ?, ?, '0', ?, ?, ?, ?, ?)",
+            [accn, "acme" if tag else data_files.AVERAGE_SHARES, tag, tag and "shares", start, end, val, fy, fp, form,
+             filed, FETCHED],
+        )  # fmt: skip
+
+
+def _counts_by_own_names(tmp_path, income=(1000, 1100, 1200), eps=(1.0, 1.1, 1.2)):
+    """Acme's statements give net income and an EPS for basic and diluted at once each quarter, and an average count
+    only for March. Its data files give counts under names of its own: March's another one, June's the one its EPS is
+    worked on, under a fiscal year a year later than the SEC's tables give, and September's one it is not, and one
+    with its participating securities."""
+    gaap = {
+        "NetIncomeLoss": {
+            "units": {"USD": _entries([(a, *QUARTER[a], v) for a, v in zip(QUARTER, income, strict=True)])}
+        },
+        "EarningsPerShareBasicAndDiluted": {
+            "units": {"USD/shares": _entries([(a, *QUARTER[a], v) for a, v in zip(QUARTER, eps, strict=True)])}
+        },
+        BOTH: {"units": {"shares": _entries([("A1", *QUARTER["A1"], 1000)])}},
+    }
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
+    _own_counts(con, "A1", [(OWN_COUNT, *QUARTER["A1"], 999)])
+    _own_counts(con, "A2", [(OWN_COUNT, *QUARTER["A2"], 1000)], fy=2025)
+    participating = "WeightedAverageNumberOfSharesIncludingParticipatingSecuritiesBasic"
+    _own_counts(con, "A3", [(OWN_COUNT, *QUARTER["A3"], 2000), (participating, *QUARTER["A3"], 1000)])
+    return con
+
+
+def test_a_report_s_average_count_under_a_name_of_the_company_s_own_fills_its_quarter_where_it_gives_the_eps(tmp_path):
+    # Hudson Pacific's 10-Q for its quarter to June 2013 gave its count, 56,075,747, only as
+    # hpp:WeightedAverageNumberSharesOutstandingBasicAndDiluted
+    con = _counts_by_own_names(tmp_path)
+    clean.build(con)
+    columns = "shares_basic_average, shares_diluted_average, strftime(public_at, '%Y-%m-%d'), fiscal_year"
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, columns)}
+    # net income over it gives the EPS: both bases. The quarter keeps the fiscal year the SEC's tables give
+    assert rows[(date(2024, 6, 30), 1)] == [1000, 1000, "2024-08-01", 2024]
+    assert rows[(date(2024, 3, 31), 1)] == [1000, 1000, "2024-05-01", 2024]  # the statements give a count: not read
+    # net income over it gives half the EPS, and a count with participating securities is one EPS is not worked on
+    assert rows[(date(2024, 9, 30), 1)] == [None, None, "2024-11-01", 2024]
+
+
+def test_an_average_count_under_a_name_of_the_company_s_own_is_not_read_beside_an_eps_too_coarse_to_check_it(tmp_path):
+    # to the cent, an EPS of 0.05 gives a count back only within 10%
+    con = _counts_by_own_names(tmp_path, income=(1000, 50, 1200), eps=(1.0, 0.05, 1.2))
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "shares_basic_average, shares_diluted_average")}
+    assert rows[(date(2024, 6, 30), 1)] == [None, None]
+
+
+def test_an_average_count_under_a_name_of_the_company_s_own_is_not_read_where_a_report_gives_another_share_basis(
+    tmp_path,
+):
+    # Valhi's data files gave its counts from before its split of 2012 under a name of its own, and its later reports
+    # gave the same quarters three times as many shares under the standard name for basic and diluted at once
+    gaap = {
+        "NetIncomeLoss": {"units": {"USD": _entries([("A2", *QUARTER["A2"], 1100)])}},
+        "EarningsPerShareBasicAndDiluted": {"units": {"USD/shares": _entries([("A2", *QUARTER["A2"], 1.1)])}},
+        BOTH: {"units": {"shares": _entries([("A5", *QUARTER["A2"], 3000)])}},
+    }
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
+    _own_counts(con, "A2", [(OWN_COUNT, *QUARTER["A2"], 1000)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "shares_basic_average, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 6, 30), 1)] == [None, "2024-08-01"]  # net income over it gives the EPS, but not read
+
+
+def test_a_count_for_the_year_so_far_under_a_name_of_the_company_s_own_gives_its_quarter_as_a_standard_one_does(
+    tmp_path,
+):
+    half = ("2024-01-01", "2024-06-30")
+    gaap = {
+        "NetIncomeLoss": {"units": {"USD": _entries([("A1", *QUARTER["A1"], 100), ("A2", *half, 212)])}},
+        "EarningsPerShareBasic": {"units": {"USD/shares": _entries([("A1", *QUARTER["A1"], 1.0), ("A2", *half, 2.1)])}},
+        BASIC: {"units": {"shares": _entries([("A1", *QUARTER["A1"], 100)])}},
+    }
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": gaap}})
+    _own_counts(con, "A2", [("WeightedAverageNumberOfSharesOutstandingBasic", *half, 101)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "shares_basic_average, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 6, 30), 1)] == [pytest.approx((101 * 182 - 100 * 91) / 91), "2024-08-01"]
+    con.execute("update clean.fundamentals set shares_basic_average = null where quarter_end = '2024-06-30'")
+    found = f"select quarter_end from clean.fundamentals where {defects.PROBLEMS[286].where}"
+    assert con.execute(found).fetchall() == []  # #286's problem: the year so far's count is not the quarter's own
+
+
+def test_286_s_problem_is_a_blank_average_count_its_report_s_data_file_gives_under_the_company_s_own_name(tmp_path):
+    con = _counts_by_own_names(tmp_path)
+    clean.build(con)
+    found = f"select quarter_end, version from clean.fundamentals where {defects.PROBLEMS[286].where}"
+    assert con.execute(found).fetchall() == []  # built with the fix, none
+    con.execute("update clean.fundamentals set shares_basic_average = null where quarter_end = '2024-06-30'")
+    assert con.execute(found).fetchall() == [(date(2024, 6, 30), 1)]  # as before it: June's blank, and only June's
+
+
+def _page_figures(con, accn, rows):
+    """Acme's report accn as its old printed page gives it, read: one row saying so, then each (figure, end, days,
+    value), and how it was read where it was worked out. days: 0 for a balance sheet date."""
+    con.execute(f"create table if not exists raw.sec_old_page_figures ({sec.TABLES['sec_old_page_figures']})")
+    for figure, end, days, val, *how in [(None, None, None, None), *rows]:
+        con.execute(
+            "insert into raw.sec_old_page_figures values (1, ?, 'acme10q.htm', ?, ?, ?, ?, 1, 0, ?, null, ?, ?)",
+            [accn, figure, val, end, days, figure, how[0] if how else None, FETCHED],
+        )
+
+
+def _year_before(con):
+    """Acme's annual report for 2023, so a page's three months of cash from operations to March 2024 are its year so
+    far."""
+    con.execute("""insert into raw.sec_filings select * replace ('A0' as accession_number, date '2023-12-31' as
+                   report_date, date '2024-02-15' as filing_date) from raw.sec_filings where accession_number = 'A4'""")
+
+
+def test_an_old_report_s_printed_page_fills_its_quarter_from_when_it_was_filed(tmp_path, pages_of_2024):
+    # the reports before a company's first with figures in the SEC's tables printed their figures only on the page
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    # its balance sheet is headed March 29, a few days before the report's own date
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("total_assets", "2024-03-29", 0, 1000)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("revenue", "2024-06-30", 182, 210)])
+    _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 120), ("revenue", "2024-09-30", 274, 330)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, total_assets, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 3, 31), 1)] == [100, 1000, "2024-05-01"]  # public when its report was
+    assert rows[(date(2024, 6, 30), 1)] == [110, None, "2024-08-01"]
+    assert rows[(date(2024, 6, 30), 2)] == [105, None, "2025-03-01"]  # a later report takes over from its own time
+    assert rows[(date(2024, 9, 30), 1)] == [120, None, "2024-11-01"]
+    assert rows[(date(2024, 12, 31), 1)] == [130, None, "2025-02-15"]  # the year less the page's nine months
+
+
+def test_a_page_s_retained_earnings_by_a_name_learned_later_fills_as_one_by_a_name_known_first(tmp_path, pages_of_2024):
+    # Microsoft's "Retained deficit, including accumulated other comprehensive income": read by a name the reader
+    # learned later, it fills its quarter as one read by a name known first, since its reading test passed
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    later = old_pages.LATER_NAME
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("retained_earnings", "2024-03-31", 0, -500, later)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("retained_earnings", "2024-06-30", 0, -400)])
+    clean.build(con)
+    got = {q: rest for q, v, *rest in _quarters(con, "retained_earnings")}
+    assert got[date(2024, 3, 31)] == [-500]
+    assert got[date(2024, 6, 30)] == [-400]
+
+
+def test_a_page_read_again_in_another_unit_fills_its_quarter_as_read_now(tmp_path, pages_of_2024):
+    # sec-load-old-page-units replaced a page it now reads in another unit, as Martin Marietta's "(add 000)": the
+    # page's rows as they were stay in raw.sec_old_page_replaced, which the clean layer does not read
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("total_assets", "2024-03-31", 0, 1000)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("total_assets", "2024-06-30", 0, 1100)])
+    con.execute(f"create table raw.sec_old_page_replaced ({sec.TABLES['sec_old_page_replaced']})")
+    con.execute(
+        "insert into raw.sec_old_page_replaced select *, now() from raw.sec_old_page_figures where accession_number = 'A1'"
+    )
+    con.execute("update raw.sec_old_page_figures set val = val * 1000 where accession_number = 'A1'")
+    clean.build(con)
+    got = {q: rest for q, v, *rest in _quarters(con, "revenue, total_assets") if v == 1}
+    assert got[date(2024, 3, 31)] == [100_000, 1_000_000]  # as read now
+    assert got[date(2024, 6, 30)] == [110, 1100]
+
+
+def test_a_quarter_its_first_report_leaves_unnamed_is_named_from_the_company_s_year_end(tmp_path, pages_of_2024):
+    # Microsoft's quarters before its first data file came only on printed pages, so the SEC names them nothing. Each
+    # one's place is counted back from the end of its fiscal year, the annual report's date, and the year is numbered
+    # as the company's named quarters number theirs: here the annual report's, fiscal 2024
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 120)])
+    clean.build(con)
+    names = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter")}
+    assert names == {
+        date(2024, 3, 31): [2024, "Q1"],
+        date(2024, 6, 30): [2024, "Q2"],
+        date(2024, 9, 30): [2024, "Q3"],
+        date(2024, 12, 31): [2024, "Q4"],
+    }
+
+
+def test_an_unnamed_quarter_s_year_is_numbered_as_the_company_numbers_its_named_quarters(tmp_path, pages_of_2024):
+    # Home Depot names the year to 31 January 2010 its fiscal 2009. A company that names its year by the one before,
+    # here the year to 31 December 2024 as 2023, has its unnamed quarters numbered the same way
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    for entry in facts["facts"]["us-gaap"]["Revenues"]["units"]["USD"]:
+        entry["fy"] = 2023
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+    clean.build(con)
+    names = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter")}
+    assert names[date(2024, 3, 31)] == [2023, "Q1"]
+
+
+def test_a_page_s_other_income_statement_lines_fill_as_its_core_figures_do(tmp_path, pages_of_2024):
+    # each fills its quarter from the page's filing until a filing first gives it, and gross profit and operating
+    # expenses are worked out from them as from a filing's lines
+    facts = _us_gaap(
+        Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")], CostOfRevenue=[("A5", "2024-04-01", "2024-06-30", 66)]
+    )
+    con = _warehouse(tmp_path, facts)
+    first = [("revenue", 100), ("cost_of_revenue", 60), ("research_and_development", 10), ("operating_income", 20)]
+    _page_figures(con, "A1", [(figure, "2024-03-31", 91, val) for figure, val in [*first, ("income_tax", 5)]])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("cost_of_revenue", "2024-06-30", 91, 65)])
+    clean.build(con)
+    columns = (
+        "revenue, cost_of_revenue, gross_profit, research_and_development, operating_expenses, operating_income, "
+        "income_tax, strftime(public_at, '%Y-%m-%d')"
+    )
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, columns)}
+    assert rows[(date(2024, 3, 31), 1)] == [100, 60, 40, 10, 20, 20, 5, "2024-05-01"]
+    assert rows[(date(2024, 6, 30), 1)] == [110, 65, 45, None, None, None, None, "2024-08-01"]
+    # a later report takes over from its own time
+    assert rows[(date(2024, 6, 30), 2)] == [105, 66, 39, None, None, None, None, "2025-03-01"]
+
+
+def test_a_page_s_cost_of_revenue_gives_way_once_a_filing_gives_the_quarter_s_gross_profit(tmp_path, pages_of_2024):
+    # from then the cost is worked out from that gross profit, as it was before the page gave it, so the quarter adds
+    # up: AGX's report a year on gave its quarter's gross profit restated, and no cost
+    facts = _us_gaap(
+        Revenues=[("A3", "2024-07-01", "2024-09-30", 120)],
+        GrossProfit=[("A3", "2024-07-01", "2024-09-30", 50), ("A5", "2024-04-01", "2024-06-30", 50)],
+    )
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("cost_of_revenue", "2024-06-30", 91, 65)])
+    clean.build(con)
+    columns = "revenue, cost_of_revenue, gross_profit, strftime(public_at, '%Y-%m-%d')"
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, columns)}
+    assert rows[(date(2024, 6, 30), 1)] == [110, 65, 45, "2024-08-01"]
+    assert rows[(date(2024, 6, 30), 2)] == [110, 60, 50, "2025-03-01"]  # not the page's 65 beside 50
+
+
+def test_a_company_whose_filings_never_give_gross_profit_works_out_cost_from_its_pages(tmp_path, pages_of_2024):
+    # MIPS Technologies' filings never gave revenue and gross profit for one quarter, so they alone could not decide
+    # whether its cost is worked out. Its pages give both, and no cost: with them it never gave all three, so its cost
+    # is revenue less gross profit
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("gross_profit", "2024-03-31", 91, 40)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, gross_profit, cost_of_revenue")}
+    assert rows[(date(2024, 3, 31), 1)] == [100, 40, 60]
+
+
+def test_a_printed_page_is_read_only_for_a_report_nothing_else_gives_the_figures_of(con, tmp_path, pages_of_2024):
+    _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 999), ("total_assets", "2024-09-30", 0, 5)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, total_assets")}
+    assert rows[(date(2024, 9, 30), 1)] == [120, None]  # the SEC's tables hold the report's figures
+    facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": _entries(
+        [r for r in REVENUE if r[0] != "A3"])}}}}}  # fmt: skip
+    (tmp_path / "file").mkdir()
+    con = _warehouse(tmp_path / "file", facts)
+    _file_figures(con, "A3", [("Revenues", "2024-07-01", "2024-09-30", 120), ("Assets", None, "2024-09-30", 1100)])
+    _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 999)])
+    clean.build(con)
+    assert [v for q, _, v in _quarters(con, "revenue") if q == date(2024, 9, 30)] == [120]  # its data file does
+
+
+def test_a_printed_page_counts_as_no_filed_statement(tmp_path, pages_of_2024):
+    # a page is read for a few lines only: the first quarter's page gave net income, and whether its statement gave
+    # income tax cannot be told. So neither can how much of the six months' tax is the second quarter's
+    facts = _us_gaap(
+        NetIncomeLoss=FIRST_HALF_INCOME[1:], IncomeTaxExpenseBenefit=[("A2", "2024-01-01", "2024-06-30", 12)]
+    )
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("net_income", "2024-03-31", 91, 40)])
+    clean.build(con)
+    rows = {q: rest for q, _, *rest in _quarters(con, "net_income, income_tax")}
+    assert rows[date(2024, 3, 31)] == [40, None]
+    assert rows[date(2024, 6, 30)] == [50, None]
+
+
+def test_a_printed_page_filed_under_two_companies_is_not_read(tmp_path, pages_of_2024):
+    # a report filed by a parent with its subsidiaries: whose figures its first statements give cannot be told
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] != "A1"]))
+    con.execute(
+        "insert into raw.sec_filings select * replace (2 as cik) from raw.sec_filings where accession_number = 'A1'"
+    )
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+    clean.build(con)
+    assert date(2024, 3, 31) not in {q for q, *_ in _quarters(con, "revenue")}
+
+
+def test_a_printed_page_from_before_a_new_name_or_the_end_of_a_shell_is_not_read(tmp_path, pages_of_2024):
+    # after a reverse merger the company's first reports with figures give the history of the company that merged in:
+    # its pages from before the change give the shell's
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A3", "A4")])
+    renamed = """update raw.sec_companies set header = json_merge_patch(header, '{"formerNames": [{"name": "Shell",
+                 "from": "2019-01-01T00:00:00.000Z", "to": "2024-05-15T00:00:00.000Z"}]}')"""
+    shell_ended = """insert into raw.sec_filings (cik, accession_number, filing_date, form, items)
+                     values (1, 'B1', '2024-05-15', '8-K', '2.01,5.06,9.01')"""
+    for change in (renamed, shell_ended):
+        (tmp_path / change[:6]).mkdir()
+        con = _warehouse(tmp_path / change[:6], facts)
+        con.execute(change)
+        _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+        _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+        clean.build(con)
+        revenue = {q: v for q, version, v in _quarters(con, "revenue") if version == 1}
+        assert date(2024, 3, 31) not in revenue  # its page is from before the change
+        assert revenue[date(2024, 6, 30)] == 110  # and this one from after it
+
+
+@pytest.mark.parametrize(
+    "former, now, same",
+    [
+        ("KFORCE  INC", "KFORCE INC", True),
+        ("THESTREET COM", "THESTREET, INC.", True),
+        ("APOGEE ENTERPRISES INC", "APOGEE ENTERPRISES, INC.", True),
+        ("Shire Ltd.", "Shire plc", True),
+        ("BUCKEYE PARTNERS L P", "BUCKEYE PARTNERS, L.P.", True),
+        ("American Railcar Industries, Inc./DE", "American Railcar Industries, Inc.", True),
+        ("STREEAMLINE HEALTH SOLUTIONS INC.", "STREAMLINE HEALTH SOLUTIONS INC.", True),
+        ("BRUSH ENGINEERED MATERIALS INC", "MATERION Corp", False),
+        ("ZONAGEN INC", "REPROS THERAPEUTICS INC.", False),
+        ("DANA CORP", "DANA HOLDING CORP", False),
+    ],
+)
+def test_a_rename_only_changes_spelling_spacing_or_legal_form_when_the_letters_stay(former, now, same):
+    con = duckdb.connect()
+    con.execute("create schema raw")
+    con.execute("create table raw.sec_companies (cik integer, name varchar, header json)")
+    header = {"formerNames": [{"name": former, "from": "2001-01-01T00:00:00.000Z", "to": "2011-08-02T00:00:00.000Z"}]}
+    con.execute("insert into raw.sec_companies values (1, ?, ?)", [now, json.dumps(header)])
+    assert con.execute(f"select day, same from ({clean.renames()})").fetchall() == [(date(2011, 8, 2), same)]
+
+
+def test_a_printed_page_from_before_a_rename_that_keeps_the_name_is_read(tmp_path, pages_of_2024):
+    # Kforce's former name, "KFORCE  INC" with two spaces, ended two days before its first report in the SEC's tables
+    # and barred its pages back to 2006. A shell's new name still bars the pages from before it: here Shell became ACME
+    # INC, which then became Acme, the name it has now
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A3", "A4")])
+    con = _warehouse(tmp_path, facts)
+    con.execute("""update raw.sec_companies set header = json_merge_patch(header, '{"formerNames": [
+                       {"name": "Shell", "from": "2019-01-01T00:00:00.000Z", "to": "2024-05-15T00:00:00.000Z"},
+                       {"name": "ACME  INC", "from": "2024-05-15T00:00:00.000Z", "to": "2024-08-15T00:00:00.000Z"}]}')""")
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    clean.build(con)
+    revenue = {q: v for q, version, v in _quarters(con, "revenue") if version == 1}
+    assert date(2024, 3, 31) not in revenue  # its page is from before the new name
+    assert revenue[date(2024, 6, 30)] == 110  # this one only from before ACME INC became Acme
+
+
+def _renamed_from_acme_inc(tmp_path):
+    """Acme, called "ACME  INC" with two spaces up to 2024-08-15, with its report A2's page read."""
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A3", "A4")]))
+    con.execute("""update raw.sec_companies set header = json_merge_patch(header, '{"formerNames": [
+                       {"name": "ACME  INC", "from": "2019-01-01T00:00:00.000Z", "to": "2024-08-15T00:00:00.000Z"}]}')""")
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110)])
+    return con
+
+
+@pytest.mark.parametrize("report_date, read", [("2024-06-30", True), ("2024-07-30", False)])
+def test_a_page_dated_at_its_filing_stays_barred_by_a_rename_that_keeps_the_name(
+    tmp_path, pages_of_2024, report_date, read
+):
+    # TheStreet's 10-Q for its quarter to 2010-09-30 is dated 2010-11-03 in the SEC's list, two days before it was
+    # filed. The clean layer dates a page's figures at its report's date, so that page would make a quarter on the
+    # wrong day. Here A2 is filed on 2024-08-01
+    con = _renamed_from_acme_inc(tmp_path)
+    con.execute(f"update raw.sec_filings set report_date = '{report_date}' where accession_number = 'A2'")
+    clean.build(con)
+    revenue = [v for q, version, v in _quarters(con, "revenue") if version == 1]
+    assert (110 in revenue) == read
+
+
+def test_a_company_still_barred_keeps_its_pages_barred_by_a_rename_that_keeps_the_name(
+    tmp_path, pages_of_2024, monkeypatch
+):
+    # The reader takes a note's statement of Apogee's discontinued businesses for its income statement (#314)
+    monkeypatch.setattr(clean, "STILL_BARRED", {1: "Acme: the reader misreads its income statements"})
+    con = _renamed_from_acme_inc(tmp_path)
+    clean.build(con)
+    assert 110 not in [v for q, version, v in _quarters(con, "revenue") if version == 1]
+
+
+def test_only_pages_filed_in_the_years_the_reading_test_checks_are_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(clean, "PAGES_BEFORE", "2024-10-01")
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")]))
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100)])  # filed in May 2024
+    _page_figures(con, "A3", [("revenue", "2024-09-30", 91, 120)])  # filed in November
+    clean.build(con)
+    revenue = {q: v for q, version, v in _quarters(con, "revenue") if version == 1}
+    assert revenue[date(2024, 3, 31)] == 100
+    assert date(2024, 9, 30) not in revenue
+
+
+@pytest.mark.parametrize("holder", [1, 2])
+def test_no_page_is_read_that_printed_the_statements_of_a_company_it_files_with(tmp_path, pages_of_2024, holder):
+    # Spire Missouri files its reports with its parent's, whose figures the SEC's tables hold. Its old report of 2010
+    # printed its parent's statements first: its total assets were its parent's for that day
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] not in ("A1", "A2")]))
+    for joint in ("J1", "J2", "J3", "J4"):
+        for cik in (1, 2):
+            con.execute(f"""insert into raw.sec_filings select * replace ({cik} as cik, '{joint}' as accession_number)
+                            from raw.sec_filings where accession_number = 'A2'""")
+        con.execute(
+            f"insert into raw.sec_facts select * replace ({holder} as cik, '{joint}' as accn) from raw.sec_facts limit 1"
+        )
+    con.execute("""insert into raw.sec_facts select * replace (2 as cik, 'J1' as accn, 'Assets' as tag,
+                                                               date '2024-03-31' as period_end, 1000 as val)
+                   from raw.sec_facts limit 1""")
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("total_assets", "2024-03-31", 0, 1000)])
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("total_assets", "2024-06-30", 0, 1000)])
+    clean.build(con)
+    quarters = {q for q, *_ in _quarters(con, "revenue")}
+    # read when its own company usually holds the figures of the reports the two file together
+    assert (date(2024, 3, 31) in quarters) == (holder == 1)
+    assert date(2024, 6, 30) in quarters  # its own total assets
+
+
+def test_a_later_report_s_copy_is_never_judged_by_a_printed_page_s(tmp_path, pages_of_2024):
+    # the figures read from Xenonics' pages of 2011 were a thousand times those its later reports gave: a page and a
+    # later report that disagree are a restatement, so the later copy takes over
+    cash = "NetCashProvidedByUsedInOperatingActivities"
+    con = _warehouse(tmp_path, _us_gaap(**{cash: [("A4", "2024-01-01", "2024-03-31", 10)]}))
+    _year_before(con)
+    _page_figures(con, "A1", [("operating_cash_flow", "2024-03-31", 91, 10_000)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "operating_cash_flow, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 3, 31), 1)] == [10_000, "2024-05-01"]
+    assert rows[(date(2024, 3, 31), 2)] == [10, "2025-02-15"]
+
+
+def test_a_later_report_s_copy_is_judged_by_the_filings_before_it_as_without_the_page(tmp_path, pages_of_2024):
+    # the annual report gives the page's figure again and the amended report a thousandth of it: the amended copy is
+    # left out against the annual report's, as it was before the page was read
+    cash = "NetCashProvidedByUsedInOperatingActivities"
+    copies = [("A4", "2024-01-01", "2024-03-31", 10_000), ("A5", "2024-01-01", "2024-03-31", 10)]
+    con = _warehouse(tmp_path, _us_gaap(**{cash: copies}))
+    _year_before(con)
+    _page_figures(con, "A1", [("operating_cash_flow", "2024-03-31", 91, 10_000)])
+    clean.build(con)
+    assert [v for q, _, v in _quarters(con, "operating_cash_flow") if q == date(2024, 3, 31)] == [10_000]
+
+
+def test_a_later_report_s_figure_stands_whatever_a_printed_page_gave(tmp_path, pages_of_2024):
+    # Designer Brands' page for its quarter to April 2011 printed a profit of 38.4 million, and its annual report of
+    # 2012 gave a loss of 38.1 million for it: the page only fills the quarter until then
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=[("A4", "2024-01-01", "2024-03-31", -38_123_000)]))
+    _page_figures(con, "A1", [("net_income", "2024-03-31", 91, 38_402_000)])
+    clean.build(con)
+    assert [v for q, _, v in _quarters(con, "net_income") if q == date(2024, 3, 31)] == [38_402_000, -38_123_000]
+
+
+def test_no_filing_s_count_for_basic_and_diluted_at_once_is_judged_by_a_printed_page_s(tmp_path, pages_of_2024):
+    # Zion Oil's annual report of 2012 gave its counts of 2010 after a rights offering, a few percent above those its
+    # page of 2010 printed: a restatement, so its counts stay read
+    facts = _us_gaap(Assets=[("A3", None, "2024-09-30", 1200)])
+    both = [("A3", "2024-01-01", "2024-03-31", 1100), ("A3", "2024-07-01", "2024-09-30", 1200)]
+    facts["facts"]["us-gaap"][BOTH] = {"units": {"shares": _entries(both)}}
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("shares_basic_average", "2024-03-31", 91, 1000)])
+    clean.build(con)
+    counts = {q: rest for q, _, *rest in _quarters(con, "shares_basic_average, shares_diluted_average")}
+    assert counts[date(2024, 9, 30)] == [1200, 1200]
+
+
+def test_a_page_never_changes_what_the_filings_give(tmp_path, pages_of_2024):
+    # International Game Technology's pages of 2009 gave its net income under the best name, and its later reports
+    # gave those quarters only as the group's profit: the later reports read as they do without the page, which fills
+    # the quarter only until the first of them
+    con = _warehouse(tmp_path, _us_gaap(ProfitLoss=[("A4", "2024-01-01", "2024-03-31", 30)]))
+    _page_figures(con, "A1", [("net_income", "2024-03-31", 91, 40)])
+    clean.build(con)
+    assert [v for q, _, v in _quarters(con, "net_income") if q == date(2024, 3, 31)] == [40, 30]
+
+
+def test_a_filing_s_copy_of_a_page_s_figure_stays_read(tmp_path, pages_of_2024):
+    # CA's first data file came with a 10-Q/A that added the figures to its 10-Q of days before, whose page is read:
+    # the amendment's copy of the same figure stays, so its statement counts as filed, as without the page
+    cash = "NetCashProvidedByUsedInOperatingActivities"
+    facts = _us_gaap(**{cash: [("A1", "2024-01-01", "2024-03-31", 10)]})
+    facts["facts"]["us-gaap"][cash]["units"]["USD"][0].update(accn="A1A", form="10-Q/A", filed="2024-05-06")
+    con = _warehouse(tmp_path, facts)
+    _year_before(con)
+    con.execute("""insert into raw.sec_filings select * replace ('A1A' as accession_number, '10-Q/A' as form,
+                   date '2024-05-06' as filing_date, '2024-05-06T20:00:00.000Z' as acceptance_datetime)
+                   from raw.sec_filings where accession_number = 'A1'""")
+    _page_figures(con, "A1", [("operating_cash_flow", "2024-03-31", 91, 10)])
+    clean.build(con)
+    read = "select accn from clean.reported where concept = 'operating_cash_flow' order by public_at"
+    assert con.execute(read).fetchall() == [("A1",), ("A1A",)]
+
+
+def test_a_page_s_misread_figures_are_left_out_as_bad_figures(tmp_path, pages_of_2024):
+    # Brightpoint's pages of 2008 gave its EPS times a thousand as its net income: the reader took the EPS line. And a
+    # count read in thousands as shares is a thousand times off the page's own net income over its EPS
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")]))
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("net_income", "2024-03-31", 91, 120),
+                              ("eps_basic", "2024-03-31", 91, 0.12)])  # fmt: skip
+    _page_figures(con, "A2", [("net_income", "2024-06-30", 91, 2_000_000), ("eps_basic", "2024-06-30", 91, 0.5),
+                              ("shares_basic_average", "2024-06-30", 91, 4_000)])  # fmt: skip
+    clean.build(con)
+    first = {q: rest for q, v, *rest in _quarters(con, "revenue, net_income, shares_basic_average") if v == 1}
+    assert first[date(2024, 3, 31)] == [100, None, None]
+    assert first[date(2024, 6, 30)] == [None, 2_000_000, None]
+    bad = "select concept, kind, fix, val, against from clean.bad_figures order by concept"
+    assert con.execute(bad).fetchall() == [
+        ("net_income", checks.EPS_AS_INCOME, checks.LEFT_OUT, 120, 0.12),
+        ("shares_basic_average", checks.COUNT_OFF, checks.LEFT_OUT, 4_000, 4_000_000),
+    ]
+
+
+def test_a_page_s_total_liabilities_only_fill(tmp_path, pages_of_2024):
+    # later reports seldom print the total again: a page's, printed or its bottom line less equity, would stand over
+    # every later balance sheet. The figure read from Abbott's page for 2007 was 1.0 billion, and its later reports
+    # work out 21.9 billion
+    bottom = [("A4", None, "2024-03-31", 1000), ("A4", None, "2024-06-30", 1100)]
+    equity = [("A4", None, "2024-03-31", 450), ("A4", None, "2024-06-30", 500)]
+    con = _warehouse(tmp_path, _us_gaap(LiabilitiesAndStockholdersEquity=bottom, StockholdersEquity=equity))
+    _page_figures(
+        con,
+        "A1",
+        [("total_assets", "2024-03-31", 0, 1000), ("total_liabilities", "2024-03-31", 0, 600, "worked out")],
+    )
+    _page_figures(con, "A2", [("total_assets", "2024-06-30", 0, 1100), ("total_liabilities", "2024-06-30", 0, 650)])
+    clean.build(con)
+    liabilities = {}
+    for q, _, v in _quarters(con, "total_liabilities"):
+        liabilities.setdefault(q, []).append(v)
+    assert liabilities[date(2024, 3, 31)] == [600, 550]
+    assert liabilities[date(2024, 6, 30)] == [650, 600]  # printed, it still only fills
+
+
+def test_a_page_s_printed_total_liabilities_fills_where_the_company_s_worked_out_totals_disagreed(
+    tmp_path, pages_of_2024
+):
+    # the test of a company's worked-out totals judges only those. Emmis's agreed with its filed ones in 58 of 70
+    # quarters, and the totals its pages printed were dropped with them (#325)
+    filed = [("A4", None, "2024-03-31", 700), ("A4", None, "2024-06-30", 800)]
+    bottom = [("A4", None, "2024-03-31", 1000), ("A4", None, "2024-06-30", 1100)]
+    equity = [("A4", None, "2024-03-31", 450), ("A4", None, "2024-06-30", 500)]
+    facts = _us_gaap(Liabilities=filed, LiabilitiesAndStockholdersEquity=bottom, StockholdersEquity=equity)
+    con = _warehouse(tmp_path, facts)
+    _page_figures(con, "A1", [("total_assets", "2024-03-31", 0, 1000), ("total_liabilities", "2024-03-31", 0, 600)])
+    _page_figures(
+        con,
+        "A2",
+        [("total_assets", "2024-06-30", 0, 1100), ("total_liabilities", "2024-06-30", 0, 650, "worked out")],
+    )
+    # the third quarter's page prints a balance sheet of a month and a half before the date its report is filed under
+    _page_figures(con, "A3", [("total_assets", "2024-08-15", 0, 1150), ("total_liabilities", "2024-08-15", 0, 640)])
+    clean.build(con)
+    liabilities = {}
+    for q, _, v in _quarters(con, "total_liabilities"):
+        liabilities.setdefault(q, []).append(v)
+    # its worked-out totals agreed with its filed ones on no date: 550 against 700, 600 against 800
+    assert liabilities[date(2024, 3, 31)] == [600, 700]  # printed, it fills until the filed total comes
+    assert liabilities[date(2024, 6, 30)] == [None, 800]  # worked out from the page, the test drops it
+    assert set(liabilities[date(2024, 9, 30)]) == {None}  # printed for another date, the test drops it too
+
+
+def test_a_10_q_page_s_cash_flow_is_read_only_over_its_year_so_far(tmp_path, pages_of_2024):
+    # a 10-Q's cash flow statement gives the year so far. The reader took Domino's two fiscal quarters to June 2010
+    # for three months: as the quarter's own figure it stood over the later report's year so far
+    cash = "NetCashProvidedByUsedInOperatingActivities"
+    con = _warehouse(tmp_path, _us_gaap(**{cash: [("A5", "2024-01-01", "2024-06-30", 25)]}))
+    _year_before(con)
+    _page_figures(con, "A1", [("operating_cash_flow", "2024-03-31", 91, 10)])  # its year so far
+    _page_figures(con, "A2", [("operating_cash_flow", "2024-06-30", 91, 25), ("total_assets", "2024-06-30", 0, 1100)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "operating_cash_flow, strftime(public_at, '%Y-%m-%d')")}
+    assert rows[(date(2024, 3, 31), 1)] == [10, "2024-05-01"]
+    assert rows[(date(2024, 6, 30), 1)] == [None, "2024-08-01"]
+    assert rows[(date(2024, 6, 30), 2)] == [15, "2025-03-01"]  # the later report's six months less the first quarter
+
+
+def test_a_page_s_other_lines_fill_their_columns_its_cash_flow_over_the_year_so_far(tmp_path, pages_of_2024):
+    # a page gives its balance sheet's and cash flow statement's other lines too. A 10-Q's cash flow statement gives
+    # the year so far: the second quarter's capital spending is its six months less the first quarter's, never the
+    # three months the reader may take beside them, and free cash flow follows it
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")]))
+    _year_before(con)
+    first = [("operating_cash_flow", "2024-03-31", 91, 10), ("capex", "2024-03-31", 91, 4)]
+    _page_figures(
+        con, "A1", [*first, ("current_assets", "2024-03-31", 0, 500), ("long_term_debt", "2024-03-31", 0, 300)]
+    )
+    six_months = [("operating_cash_flow", "2024-06-30", 182, 25), ("capex", "2024-06-30", 182, 9)]
+    _page_figures(con, "A2", [*six_months, ("capex", "2024-06-30", 91, 6), ("current_assets", "2024-06-30", 0, 550)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "capex, free_cash_flow, current_assets, long_term_debt")}
+    assert rows[(date(2024, 3, 31), 1)] == [4, 6, 500, 300]
+    assert rows[(date(2024, 6, 30), 1)] == [5, 10, 550, None]
+
+
+def test_a_page_s_buybacks_are_the_quarter_before_only_where_it_prints_them(tmp_path, pages_of_2024):
+    # the reader gives buybacks only from a line it can tell is them. A first quarter's page that gives none says
+    # nothing of that quarter's buybacks, so the second quarter's cannot be told from the six months either
+    facts = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=[("A2", "2024-01-01", "2024-06-30", 25)],
+        PaymentsForRepurchaseOfCommonStock=[("A2", "2024-01-01", "2024-06-30", 12)],
+    )
+    for buybacks, second in (([], None), ([("buybacks", "2024-03-31", 91, 5)], 7)):
+        (tmp_path / str(second)).mkdir()
+        con = _warehouse(tmp_path / str(second), facts)
+        _year_before(con)
+        _page_figures(con, "A1", [("operating_cash_flow", "2024-03-31", 91, 10), *buybacks])
+        clean.build(con)
+        rows = {q: rest for q, _, *rest in _quarters(con, "operating_cash_flow, buybacks")}
+        assert rows[date(2024, 6, 30)] == [15, second]
+
+
+def test_no_eps_is_worked_out_over_a_share_count_of_zero(tmp_path):
+    # FuboTV's report of February 2026 gives its fourth quarter of 2024's basic count as 0. The quarter has a loss, so
+    # its diluted count is its basic count, 0, and its diluted EPS over it read minus infinity
+    quarters = [
+        ("A1", "2024-01-01", "2024-03-31"),
+        ("A2", "2024-04-01", "2024-06-30"),
+        ("A3", "2024-07-01", "2024-09-30"),
+    ]
+    year = ("A4", "2024-01-01", "2024-12-31")
+    income = [("A3", "2024-01-01", "2024-09-30", 330), (*year, 300)]
+    basic = [(*q, 100) for q in quarters] + [(*year, 100), ("A5", "2024-10-01", "2024-12-31", 0)]
+    diluted = [(*q, 104) for q in quarters] + [(*year, 104.5)]
+    facts = _us_gaap(NetIncomeLoss=income)
+    counts = {
+        "WeightedAverageNumberOfSharesOutstandingBasic": basic,
+        "WeightedAverageNumberOfDilutedSharesOutstanding": diluted,
+    }
+    for tag, rows in counts.items():
+        facts["facts"]["us-gaap"][tag] = {"units": {"shares": _entries(rows)}}
+    con = _warehouse(tmp_path, facts)
+    columns = "shares_basic_average, shares_diluted_average, eps_basic, eps_diluted"
+    fourth = [rest for q, _, *rest in _quarters(con, columns) if q == date(2024, 12, 31)][-1]
+    assert fourth == [None, None, None, None]
+    found = "select figure, ticket, val from clean.faulty_records where found_by = 'not above zero' order by all"
+    assert con.execute(found).fetchall() == [("shares_basic_average", 251, 0.0), ("shares_diluted_average", 251, 0.0)]
+
+
+def test_a_share_count_in_thousands_is_corrected_and_one_with_no_eps_beside_it_emptied_with_its_eps(tmp_path):
+    # Hub Group gave its average counts in thousands as shares. Each quarterly report's EPS beside its net income
+    # shows it: the count is corrected. The fourth quarter's count, worked out from the year's, has no EPS of its own
+    # to show it, and the EPS worked out over it read 337. Both are emptied and kept as faulty under #260
+    quarters = [
+        ("A1", "2024-01-01", "2024-03-31"),
+        ("A2", "2024-04-01", "2024-06-30"),
+        ("A3", "2024-07-01", "2024-09-30"),
+    ]
+    nine, year = ("A3", "2024-01-01", "2024-09-30"), ("A4", "2024-01-01", "2024-12-31")
+    income = [(*q, v) for q, v in zip(quarters, (9.831e6, 10e6, 12.617e6), strict=True)]
+    income += [(*nine, 32.448e6), (*year, 45e6)]
+    eps = [(*q, v) for q, v in zip(quarters, (0.26, 0.27, 0.34), strict=True)]
+    basic = [(*q, v) for q, v in zip(quarters, (37_373, 37_300, 37_118), strict=True)]
+    basic += [(*nine, 37_264), (*year, 37_250)]
+    facts = _us_gaap(NetIncomeLoss=income)
+    facts["facts"]["us-gaap"]["EarningsPerShareBasic"] = {"units": {"USD/shares": _entries(eps)}}
+    facts["facts"]["us-gaap"]["WeightedAverageNumberOfSharesOutstandingBasic"] = {"units": {"shares": _entries(basic)}}
+    con = _warehouse(tmp_path, facts)
+    newest = {q: rest for q, _, *rest in _quarters(con, "shares_basic_average, eps_basic")}
+    assert newest[date(2024, 3, 31)] == [37_373_000, 0.26]
+    assert newest[date(2024, 9, 30)] == [37_118_000, 0.34]
+    assert newest[date(2024, 12, 31)] == [None, None]
+    found = "select figure, quarter_end, ticket from clean.faulty_records where found_by = 'too small' order by all"
+    assert con.execute(found).fetchall() == [
+        ("eps_basic", date(2024, 12, 31), 260),
+        ("shares_basic_average", date(2024, 12, 31), 260),
+    ]

@@ -1,0 +1,7 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2011-03-31,3,11173,1000,Cost of revenue,,
+selling_general_admin,2011-03-31,3,,1000,,Selling and marketing and General and administrative on lines of their own,
+operating_expenses,2011-03-31,3,,1000,Total expenses,holds the cost of revenue,
+operating_income,2011-03-31,3,3054,1000,Operating income,,
+interest_expense,2011-03-31,3,446,1000,Interest expense,,
+income_tax,2011-03-31,3,2497,1000,Income tax expense,an expense: the pretax income of 2520 less it is the net income of 23,

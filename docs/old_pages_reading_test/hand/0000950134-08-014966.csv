@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2008-06-30,3,6520,1000,Net revenue,
+revenue,2008-06-30,6,12984,1000,Net revenue,
+pretax_income,2008-06-30,3,-1977,1000,Loss from continuing operations before income taxes,the only pretax line
+pretax_income,2008-06-30,6,-3499,1000,Loss from continuing operations before income taxes,the only pretax line
+net_income,2008-06-30,3,-1508,1000,Net loss,
+net_income,2008-06-30,6,-3189,1000,Net loss,
+eps_basic,2008-06-30,3,-0.10,1,Net loss per share Basic and diluted,
+eps_basic,2008-06-30,6,-0.20,1,Net loss per share Basic and diluted,
+eps_diluted,2008-06-30,3,-0.10,1,Net loss per share Basic and diluted,
+eps_diluted,2008-06-30,6,-0.20,1,Net loss per share Basic and diluted,
+shares_basic_average,2008-06-30,3,15744,1000,Shares used to compute basic and diluted income (loss) per share,in thousands per heading
+shares_basic_average,2008-06-30,6,15742,1000,Shares used to compute basic and diluted income (loss) per share,
+shares_diluted_average,2008-06-30,3,15744,1000,Shares used to compute basic and diluted income (loss) per share,
+shares_diluted_average,2008-06-30,6,15742,1000,Shares used to compute basic and diluted income (loss) per share,
+operating_cash_flow,2008-06-30,6,-4256,1000,Net cash used in operating activities,
+cash,2008-06-30,0,27991,1000,Cash and cash equivalents,
+total_assets,2008-06-30,0,44125,1000,Total assets,
+total_liabilities,2008-06-30,0,10283,1000,worked out: total liabilities and equity 44125 less total stockholders equity 33842,no total printed
+equity,2008-06-30,0,33842,1000,Total stockholders' equity,
+retained_earnings,2008-06-30,0,-195278,1000,Accumulated deficit,
+shares,2008-06-30,0,15744,1000,Common stock 15744 shares outstanding as of June 30 2008,in thousands per heading
