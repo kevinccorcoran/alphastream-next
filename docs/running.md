@@ -58,6 +58,8 @@ The daily run, at 06:30, runs the six marked daily.
 | sec-fetch-daily | Daily. Fetches each company in the pool that filed since the last run, with the new printed pages and data files, and adds what is new. |
 | price-index-fetch | Daily. Fetches the US consumer price index and adds each month that is new or changed. |
 | massive-fetch | Daily. Fetches every US stock's bars from Massive for each session since the last run, with the splits and dividends, and adds what is new. The first run reaches about 2 years back. |
+| massive-fetch-history | Once. Fetches every split Massive lists since 2003: the old system's bars are put back as traded with them. |
+| old-prices-load | Once. Loads the newest export of the old system's prices, made on the Mac with `uv run python tools/export_old_prices.py`. The next clean build puts its bars back as traded. |
 | sec-fetch-pages | Fetches every printed page that settles a net income figure's sign, the first time. The daily fetch adds the new ones. |
 | sec-fetch-files | Fetches the data file of every report filed since 2012 whose figures the SEC's tables hold none of, of every report whose balance sheet there gives equity and no retained earnings, for that line under the company's own name, and of every report whose statements there give an EPS and no average share count, for its average share counts under the company's own names, the first time. The daily fetch adds the new ones. |
 | sec-load-old-pages | Reads each old report page kept on disk and not read yet, and keeps the figures it prints. Fetches nothing. |

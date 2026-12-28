@@ -5,6 +5,7 @@ The scripts that try and deploy fixes, and the diagrams with their icons.
 ## Scripts
 - `try_fix.sh <pull request> <columns>`: tries a fix. Staging becomes a copy of production, is rebuilt with the pull request's code, and the two copies are compared cell by cell. The front end's Try fix button runs it.
 - `merge_deploy.sh <pull request> <sha>`: puts a tried fix in production. It runs the unit tests on main with the fix merged in, then merges the pull request, deploys main and rebuilds production's numbers. Then it builds dev from the same main and refills it from production's copy. The front end's Merge and deploy button runs it, after Kevin confirms. With `--dry-run` it only checks.
+- `export_old_prices.py`: exports the old system's prices from its Postgres, once, as received, for `make job JOB=old-prices-load`. Run it on the Mac, beside the old system's container.
 - `trial_runner.sh`: runs the trials and deploys the front end asks for, one at a time, from the requests in `.trials/requests`.
   With `QUIET_HOURS` set it runs them at night: deploys first, then one trial. It waits while the Mac runs on its battery,
   a production run or job goes, or the old system's Sunday run goes.
