@@ -340,14 +340,17 @@ PARTNERS_NAMES = (*PARTNERS_EQUITY, PARTNERS_EQUITY_OLD, *PARTNERS_EQUITY.values
 # beside 7.2 million of minority interests: the twin is read. Westmoreland Resource Partners' 10-Q to March 2013 gives
 # 5,307 thousand beside 4,014 thousand of minority interests and no twin: none is read. NGL Energy Partners' 10-K to
 # March 2018 leaves its other comprehensive loss of 1.8 million out of partners' capital: the twin is read.
-# Each of these names is read only for a date its filing gives a balance sheet for, its bottom line: elsewhere no line
-# shows the minority holders. Penn Virginia Resource Partners' 10-Q to June 2011 gives partners' capital of 485.6
+# Each of these names is read only for a date its filing gives a balance sheet for, its bottom line under either name
+# (PARTNERS_BOTTOM): elsewhere no line shows the minority holders. Penn Virginia Resource Partners' 10-Q to June 2011 gives partners' capital of 485.6
 # million for December 2009, its minority holders' 235.9 million in it, and no balance sheet for that date. Enterprise
 # Products Partners' 10-Q to September 2025 gives its twin alone for September 2024, which would replace the partners'
 # capital its balance sheet gave. On production's copy of 28 December 2026, of 3,309 owners' shares a filing gave for
 # a date it gave no balance sheet for, beside one that date's own balance sheet gave, 2,994 agreed within 1%, and 8
 # were that balance sheet's twin
 PARTNERS_SAME = 1e-4
+# A partnership's older name for the balance sheet's bottom line. Enterprise Products Partners gives it so until 2011,
+# 15 partnerships on the cut copy from 2007 to 2011
+PARTNERS_BOTTOM = "LiabilitiesAndPartnersCapital"
 # the filing's lines for the minority holders' share, the first it gives counting, and for the twin
 MINORITY_LINES = (
     "MinorityInterest",
@@ -2070,12 +2073,12 @@ def _reported(con) -> None:
         ),
         beside as (   -- the filing's bottom line, minority holders' share and twin, for each date
             select accn, period_end,
-                   max(val) filter (where tag = '{LIABILITIES_AND_EQUITY}') as bottom,
+                   max(val) filter (where tag in ('{LIABILITIES_AND_EQUITY}', '{PARTNERS_BOTTOM}')) as bottom,
                    coalesce({", ".join(f"max(val) filter (where tag = '{t}')" for t in MINORITY_LINES)}) as minority,
                    coalesce({", ".join(f"max(val) filter (where tag = '{t}')" for t in WHOLE_LINES)}) as whole
             from {facts}
             where taxonomy = 'us-gaap' and unit = 'USD' and period_start is null
-              and tag in ({", ".join(f"'{t}'" for t in (LIABILITIES_AND_EQUITY, *MINORITY_LINES, *WHOLE_LINES))})
+              and tag in ({", ".join(f"'{t}'" for t in (LIABILITIES_AND_EQUITY, PARTNERS_BOTTOM, *MINORITY_LINES, *WHOLE_LINES))})
               and accn in (select accn from partners)
             group by all
         )

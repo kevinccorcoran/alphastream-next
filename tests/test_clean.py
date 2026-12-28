@@ -1705,6 +1705,16 @@ def test_a_partnership_s_names_are_read_only_for_a_date_their_filing_gives_a_bal
     assert found[Q2_END] == [(300, None)]
 
 
+def test_a_balance_sheet_s_bottom_line_under_a_partnership_s_older_name_counts_too(tmp_path):
+    # Enterprise Products Partners gives its bottom line as liabilities and partners' capital until 2011
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndPartnersCapital=[("A1", None, "2024-03-31", 1000)],
+        PartnersCapital=[("A1", None, "2024-03-31", 300)],
+    )
+    assert found[Q1_END] == [(300, None)]
+
+
 def test_a_later_filing_s_twin_for_a_date_it_gives_no_balance_sheet_for_replaces_no_owners_share(tmp_path):
     # Enterprise Products Partners' 10-Q to September 2025 gives its twin alone for September 2024, in its statement
     # of changes: its balance sheet of September 2024 gave partners' capital, which stands
