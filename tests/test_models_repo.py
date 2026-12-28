@@ -1,10 +1,17 @@
 """The models repo's build: found where MODELS_DIR points, run on the live warehouse after each daily run, and put on
 the map with the entries it gives. Each test makes a stand-in repo: its names here are made up."""
 
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
 import dagster as dg
 import pytest
 
 from engine import catalog, config, jobs, models_repo, pipeline
+
+MAKEFILE = Path(__file__).resolve().parents[1] / "Makefile"
 
 BUILD = """
 def build(con):
@@ -102,3 +109,36 @@ def test_the_daily_run_leaves_the_build_to_its_own_job_which_starts_once_it_succ
 def test_the_map_s_own_entries_are_unchanged_without_the_repo():
     assert models_repo.entries() == {"LAYERS": {}, "BUILT_FROM": {}, "KEYS": {}}
     assert "made.things" not in catalog.BUILT_FROM
+
+
+def test_a_folder_with_no_build_gives_the_map_no_entries_and_says_why(repo, capsys):
+    (repo / "build.py").unlink()  # as the empty folder the deploy's jobs once mounted
+    assert models_repo.entries() == {"LAYERS": {}, "BUILT_FROM": {}, "KEYS": {}}
+    assert "the models repo's entries are left out: no models repo at" in capsys.readouterr().out
+
+
+def _models_dir_of_make(folder: Path) -> str:
+    """MODELS_DIR as make sets it for compose when it runs in this folder, read from make's own list of variables."""
+    env = {k: v for k, v in os.environ.items() if k != "MODELS_DIR"}
+    listed = subprocess.run(
+        ["make", "-pn", "-C", str(folder), "help"], env=env, capture_output=True, text=True, check=True
+    ).stdout
+    return next(line.split(":=", 1)[1].strip() for line in listed.splitlines() if line.startswith("MODELS_DIR :="))
+
+
+def test_make_mounts_the_models_repo_beside_the_main_checkout_also_from_a_worktree(tmp_path):
+    main = tmp_path / "alphastream-next"
+    main.mkdir()
+    shutil.copy(MAKEFILE, main / "Makefile")
+    git = ["git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", str(main)], check=True)
+    subprocess.run([*git, "add", "Makefile"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "make"], check=True)
+    deploy = main / ".trials" / "deploy"  # where the merge and deploy runs its jobs
+    subprocess.run([*git, "worktree", "add", "-q", "--detach", str(deploy)], check=True)
+    beside = os.path.realpath(tmp_path / "alphastream-next-models")
+    assert os.path.realpath(_models_dir_of_make(deploy)) == beside
+    assert os.path.realpath(_models_dir_of_make(main)) == beside
+    (main / ".env").write_text("MODELS_DIR=/srv/models\n")
+    (deploy / ".env").symlink_to(main / ".env")  # as the deploy links it
+    assert _models_dir_of_make(deploy) == "/srv/models"
