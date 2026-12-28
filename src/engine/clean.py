@@ -2078,6 +2078,32 @@ def _reported(con) -> None:
         from (select cik, taxonomy, name, accn, public_at, sum(wrong) as wrong from moves group by all)
         window w as (partition by cik, taxonomy, name, accn order by public_at)""")
         con.execute(f"""
+        create or replace temp table eps_unread as   -- each EPS under CONTINUING's or PER_UNIT_OTHER's names that their
+                                                    -- checks keep out: made apart, so the build stays in its memory
+        with checked as (
+            select n.cik, n.concept, n.accn, n.taxonomy, n.name, n.period_start, n.period_end, n.val, s.report_date
+            from read_candidates n
+            join report_dates s on s.cik = n.cik and s.accession_number = n.accn
+            where {_eps_checked("n")}
+        ),
+        sold as (   -- the periods each such filing shows a business sold, closed or up for sale in
+            select distinct cik, accn, period_end
+            from {facts}
+            where tag ilike '%DiscontinuedOperation%' and val <> 0 and accn in (select accn from checked)
+        ),
+        basis as ({eps_basis(facts, "select accn from checked")})
+        select distinct n.cik, n.concept, n.accn, n.taxonomy, n.name, n.period_start, n.period_end, n.val
+        from checked n
+        left join basis b on b.cik = n.cik and b.accn = n.accn and b.period_start = n.period_start
+                         and b.period_end = n.period_end
+        -- rule: Reads EPS from continuing operations only for a period with no business sold
+        where ({_continuing("n")} and exists (select 1 from sold x where x.cik = n.cik and x.accn = n.accn
+                                              and x.period_end = n.period_end))
+           -- rule: Reads a continuing or per unit EPS only for its report date, or a year or two before
+           or not {eps_dated("n.period_end", "n.report_date")}
+           -- rule: And only where its filing's net income over its count has its sign, within half to twice
+           or not coalesce({eps_agrees("b", "n")}, false)""")
+        con.execute(f"""
         create or replace temp table read_states as   -- what each filing gives for each period, when it went public and
                                                      -- at each later moment a judgement behind it changed
         with quarter_income as (   -- net income for one quarter, as each report gave it
@@ -2147,21 +2173,6 @@ def _reported(con) -> None:
             from {facts}
             where tag ilike '%DiscontinuedOperation%' and val <> 0
         ),
-        sold_eps as (   -- the same, for each filing that gives EPS from continuing operations: the only ones it is
-                        -- read for, so the build stays in its memory
-            select distinct cik, accn, period_end
-            from {facts}
-            where tag ilike '%DiscontinuedOperation%' and val <> 0
-              and accn in (select n.accn from read_candidates n where {_continuing("n")})
-        ),
-        eps_basis as ({eps_basis(facts, f"select n.accn from read_candidates n where {_eps_checked('n')}")}),
-        eps_read as (   -- each EPS those checks are for that its filing's net income over its count agrees with
-            select distinct n.cik, n.accn, n.period_start, n.period_end, n.val
-            from read_candidates n
-            join eps_basis b on b.cik = n.cik and b.accn = n.accn and b.period_start = n.period_start
-                            and b.period_end = n.period_end
-            where {_eps_checked("n")} and {eps_agrees("b", "n")}
-        ),
         readable as (   -- each figure as it can be read, but for how the judgements behind its name stand
             -- rule: Keeps annual and quarterly reports, with when each went public
             select n.cik, n.concept, n.kind, n.priority, n.name, n.taxonomy, n.stand_in,
@@ -2185,17 +2196,12 @@ def _reported(con) -> None:
                              and g.quarters is not distinct from {_length("n")}
             left join given_other o on o.cik = n.cik and o.concept = n.concept and o.period_end = n.period_end
             left join paged p on p.cik = n.cik and p.concept = n.concept and p.period_end = n.period_end
+            left join eps_unread u on u.cik = n.cik and u.accn = n.accn and u.concept = n.concept
+                                  and u.taxonomy = n.taxonomy and u.name = n.name and u.period_start = n.period_start
+                                  and u.period_end = n.period_end and u.val = n.val
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
-              -- rule: Reads EPS from continuing operations only for a period with no business sold
-              and not ({_continuing("n")} and exists (select 1 from sold_eps x where x.cik = n.cik and x.accn = n.accn
-                                                       and x.period_end = n.period_end))
-              -- rule: Reads a continuing or per unit EPS only for its report date, or a year or two before
-              and not ({_eps_checked("n")} and not {eps_dated("n.period_end", "s.report_date")})
-              -- rule: And only where its filing's net income over its count has its sign, within half to twice
-              and not ({_eps_checked("n")}
-                       and not exists (select 1 from eps_read k
-                                       where k.cik = n.cik and k.accn = n.accn and k.period_start = n.period_start
-                                         and k.period_end = n.period_end and k.val = n.val))
+              -- rule: Reads no continuing or per unit EPS its checks keep out (eps_unread)
+              and u.cik is null
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
                                                    and l.accn = n.accn and l.period_end = n.period_end
