@@ -8,7 +8,7 @@ putting back, and the build stops when either falls short. On 2026-12-22, 99.88%
 What is left is Massive's own: a split its list gives that its adjusted bars never applied, and trades reported after
 the old system fetched the session.
 
-The tickers are as each source gives them. Tying a ticker to a company, by day, is left to a later step."""
+The tickers are as each source gives them. clean.returns ties each one to its company, by day."""
 
 from datetime import date
 
@@ -18,7 +18,7 @@ COLUMNS = (
     "ticker varchar, day date, open double, high double, low double, close double, volume double, source varchar, "
     "fetched_at timestamptz"
 )
-READS = {"massive_daily", "massive_splits", "old_bars", "old_delisted_bars", "old_splits"}
+OLD = {"old_bars", "old_delisted_bars", "old_splits"}  # the old system's copy, and the splits to put it back with
 CENT = 0.01  # a close this close to Massive's agrees
 VOLUME_SHARE = 0.005  # a volume this close to Massive's, as a share of it, agrees
 CLOSES_AGREE = 0.995  # the share of the sessions both hold whose closes must agree, or the build stops
@@ -28,16 +28,29 @@ SMALLEST_NORMAL = 2.2250738585072014e-308  # below this, a positive double is an
 
 
 def build(con: duckdb.DuckDBPyConnection) -> None:
-    """Build clean.bars, empty while the warehouse lacks Massive's bars or the old system's copy."""
+    """Build clean.bars, empty while the warehouse lacks Massive's bars, and Massive's alone while it lacks the old
+    system's copy."""
     held = {
         name
         for (name,) in con.execute(
             "select table_name from duckdb_tables() where database_name = current_database() and schema_name = 'raw'"
         ).fetchall()
     }
-    if not READS <= held:
+    if not {"massive_daily", "massive_splits"} <= held:
         con.execute(f"create or replace table clean.bars ({COLUMNS})")
         return
+    if not OLD <= held:
+        con.execute(
+            "create or replace temp table old_traded (ticker varchar, day date, open double, high double, "
+            "low double, close double, volume double, fetched_at timestamptz)"
+        )
+    else:
+        _old_traded(con)
+    _bars(con)
+    _compare(con)
+
+
+def _old_traded(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(f"""
         create or replace temp table old_traded as   -- the old system's bars, put back as traded
         with splits as (
@@ -91,6 +104,9 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             k.fetched_at
         from kept k
         left join factors f on f.ticker = k.ticker and f.day = k.day""")
+
+
+def _bars(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("""
         create or replace table clean.bars as
         with feed as (
@@ -108,7 +124,6 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         from old_traded o
         -- rule: Takes a session from the old system's copy only when Massive's daily bars lack it
         where not exists (select 1 from feed f where f.ticker = o.ticker and f.day = o.day)""")
-    _compare(con)
 
 
 def _compare(con: duckdb.DuckDBPyConnection) -> None:

@@ -108,9 +108,15 @@ def test_the_build_stops_when_the_old_bars_put_back_disagree_with_massive_s(con)
         bars.build(con)
 
 
-def test_without_the_old_copy_the_bars_are_empty(con):
+def test_without_the_old_copy_the_bars_are_massive_s_alone(con):
     con.execute("drop table raw.old_bars")
     _feed(con, "MSFT", "2025-01-02", 418.58, 16_896_469.0)
+    bars.build(con)
+    assert _bars(con) == {("MSFT", date(2025, 1, 2)): (418.58, 16_896_469.0, "massive")}
+
+
+def test_without_massive_s_bars_the_bars_are_empty(con):
+    con.execute("drop table raw.massive_daily")
     bars.build(con)
     assert _bars(con) == {}
 
