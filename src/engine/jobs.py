@@ -1,4 +1,4 @@
-"""The engine's jobs. Each one is a single command: docker compose run --rm engine <job>"""
+"""The engine's jobs. Each one is a single command: docker compose run --rm job <job>"""
 
 import shutil
 from datetime import UTC, datetime

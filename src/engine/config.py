@@ -66,7 +66,7 @@ def live_warehouse() -> Path:
     live_dir = setting("LIVE_DIR")
     if not live_dir:
         raise RuntimeError(
-            "The live warehouse is inside Docker. Run jobs with: docker compose run --rm engine <job>. "
+            "The live warehouse is inside Docker. Run jobs with: docker compose run --rm job <job>. "
             f"To look at the data, open the copy: {warehouse_copy()}"
         )
     return Path(live_dir) / "warehouse.duckdb"

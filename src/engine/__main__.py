@@ -1,4 +1,4 @@
-"""One command per job: python -m engine <job>. In Docker: docker compose run --rm engine <job>.
+"""One command per job: python -m engine <job>. In Docker: docker compose run --rm job <job>.
 With no job, it lists every job and what it does."""
 
 import sys

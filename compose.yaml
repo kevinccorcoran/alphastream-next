@@ -1,7 +1,7 @@
 # The engine runs the same way on this Mac and on a server.
 #   docker compose up -d                   starts the daemon, which runs the pipeline on schedule, the page of runs
 #                                          at http://localhost:3000 and the status page at http://localhost:8060
-#   docker compose run --rm engine <job>   runs one job by hand
+#   docker compose run --rm job <job>   runs one job by hand
 # The live warehouse sits in Docker's own storage and only the engine opens it. After each job
 # the engine swaps a fresh copy into the data folder, which DBeaver, the status page and the front end open.
 # What differs between machines comes from .env. Unset means no limit.
@@ -11,7 +11,7 @@ name: alphastream-data-job   # one project whatever the folder is called, so a s
 
 x-engine: &engine
   build: .
-  image: ${ENGINE_IMAGE:-engine:local}   # on a server: the published image to pull. Dev and staging build their own
+  image: ${ENGINE_IMAGE:-alphastream-data-job:local}   # on a server: the published image to pull. Dev and staging build their own
   env_file:
     - path: .env
       required: false
@@ -31,15 +31,15 @@ x-engine: &engine
       max-file: "5"
 
 services:
-  engine:
+  job:
     <<: *engine
-    profiles: ["jobs"]   # not started by "up". Run a job with: docker compose run --rm engine <job>
+    profiles: ["jobs"]   # not started by "up". Run a job with: docker compose run --rm job <job>
     volumes:
       - ${DATA_DIR:-./data}:/data
       - warehouse:/warehouse
       - ${MODELS_DIR:-../alphastream-next-models}:/models:ro   # the models repo, read only. Missing: nothing to build
 
-  daemon:   # keeps the schedule and the catch-up, and runs every job, one at a time
+  scheduler:   # keeps the schedule and the catch-up, and runs every job, one at a time
     <<: *engine
     entrypoint: ["dagster-daemon", "run", "-m", "engine.pipeline"]
     restart: unless-stopped
@@ -55,7 +55,7 @@ services:
       retries: 3
       start_period: 60s
 
-  webserver:   # the page of runs. It queues runs for the daemon and never opens the warehouse
+  run-history:   # the page of runs. It queues runs for the daemon and never opens the warehouse
     <<: *engine
     entrypoint: ["dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-m", "engine.pipeline"]
     restart: unless-stopped
