@@ -4,7 +4,9 @@ them the old system's copy, put back as traded.
 The old system's bars were adjusted for every split up to the day it fetched them. Each is put back as traded: its
 prices multiplied, and its volume divided, by each split after its day up to that day. Where both hold a session, they
 are compared: the share of closes that agree to the cent and of volumes that agree to within half a percent proves the
-putting back, and the build stops when either falls short. On 2026-12-22, 99.88% of closes and 99.55% of volumes agreed.
+putting back. The build stops when too few closes agree: a split put back wrong moves every price. The volumes' share is
+only said: a big stock's volume differs by trades reported late, so it would stop a build that holds only big stocks,
+such as dev's. On 2026-12-22, 99.88% of closes and 99.55% of volumes agreed.
 What is left is Massive's own: a split its list gives that its adjusted bars never applied, and trades reported after
 the old system fetched the session.
 
@@ -22,7 +24,6 @@ OLD = {"old_bars", "old_delisted_bars", "old_splits"}  # the old system's copy, 
 CENT = 0.01  # a close this close to Massive's agrees
 VOLUME_SHARE = 0.005  # a volume this close to Massive's, as a share of it, agrees
 CLOSES_AGREE = 0.995  # the share of the sessions both hold whose closes must agree, or the build stops
-VOLUMES_AGREE = 0.99  # and whose volumes must agree
 OVERNIGHT_FROM = date(2026, 12, 7)  # Massive's volume counts the overnight session from this session on
 SMALLEST_NORMAL = 2.2250738585072014e-308  # below this, a positive double is an integer's raw bits read as one
 
@@ -128,7 +129,7 @@ def _bars(con: duckdb.DuckDBPyConnection) -> None:
 
 def _compare(con: duckdb.DuckDBPyConnection) -> None:
     """Compare the old system's bars, put back as traded, with Massive's on each session both hold. Stops the build
-    when too few agree: the putting back is then wrong."""
+    when too few closes agree: the putting back is then wrong. The volumes' share is only said."""
     shared, closes, counted, volumes = con.execute(
         """
         select count(*),
@@ -146,9 +147,9 @@ def _compare(con: duckdb.DuckDBPyConnection) -> None:
         + (f" and {volumes / counted:.2%} of the volumes" if counted else ""),
         flush=True,
     )
-    if closes < CLOSES_AGREE * shared or (counted and volumes < VOLUMES_AGREE * counted):
+    if closes < CLOSES_AGREE * shared:
         raise RuntimeError(
             f"The old system's bars, put back as traded, agree with Massive's on too few sessions: "
-            f"{closes:,} of {shared:,} closes (at least {CLOSES_AGREE:.1%}) and {volumes:,} of {counted:,} volumes "
-            f"(at least {VOLUMES_AGREE:.0%}). The splits the old bars are put back with may be wrong"
+            f"{closes:,} of {shared:,} closes (at least {CLOSES_AGREE:.1%}). The splits the old bars are put back "
+            "with may be wrong"
         )
