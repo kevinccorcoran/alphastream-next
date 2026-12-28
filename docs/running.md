@@ -47,7 +47,7 @@ Two things run on the Mac itself, outside Docker, and only when a button in the 
 
 ## Jobs
 Each job is one command: `make job JOB=<job>`, or `docker compose run --rm engine <job>`. `make job` alone lists them.
-The daily run, at 13:00, runs the six marked daily.
+The daily run, at 06:30, runs the six marked daily.
 
 | Job | What it does |
 |---|---|

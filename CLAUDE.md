@@ -48,8 +48,8 @@ Ask Kevin before building on any of them. Do not guess.
   `docker compose up -d` starts it in two containers from one image: the daemon keeps the schedule and the catch-up and runs the jobs; the webserver shows them at http://localhost:3000 and never opens the warehouse.
   A run still going after 4 hours is cancelled, so a run cut off by a restart cannot hold the one slot forever.
   All of as-next's data is in DuckDB. Dagster keeps only its own run log, a small SQLite file in the `engine_dagster` volume. No Postgres.
-  It runs one job at a time, because DuckDB allows one writer. `sec-fetch-daily` runs at 13:00 Amsterdam time.
-  When the machine was off at 13:00 or the run failed, the `catch_up` sensor starts it once the machine is back, never inside the quiet hours (`QUIET_HOURS`). One run fetches every day missed since the last one. The ticker list can't be caught up, so a missed day loses that day's copy.
+  It runs one job at a time, because DuckDB allows one writer. `sec-fetch-daily` runs at 06:30 Amsterdam time, at night, while the Mac is not in use.
+  When the machine was off at 06:30 or the run failed, the `catch_up` sensor starts it once the machine is back, never inside the quiet hours (`QUIET_HOURS`: 9-2 on the Mac, so it waits for the next night). One run fetches every day missed since the last one. The ticker list can't be caught up, so a missed day loses that day's copy.
 - The status page is the `status_page` package (Dash) at http://localhost:8060, its own service on the same image.
   It reads only the copy, opened fresh after each swap, and the raw folder. It never opens the live warehouse.
 - The compose project is always named `engine`, so an `up` from any checkout replaces the containers instead of doubling them. Both volumes are external, so no compose command can delete them.
@@ -70,6 +70,9 @@ Ask Kevin before building on any of them. Do not guess.
   deploys main and rebuilds production's numbers, then builds dev from the same main and refills it from production's
   copy, so the two never drift apart. It refuses code its trial did not try, a trial with anything outside,
   code whose unit tests fail once merged into main, a busy production and the quiet hours.
+  Trials and deploys run only at night: one asked in the quiet hours, or while production is busy, waits, and
+  `tools/trial_runner.sh` takes it once they end. Deploys go first, then at most one trial a night, so a tried fix is
+  never voided by the next trial before Kevin can deploy it.
 - The raw pulls and the map's versions go off site in the daily run, right after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
 - The Python packages are `engine` and `status_page`. Neither carries the repo name. The front end, the requirement tests and the launchd file name the repo's folder, so a rename touches them too (see Renaming).

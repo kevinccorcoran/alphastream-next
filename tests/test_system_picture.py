@@ -388,8 +388,8 @@ def test_the_daily_run_line_says_its_time_and_time_zone():
     assert zone == pipeline.AMSTERDAM.key, "the schedule and the catch-up count their hours in one time zone"
     city = zone.split("/")[-1].replace("_", " ")
     said = {words for start, end, words in lines(PICTURE.read_text()) if end == SERVICES["daemon"]}
-    assert said == {f"Fetch daily {pipeline.RUN_AT}:00 {city}"}, (
-        f"the daily run starts at {pipeline.RUN_AT}:00, {city} time: the line into the scheduler says so"
+    assert said == {f"Fetch daily {pipeline.RUN_AT:%H:%M} {city}"}, (
+        f"the daily run starts at {pipeline.RUN_AT:%H:%M}, {city} time: the line into the scheduler says so"
     )
 
 
