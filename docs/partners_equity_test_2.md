@@ -75,3 +75,17 @@ test.
 
 - Once, when the 50 are checked: pass or fail, the count as n of 50, and every miss with its filing and cause.
 - The figures are kept in `docs/partners_equity_test_2/drawn.tsv`.
+
+## Result
+
+Read on 2026-12-28 at 10:39. The list of printed lines and its sha256 were committed before any figure drawn was
+looked at (`docs/partners_equity_test_2/printed_sha256.txt`). The 50 were drawn from the 6,000 figures filled, less the
+48 of them the first test drew. 20 companies were left out: their build of main's code differs from production's rows.
+
+Fail: 48 of 50 equal. The misses:
+- Penn Virginia Resource Partners at December 2009 (n 20). Its 10-Q to June 2011 gives partners' capital of 485.6
+  million for that date, which its statement of changes prints as the total with its minority holders' 235.9 million.
+  The filing gives no balance sheet for that date, so no line in it showed the minority holders.
+- Enterprise Products Partners at June 2022 (n 45). Its total liabilities, worked out less the twin, count the 49
+  million of preferred units its balance sheet prints between liabilities and equity. The filing gives them as
+  redeemable minority interests' preferred, a line the rule did not take away.
