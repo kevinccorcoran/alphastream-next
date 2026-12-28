@@ -108,6 +108,13 @@ def test_the_build_stops_when_the_old_bars_put_back_disagree_with_massive_s(con)
         bars.build(con)
 
 
+def test_volumes_that_differ_alone_never_stop_the_build(con):
+    _old(con, "AAPL", "2025-01-02", 243.85, 55_740_700.0, "2025-08-08 21:38:05")
+    _feed(con, "AAPL", "2025-01-02", 243.85, 58_000_000.0)  # trades reported after the old system's fetch
+    bars.build(con)
+    assert _bars(con)[("AAPL", date(2025, 1, 2))] == (243.85, 58_000_000.0, "massive")
+
+
 def test_without_the_old_copy_the_bars_are_massive_s_alone(con):
     con.execute("drop table raw.old_bars")
     _feed(con, "MSFT", "2025-01-02", 418.58, 16_896_469.0)
