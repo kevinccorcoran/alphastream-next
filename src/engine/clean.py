@@ -946,6 +946,50 @@ def _eps_checked(row: str) -> str:
     return f"({row}.concept || ':' || {row}.taxonomy || ':' || {row}.name in ({named}))"
 
 
+def _eps_named() -> str:
+    """SQL: each name an EPS is read under, as values (concept, taxonomy, tag, checked): checked for CONTINUING's and
+    PER_UNIT_OTHER's, read only where their checks hold."""
+    checked = {(c, name) for c, listed in (*CONTINUING.items(), *PER_UNIT_OTHER.items()) for name in _gaap(*listed)}
+    named = sorted(
+        (c, name.split(":")[0], tag, (c, name) in checked)
+        for c in CONTINUING
+        for name, _ in names(c)
+        for tag in name.split(":")[1].split("+")
+    )
+    return "values " + ", ".join(f"('{c}', '{taxonomy}', '{tag}', {str(k).lower()})" for c, taxonomy, tag, k in named)
+
+
+# The checks on share counts read a quarter's EPS beside its net income (faulty.py). They read none a filing gave
+# only under CONTINUING's or PER_UNIT_OTHER's names (eps_stood_in), so #323 changes no count: one such stand-in
+# gives them the quarter's EPS only from when one of the number's own names gave the same figure (eps_own_given)
+def eps_stood_in(facts: str = "raw.sec_facts") -> str:
+    """SQL: each filing's quarter that gives an EPS only under CONTINUING's or PER_UNIT_OTHER's names, none of the
+    number's others, so what is read for it is one of their stand-ins: accn, concept, period_start, period_end."""
+    return f"""
+        select f.accn, n.concept, f.period_start, f.period_end
+        from {facts} f
+        join ({_eps_named()}) n (concept, taxonomy, tag, checked) on n.taxonomy = f.taxonomy and n.tag = f.tag
+        where abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}) <= 20
+        group by all
+        -- rule: Finds each filing's quarter giving EPS only under CONTINUING's or PER_UNIT_OTHER's names
+        having bool_and(n.checked)"""
+
+
+def eps_own_given(facts: str = "raw.sec_facts") -> str:
+    """SQL: each figure a report gave for a quarter's EPS under one of the number's own names, none of CONTINUING's or
+    PER_UNIT_OTHER's, with when a report first gave it: cik, concept, q_end, val, public_at."""
+    return f"""
+        select f.cik, n.concept, f.period_end as q_end, f.val, min(s.acceptance_datetime::timestamptz) as public_at
+        from {facts} f
+        join ({_eps_named()}) n (concept, taxonomy, tag, checked) on n.taxonomy = f.taxonomy and n.tag = f.tag
+        join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+        -- rule: Takes each quarter's EPS a report gave under one of the number's own names
+        where not n.checked and s.form in {forms(amended=True)}
+          and abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}) <= 20
+          and f.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
+        group by all"""
+
+
 def eps_basis(facts: str, accns: str | None = None) -> str:
     """SQL: each filing's net income and average count for each period, the first EPS_INCOME and EPS_COUNT give: cik,
     accn, period_start, period_end, income, count. accns: only the filings this SQL gives."""
