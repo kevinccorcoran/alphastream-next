@@ -32,13 +32,13 @@ Five containers run alphastream-next. The system picture marks each with a whale
 
 | Container | What it is | Address | Started from |
 |---|---|---|---|
-| `engine-daemon-1` | The scheduler and the jobs. The data keeps arriving as long as this one runs. | none | this repo |
-| `engine-webserver-1` | The run history, Dagster's own page. | http://localhost:3000 | this repo |
-| `engine-status-page-1` | The status page. | http://localhost:8060 | this repo |
-| `dash` | The front end, the dashboard for both systems. | http://localhost:8050 | the dash repo |
-| `allure` | The test report. | http://127.0.0.1:49548 | the alphastream-allure repo |
+| `alphastream-data-job-daemon-1` | The scheduler and the jobs. The data keeps arriving as long as this one runs. | none | this repo |
+| `alphastream-data-job-webserver-1` | The run history, Dagster's own page. | http://localhost:3000 | this repo |
+| `alphastream-data-job-status-page-1` | The status page. | http://localhost:8060 | this repo |
+| `alphastream-dashboard` | The front end, the dashboard for both systems. | http://localhost:8050 | the dash repo |
+| `alphastream-test-report` | The test report. | http://127.0.0.1:49548 | the alphastream-allure repo |
 
-`docker compose up -d` starts the first three. A job run by hand or by a fix starts one more for a few minutes. Its name starts with `engine-engine-run-`.
+`docker compose up -d` starts the first three. A job run by hand or by a fix starts one more for a few minutes. Its name starts with `alphastream-data-job-engine-run-`.
 The live warehouse and Dagster's run log are not containers. They are files Docker keeps in the volumes `engine_warehouse` and `engine_dagster`.
 
 Two things run on the Mac itself, outside Docker, and only when a button in the front end asks. The picture leaves both out.

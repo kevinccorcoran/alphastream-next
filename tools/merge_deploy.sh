@@ -113,7 +113,7 @@ query='{"query": "{ runsOrError(filter: {statuses: [QUEUED, NOT_STARTED, STARTIN
 runs=$(curl -s -m 10 -H 'Content-Type: application/json' -d "$query" http://localhost:3000/graphql) \
   || refuse "production's Dagster did not answer"
 [[ $runs == *'"results":[]'* ]] || refuse "a production run is going"
-[ -z "$(docker ps -q --filter label=com.docker.compose.project=engine --filter label=com.docker.compose.oneoff=True)" ] \
+[ -z "$(docker ps -q --filter label=com.docker.compose.project=alphastream-data-job --filter label=com.docker.compose.oneoff=True)" ] \
   || refuse "a production job is running"
 
 if [ -n "$dry" ]; then echo "Ready: #$pr can be merged and deployed."; exit 0; fi
@@ -160,7 +160,7 @@ dev() { make -s -C "$tree" ENV=dev DATA_DIR="$main/data-dev" PROD_DATA_DIR="$mai
 last="done"
 if ! dev seed >"$err" 2>&1; then
   last="done, but dev was not updated: $(grep -v '^make' "$err" | tail -n 1)"
-elif [ -n "$(docker ps -q --filter label=com.docker.compose.project=engine-dev)" ] && ! dev up >"$err" 2>&1; then
+elif [ -n "$(docker ps -q --filter label=com.docker.compose.project=alphastream-data-job-dev)" ] && ! dev up >"$err" 2>&1; then
   last="done, but dev's containers did not restart on it: $(grep -v '^make' "$err" | tail -n 1)"
 fi
 git -C "$main" worktree remove --force "$tree"
