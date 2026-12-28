@@ -175,7 +175,7 @@ backup: "Backup\n(Backblaze B2)" {class: icon; icon: icons/internet-light.png; w
 
 # Ingest: the daily run starts at 13:00 Amsterdam time and fetches the new filings, the month's prices and the
 # sessions' bars. The line leaves the group, not one source, because one run fetches them all
-apis -> mac.docker.daemon: "Fetch daily\n13:00\nAmsterdam" {class: ingest}
+apis -> mac.docker.daemon: "Fetch daily\n06:30\nAmsterdam" {class: ingest}
 
 # Transform: the jobs load what was fetched into the live warehouse and build each layer from the one before it
 mac.docker.daemon -> mac.docker.live: "Load and\nbuild" {class: transform}

@@ -18,7 +18,7 @@ One word for each thing, used in the code, the docs and the tickets. A word in b
 | build | Making a layer from the one below it. |
 | models build | The private models repo's own build, which the engine runs on the live warehouse once a daily run succeeds (`models-build`). Its tables and their entries on the map stay in that repo. |
 | keep | Saving something that never changes again, such as a map version or a defect's rows. |
-| daily run | The run at 13:00: the fetches, the builds and the backup. (nightly) |
+| daily run | The run at 06:30: the fetches, the builds and the backup. (nightly) |
 | bad figure | A figure in a filing that cannot be right. They are kept in `clean.bad_figures`. |
 | faulty record | A company's quarter whose figure is wrong, or blank where its reports do not explain it. The checks on the numbers keep each one in `clean.faulty_records`, with its ticket and its action: fixable, look or remove record. A blank the reports explain, such as a bank's inventory, is expected, not faulty. |
 | look | A faulty record's action when a name like its figure's, which the clean layer never reads, is filed for the quarter. It stays faulty until someone looks at it. A name looked at and found to be another line, or a part of one, no longer counts. |
