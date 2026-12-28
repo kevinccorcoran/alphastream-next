@@ -339,7 +339,14 @@ PARTNERS_NAMES = (*PARTNERS_EQUITY, PARTNERS_EQUITY_OLD, *PARTNERS_EQUITY.values
 # twin. EnLink Midstream Partners' 10-Q to June 2015 gives partners' capital of 6,074.6 million, its twin as much,
 # beside 7.2 million of minority interests: the twin is read. Westmoreland Resource Partners' 10-Q to March 2013 gives
 # 5,307 thousand beside 4,014 thousand of minority interests and no twin: none is read. NGL Energy Partners' 10-K to
-# March 2018 leaves its other comprehensive loss of 1.8 million out of partners' capital: the twin is read
+# March 2018 leaves its other comprehensive loss of 1.8 million out of partners' capital: the twin is read.
+# Each of these names is read only for a date its filing gives a balance sheet for, its bottom line: elsewhere no line
+# shows the minority holders. Penn Virginia Resource Partners' 10-Q to June 2011 gives partners' capital of 485.6
+# million for December 2009, its minority holders' 235.9 million in it, and no balance sheet for that date. Enterprise
+# Products Partners' 10-Q to September 2025 gives its twin alone for September 2024, which would replace the partners'
+# capital its balance sheet gave. On production's copy of 28 December 2026, of 3,309 owners' shares a filing gave for
+# a date it gave no balance sheet for, beside one that date's own balance sheet gave, 2,994 agreed within 1%, and 8
+# were that balance sheet's twin
 PARTNERS_SAME = 1e-4
 # the filing's lines for the minority holders' share, the first it gives counting, and for the twin
 MINORITY_LINES = (
@@ -358,7 +365,9 @@ WHOLE_LINES = (*PARTNERS_EQUITY.values(), "StockholdersEquityIncludingPortionAtt
 # 134.3 million, which its page prints. Nor less the owners' share and minority interests apart: Natural Resource
 # Partners' 10-Q to March 2014 gives partners' capital of 614.6 million with its minority holders' (0.65 million) in
 # it. A line between for the parent leaves the redeemable minority interests out: tested 2026-12-28 on production's
-# copy, on the 20 dates a partnership filed both beside its own total liabilities, the total less both agreed on 20
+# copy, on the 20 dates a partnership filed both beside its own total liabilities, the total less both agreed on 20.
+# Enterprise Products Partners' 10-Q to June 2022 gives its preferred units of 49 million, printed between the two, as
+# redeemable minority interests' preferred: on 6 dates at 2 partnerships, the total less the twin and that agreed
 PARTNERS_LINES = [
     lines
     for whole in PARTNERS_EQUITY.values()
@@ -371,6 +380,7 @@ PARTNERS_LINES = [
         [whole, "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests"],
         [whole, "TemporaryEquityCarryingAmountAttributableToParent"],
         [whole, "RedeemableNoncontrollingInterestEquityCarryingAmount"],
+        [whole, "RedeemableNoncontrollingInterestEquityPreferredCarryingAmount"],
         [whole],
     )
 ]
@@ -2051,29 +2061,32 @@ def _reported(con) -> None:
         window w as (partition by cik, taxonomy, name, accn order by public_at)""")
         owners = ", ".join(f"'{name}'" for name in (*PARTNERS_EQUITY, PARTNERS_EQUITY_OLD))
         con.execute(f"""
-        create or replace temp table partners_unread as   -- each owners' share of a partnership's or an LLC's equity
-                                                         -- its filing does not show leaves the minority holders out
-        with owners as (
+        create or replace temp table partners_unread as   -- each partnership's or LLC's equity its filing does not
+                                                         -- show leaves the minority holders out, or holds them
+        with partners as (
             select cik, concept, accn, taxonomy, name, period_end, val
             from read_candidates
-            where concept = 'equity' and taxonomy = 'us-gaap' and name in ({owners})
+            where concept = 'equity' and taxonomy = 'us-gaap' and name in ({", ".join(f"'{n}'" for n in PARTNERS_NAMES)})
         ),
-        beside as (   -- the filing's minority holders' share and its twin, for each date
+        beside as (   -- the filing's bottom line, minority holders' share and twin, for each date
             select accn, period_end,
+                   max(val) filter (where tag = '{LIABILITIES_AND_EQUITY}') as bottom,
                    coalesce({", ".join(f"max(val) filter (where tag = '{t}')" for t in MINORITY_LINES)}) as minority,
                    coalesce({", ".join(f"max(val) filter (where tag = '{t}')" for t in WHOLE_LINES)}) as whole
             from {facts}
             where taxonomy = 'us-gaap' and unit = 'USD' and period_start is null
-              and tag in ({", ".join(f"'{t}'" for t in (*MINORITY_LINES, *WHOLE_LINES))})
-              and accn in (select accn from owners)
+              and tag in ({", ".join(f"'{t}'" for t in (LIABILITIES_AND_EQUITY, *MINORITY_LINES, *WHOLE_LINES))})
+              and accn in (select accn from partners)
             group by all
         )
-        select o.*
-        from owners o
-        join beside b on b.accn = o.accn and b.period_end = o.period_end
-        -- rule: Finds an owners' share beside minority holders, unless its twin is the two added up
-        where coalesce(b.minority, 0) <> 0
-          and not coalesce(abs(b.whole - o.val - b.minority) <= {PARTNERS_SAME} * abs(b.whole), false)""")
+        select p.*
+        from partners p
+        left join beside b on b.accn = p.accn and b.period_end = p.period_end
+        -- rule: Finds one of a date its filing shows no balance sheet for, and so no minority holders
+        where b.bottom is null
+           -- rule: Or an owners' share beside minority holders, unless its twin is the two added up
+           or (p.name in ({owners}) and coalesce(b.minority, 0) <> 0
+               and not coalesce(abs(b.whole - p.val - b.minority) <= {PARTNERS_SAME} * abs(b.whole), false))""")
         con.execute(f"""
         create or replace temp table read_states as   -- what each filing gives for each period, when it went public and
                                                      -- at each later moment a judgement behind it changed
@@ -2170,7 +2183,7 @@ def _reported(con) -> None:
             left join partners_unread u on u.cik = n.cik and u.concept = n.concept and u.accn = n.accn
                                        and u.taxonomy = n.taxonomy and u.name = n.name and u.period_end = n.period_end
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
-              -- rule: Reads no owners' share its filing does not show leaves minority holders out
+              -- rule: Reads none of a partnership's names its filing does not show the minority holders by
               and u.cik is null
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
