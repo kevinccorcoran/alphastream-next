@@ -78,3 +78,12 @@ The clean layer at commit eff8d85, `src/engine/clean.py` with sha256
 - Once, when the 50 are checked: pass or fail, the count as n of 50, and every miss with its filing and cause.
 - The figures are kept in `docs/partners_equity_test_3/drawn.tsv`.
 
+
+## Result
+
+Read on 2026-12-28 at 10:55. The list of printed lines and its sha256 were committed before any figure drawn was
+looked at (`docs/partners_equity_test_3/printed_sha256.txt`). The 50 were drawn from the 4,845 figures filled, less the
+80 of them the first two tests drew. 20 companies were left out: their build of main's code differs from production's
+rows.
+
+Pass: 50 of 50 equal.
