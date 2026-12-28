@@ -334,22 +334,54 @@ PARTNERS_EQUITY = {
 PARTNERS_EQUITY_OLD = "LimitedLiabilityCompanyLlcOrLimitedPartnershipLpMembersOrPartnersEquity"
 # All of them, in the order they rank: the owners' share, the older name, then the twins
 PARTNERS_NAMES = (*PARTNERS_EQUITY, PARTNERS_EQUITY_OLD, *PARTNERS_EQUITY.values())
-# and the same sets of lines under them, after equity's own, but only those that hold the minority holders' share:
-# the twin, or minority interests apart. A partnership may give no line for its minority holders, so the owners' share
-# alone would count them as owed. Targa Resources Partners' 10-Q/A to March 2011 gives partners' capital of 1,157.2
-# million and no line for its minority holders' 134.3 million, which its page prints
-EQUITY_LINES += [
-    [
-        {
-            "StockholdersEquity": owners,
-            "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest": whole,
-        }.get(line, line)
-        for line in lines
-    ]
-    for owners, whole in PARTNERS_EQUITY.items()
-    for lines in EQUITY_LINES
-    if {"StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "MinorityInterest"} & set(lines)
+# The owners' share is read only where its filing shows it leaves the minority holders out: it gives, for its date,
+# no minority holders' share, or a twin equal to it and the minority holders' share, within this share of the
+# twin. EnLink Midstream Partners' 10-Q to June 2015 gives partners' capital of 6,074.6 million, its twin as much,
+# beside 7.2 million of minority interests: the twin is read. Westmoreland Resource Partners' 10-Q to March 2013 gives
+# 5,307 thousand beside 4,014 thousand of minority interests and no twin: none is read. NGL Energy Partners' 10-K to
+# March 2018 leaves its other comprehensive loss of 1.8 million out of partners' capital: the twin is read
+PARTNERS_SAME = 1e-4
+# the filing's lines for the minority holders' share, the first it gives counting, and for the twin
+MINORITY_LINES = (
+    "MinorityInterest",
+    "PartnersCapitalAttributableToNoncontrollingInterest",
+    "MembersEquityAttributableToNoncontrollingInterest",
+    "MinorityInterestInLimitedPartnerships",
+    "MinorityInterestInOperatingPartnerships",
+    "MinorityInterestInJointVentures",
+)
+WHOLE_LINES = (*PARTNERS_EQUITY.values(), "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
+# Total liabilities worked out for a partnership or an LLC, after equity's own sets of lines: the bottom line less the
+# twin, which holds the minority holders' share, and the lines between liabilities and equity. Never less the owners'
+# share: a partnership may give no line for its minority holders, so they would count as owed, as Targa Resources
+# Partners' 10-Q/A to March 2011 gives partners' capital of 1,157.2 million and no line for its minority holders'
+# 134.3 million, which its page prints. Nor less the owners' share and minority interests apart: Natural Resource
+# Partners' 10-Q to March 2014 gives partners' capital of 614.6 million with its minority holders' (0.65 million) in
+# it. A line between for the parent leaves the redeemable minority interests out: tested 2026-12-28 on production's
+# copy, on the 20 dates a partnership filed both beside its own total liabilities, the total less both agreed on 20
+PARTNERS_LINES = [
+    lines
+    for whole in PARTNERS_EQUITY.values()
+    for lines in (
+        [
+            whole,
+            "TemporaryEquityCarryingAmountAttributableToParent",
+            "RedeemableNoncontrollingInterestEquityCarryingAmount",
+        ],
+        [whole, "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests"],
+        [whole, "TemporaryEquityCarryingAmountAttributableToParent"],
+        [whole, "RedeemableNoncontrollingInterestEquityCarryingAmount"],
+        [whole],
+    )
 ]
+# but none where a filing gives a line between that holds the minority holders' beside redeemable minority interests:
+# the first may hold the second or not. NGL Energy Partners' 10-K to March 2018 gives its preferred units of 82.6
+# million so, beside 9.9 million of redeemable minority interests its balance sheet prints apart. On the 35 dates a
+# partnership filed both beside its own total liabilities, the total less the first agreed on 3, less both on none
+PARTNERS_UNCLEAR = (
+    "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests",
+    "RedeemableNoncontrollingInterestEquityCarryingAmount",
+)
 # A partnership's names for its per share figures, per unit
 PER_UNIT = {
     "eps_basic": "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax",
@@ -2017,6 +2049,31 @@ def _reported(con) -> None:
                sum(wrong) over w > 0 as apart
         from (select cik, taxonomy, name, accn, public_at, sum(wrong) as wrong from moves group by all)
         window w as (partition by cik, taxonomy, name, accn order by public_at)""")
+        owners = ", ".join(f"'{name}'" for name in (*PARTNERS_EQUITY, PARTNERS_EQUITY_OLD))
+        con.execute(f"""
+        create or replace temp table partners_unread as   -- each owners' share of a partnership's or an LLC's equity
+                                                         -- its filing does not show leaves the minority holders out
+        with owners as (
+            select cik, concept, accn, taxonomy, name, period_end, val
+            from read_candidates
+            where concept = 'equity' and taxonomy = 'us-gaap' and name in ({owners})
+        ),
+        beside as (   -- the filing's minority holders' share and its twin, for each date
+            select accn, period_end,
+                   coalesce({", ".join(f"max(val) filter (where tag = '{t}')" for t in MINORITY_LINES)}) as minority,
+                   coalesce({", ".join(f"max(val) filter (where tag = '{t}')" for t in WHOLE_LINES)}) as whole
+            from {facts}
+            where taxonomy = 'us-gaap' and unit = 'USD' and period_start is null
+              and tag in ({", ".join(f"'{t}'" for t in (*MINORITY_LINES, *WHOLE_LINES))})
+              and accn in (select accn from owners)
+            group by all
+        )
+        select o.*
+        from owners o
+        join beside b on b.accn = o.accn and b.period_end = o.period_end
+        -- rule: Finds an owners' share beside minority holders, unless its twin is the two added up
+        where coalesce(b.minority, 0) <> 0
+          and not coalesce(abs(b.whole - o.val - b.minority) <= {PARTNERS_SAME} * abs(b.whole), false)""")
         con.execute(f"""
         create or replace temp table read_states as   -- what each filing gives for each period, when it went public and
                                                      -- at each later moment a judgement behind it changed
@@ -2101,7 +2158,7 @@ def _reported(con) -> None:
                                              and p.cik is null))
                    -- rule: Reads such a stand-in only above zero, never for a day after it went public
                    and (n.val > 0
-                        -- rule: Reads one of a per share figure or of equity below zero too, as a loss or a deficit gives it
+                        -- rule: Reads one of a per share figure or equity below zero too, as a loss or deficit gives it
                         or n.concept in {_fills_below_zero()})
                    and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date as fills_ok
             from read_candidates n
@@ -2110,7 +2167,11 @@ def _reported(con) -> None:
                              and g.quarters is not distinct from {_length("n")}
             left join given_other o on o.cik = n.cik and o.concept = n.concept and o.period_end = n.period_end
             left join paged p on p.cik = n.cik and p.concept = n.concept and p.period_end = n.period_end
+            left join partners_unread u on u.cik = n.cik and u.concept = n.concept and u.accn = n.accn
+                                       and u.taxonomy = n.taxonomy and u.name = n.name and u.period_end = n.period_end
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
+              -- rule: Reads no owners' share its filing does not show leaves minority holders out
+              and u.cik is null
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
                                                    and l.accn = n.accn and l.period_end = n.period_end
@@ -3094,9 +3155,14 @@ def _worked_liabilities(con, pages: bool = False) -> None:
     filed ones in 58 of 70 quarters, and the test dropped the totals its pages printed with them (#325). Only where the
     page's balance sheet is of its report's own date: a 10-Q the SEC's filing list dates the day it was signed, a
     month after its quarter, would put its total on a quarter that does not exist (#335)."""
-    tags = sorted({"Liabilities", LIABILITIES_AND_EQUITY, *(t for lines in EQUITY_LINES for t in lines)})
+    every = (*EQUITY_LINES, *PARTNERS_LINES)
+    tags = sorted({"Liabilities", LIABILITIES_AND_EQUITY, *(t for lines in every for t in lines)})
     lines = ",\n                   ".join(f"min(val) filter (where tag = '{t}') as {t}" for t in tags)
     sets = ",\n                            ".join(" - ".join([LIABILITIES_AND_EQUITY, *ls]) for ls in EQUITY_LINES)
+    partners = ",\n                                          ".join(
+        " - ".join([LIABILITIES_AND_EQUITY, *ls]) for ls in PARTNERS_LINES
+    )
+    unclear = " and ".join(f"coalesce({t}, 0) <> 0" for t in PARTNERS_UNCLEAR)
     pages = (
         """
             union all
@@ -3118,7 +3184,12 @@ def _worked_liabilities(con, pages: bool = False) -> None:
         figures as (
             -- rule: Works out total liabilities: the bottom line less the first full set of equity lines given
             select cik, accn, period_end, Liabilities as filed,
-                   coalesce({sets}) as val, false as printed
+                   coalesce({sets},
+                            -- rule: Or a partnership's twin with minority holders, less the lines between
+                            case
+                                 -- rule: But none where a line between may or may not hold redeemable ones too
+                                 when not ({unclear}) then coalesce({partners}) end) as val,
+                   false as printed
             from sheet{pages}
         ),
         trust as (   -- how often each company's worked-out total agreed with the total it filed beside it
