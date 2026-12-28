@@ -7,7 +7,7 @@
 # What differs between machines comes from .env. Unset means no limit.
 # Production is the default. Dev and staging run beside it, each with its own warehouse, data folder, run log,
 # ports and image, from envs/<env>.env through make: make deploy ENV=staging, make job ENV=dev JOB=status
-name: engine   # one project whatever the folder is called, so a second checkout replaces containers, never doubles them
+name: alphastream-data-job   # one project whatever the folder is called, so a second checkout replaces containers, never doubles them
 
 x-engine: &engine
   build: .
