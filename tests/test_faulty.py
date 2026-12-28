@@ -46,14 +46,14 @@ def _con(values=(), facts=(), reported=()):
             "insert into clean.reported values (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
             [cik, concept, clean.CONCEPTS[concept][0], start, end, nq, val, _public(report), f"{cik}-{report}"],
         )
-    # the SEC's tables, empty: the checks on share counts read the names a filing gave an EPS under there
-    con.execute("create schema raw")
+    # the clean build's first boxes of the SEC's EPS and filings, empty: the checks on share counts read the names a
+    # filing gave an EPS under there
     con.execute(
-        "create table raw.sec_facts (cik integer, taxonomy varchar, tag varchar, unit varchar, period_start date, "
-        "period_end date, val double, accn varchar)"
+        f"create table {clean.EPS_AS_FILED} (cik integer, taxonomy varchar, tag varchar, unit varchar, "
+        "period_start date, period_end date, val double, accn varchar)"
     )
     con.execute(
-        "create table raw.sec_filings (cik integer, accession_number varchar, acceptance_datetime varchar, "
+        f"create table {clean.FILINGS} (cik integer, accession_number varchar, acceptance_datetime varchar, "
         "form varchar)"
     )
     con.execute("create temp table report_dates (cik integer, accession_number varchar, report_date date)")
@@ -575,18 +575,18 @@ def test_a_share_count_at_or_below_zero_is_emptied():
 def _too_small(values, eps=(), facts=(), filings=()):
     """The too small rows of wrong_figures (cik, figure, quarter end, public_at, factor), and the share counts and EPS
     kept_values holds, from these clean.quarter_values rows and these EPS a filing gives for their quarter (cik,
-    figure, quarter end, val), each filed in its quarter's own report. And these rows of the SEC's tables: facts
-    (cik, taxonomy:tag, start, end, val, accn) and filings (cik, accn, public_at, form)."""
+    figure, quarter end, val), each filed in its quarter's own report. And these rows of the clean build's first boxes:
+    EPS as filed (cik, taxonomy:tag, start, end, val, accn) and filings (cik, accn, public_at, form)."""
     values = [*values, *((cik, figure, end, _public(end), val) for cik, figure, end, val in eps)]
     reported = [(cik, figure, end - timedelta(days=90), end, val) for cik, figure, end, val in eps]
     con = _con(values, reported=reported)
     for cik, name, start, end, val, accn in facts:
         con.execute(
-            "insert into raw.sec_facts values (?, ?, ?, 'USD/shares', ?, ?, ?, ?)",
+            f"insert into {clean.EPS_AS_FILED} values (?, ?, ?, 'USD/shares', ?, ?, ?, ?)",
             [cik, *name.split(":"), start, end, val, accn],
         )
     for cik, accn, at, form in filings:
-        con.execute("insert into raw.sec_filings values (?, ?, ?, ?)", [cik, accn, at.isoformat(), form])
+        con.execute(f"insert into {clean.FILINGS} values (?, ?, ?, ?)", [cik, accn, at.isoformat(), form])
     faulty.leave_out_wrong(con)
     wrong = con.execute(
         "select cik, concept, q_end, public_at::date, factor from wrong_figures where found_by = 'too small' "

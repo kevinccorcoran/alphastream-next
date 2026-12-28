@@ -96,9 +96,35 @@ def test_each_table_is_built_from_what_the_map_says(con):
     made = _read_by(con, lambda: (clean.build(con), features.build(con), defects.save(con)))
     _, views = _held(con)
     tables = {name: read for name, read in made.items() if name not in views}
+    # the defects box is built from the tables whose rows it keeps: the other tables a problem's where reads only pick
+    # them (Problem.reads)
+    kept = {p.table for p in defects.PROBLEMS.values()}
+    picked = {name for p in defects.PROBLEMS.values() for name in p.reads}
+    assert tables[defects.BEFORE] == kept | picked  # what the wheres read is named on the Map tab's Details view
+    tables[defects.BEFORE] = kept
     assert tables == {name: set(catalog.BUILT_FROM[name]) for name in tables}
     # every table the builds make, and no other: the raw tables and the pool are made elsewhere
     assert set(tables) == {n for n in catalog.BUILT_FROM if not n.startswith("raw.")} - {"clean.pool"}
+
+
+# The clean layer's first boxes, the only ones built from the SEC's raw tables (clean._first_boxes), with the pool and
+# its subsidiaries, which are decided from the SEC's lists. And the one raw table each later box may read besides
+FIRST = {"clean.pool", "clean.subsidiaries", "clean.filings", "clean.added_figures", "clean.eps_as_filed"}
+LATER_RAW = {
+    "clean.bad_figures": {"raw.sec_page_lines"},  # the printed pages' lines, which settle a sign
+    "clean.fundamentals": {"raw.price_index", "raw.sec_companies"},  # old dollars, and today's names
+    "defects.before": {"raw.sec_filings"},  # a problem's rows kept as they were
+}
+
+
+def test_only_the_first_boxes_read_the_sec_s_raw_tables():
+    """So a fix can never again make a later box read the SEC's files itself, as the fixes up to 2026-12-28 did:
+    the map drew an arrow from each raw table to each box that read it, across the whole map."""
+    for name, read in catalog.BUILT_FROM.items():
+        if name.startswith("raw.") or name in FIRST:
+            continue
+        raw = {s for s in read if s.startswith("raw.")}
+        assert raw <= LATER_RAW.get(name, set()), f"{name} reads {sorted(raw)}: read them in a first box"
 
 
 def test_the_pool_is_decided_from_what_the_map_says(con):
@@ -202,13 +228,14 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
     catalog.save(con, ran)
     steps = _steps(con)
     assert steps["clean.quarter_values"] == [
-        "moved",  # each report's own date, which says whether a quarter's own report filed its cash flow
-        "file_figures",
-        "page_figures",  # and whether that report was a printed page, which files no statement whole
-        "facts",
+        # the first boxes as the later steps read them, under their old names: whether a report was a printed page,
+        # which files no statement whole, and each report's own date, which says whether a quarter's own report filed
+        # its cash flow
+        "page_figures",
         "report_dates",
         # each average share count as its own year's reports gave it, read from each filing's readings (#120)
         "accepted",
+        "facts",
         "read_candidates",
         "read_parts",
         "read_beside",
@@ -228,12 +255,9 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
         "flow_pairs",
         "revenue_below_zero",
         "clean.quarter_values",
-        # then the old report pages fill its blanks: read alone, with their own checks, their counts beside the
-        # filings', the quarters worked out again with them, and the versions taken from them
-        "own_report",
-        "printed",
+        # then the old report pages fill its blanks: their counts beside the filings', the quarters worked out again
+        # with them, and the versions taken from them. Their own checks are saved in clean.bad_figures first
         "filed_counts",
-        "page_bad",
         "own_year_counts",
         "page_counts",
         "own_year_counts",

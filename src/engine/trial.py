@@ -23,6 +23,8 @@ the fix, or from a tie. Each difference lands in one of four groups:
 A figure's twin in 2012 dollars, such as revenue_real, lands with its figure when both moved. One that moved alone is
 outside: the prices it reads changed, which no ticket names.
 Tables or columns only one side has are listed apart: a fix may add one, such as the list of bad figures it found.
+So are the rows a fix changes in the clean layer's first boxes, the SEC's filings and figures as its build reads them:
+each such change is judged in the numbers built from them.
 And 20 changed figures, picked at random, each with a link to its filing, to check by eye against the statement as
 printed. The fix reads the filing's tagged numbers, never the page as printed, so that is a fair test.
 
@@ -58,6 +60,10 @@ RANKS = "features.ranks"
 SUBSIDIARIES = "clean.subsidiaries"  # each one never ranked from its day on (since)
 NUMBERED = {"version"}  # each version's number in turn: one taken away renumbers the rest, so it is not compared
 FOUND = {"clean.bad_figures", "clean.faulty_records"}  # what the checks found: listed, never outside
+# The clean layer's first boxes but the pool's: the SEC's filings and figures as its build reads them
+# (clean._first_boxes). Listed, never outside: a change in them is judged in the numbers built from them, as it was
+# while the build kept them only as it ran
+READ = {"clean.filings", "clean.added_figures", "clean.eps_as_filed"}
 # the SEC's names the build reads for each number: a name for one of the ticket's numbers is the ticket's own change
 NAMES = "clean.concepts"
 # the numbers clean.fundamentals works out from others (clean.py): a change in one follows its inputs
@@ -386,7 +392,7 @@ def compare(
             ).fetchone()[0]
             for x, y in (("b", "a"), ("a", "b"))
         )
-        group = "found" if table in FOUND else "outside"
+        group = "found" if table in FOUND else "read" if table in READ else "outside"
         for what, n in (("removed", gone), ("added", came)):
             if n:
                 changes.append({"table": table, "column": "(whole row)", "what": what, "group": group, "n": n})

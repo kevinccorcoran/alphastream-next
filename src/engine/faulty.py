@@ -750,13 +750,13 @@ def _wrong_figures() -> str:
             select r.cik, r.concept, r.period_end as q_end, r.public_at, r.val, s.accn is not null as stood_in
             from clean.reported r
             -- rule: Notes each EPS a filing gave only under the names read with their checks (eps_stood_in)
-            left join ({clean.eps_stood_in()}) s on s.accn = r.accn and s.concept = r.concept
+            left join ({clean.eps_stood_in(clean.EPS_AS_FILED)}) s on s.accn = r.accn and s.concept = r.concept
                                                 and s.period_start = r.period_start and s.period_end = r.period_end
             where r.concept in {_listed(EPS)} and r.nq = 1
         ),
         confirmed as (   -- such a stand-in the quarter took, from when one of the number's own names gave it too
             select g.cik, g.concept, g.q_end, g.public_at, g.val
-            from ({clean.eps_own_given()}) g
+            from ({clean.eps_own_given(clean.EPS_AS_FILED, clean.FILINGS)}) g
             -- rule: Reads the quarter's EPS as known when one of its own names gave a figure for it
             asof join clean.quarter_values v on v.cik = g.cik and v.concept = g.concept and v.q_end = g.q_end
                                             and v.public_at <= g.public_at

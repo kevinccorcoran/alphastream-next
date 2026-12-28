@@ -79,6 +79,19 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "and why: a subsidiary that files its reports with its parent, a member that reports another's figures, or a "
     "company Kevin took out of the ranks because most of its core figures are faulty. Each stays in the pool, keeps "
     "being fetched and keeps its figures.",
+    "clean.filings": "Each report, and each other filing the numbers are read from, once as the SEC lists it: "
+    "its form, the day it was filed, when it went public, the date the SEC's index gives it and its own date, the "
+    "last day of the period it covers. A joint report names the company that owns its figures, and an old report "
+    "the numbers with like names its page gives.",
+    "clean.added_figures": "The figures the clean layer reads beside the SEC's tables, each with where it comes "
+    "from: a report's own data file, where the tables hold none of its figures or lack its retained earnings or "
+    "share counts, and an old report's printed page, its misreads left out, with each page's total liabilities as "
+    "worked out.",
+    "clean.figures": "The SEC's figures as the clean layer reads them: each joint report's under the company that "
+    "owns them, none under a company the pool leaves out, and the data files' figures beside them. A saved query, so "
+    "the warehouse holds no second copy of the SEC's tables. Every later step reads its figures here.",
+    "clean.eps_as_filed": "Each EPS a filing gives for a quarter, under any of the number's names, exactly as the "
+    "SEC's tables hold it. The checks on share counts read it.",
     "clean.reported": "Every reported number the warehouse uses, under the number it stands for, "
     "with the time it became public.",
     "clean.bad_figures": "Each figure a check found that cannot be right, with its kind, the figure it was "
@@ -136,43 +149,52 @@ BUILT_FROM = {
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
     # the members' reports filed together with another company, and who the SEC's tables put their figures under
     "clean.subsidiaries": ["raw.sec_filings", "raw.sec_facts", "clean.pool"],
-    # each reads the SEC's numbers with a co-filer's under its member, and none of a company the pool leaves out. And
-    # the old report pages' figures, each company's former names telling a page that may be another company's
-    "clean.bad_figures": [
-        "raw.sec_facts",
+    # The clean layer's first boxes: the only ones it builds from the SEC's raw tables (clean._first_boxes). The data
+    # files' and the old report pages' figures, each company's former names telling a page that may be another's
+    "clean.added_figures": [
         "raw.sec_file_facts",
         "raw.sec_old_page_figures",
         "raw.sec_companies",
+        "raw.sec_facts",
         "raw.sec_filings",
-        "raw.sec_page_lines",
-        "clean.concepts",
         "clean.pool",
     ],
-    # and the old report pages' numbers, after the checks the pages take on their own, which read the printed sign
-    "clean.reported": [
-        "raw.sec_facts",
-        "raw.sec_file_facts",
-        "raw.sec_old_page_figures",
-        "raw.sec_companies",
+    # each filing the numbers are read from, its own date and who owns a joint report's figures
+    "clean.filings": [
         "raw.sec_filings",
+        "raw.sec_facts",
+        "raw.sec_old_page_figures",
+        "clean.added_figures",
+        "clean.pool",
+    ],
+    "clean.eps_as_filed": ["raw.sec_facts"],
+    # Every later box reads the first boxes and no raw table, but for the printed pages' lines, which settle a sign
+    # (clean.bad_figures), and the price index and the SEC's list of companies, for old dollars and today's names
+    # (clean.fundamentals). clean.figures is the view of the SEC's figures as the clean layer reads them
+    "clean.bad_figures": [
+        "clean.figures",
+        "clean.added_figures",
+        "clean.filings",
+        "clean.concepts",
         "raw.sec_page_lines",
+    ],
+    # and the old report pages' numbers, after the checks the pages take on their own
+    "clean.reported": [
+        "clean.figures",
+        "clean.added_figures",
+        "clean.filings",
         "clean.concepts",
         "clean.bad_figures",
-        "clean.pool",
     ],
     # and each average share count as its own year's reports gave it, read from each filing's readings (#120), the
     # old report pages' counts among them after the checks the pages take on their own
     "clean.quarter_values": [
         "clean.reported",
-        "raw.sec_facts",
-        "raw.sec_file_facts",
-        "raw.sec_old_page_figures",
-        "raw.sec_companies",
-        "raw.sec_filings",
-        "raw.sec_page_lines",
+        "clean.figures",
+        "clean.added_figures",
+        "clean.filings",
         "clean.concepts",
         "clean.bad_figures",
-        "clean.pool",
     ],
     # and the old report pages' figures, which only fill where the filings give none, and the quarters a filing
     # gives its own EPS for, which judge a share count far too small (#260); and what the checks on the numbers read,
@@ -180,31 +202,27 @@ BUILT_FROM = {
     "clean.fundamentals": [
         "clean.quarter_values",
         "clean.reported",
+        "clean.figures",
+        "clean.added_figures",
+        "clean.filings",
+        "clean.eps_as_filed",
+        "clean.concepts",
+        "clean.bad_figures",
         "clean.pool",
         "raw.price_index",
         "raw.sec_companies",
-        "raw.sec_filings",
-        "raw.sec_facts",
-        "raw.sec_file_facts",
-        "raw.sec_old_page_figures",
-        "raw.sec_page_lines",
-        "clean.concepts",
-        "clean.bad_figures",
     ],
     # and the wrong figures among the versions the old report pages add, worked out from counts after the checks
     "clean.faulty_records": [
         "clean.fundamentals",
         "clean.quarter_values",
         "clean.reported",
+        "clean.figures",
+        "clean.added_figures",
+        "clean.filings",
+        "clean.eps_as_filed",
         "clean.concepts",
         "clean.bad_figures",
-        "raw.sec_facts",
-        "raw.sec_file_facts",
-        "raw.sec_old_page_figures",
-        "raw.sec_companies",
-        "raw.sec_filings",
-        "raw.sec_page_lines",
-        "clean.pool",
     ],
     "features.ratios_as_known": ["clean.fundamentals"],
     "features.ranks": ["features.ratios_as_known", "clean.pool", "clean.subsidiaries"],
@@ -232,6 +250,7 @@ KEYS = {
     "clean.pool": ["cik"],
     "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
+    "clean.filings": ["cik", "accession_number"],
     # a period's figure again from each moment a judgement behind it changed, under the filing it came from (#120)
     "clean.reported": ["cik", "concept", "accn", "period_start", "period_end", "public_at"],
     "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
@@ -256,6 +275,7 @@ LINKS = [
     ("clean.subsidiaries", ["cik"], "clean.pool", ["cik"]),
     ("clean.subsidiaries", ["parent_cik"], "clean.pool", ["cik"]),
     ("clean.concepts", ["taxonomy", "tag"], "raw.sec_tags", ["taxonomy", "tag"]),
+    ("clean.filings", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.reported", ["cik", "accn"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.reported", ["concept"], "clean.concepts", ["concept"]),
     ("clean.bad_figures", ["cik", "accn"], "raw.sec_filings", ["cik", "accession_number"]),
@@ -295,7 +315,9 @@ ABOUT |= {
 }
 BUILT_FROM |= {
     defects.KEPT: [],
-    defects.BEFORE: sorted({name for p in defects.PROBLEMS.values() for name in (p.table, *p.reads)}),
+    # its rows come from each problem's table. The other tables a problem's where reads only pick them, and the
+    # problem names them (Problem.reads)
+    defects.BEFORE: sorted({p.table for p in defects.PROBLEMS.values()}),
 }
 KEYS |= {
     defects.KEPT: ["ticket"],

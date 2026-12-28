@@ -451,6 +451,25 @@ def test_a_row_of_a_list_the_tickets_name_is_the_ticket_s_own_change(tmp_path):
     )
 
 
+def test_a_row_a_fix_changes_in_the_clean_layer_s_first_boxes_is_listed_and_never_outside(tmp_path):
+    # an old report's page read again at its unit: the figure the build reads beside the SEC's tables changes, and the
+    # change is judged where it lands, in the numbers built from it
+    assert trial.READ == {clean.FILINGS, clean.ADDED_FIGURES, clean.EPS_AS_FILED}
+    tables = f"""
+        create schema clean;
+        create table {clean.ADDED_FIGURES} as select * from (values
+            (1, 'us-gaap', 'Revenues', 'USD', date '2009-01-01', date '2009-03-31', 5e3, 'page-1', '{clean.OLD_PAGE}'))
+            t(cik, taxonomy, tag, unit, period_start, period_end, val, accn, source)"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + f"; update {clean.ADDED_FIGURES} set val = 5e6")
+    report = trial.compare(before, after, ["net_income"])
+    assert grouped(report) == {
+        (clean.ADDED_FIGURES, "(whole row)", "removed", "read", 1),
+        (clean.ADDED_FIGURES, "(whole row)", "added", "read", 1),
+    }
+    assert report["totals"]["outside"] == 0
+
+
 def test_a_rank_whose_quarter_the_ticket_empties_is_the_ticket_s_and_the_rest_of_its_day_is_built(tmp_path):
     # Daxor's last report covers 2011: a fix that ranks no company on a quarter too old empties its row in 2026, and
     # the others' ranks that day move in the smaller pool

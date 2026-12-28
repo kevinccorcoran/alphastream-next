@@ -544,35 +544,35 @@ PROBLEMS = {
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         faulty.wrong("sign turned", "operating_cash_flow"),
-        reads=("clean.quarter_values",),
+        reads=("clean.eps_as_filed", "clean.filings", "clean.quarter_values", "clean.reported"),
     ),
     73: Problem(
         "Cash from operations a thousand times too big for the company's quarters before it and its own assets.",
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         faulty.wrong("too big", "operating_cash_flow"),
-        reads=("clean.quarter_values",),
+        reads=("clean.eps_as_filed", "clean.filings", "clean.quarter_values", "clean.reported"),
     ),
     75: Problem(
         "Net income that turned the sign of the version before, the same size, with nothing to settle it.",
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         faulty.wrong("sign turned", "net_income"),
-        reads=("clean.quarter_values",),
+        reads=("clean.eps_as_filed", "clean.filings", "clean.quarter_values", "clean.reported"),
     ),
     78: Problem(
         "Net income a thousand times too big for the company's quarters before it and its own assets.",
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         faulty.wrong("too big", "net_income"),
-        reads=("clean.quarter_values",),
+        reads=("clean.eps_as_filed", "clean.filings", "clean.quarter_values", "clean.reported"),
     ),
     107: Problem(
         "Revenue a thousand times too big for the company's quarters before it and its own assets.",
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         faulty.wrong("too big", "revenue"),
-        reads=("clean.quarter_values",),
+        reads=("clean.eps_as_filed", "clean.filings", "clean.quarter_values", "clean.reported"),
     ),
     108: Problem(
         "A report filed since 2012 the clean layer reads no figure from, since the SEC's tables hold none of its "
@@ -641,7 +641,7 @@ PROBLEMS = {
         "clean.fundamentals",
         ("cik", "quarter_end", "version"),
         faulty.still_wrong("too small", (*faulty.CHECKS["too small"].figures, *faulty.EPS)),
-        reads=("clean.quarter_values", "clean.reported"),
+        reads=("clean.eps_as_filed", "clean.filings", "clean.quarter_values", "clean.reported"),
     ),
     188: Problem(
         "A company ranked though most of its core figures are faulty: one Kevin took out of the ranks.",
@@ -1052,11 +1052,11 @@ PROBLEMS = {
               and t.agreed >= {STAND_IN_AGREEMENT} * t.beside and t.agreed >= {LIKE_AGREED})""",
         reads=(
             "clean.concepts",
+            "clean.filings",
             "clean.pool",
             "raw.sec_facts",
             "raw.sec_file_facts",
             "raw.sec_filings",
-            "raw.sec_old_page_figures",
         ),
     ),
     323: Problem(
