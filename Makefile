@@ -15,7 +15,7 @@ else
 include envs/$(ENV).env
 COMPOSE = docker compose -p alphastream-data-job-$(ENV) --env-file .env --env-file envs/$(ENV).env
 endif
-ENGINE_IMAGE ?= engine:local
+ENGINE_IMAGE ?= alphastream-data-job:local
 # Dev and staging always run this folder's code, so their seed and jobs build first. Production runs what was deployed
 RUN = run --rm $(if $(filter prod,$(ENV)),,--build)
 WAREHOUSE_VOLUME ?= engine_warehouse
@@ -50,7 +50,7 @@ build:  ## build the image
 env-init:  ## once per environment: its two volumes, owned by the image's user
 	docker volume create $(WAREHOUSE_VOLUME) >/dev/null
 	docker volume create $(DAGSTER_VOLUME) >/dev/null
-	$(COMPOSE) build engine
+	$(COMPOSE) build job
 	docker run --rm --user 0 --entrypoint chown -v $(WAREHOUSE_VOLUME):/warehouse -v $(DAGSTER_VOLUME):/dagster-data \
 		$(ENGINE_IMAGE) -R 1000:1000 /warehouse /dagster-data
 
@@ -70,7 +70,7 @@ down:  ## stop this environment's containers. Its warehouse and run log stay
 	$(COMPOSE) down
 
 job:  ## run one job by hand, for example: make job JOB=status. Alone it lists the jobs. ALLOW_SEC=1 or ALLOW_MASSIVE=1 fetches from that source outside prod
-	$(COMPOSE) $(RUN) $(if $(ALLOW_SEC),-e ALLOW_SEC=$(ALLOW_SEC)) $(if $(ALLOW_MASSIVE),-e ALLOW_MASSIVE=$(ALLOW_MASSIVE)) engine $(JOB)
+	$(COMPOSE) $(RUN) $(if $(ALLOW_SEC),-e ALLOW_SEC=$(ALLOW_SEC)) $(if $(ALLOW_MASSIVE),-e ALLOW_MASSIVE=$(ALLOW_MASSIVE)) job $(JOB)
 
 env-drop:  ## remove dev or staging entirely: containers, volumes and data folder. Never production
 	@test "$(ENV)" != prod || { echo "Production is never dropped"; exit 1; }

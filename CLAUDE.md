@@ -21,7 +21,7 @@ Ask Kevin before building on any of them. Do not guess.
 
 ## Commands
 - `make setup` once, `make check` before every push (it is what CI runs), `make` alone lists the rest.
-- One command per job: `docker compose run --rm engine <job>`, or `make job JOB=<job>`. `make job` alone lists them.
+- One command per job: `docker compose run --rm job <job>`, or `make job JOB=<job>`. `make job` alone lists them.
 - Packages change only with `uv add` or `uv lock`, and `uv.lock` is committed with them. `.python-version` pins Python for `.venv`, CI and the image alike.
 
 ## Stack

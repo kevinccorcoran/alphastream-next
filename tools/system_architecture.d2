@@ -17,14 +17,14 @@
 #   Data sources      the SEC, its history loaded once from bulk files and fetched daily since, the price index
 #                     from FRED, fetched daily, and every US stock's daily bars from Massive, fetched daily
 #   This Mac
-#     Pipeline        one container (the compose service daemon): Dagster's daemon keeps the schedule and the
+#     Pipeline        one container (the compose service scheduler): Dagster's daemon keeps the schedule and the
 #                     catch-up, and runs every job, one at a time, every day at 13:00 Amsterdam time. Only its jobs
 #                     open the live warehouse, a file in a Docker volume. A job run by hand or by a fix starts a
 #                     container of its own for a few minutes (the service engine). It has no box of its own
 #     Data folder     the raw files kept as received, the map's dated versions, and the copy each job that writes
 #                     swaps in at its end
 #     Front end       four containers, the pages Kevin opens: the run history (Dagster's own page, the service
-#                     webserver), the test report (alphastream-allure's site), the dashboard (the dash app, from its
+#                     run-history), the test report (alphastream-allure's site), the dashboard (the dash app, from its
 #                     own repo) and Next's own small status page (the service status-page)
 #     SQL client      DBeaver, a program on the Mac
 #     Models          not built yet, in their own private repo, so the box is faded. They will read the copy

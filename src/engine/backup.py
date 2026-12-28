@@ -44,7 +44,7 @@ def _restic(*args: str) -> None:
     except subprocess.CalledProcessError as e:
         raise RuntimeError(
             f"restic {args[0]} failed (exit {e.returncode}). A new backup needs one run of: "
-            "docker compose run --rm engine backup-init"
+            "docker compose run --rm job backup-init"
         ) from e
 
 
