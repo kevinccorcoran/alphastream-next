@@ -62,13 +62,22 @@ def test_a_new_description_keeps_a_new_version(con):
     assert map_versions.keep(con, AT + timedelta(hours=1)) is not None
 
 
-def test_a_view_duckdb_writes_back_in_another_order_keeps_nothing(tmp_path, monkeypatch):
-    """DuckDB writes a view's exclude list back in either order each time the warehouse reopens."""
+@pytest.mark.parametrize(
+    "code",
+    [
+        "select cik, name, * exclude (cik, name) from report.t",
+        "select * replace (round(x)::bigint as x, round(y)::bigint as y, upper(name) as name) from report.t",
+    ],
+    ids=["exclude", "replace"],
+)
+def test_a_view_duckdb_writes_back_in_another_order_keeps_nothing(code, tmp_path, monkeypatch):
+    """DuckDB writes the lists after a view's star back in another order whenever it writes the view again, as the
+    comment each job saves on it does. The report views that show today's dollars have one."""
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     path = str(tmp_path / "w.duckdb")
     with duckdb.connect(path) as con:
-        con.execute("create schema report; create table report.t (cik int, name varchar, x int)")
-        con.execute("create view report.v as select cik, name, * exclude (cik, name) from report.t")
+        con.execute("create schema report; create table report.t (cik int, name varchar, x double, y double)")
+        con.execute(f"create view report.v as {code}")
     kept = []
     for day in range(3):
         with duckdb.connect(path) as con:
@@ -77,11 +86,30 @@ def test_a_view_duckdb_writes_back_in_another_order_keeps_nothing(tmp_path, monk
     assert kept[0] is not None and kept[1:] == [None, None]
 
 
-def test_a_view_with_new_code_keeps_a_new_version(con):
-    con.execute("create schema report; create view report.v as select cik from clean.pool")
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        ("select cik from clean.pool", "select cik from clean.pool where cik > 0"),
+        # the function replace() is no list after a star: its order is the code's own
+        (
+            "select replace(cik::varchar, '1', '2') as c from clean.pool",
+            "select replace(cik::varchar, '2', '1') as c from clean.pool",
+        ),
+    ],
+    ids=["where", "replace function"],
+)
+def test_a_view_with_new_code_keeps_a_new_version(con, before, after):
+    con.execute(f"create schema report; create view report.v as {before}")
     map_versions.keep(con, AT)
-    con.execute("create or replace view report.v as select cik from clean.pool where cik > 0")
+    con.execute(f"create or replace view report.v as {after}")
     assert map_versions.keep(con, AT + timedelta(hours=1)) is not None
+
+
+def test_the_last_version_is_compared_by_todays_rules(con):
+    """A version kept before a rule learned to ignore something makes no version of its own."""
+    first = map_versions.keep(con, AT)
+    first.write_text(json.dumps({**json.loads(first.read_text()), "fingerprints": {}}))  # as an older rule wrote it
+    assert map_versions.keep(con, AT + timedelta(days=1)) is None
 
 
 def test_an_empty_warehouse_keeps_nothing(tmp_path, monkeypatch):
