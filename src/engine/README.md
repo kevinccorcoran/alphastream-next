@@ -19,8 +19,8 @@ A layer in a folder has one file per table or view, named after it.
 ## Clean
 - `checks.py`: finds the figures that cannot be right, `clean.bad_figures`, before the quarters are built.
 - `clean.py`: builds the clean layer: each company's figures for each quarter, every version as it became public.
-- `returns.py`: builds `clean.returns`, each stock's return for each session, with its splits and dividends, tied to
-  its company.
+- `prices.py`: builds `clean.prices`, each stock's close for each session with the split and dividend since its last
+  bar, tied to its company.
 - `bars.py`: builds `clean.bars`, each stock's bars as traded: Massive's, and before them the old system's copy put
   back as traded.
 - `faulty.py`: the checks on the numbers once built: empties each wrong figure and keeps every faulty figure, with its ticket and what is done with it, in `clean.faulty_records`.
