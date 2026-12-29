@@ -34,6 +34,7 @@ from .clean import (
     STAND_IN_TOLERANCE,
     ZONE,
     cost_agrees,
+    dated_wrong,
     eps_agrees,
     eps_basis,
     eps_dated,
@@ -82,6 +83,13 @@ _OUTSIDE = "select cik from clean.pool where not in_pool"
 
 # The EPS names #323 reads, CONTINUING's and PER_UNIT_OTHER's, as SQL
 _EPS_NAMES = ", ".join(sorted({f"'{n}'" for names in (*CONTINUING.values(), *PER_UNIT_OTHER.values()) for n in names}))
+
+
+# Each figure of clean.reported with its report's own date as the clean build dates it, for clean.dated_wrong: #299
+_REPORTED = f"""
+                select r.*, s.report_date
+                from clean.reported r
+                join ({report_dates()}) s on s.cik = r.cik and s.accession_number = r.accn"""
 
 
 def _own_statements(ciks: str, anchor: str = CASH_FLOW_ANCHOR) -> str:
@@ -961,6 +969,20 @@ PROBLEMS = {
             "raw.sec_old_page_figures",
             "raw.sec_old_page_replaced",
         ),
+    ),
+    # The later figures shown to be another period's. The ticket's others, a 10-Q's twelve months no 10-K bears out and a
+    # figure that is the only one held for its period, wait for a decision. The rows left after its fix are
+    # those only an old report's printed page shows: the pages fill blanks and never judge a filing's figure
+    299: Problem(
+        "A later report's figure for an old period that is another period's, dated wrong, read in place of the one its "
+        "reports of the time gave, as Tesco's first quarter of 2013 for its nine months to September 2012.",
+        "clean.reported",
+        ("cik", "concept", "accn", "period_start", "period_end", "public_at"),
+        f"""(cik, concept, accn, period_end, public_at, coalesce(period_start, period_end)) in (
+            select cik, concept, accn, period_end, public_at, coalesce(period_start, period_end)
+            from ({dated_wrong(_REPORTED)}
+            ))""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
     ),
     315: Problem(
         "A quarter blank though a name like the figure's gives it, at a company where that name agreed with its own "
