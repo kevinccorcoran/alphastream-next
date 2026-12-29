@@ -914,3 +914,42 @@ def test_a_page_the_reader_now_reads_in_another_unit_is_replaced_and_its_rows_ke
     assert sec.load_old_page_units(con, workers=1) == 1
     assert con.execute(rows).fetchall() == now
     assert con.execute(kept).fetchall() == [r for r in first if r[1] == "P"]
+
+
+OLD_TEXT = """<html><p>ACME CORP</p><pre>
+                          CONSOLIDATED BALANCE SHEETS
+                                (In thousands)
+                                              September 30,     June 30,
+                                                  2008            2008
+                                              -------------   ------------
+Cash and cash equivalents                     $     263,591   $     37,794
+Total assets                                  $   3,239,283   $  3,032,502
+Total liabilities                                 1,832,872      1,965,242
+Retained earnings                                 1,058,698      1,044,417
+Total equity                                      1,406,411      1,067,260
+Total liabilities and equity                  $   3,239,283   $  3,032,502
+</pre></html>"""
+
+
+def test_a_page_that_gave_no_figure_is_read_again_for_statements_set_as_text(tmp_path, con, monkeypatch):
+    recent = {
+        "accessionNumber": ["P", "Q"],
+        "form": ["10-Q"] * 2,
+        "reportDate": ["2008-09-30", "2008-09-30"],
+        "filingDate": ["2008-11-05", "2008-11-06"],
+        "acceptanceDateTime": ["2008-11-05T20:00:00.000Z", "2008-11-06T20:00:00.000Z"],
+    }
+    company = {"cik": "1", "name": "Acme", "filings": {"recent": recent, "files": []}}
+    sec.load_submissions(con, _zip(tmp_path / "submissions.zip", {"CIK0000000001.json": company}), FETCHED, {1})
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path / "data")
+    _old_page("P", gzip.compress(OLD_TEXT.encode()))
+    _old_page("Q", gzip.compress(OLD_BALANCE.encode()))
+    assert sec.load_old_pages(con, workers=1) == 2
+    rows = "select * from raw.sec_old_page_figures order by all"
+    every = con.execute(rows).fetchall()
+    assert ("P", "total_assets", 3_239_283_000.0) in [(r[1], r[3], r[4]) for r in every]
+    # P as loaded before the reader read text: only the row that says it was read
+    con.execute("delete from raw.sec_old_page_figures where accession_number = 'P' and figure is not null")
+    assert sec.load_old_page_text(con, workers=1) == 1  # P alone
+    assert con.execute(rows).fetchall() == every  # its figures added once, and Q row for row as it was
+    assert sec.load_old_page_text(con, workers=1) == 0  # it can run again: no page gives none

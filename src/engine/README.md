@@ -9,6 +9,7 @@ A layer in a folder has one file per table or view, named after it.
 - `pages.py`: reads a report's printed page, which settles the sign of a net income figure filed with both signs.
 - `data_files.py`: reads a report's own data file, for a report whose figures the SEC's tables hold none of, or for its retained earnings or its average share counts under the company's own names.
 - `old_pages.py`: reads the core figures and the other lines of the income statement, balance sheet and cash flow statement from an old report's printed page, for the quarters before its company's first report with figures in the SEC's tables.
+- `text_pages.py`: finds the tables of an old report set as plain text, by where each number stands on its line, so `old_pages.py` reads them by the same rules.
 - `price_index.py`: fetches the US consumer price index, which puts old dollars and new dollars on one scale.
 - `massive.py`: fetches every US stock's daily bars from Massive, as traded, with the splits and dividends.
 - `old_prices.py`: loads the old system's copy of the daily bars, back to 2003, exported once from its Postgres.
