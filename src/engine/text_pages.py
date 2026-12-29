@@ -27,6 +27,7 @@ from engine.old_pages import Cell, Table
 ENDS = 2  # how many characters apart two numbers of one column may end
 LONGEST = 8  # how many lines with no numbers may follow each other within a table
 HEADINGS = 9  # how many lines above the first number may be its headings
+FULL = 60  # how many characters long a line is at least, when its sentence goes on in the next
 NEAR = 12  # how far from a column's middle a heading that stands over none may be
 
 MARKUP = re.compile(r"</?[a-z][^>\n]*>", re.I)
@@ -223,12 +224,30 @@ def _heading(pieces: list[Piece], columns: list[tuple[int, int, int]]) -> list[C
     return cells if stands else None
 
 
+def _sentences(lines: list[str]) -> dict[int, str]:
+    """Each line that reads as a statement's title but starts a sentence, with that sentence: "Condensed unaudited
+    balance sheets for the years ended September 30," goes on "2006 and 2005 ... are as follows:". The line fills the
+    page, and the next goes on at the left edge."""
+    out: dict[int, str] = {}
+    for k, line in enumerate(lines[:-1]):
+        if len(line) < FULL or not old_pages._title_of(line.strip()):
+            continue
+        end = k + 1
+        while end < len(lines) and len(lines[end - 1]) >= FULL and re.match(r"\s{0,2}[^\s(<-]", lines[end]):
+            end += 1
+        whole = " ".join(x.strip() for x in lines[k:end])
+        if not old_pages._title_of(whole):
+            out[k] = whole
+    return out
+
+
 def blocks(text: str) -> list[str | Table]:
     """A plain text page in order: each line of text, and each table."""
     lines = [_clean(line) for line in text.splitlines()]
     pieces = [[] if RULE.match(line) else _pieces(line) for line in lines]
     data = [_has_numbers(p) and not PAGE_NUMBER.match(line) for p, line in zip(pieces, lines, strict=True)]
     out: list[str | Table] = []
+    sentences = _sentences(lines)
     done = 0  # the lines before this one are read
     i = 0
     while i < len(lines):
@@ -252,6 +271,8 @@ def blocks(text: str) -> list[str | Table]:
         for k in range(i - 1, max(done, i - HEADINGS * 2) - 1, -1):
             if not lines[k].strip() or RULE.match(lines[k]):
                 continue
+            if k in sentences:
+                break
             standing = any(c.col for row in heads for c in row)
             unit = old_pages.UNIT.search(lines[k]) and not old_pages._title_of(lines[k].strip())
             if unit and not standing and len(lines[k].strip()) <= 100:
@@ -269,8 +290,13 @@ def blocks(text: str) -> list[str | Table]:
                 break
             heads.append(cells)
             top = k
-        out += [line.strip() for line in lines[done:top] if line.strip() and not RULE.match(line)]
+        out += [
+            sentences.get(k, lines[k].strip())
+            for k in range(done, top)
+            if lines[k].strip() and not RULE.match(lines[k])
+        ]
         rows = heads[::-1] + [_row(pieces[k], columns) if data[k] else [Cell(lines[k].strip(), 0, 1)] for k in body]
         out.append(Table([row for row in rows if row]))
         done = i = last + 1
-    return out + [line.strip() for line in lines[done:] if line.strip() and not RULE.match(line)]
+    rest = range(done, len(lines))
+    return out + [sentences.get(k, lines[k].strip()) for k in rest if lines[k].strip() and not RULE.match(lines[k])]

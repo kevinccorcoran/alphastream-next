@@ -59,3 +59,26 @@ Read on 2026-12-29 at 16:46. The 30 reports drawn were all fetched, so none was 
   - 7 are totals printed with no name, or under a bare "Total" (PAR Technology, Atrion, Gasco).
   - 4 are on balance sheets set in two parts (Keystone, C&D Technologies, Dynasil), 3 on one with three dates (Tootsie
     Roll), and 4 are single lines at three other companies.
+
+## The second check read out
+
+All 2,556 reports were loaded into a copy of 677 companies, and the 1,101 pages that gave no figure were read again.
+
+- 3,237 sums of a quarter and the year so far before it: 3,094 add up to the next year so far, 143 do not.
+- Each of the 143 was looked up. Both reports print the figures as read. In 142 the company changed its earlier
+  quarters later, or printed a heading wrong: RadNet's report of September 2008 heads two columns with each other's year.
+- One is misread: Princeton Capital's pretax gain of $29,500 for the quarter to June 2010, on a line named "Net loss",
+  is read as a loss.
+
+## Changed after the readout
+
+Looking up figures a thousand times off showed three faults. The reader was changed on 2026-12-29, after the test:
+
+- A unit printed as "(000's, except share amounts)" is thousands. Landauer's balance sheets were read in whole dollars.
+- A sentence that starts like a title is no title: "Condensed unaudited balance sheets for the years ended September
+  30, 2006 and 2005, converted into U.S. dollars ...". Landauer's total assets were read from its Japanese venture's.
+- A table with sales at 100 in every column is percentages, also when its line is named "Net sales" or "Revenue", not
+  "Total revenues". PetMed Express's sales for the year to March 2006 were read as 100.
+
+Read again, 13 of the 3,657 pages give other figures, each looked at. The scores of the 30 reports drawn are the same:
+174 of 175, and 175 of 218. No new reports were drawn, so the 99.4% is the reader's before these three changes.

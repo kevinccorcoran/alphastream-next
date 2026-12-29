@@ -617,7 +617,8 @@ UNIT = re.compile(
     r"\(\s*(thousands|millions|billions)\b|\bin\s+\$\s*(thousands|millions)|\$\s*in\s+(thousands|millions)|"
     r"\bin\s+(000)['’]?s\b|\b(thousands|millions)\s*,?\s+except\b|\(\s*(?:in\s+)?\$\s*(000)['’]?s?\b|"
     r"\bin\s+\$\s*(000)['’]?s?\b|\$\s*['’]?\s*(000)['’]?s?\b|\$\s*(thousand|million)s?\b|\badd\s+(000)\b|"
-    r"\$\s*['’]\s*(m)\b",  # Shire heads its columns "March 31, 2008 $'M"
+    r"\$\s*['’]\s*(m)\b|"  # Shire heads its columns "March 31, 2008 $'M"
+    r"\(\s*\$?\s*(000)['’]?s\s*,",  # Landauer's balance sheets of 2006 say "(000's, except share amounts)"
     re.I,
 )
 SCALE = {"thousands": 1e3, "000": 1e3, "millions": 1e6, "billions": 1e9, "thousand": 1e3, "million": 1e6, "m": 1e6}
@@ -1853,7 +1854,10 @@ def _usable(st: Statement, form: str, report_date: date) -> bool:
         if len({c.year for c in columns(heads, rows, st.context, st.kind) if c.year and not c.since_start}) >= 4:
             return False
         # revenue at 100 in every column: a table of percentages of revenue
-        if any(REVENUE_TOTAL.search(_norm(r.label)) and r.values and all(v.val == 100 for v in r.values) for r in rows):
+        sales = [
+            r for r in rows if r.values and (REVENUE_TOTAL.search(_norm(r.label)) or REVENUE_ONE.search(_norm(r.label)))
+        ]
+        if any(all(v.val == 100 for v in r.values) for r in sales):
             return False
     # by the core figures alone: the other lines never change which statement is read
     return _holds(st) and any(f.figure in FIGURES for f in figures(st, form, report_date, 1.0, False, False))

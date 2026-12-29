@@ -124,3 +124,40 @@ def test_dates_one_space_apart_each_head_their_own_column():
 
 def test_a_page_of_web_tables_is_no_plain_text():
     assert text_pages.is_text(SHEET) and not text_pages.is_text("<p>Item 1</p><table><tr><td>1</td></tr></table>")
+
+
+def test_a_sentence_over_two_lines_is_no_title():
+    text = """
+      Condensed unaudited balance sheets for the years ended September 30,
+2006 and 2005, converted into U.S. dollars at the then-current rate of
+exchange, are as follows:
+(DOLLARS IN THOUSANDS)                          2006       2005
+- ----------------------                         -------    -------
+Current assets . . . . . . . . . . . . . . .   $12,844    $14,754
+Other assets . . . . . . . . . . . . . . . .     1,757      1,514
+Total assets . . . . . . . . . . . . . . . .   $14,601    $16,268
+Liabilities. . . . . . . . . . . . . . . . .   $ 6,638    $ 7,334
+Shareholders' equity . . . . . . . . . . . .     7,963      8,934
+Total liabilities and equity . . . . . . . .   $14,601    $16,268
+"""
+    assert _read(text, "10-K", date(2006, 9, 30)) == {}
+
+
+def test_a_unit_of_000s_with_more_in_its_brackets_is_thousands():
+    text = SHEET.replace("(In thousands)", "(000's, except share amounts)")
+    assert _read(text)["total_assets", 0] == 14_101_000
+
+
+def test_a_table_of_percentages_of_sales_is_no_statement():
+    text = """
+Consolidated Statements of Income:
+
+                                             Three Months Ended
+                                                  June 30,
+                                             2006         2005
+Net sales                                   100.0 %      100.0 %
+Cost of sales                                60.7         60.4
+Gross profit                                 39.3         39.6
+Net income                                    8.8          6.1
+"""
+    assert _read(text) == {}
