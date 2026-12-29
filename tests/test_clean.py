@@ -3158,6 +3158,66 @@ def test_a_page_read_again_in_another_unit_fills_its_quarter_as_read_now(tmp_pat
     assert got[date(2024, 6, 30)] == [110, 1100]
 
 
+def _sheet(con, accn, end, scale=1, **figures):
+    """Acme's balance sheet for a day on its old printed page: its lines, each as printed times scale."""
+    lines = {"total_assets": 1000, "cash": 100, "equity": 600, "total_liabilities": 400, **figures}
+    _page_figures(con, accn, [(figure, end, 0, val * scale) for figure, val in lines.items()])
+
+
+@pytest.mark.parametrize("scale", [1e3, 1e-3, 1e6, 1e-6])
+def test_a_page_s_balance_sheet_a_thousand_times_off_its_neighbours_is_read_in_their_unit(
+    tmp_path, pages_of_2024, scale
+):
+    # lululemon's of February 2008 prints total assets of 155,092,142, read in another table's thousands: 155 billion,
+    # beside 141 million before it and 159 million after it. Its revenue, read right, stays, and so do its shares
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")]))
+    _sheet(con, "A1", "2024-03-31")
+    _sheet(con, "A2", "2024-06-30", scale)
+    _page_figures(con, "A2", [("revenue", "2024-06-30", 91, 110), ("shares", "2024-06-30", 0, 50)])
+    _sheet(con, "A3", "2024-09-30", total_assets=1200)
+    clean.build(con)
+    got = {q: rest for q, v, *rest in _quarters(con, "total_assets, cash, equity, total_liabilities") if v == 1}
+    assert got[date(2024, 6, 30)] == pytest.approx([1000, 100, 600, 400])
+    assert got[date(2024, 3, 31)] == [1000, 100, 600, 400]  # and its neighbours stay
+    assert got[date(2024, 9, 30)] == [1200, 100, 600, 400]
+    assert {q: rest for q, v, *rest in _quarters(con, "revenue, shares") if v == 1}[date(2024, 6, 30)] == [110, 50]
+
+
+def test_a_page_s_balance_sheet_is_held_against_the_sec_s_tables_too(tmp_path, pages_of_2024):
+    # Gas Natural's of December 2010: the report after it is in the SEC's tables
+    after = {"Assets": 1100, "CashAndCashEquivalentsAtCarryingValue": 90, "StockholdersEquity": 700}
+    con = _warehouse(tmp_path, _us_gaap(**{tag: [("A3", None, "2024-09-30", val)] for tag, val in after.items()}))
+    _sheet(con, "A1", "2024-03-31")
+    _sheet(con, "A2", "2024-06-30", 1000)
+    clean.build(con)
+    got = {q: rest for q, v, *rest in _quarters(con, "total_assets, cash, equity") if v == 1}
+    assert got[date(2024, 6, 30)] == [1000, 100, 600]
+
+
+@pytest.mark.parametrize(
+    "case, before, page, after",
+    [
+        # a new company's first money, as Arrow Resources': its other lines stay in line
+        ("first money", {"total_assets": 1, "cash": 1}, {}, {"total_assets": 1, "cash": 1}),
+        # another table read as the balance sheet, as Laureate's: in the unit beside it, still more than twice as big
+        ("another table", {}, {"total_assets": 2800e3, "cash": 100e3, "equity": 600e3, "total_liabilities": 400e3}, {}),
+        # off on one side only: the company may have changed
+        ("one side", {}, {"total_assets": 1e6, "cash": 1e5, "equity": 6e5, "total_liabilities": 4e5}, None),
+    ],
+)
+def test_a_page_s_balance_sheet_stays_as_read_unless_the_company_s_own_show_it_misread(
+    tmp_path, pages_of_2024, case, before, page, after
+):
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")]))
+    _sheet(con, "A1", "2024-03-31", **before)
+    _sheet(con, "A2", "2024-06-30", **page)
+    if after is not None:
+        _sheet(con, "A3", "2024-09-30", **after)
+    clean.build(con)
+    got = {q: rest for q, v, *rest in _quarters(con, "total_assets, cash") if v == 1}
+    assert got[date(2024, 6, 30)] == [page.get("total_assets", 1000), page.get("cash", 100)], case
+
+
 def test_a_quarter_its_first_report_leaves_unnamed_is_named_from_the_company_s_year_end(tmp_path, pages_of_2024):
     # Microsoft's quarters before its first data file came only on printed pages, so the SEC names them nothing. Each
     # one's place is counted back from the end of its fiscal year, the annual report's date, and the year is numbered

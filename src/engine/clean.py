@@ -821,6 +821,23 @@ PAGE_GIVES_WAY = {
 # (docs/old_pages_reading_test.md). A later one is most often a company's first report after it went public, whose
 # page gives the new company's few months and not the business before it, as Transocean Partners' of 2014
 PAGES_BEFORE = "2012-01-01"
+# The balance sheet's figures in dollars a page gives. One read in the wrong unit is off by the same power of a thousand
+# in all of them: lululemon's of February 2008 prints 155,092,142 in whole dollars, and was read in the thousands of
+# another table. So a page's balance sheet is held against the company's nearest figures before it and after it, each
+# within SHEET_BESIDE_DAYS, and read in the unit that brings it in line (_sheet_units, #283). Only where its total
+# assets are off both ways by that power, within SHEET_SPAN times, and at least SHEET_LINES of its figures can be held
+# against both sides and SHEET_AGREES of them are off by it, within SHEET_LINE_SPAN times. A new company's first
+# money moves its total assets as far, but not the lines beside them: Arrow Resources' cash of September 2009 was 25,111
+# dollars between 90 and 91, and its equity as before. Total assets more than twice, or less than half, its neighbours'
+# once put right are another table's: Laureate's of December 2006 is one of restatements, 5,820 beside 2,058,413 and
+# 2,340,154, and stays as read
+PAGE_BALANCES = tuple(f for f in PAGE_LINES if CONCEPTS[f][:2] == ("stock", "USD"))
+SHEET_SCALES = (1e3, 1e6, 1e-3, 1e-6)
+SHEET_BESIDE_DAYS = 400
+SHEET_SPAN = 2
+SHEET_LINES = 3
+SHEET_AGREES = 0.8
+SHEET_LINE_SPAN = 30
 
 
 def forms(amended: bool = False) -> str:
@@ -1464,7 +1481,7 @@ def pages_held(con: duckdb.DuckDBPyConnection) -> bool:
     )
 
 
-def _page_names() -> str:
+def page_names() -> str:
     """Each figure read from an old report's page (PAGE_LINES) with the best name of the number it stands for
     (CONCEPTS), as SQL rows: figure, taxonomy, tag and unit."""
     return ", ".join(
@@ -1562,6 +1579,57 @@ def renames() -> str:
                         from raw.sec_companies))"""
 
 
+def _sheet_units() -> str:
+    """The ctes of page_facts that find each page's balance sheet read in the wrong unit, sheet_units: cik,
+    accession_number and scale, how many times too big its figures were read. They read its ctes names and printed. The
+    page's own reading, not a figure the company filed, is what is put right, so a report filed after it may show it:
+    the figures printed stay the page's, only the unit it never named beside them changes."""
+    balances = "(" + ", ".join(f"'{figure}'" for figure in PAGE_BALANCES) + ")"
+    scales = ", ".join(f"({scale!r}::double)" for scale in SHEET_SCALES)
+
+    def off(span: float) -> str:
+        return " and ".join(
+            f"b.val between b.{side} * k.scale / {span} and b.{side} * k.scale * {span}" for side in ("before", "after")
+        )
+
+    return f"""
+        balances as (   -- each balance sheet figure a page or the SEC's tables give, as first filed for its day
+            select cik, figure, period_end, first(val order by filed, accn, val) as val
+            from (
+                select cik, figure, period_end, abs(val) as val, filing_date as filed, accession_number as accn
+                from printed where days = 0 and figure in {balances} and val <> 0
+                union all
+                select f.cik, n.figure, f.period_end, abs(f.val), f.filed, f.accn
+                from raw.sec_facts f
+                join names n on n.taxonomy = f.taxonomy and n.tag = f.tag and n.unit = f.unit
+                where f.period_start is null and n.figure in {balances} and f.val <> 0
+                  and f.period_end < date '{PAGES_BEFORE}' + {SHEET_BESIDE_DAYS}
+                  and f.cik in (select cik from printed))
+            group by all
+        ),
+        sides as (   -- each such figure's nearest before it and after it
+            select cik, figure, period_end, lag(val) over w as before, lag(period_end) over w as day_before,
+                   lead(val) over w as after, lead(period_end) over w as day_after
+            from balances
+            window w as (partition by cik, figure order by period_end)
+        ),
+        sheet_units as (   -- each page whose balance sheet was read in the wrong unit, and how many times too big
+            select b.cik, b.accession_number, k.scale
+            from (select p.cik, p.accession_number, p.figure, abs(p.val) as val, s.before, s.after
+                  from printed p
+                  join sides s on s.cik = p.cik and s.figure = p.figure and s.period_end = p.period_end
+                  where p.days = 0 and p.val <> 0 and p.period_end - s.day_before <= {SHEET_BESIDE_DAYS}
+                    and s.day_after - p.period_end <= {SHEET_BESIDE_DAYS}) b
+            cross join (values {scales}) k(scale)
+            group by all
+            -- rule: Finds a sheet whose total assets are a thousand or a million times off on both sides
+            having bool_or(b.figure = 'total_assets' and {off(SHEET_SPAN)})
+               -- rule: And whose other lines nearly all are too: a new company's first money is no misread
+               and count(*) >= {SHEET_LINES}
+               and count(*) filter ({off(SHEET_LINE_SPAN)}) >= {SHEET_AGREES} * count(*)
+        ),"""
+
+
 def page_facts(files: bool = True, worked: bool = False) -> str:
     """The figures each old report's printed page gives, as SQL, in raw.sec_facts' columns: each under the best name
     of the number it stands for, filed when its report was, with the period's start the page leaves unsaid. Only a page
@@ -1576,7 +1644,9 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
     the tables, and barred its pages back to 2006. Such a rename still bars a page dated at its filing (DATED_AT_FILING)
     and the pages of a company the reader misreads (STILL_BARRED). A 10-Q's cash flow statement is read only over its year so far, all it gives,
     each of its lines (CASH_FLOW_LINES): the reader took Domino's two fiscal quarters to June 2010 for three months, and
-    that figure would stand as the quarter's own over every later report's year so far. files: whether the warehouse
+    that figure would stand as the quarter's own over every later report's year so far. A balance sheet read a thousand
+    or a million times too big or too small beside the company's own before and after it is read in the unit that
+    brings it in line (_sheet_units). files: whether the warehouse
     holds the data files' figures (files_held). worked: instead, each page's total liabilities, printed or worked out from its
     bottom line less equity, one row each: cik, accn, period_end, val and printed: whether the page printed it for a balance
     sheet of the report's own date, give or take OWN_REPORT_DAYS. They only fill, as the clean layer's own
@@ -1592,7 +1662,7 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
     )
     read_from = f"select accn from raw.sec_facts union select accession_number from {FILE_FACTS} where tag is not null"
     ctes = f"""
-        with names (figure, taxonomy, tag, unit) as (values {_page_names()}),
+        with names (figure, taxonomy, tag, unit) as (values {page_names()}),
         {joint_holders()},
         filings as (   -- each 10-K and 10-Q: its form, its date and the day it was filed
             select distinct cik, accession_number, form, report_date, filing_date
@@ -1649,7 +1719,7 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
             select cik, report_date as day from raw.sec_filings
             where regexp_matches(form, '^10-?K') and report_date is not null
         ),
-        figures as (
+        printed as (   -- each figure as the reader read it
             -- rule: Dates each figure the report's own date: a page gives only the period its report covers
             select g.cik, g.accession_number, g.figure, g.val, p.report_date as period_end, g.days, g.fetched_at,
                    g.how, n.taxonomy, n.tag, n.unit, p.form, p.filing_date, g.period_end as printed_end
@@ -1661,6 +1731,14 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
             where p.form <> '10-Q' or g.figure not in {_cash_flow_lines()}
                or exists (select 1 from years y where y.cik = g.cik and y.day < p.report_date
                             and abs(date_diff('day', y.day, p.report_date) - g.days) <= {NEAR_DAYS})
+        ),
+{_sheet_units().lstrip(chr(10))}
+        figures as (
+            -- rule: Reads a sheet a thousand or a million times off the company's others in their unit
+            select p.* replace (case when p.days = 0 and p.figure in ({", ".join(f"'{f}'" for f in PAGE_BALANCES)})
+                                     then p.val / coalesce(u.scale, 1) else p.val end as val)
+            from printed p
+            left join sheet_units u on u.cik = p.cik and u.accession_number = p.accession_number
         ),
         ends as (   -- each day one of a company's periods ends: its reports' dates
             select cik, report_date as day from raw.sec_filings
@@ -3495,7 +3573,7 @@ def _page_misreads(con) -> None:
     faulty.SCALE_SPAN (checks.COUNT_OFF): an average count beside the EPS on its basis, the shares outstanding beside
     the basic EPS of any period the page gives. A page misread whole, its net income in the same wrong scale as its
     counts, shows nothing: their ratio holds."""
-    names = f"(values {_page_names()}) n(figure, taxonomy, tag, unit)"
+    names = f"(values {page_names()}) n(figure, taxonomy, tag, unit)"
     low, high = 1000 / faulty.SCALE_SPAN, 1000 * faulty.SCALE_SPAN
     con.execute(f"""
         create or replace temp table misread as
