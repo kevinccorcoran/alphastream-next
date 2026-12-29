@@ -31,7 +31,8 @@ Before each company's first report with figures in the SEC's tables, its 10-Ks a
 the page people read. Those pages, fetched once, sit in their own folder (config.old_pages_dir), and sec-load-old-pages
 reads each one once: the figures it prints go to raw.sec_old_page_figures (src/engine/old_pages.py). Once the reader
 learns more lines, sec-load-old-page-lines reads each page again for those alone. Once it reads units in more ways,
-sec-load-old-page-units reads each page again, and replaces the pages it now reads in another unit."""
+sec-load-old-page-units reads each page again, and replaces the pages it now reads in another unit. And
+sec-load-old-page-text reads the pages that gave no figure again, for statements set as plain text."""
 
 import gzip
 import hashlib
@@ -1321,6 +1322,19 @@ def load_old_page_units(con: duckdb.DuckDBPyConnection, workers: int | None = No
     replaced = con.execute("select count(*) from replaced").fetchone()[0]
     print(f"old report pages: {replaced:,} read in another unit now, replaced", flush=True)
     return replaced
+
+
+def load_old_page_text(con: duckdb.DuckDBPyConnection, workers: int | None = None) -> int:
+    """Read each old report page loaded already that gave no figure again, now that the reader reads statements set as
+    plain text (text_pages), and add the figures it gives: Microvision set its statements so until 2010.
+    A page that gave any figure stays as it is. It can run again: it reads only the pages that still give none. workers:
+    as load_old_pages. Returns how many pages were read."""
+    none = set(
+        con.execute("""select cik, accession_number from raw.sec_old_page_figures
+                       group by all having count(figure) = 0""").fetchall()
+    )
+    todo = [page for page in old_pages_to_load(con, loaded=True) if (page[0], page[1]) in none]
+    return _read_old_pages(con, todo, old_pages.FIGURES + old_pages.LATER_LINES, workers)
 
 
 def _read_old_pages(

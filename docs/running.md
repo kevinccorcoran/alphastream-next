@@ -66,6 +66,7 @@ The daily run, at 06:30, runs the six marked daily.
 | sec-load-old-page-lines | Reads each old report page read already again, for the lines the reader learned since, and adds their rows. Once each time the reader learns more lines. Fetches nothing. |
 | sec-load-old-page-names | Reads each old report page read already that gave no retained earnings again, for the names of it the reader learned since, and adds their rows. Once each time the reader learns more names. Fetches nothing. |
 | sec-load-old-page-units | Reads each old report page read already again, and replaces the rows of each page whose figures the reader now reads in another unit, keeping them as they were in raw.sec_old_page_replaced. Once each time the reader reads units in more ways. Fetches nothing. |
+| sec-load-old-page-text | Reads each old report page read already that gave no figure again, for statements set as plain text, and adds the figures it gives. Once. Fetches nothing. |
 | clean-build | Daily. Builds the clean layer and the report views again from the raw tables. |
 | features-build | Daily. Builds the features layer again from the clean one. |
 | backup | Daily, in production only. Sends the raw files and the map's versions off site. |

@@ -168,6 +168,13 @@ def sec_load_old_page_units() -> None:
     run(sec.load_old_page_units)
 
 
+def sec_load_old_page_text() -> None:
+    """Read each old report page loaded already that gave no figure again, for statements set as plain text, and add
+    the figures it gives. Every other page stays as it is. Run it once: the pages loaded since are read that way the
+    first time. Nothing is fetched. A minute or two."""
+    run(sec.load_old_page_text)
+
+
 def clean_build() -> None:
     """Rebuild the clean layer from the raw SEC tables: each company's quarters, every version as it went public.
     Then the report views that show it."""
@@ -292,6 +299,7 @@ JOBS = {
     "sec-load-old-page-lines": sec_load_old_page_lines,
     "sec-load-old-page-names": sec_load_old_page_names,
     "sec-load-old-page-units": sec_load_old_page_units,
+    "sec-load-old-page-text": sec_load_old_page_text,
     "clean-build": clean_build,
     "features-build": features_build,
     "models-build": models_build,
