@@ -264,12 +264,15 @@ TD = re.compile(r"<t[dh]\b([^>]*)>", re.I)
 COLSPAN = re.compile(r"colspan\s*=\s*[\"']?\s*(\d+)", re.I)
 
 
-def _lines(fragment: str) -> list[str]:
-    """The text outside tables, one line per paragraph or break. Text set as printed (<pre>) keeps its lines."""
+def _lines(fragment: str) -> list[str | Table]:
+    """The text outside tables, one line per paragraph or break. Text set as printed (<pre>) keeps its lines, and the
+    tables it lays out in spaces are read as tables (text_pages)."""
+    from engine import text_pages
+
     out, pos = [], 0
     for m in PRE.finditer(fragment):
         out += _plain_lines(fragment[pos : m.start()])
-        out += [ln.rstrip() for ln in html.unescape(re.sub(r"<[^>]*>", "", m.group(1))).splitlines() if ln.strip()]
+        out += text_pages.blocks(m.group(1))
         pos = m.end()
     return out + _plain_lines(fragment[pos:])
 
@@ -280,7 +283,11 @@ def _plain_lines(fragment: str) -> list[str]:
 
 def blocks(page: str) -> list[str | Table]:
     """The page in order: each line of text, and each table that holds no other table. A table holding others is
-    only a frame: its own words are read as lines."""
+    only a frame: its own words are read as lines. A page of plain text lays its tables out in spaces (text_pages)."""
+    from engine import text_pages
+
+    if text_pages.is_text(page):
+        return text_pages.blocks(page)
     page = re.sub(r"<!--.*?-->|<(script|style)\b.*?</\1\s*>", " ", page, flags=re.I | re.S)
     stack, spans = [], []
     for m in TABLE_TAG.finditer(page):
@@ -295,7 +302,7 @@ def blocks(page: str) -> list[str | Table]:
     out: list[str | Table] = []
     pos = 0
     for start, inner, close, end, framed in sorted(spans):
-        if framed or start < pos:
+        if framed or start < pos or PRE.search(page, inner, close):  # a frame around text set as printed is no table
             continue
         out += _lines(page[pos:start])
         table = _table(page[inner:close])
