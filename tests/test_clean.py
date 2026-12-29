@@ -370,6 +370,101 @@ def test_revenue_below_zero_from_a_part_is_worked_out_again_from_the_full_figure
     assert _revenue_q4(tmp_path, 10, RevenueFromContractWithCustomerExcludingAssessedTax=full) == [(130, "2025-02-15")]
 
 
+def _costs_q4(tmp_path, column, **tags):
+    """Q4 2024's versions of a cost, when the reports give it under these names, and why its blank is faulty."""
+    con = _warehouse(tmp_path, _us_gaap(Revenues=REVENUE, **tags))
+    values = [v for q, _, v in _quarters(con, column) if q == date(2024, 12, 31)]
+    why = con.execute(
+        "select found_by, ticket from clean.faulty_records where figure = ? and quarter_end = '2024-12-31'", [column]
+    ).fetchall()
+    return values, why
+
+
+def test_a_cost_below_zero_from_a_part_is_worked_out_again_from_the_full_figure(tmp_path):
+    # Johnson & Johnson's annual report for 2025 gives 109 million of research and development under the first name,
+    # and the full 14,665 million under the name its nine months' 10,413 million came under
+    part = [("A4", "2024-01-01", "2024-12-31", 109)]
+    full = [("A3", "2024-01-01", "2024-09-30", 10413), ("A4", "2024-01-01", "2024-12-31", 14665)]
+    values, why = _costs_q4(
+        tmp_path,
+        "research_and_development",
+        ResearchAndDevelopmentExpense=part,
+        ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost=full,
+    )
+    assert values and set(values) == {4252} and why == []
+
+
+def test_a_cost_below_zero_is_never_worked_out_again_across_two_years_reports(tmp_path, monkeypatch):
+    # Beam's year of 2010 as first filed held businesses its nine months, first given a year later, left out
+    later = [("B3", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3")]
+    monkeypatch.setattr(sys.modules[__name__], "FILINGS", FILINGS + later)
+    values, why = _costs_q4(
+        tmp_path,
+        "research_and_development",
+        ResearchAndDevelopmentExpense=[("A4", "2024-01-01", "2024-12-31", 865)],
+        ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost=[
+            ("A4", "2024-01-01", "2024-12-31", 3688),
+            ("B3", "2024-01-01", "2024-09-30", 2193),
+        ],
+    )
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+
+
+def test_a_cost_below_zero_is_never_worked_out_again_as_nothing(tmp_path):
+    # W&T's larger name holds only the properties it bought early in 2024: it stood still, its spending did not
+    values, why = _costs_q4(
+        tmp_path,
+        "research_and_development",
+        ResearchAndDevelopmentExpense=[("A4", "2024-01-01", "2024-12-31", 37)],
+        ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost=[
+            ("A3", "2024-01-01", "2024-09-30", 80),
+            ("A4", "2024-01-01", "2024-12-31", 80),
+        ],
+    )
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+
+
+def test_a_cost_below_zero_nothing_confirms_is_blank_with_a_faulty_record(tmp_path):
+    # a year of capital spending under its nine months, and no quarters of its own that add up to them
+    spent = [("A3", "2024-01-01", "2024-09-30", 966), ("A4", "2024-01-01", "2024-12-31", 678)]
+    values, why = _costs_q4(tmp_path, "capex", PaymentsToAcquirePropertyPlantAndEquipment=spent)
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+
+
+def test_operating_expenses_that_gross_profit_less_operating_income_puts_below_zero_are_blank(tmp_path):
+    def worked_out(income):
+        last = ("2024-10-01", "2024-12-31")
+        gross, earned = [("A4", *last, 50)], [("A4", *last, income)]
+        return _costs_q4(tmp_path, "operating_expenses", GrossProfit=gross, OperatingIncomeLoss=earned)
+
+    assert worked_out(20) == ([30], [])
+    assert worked_out(60) == ([None], [("below zero", 293)])
+
+
+def test_a_cost_whose_signs_a_later_report_turned_is_emptied_never_left_at_a_mix_of_both(tmp_path, monkeypatch):
+    later = [
+        ("B1", "10-Q/A", "2024-09-30", "2025-04-01T20:00:00.000Z", "Q3"),
+        ("B2", "10-K/A", "2024-12-31", "2025-05-01T20:00:00.000Z", "FY"),
+    ]
+    monkeypatch.setattr(sys.modules[__name__], "FILINGS", FILINGS + later)
+    # Williams' buybacks: filed as 359 and 474 million, then again below zero, the shorter period first
+    spent = [
+        ("A3", "2024-01-01", "2024-09-30", 359),
+        ("A4", "2024-01-01", "2024-12-31", 474),
+        ("B1", "2024-01-01", "2024-09-30", -359),
+        ("B2", "2024-01-01", "2024-12-31", -474),
+    ]
+    values, why = _costs_q4(tmp_path, "buybacks", PaymentsForRepurchaseOfCommonStock=spent)
+    assert values[0] == 115 and values[-1] is None and why == [("below zero", 293)]
+
+
+def test_a_cost_below_zero_stays_when_the_company_s_own_figures_confirm_it(tmp_path):
+    # the nine months add up from their own quarters and the year takes back under half: REVENUE's own shape
+    cost = [row for row in REVENUE if row[0] != "A4"] + [("A4", "2024-01-01", "2024-12-31", 300)]
+    values, why = _costs_q4(tmp_path, "selling_general_admin", SellingGeneralAndAdministrativeExpense=cost)
+    assert values == [-30] and why == []
+
+
 Q1 = ("2024-01-01", "2024-03-31")
 Q2 = ("2024-04-01", "2024-06-30")
 

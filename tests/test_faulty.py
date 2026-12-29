@@ -59,6 +59,11 @@ def _con(values=(), facts=(), reported=()):
     con.execute("create temp table report_dates (cik integer, accession_number varchar, report_date date)")
     if reports:
         con.executemany("insert into report_dates values (?, ?, ?)", sorted(reports))
+    # each moment's filed quarter, or the two figures it is worked out from, as the quarters' build leaves them
+    con.execute(
+        "create temp table flow_pairs (cik integer, concept varchar, q_end date, public_at timestamptz, filed double, "
+        "y_val double, p_val double)"
+    )
     con.execute(
         "create temp table facts (cik integer, taxonomy varchar, tag varchar, unit varchar, period_start date, "
         "period_end date, val double, form varchar)"
@@ -129,11 +134,14 @@ def test_a_sign_turned_that_no_check_on_the_filings_judged_is_emptied():
     assert [v for cik, *_, v in kept if cik == 1] == [2e6, None]
 
 
-def _blanks(companies, facts=(), reported=()):
+def _blanks(companies, facts=(), reported=(), pairs=()):
     """clean.faulty_records for these companies' four quarters of 2024: each core figure a million unless the
     company's {(figure, quarter): value} gives it, the rest blank. Their revenue, cost and gross profit are
-    clean.quarter_values as well."""
+    clean.quarter_values as well. pairs: rows of flow_pairs (cik, concept, quarter end, public_at, filed, year so far,
+    months before)."""
     con = _con(facts=facts, reported=reported)
+    if pairs:
+        con.executemany("insert into flow_pairs values (?, ?, ?, ?, ?, ?, ?)", pairs)
     figures = ", ".join(f"{f} double" for f in faulty.FIGURES)
     con.execute(
         "create table clean.fundamentals (cik integer, quarter_end date, version integer, public_at timestamptz, "
@@ -231,6 +239,24 @@ def test_each_faulty_blank_is_kept_with_its_cause_ticket_and_action_and_an_expec
     assert (1, "inventory", 1) not in rows and (1, "cost_of_revenue", 2) not in rows
     assert (1, "cost_of_revenue", 4) not in rows
     assert rows[(2, "eps_basic", 1)] == ["never filed", 200, "remove record", None, None, True]
+
+
+def test_a_cost_left_blank_because_it_works_out_below_zero_is_kept_with_that_cause():
+    assert set(faulty.COSTS) == set(clean.NEVER_NEGATIVE) - {"revenue"}
+    q3, q4 = ENDS[2:]
+    later = _public(q4) + timedelta(days=31)
+    records = _blanks(
+        {1: {("capex", 1): 5.0, ("capex", 2): 5.0, ("buybacks", 4): 3.0}},
+        pairs=[
+            (1, "capex", q3, _public(q3), None, 9.0, 10.0),  # the year so far under the months before
+            (1, "capex", q4, _public(q4), None, 9.0, 10.0),  # so first, but as its figures last stood it is not
+            (1, "capex", q4, later, None, 12.0, 10.0),
+            (1, "buybacks", q4, _public(q4), None, 9.0, 10.0),  # below zero, yet the quarter keeps an earlier figure
+        ],
+    )
+    assert records[(1, "capex", 3)] == ["below zero", 293, "remove record", None, None, False]
+    assert records.get((1, "capex", 4), ("",))[0] != "below zero"
+    assert (1, "buybacks", 4) not in records
 
 
 def test_a_blank_filed_only_under_another_name_the_clean_layer_did_not_read_is_kept_with_that_reason():

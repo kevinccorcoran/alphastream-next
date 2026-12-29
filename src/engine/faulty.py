@@ -52,6 +52,10 @@ filings (checks.py) let through:
     emptied with it
 
 Each blank figure of a quarter's newest version is put down to one cause, the first that fits (found_by):
+  - below zero: a cost or a payment whose quarter works out below zero from its year so far and the months before, with
+    neither the company's own figures to confirm it nor full figures to work it out again from (clean.NEVER_NEGATIVE):
+    the two do not belong together, or one of them is wrong. Or operating expenses no filing gives, where operating
+    income is above gross profit
   - emptied: a figure the checks on the filings emptied, a sign nothing settles
   - per unit: a partnership's EPS or average units, which it files per unit
   - per share: EPS or average shares whose year or year so far is filed and not the quarter: a rate or an average
@@ -154,6 +158,19 @@ CORE = (
 )
 AVERAGES = ("eps_basic", "eps_diluted", "shares_basic_average", "shares_diluted_average")  # a rate or an average
 SUMS = tuple(f for f in INCOME + CASH_FLOW if f not in AVERAGES)  # a quarter is the year so far less the one before
+# The costs and payments, never below zero: clean.NEVER_NEGATIVE less revenue, whose blanks keep their own causes
+COSTS = (
+    "cost_of_revenue",
+    "research_and_development",
+    "selling_general_admin",
+    "operating_expenses",
+    "depreciation_amortization",
+    "stock_compensation",
+    "interest_expense",
+    "capex",
+    "dividends_paid",
+    "buybacks",
+)
 # A partnership's per unit names for its EPS and average units, which the clean layer reads as stand-ins
 OTHER_NAMES = {
     "eps_basic": "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax",
@@ -509,6 +526,10 @@ CHECKS = {
     "emptied": Check(
         "A figure the checks on the filings emptied: a sign nothing settles.", ("net_income", "operating_cash_flow")
     ),
+    "below zero": Check(
+        "A cost or payment blank because it works out below zero, which none of the company's own figures confirm.",
+        COSTS,
+    ),
     "per unit": Check("A partnership's EPS or average units, filed per unit.", PER_UNIT),
     "per share": Check("EPS or average shares whose year or year so far is filed, not the quarter.", AVERAGES),
     "liabilities and equity": Check("Total assets blank beside a balance sheet.", ("total_assets",)),
@@ -559,6 +580,7 @@ TICKETS: dict[str | tuple[str, str], int] = {
     ("missing between", "net_income"): 77,
     ("missing between", "operating_cash_flow"): 72,
     "fourth quarter": 111,
+    "below zero": 293,
     "not above zero": 251,
     "too small": 260,
     "gross profit equals revenue": 174,
@@ -1227,6 +1249,19 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         from clean.quarter_values
         -- rule: Finds a figure the checks on the filings emptied, as it stands
         qualify row_number() over (partition by cik, concept, q_end order by public_at desc) = 1 and val is null""")
+    con.execute(f"""
+        create or replace temp table below_zero as
+        select cik, concept as figure, q_end as quarter_end
+        from flow_pairs
+        where concept in {_listed(COSTS)}
+        -- rule: Finds a cost or payment whose quarter works out below zero, as its figures last stood
+        qualify row_number() over (partition by cik, concept, q_end order by public_at desc) = 1
+                and filed is null and y_val < p_val
+        union
+        select cik, 'operating_expenses', quarter_end
+        from newest
+        -- rule: And operating expenses that gross profit less operating income puts below zero
+        where operating_expenses is null and gross_profit < operating_income""")
     _fourth_quarters(con)
     _worked_out(con)
     con.execute(f"""
@@ -1291,6 +1326,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         with causes as (
             select p.*,
                    case
+                       -- rule: A cost or payment that works out below zero, which nothing confirms
+                       when bz.cik is not null then 'below zero'
                        -- rule: A figure the checks on the filings emptied
                        when e.cik is not null then 'emptied'
                        -- rule: A partnership's EPS or average units, filed per unit
@@ -1327,6 +1364,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                    end as found_by
             from figure_places p
             left join emptied e on e.cik = p.cik and e.quarter_end = p.quarter_end and e.figure = p.figure
+            left join below_zero bz on bz.cik = p.cik and bz.quarter_end = p.quarter_end and bz.figure = p.figure
             left join filed_lengths l on l.cik = p.cik and l.period_end = p.quarter_end and l.figure = p.figure
             left join other_names o on o.cik = p.cik and o.period_end = p.quarter_end and o.figure = p.figure
             left join stand_ins_filed s on s.cik = p.cik and s.period_end = p.quarter_end and s.figure = p.figure
