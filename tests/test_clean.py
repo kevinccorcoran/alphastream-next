@@ -1936,7 +1936,8 @@ def test_every_number_belongs_to_exactly_one_statement():
 
 def test_the_report_layer_shows_each_quarter_s_newest_version(con):
     report.build(con)
-    newest = "select quarter_end, version, revenue from report.fundamentals_latest order by 1"
+    con.execute("update clean.fundamentals set revenue_real = revenue")
+    newest = "select quarter_end, version, revenue_real from report.fundamentals_latest order by 1"
     assert con.execute(newest).fetchall()[:2] == [(date(2024, 3, 31), 1, 100), (date(2024, 6, 30), 2, 105)]
     assert con.execute("select distinct years_ago from report.fundamentals_latest").fetchall() == [(0,)]  # one year
 

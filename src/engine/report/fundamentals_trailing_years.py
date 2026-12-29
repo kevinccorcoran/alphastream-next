@@ -1,8 +1,8 @@
 """report.fundamentals_trailing_years: one row per company and year back from its newest quarter.
 
 A year here is any twelve months counted back, so it can end in another month than the company's fiscal year. Each
-money line comes twice: as filed, and in August 2012 dollars beside it (revenue_real), from each quarter's twin in
-clean.fundamentals, in whole dollars. Each statement's view splits it by statement, with split below.
+money line is in August 2012 dollars (revenue_real), from each quarter's twin in clean.fundamentals, in whole dollars.
+The figures as filed are in the clean layer. Each statement's view splits it by statement, with split below.
 
 These years are every quarter's newest numbers, for looking. A test reads clean.fundamentals_trailing, where each
 quarter's twelve months are as they could be known when it went public (trailing.py)."""
@@ -19,21 +19,16 @@ STOCKS = [c for c, (kind, _, _) in CONCEPTS.items() if kind == "stock"]
 FULL_YEAR = "count(*) = 4 and date_diff('day', min(quarter_end), max(quarter_end)) between 250 and 290"
 
 
+def shown(figure: str) -> str:
+    """The column a figure has in the report views: its 2012 dollars, or the figure itself when it is no money."""
+    return f"{figure}_real" if figure in MONEY else figure
+
+
 def build(con: duckdb.DuckDBPyConnection) -> None:
-    flows = ",\n               ".join(
-        f"case when {FULL_YEAR} and count({c}) = 4 then sum({c}) end as {c}"
-        + (
-            f",\n               case when {FULL_YEAR} and count({c}_real) = 4 then sum({c}_real) end as {c}_real"
-            if c in MONEY
-            else ""
-        )
-        for c in FLOWS
+    flows = ",\n                   ".join(
+        f"case when {FULL_YEAR} and count({c}) = 4 then sum({c}) end as {c}" for c in map(shown, FLOWS)
     )
-    stocks = ",\n               ".join(
-        f"max({c}) filter (where is_year_end) as {c}"
-        + (f", max({c}_real) filter (where is_year_end) as {c}_real" if c in MONEY else "")
-        for c in STOCKS
-    )
+    stocks = ",\n                   ".join(f"max({c}) filter (where is_year_end) as {c}" for c in map(shown, STOCKS))
     whole = ", ".join(f"round({c}_real)::bigint as {c}_real" for c in MONEY)
     con.execute(f"""
         create or replace view report.fundamentals_trailing_years as
@@ -63,12 +58,11 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
 
 
 def split(con: duckdb.DuckDBPyConnection, statement: str, numbers: list[str]) -> None:
-    """One statement's view of these years: its numbers, each money line with its 2012 dollars beside it."""
+    """One statement's view of these years: its numbers, each money line in 2012 dollars."""
     keys = ["cik", "name", "ticker", "type", "industry", "years_ago", "year_end", "fiscal_year", "fiscal_quarter"]
-    kept = [n for n in numbers if n in FLOWS or n in STOCKS]
-    lines = ", ".join(f"y.{n}, y.{n}_real" if n in MONEY else f"y.{n}" for n in kept)
+    lines = ", ".join(f"y.{shown(n)}" for n in numbers if n in FLOWS or n in STOCKS)
     con.execute(f"""
             create or replace view report.{statement}_trailing_years as
-            -- rule: Keeps the {statement.replace("_", " ")} numbers, each in 2012 dollars beside it
+            -- rule: Keeps the {statement.replace("_", " ")} numbers, money in 2012 dollars
             select {", ".join(f"y.{k}" for k in [*keys, "complete"])}, {lines}, y.real_dollars_month
             from report.fundamentals_trailing_years y""")

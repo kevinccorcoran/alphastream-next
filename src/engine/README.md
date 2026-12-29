@@ -33,7 +33,7 @@ A layer in a folder has one file per table or view, named after it.
 ## Report
 - `report/`: the report views, for reading only, each in a file named after it. The models never read them.
 - `report/fundamentals_latest.py`: each quarter's newest version, with its years back.
-- `report/fundamentals_trailing_years.py`: each company's years counted back from its newest quarter, every money line also in 2012 dollars.
+- `report/fundamentals_trailing_years.py`: each company's years counted back from its newest quarter, money in 2012 dollars.
 - `report/income_statement_trailing_years.py`: the income statement's numbers of those years.
 - `report/balance_sheet_trailing_years.py`: the balance sheet's numbers of those years.
 - `report/cash_flow_trailing_years.py`: the cash flow statement's numbers of those years.
