@@ -2333,7 +2333,7 @@ def _reported(con) -> None:
             left join parts_alone l on l.cik = n.cik and l.concept = n.concept and l.accn = n.accn and l.name = n.name
                                    and l.period_end = n.period_end
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
-              -- rule: Reads no definite-lived intangibles alone for a date an earlier report gave with the others
+              -- rule: Reads no definite-lived line alone for a date an earlier report gave with the others
               and l.cik is null
               -- rule: Reads no continuing or per unit EPS its checks keep out (eps_unread)
               and u.cik is null
