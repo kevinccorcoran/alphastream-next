@@ -126,8 +126,8 @@ def last_run_time(now: datetime) -> datetime:
 
 
 def quiet_hours() -> tuple[int, int] | None:
-    """Hours, Amsterdam time, in which no run, trial or deploy may start: QUIET_HOURS in .env, for example 9-2 on
-    the Mac, from 09:00 to 02:00, while Kevin uses it. They may pass midnight. Unset means none."""
+    """Hours, Amsterdam time, in which no run or trial may start: QUIET_HOURS in .env, for example 9-2 on the Mac,
+    from 09:00 to 02:00, while Kevin uses it. They may pass midnight. Unset means none. A deploy does not wait for them."""
     value = config.setting("QUIET_HOURS")
     if not value:
         return None

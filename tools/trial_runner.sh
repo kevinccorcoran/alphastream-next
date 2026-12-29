@@ -12,17 +12,19 @@
 # A deploy that stops after its checks may leave production half done: .trials/live-stopped then holds every later
 # live request until Kevin removes that file.
 #
-# Both run only at night, outside the quiet hours (QUIET_HOURS in .env: 9-2 on the Mac, from 09:00 to 02:00, while
-# Kevin uses it). A request made in them waits: launchd also starts this every ten minutes, and the first start after
-# they end takes it. So does a request made while a production run or job goes, which a deploy would refuse. Deploys
-# go first, then the live requests, oldest first. A trial Kevin asked for comes last, from 07:00, and ends the night:
-# another trial would replace staging's copy, and his fix could then not be deployed ("staging has changed since the
-# try").
+# A deploy starts as soon as it is asked for, by day too: a fix that is ready does not wait for the night. A trial is
+# heavy, so it runs only at night, outside the quiet hours (QUIET_HOURS in .env: 9-2 on the Mac, from 09:00 to 02:00,
+# while Kevin uses it). One asked for in them waits: launchd also starts this every ten minutes, and the first start
+# after they end takes it. So does a request made while a production run or job goes, which a deploy would refuse.
+# Deploys go first, then the live requests, oldest first. A trial Kevin asked for comes last, from 07:00, and ends the
+# night: another trial would replace staging's copy, and his fix could then not be deployed ("staging has changed
+# since the try").
 #
 # A request also waits while the Mac runs on its battery, since it would sleep mid-way, and while the old system's
-# Sunday run goes. With quiet hours set it looks twice, two minutes apart, before the first start: this may be the
-# moment the Mac woke, and the scheduler starts a missed daily run a little later. A deploy would then be refused,
-# and its request lost. While a trial or deploy runs, the Mac is kept awake.
+# Sunday run goes. At night it looks twice, two minutes apart, before the first start: this may be the moment the Mac
+# woke, and the scheduler starts a missed daily run a little later. A deploy would then be refused, and its request
+# lost. No daily run starts in the quiet hours, so a deploy asked for by day goes at once. While a trial or deploy
+# runs, the Mac is kept awake.
 set -uo pipefail
 export PATH="${RUNNER_BIN:+$RUNNER_BIN:}/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 main=$(cd "$(dirname "$0")/.." && pwd)
@@ -73,11 +75,10 @@ judges() {  # whether that pull request changes what tries, judges or deploys a 
   grep -qE '^(tools/|envs/|\.github/|Makefile$|Dockerfile|docker-compose|src/engine/(trial|pipeline)\.py$|tests/(test_trial|test_trial_runner)\.py$)' <<<"$files"
 }
 steady=
-settle() {  # before this start of the runner takes its first request: look again two minutes on, and keep the Mac awake
+settle() {  # before this start of the runner takes its first request: at night look again two minutes on. Keep the Mac awake
   [ -n "$steady" ] && return 0
-  if [ -n "$hours" ]; then
+  if [ -n "$hours" ] && ! quiet; then
     sleep 120
-    quiet && return 1
     on_battery && return 1
     busy && return 1
   fi
@@ -86,7 +87,6 @@ settle() {  # before this start of the runner takes its first request: look agai
 }
 
 while :; do
-  quiet && break
   on_battery && break
   sunday_run && break
   busy && break
@@ -107,6 +107,7 @@ while :; do
     fi
     continue
   fi
+  quiet && break   # trials only at night
   today=$(TZ=Europe/Amsterdam date +%F)
   [ -n "$hours" ] && [ "$(cat "$tried" 2>/dev/null)" = "$today" ] && break   # Kevin's trial is done: its copy stays
   request=$(live_request)
@@ -117,6 +118,7 @@ while :; do
   fi
   [ -n "$request" ] || break
   settle || break
+  quiet && break   # the quiet hours may have begun meanwhile
   pr=$(basename "$request" .trial)
   columns=$(sed -n 1p "$request" | tr -d '[:space:]')
   read -r _ sha rows <<<"$(sed -n 2p "$request")"
