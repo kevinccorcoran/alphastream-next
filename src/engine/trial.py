@@ -480,12 +480,10 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def ready(report: dict | None, sha: str, after: Path, now: datetime | None = None) -> str | None:
-    """Why a tried fix may not go to production now, in words, or None when it may. Its trial must have tried exactly
-    this code, on the staging copy still there, and changed nothing outside the tickets' columns. No deploy starts
-    inside the quiet hours, when another system's heavy jobs run on this Mac (tools/merge_deploy.sh)."""
-    from engine import pipeline  # Dagster's: only when asked
-
+def ready(report: dict | None, sha: str, after: Path) -> str | None:
+    """Why a tried fix may not go to production, in words, or None when it may. Its trial must have tried exactly
+    this code, on the staging copy still there, and changed nothing outside the tickets' columns. The hour does not
+    matter: a fix that is ready goes by day too (tools/merge_deploy.sh)."""
     if not report:
         return "it has not been tried"
     if report.get("sha") != sha:
@@ -499,8 +497,6 @@ def ready(report: dict | None, sha: str, after: Path, now: datetime | None = Non
         return "staging has changed since the try"
     if int((report.get("totals") or {}).get("outside", 0)):
         return "the try changed figures outside the tickets' columns"
-    if pipeline.in_quiet_hours(now or datetime.now(UTC)):
-        return "it is inside the quiet hours"
     return None
 
 

@@ -1,4 +1,4 @@
-"""The night's runner of trials and deploys (tools/trial_runner.sh), with stand-ins for all it starts."""
+"""The runner of trials, at night, and deploys, at any hour (tools/trial_runner.sh), with stand-ins for all it starts."""
 
 import os
 import shutil
@@ -10,13 +10,13 @@ import pytest
 RUNNER = Path(__file__).parents[1] / "tools" / "trial_runner.sh"
 SHA = "a" * 40
 FAKES = {
-    "curl": """echo '{"data":{"runsOrError":{"results":[]}}}'""",
+    "curl": """echo '{"data":{"runsOrError":{"results":['"$RUNS"']}}}'""",
     "docker": "",
     "pgrep": "exit 1",
     "pmset": "echo \"Now drawing from 'AC Power'\"",
     "caffeinate": "",
     "osascript": "",
-    "sleep": "",
+    "sleep": 'echo "wait $1" >>"$LOG.waits"',
     "date": 'case "$1" in +%H) echo "$HOUR";; +%F) echo 2026-12-30;; *) echo now;; esac',
     "gh": 'echo "${FILES-src/engine/clean.py}"',
 }
@@ -89,8 +89,24 @@ def test_a_change_to_what_judges_a_fix_is_only_tried_and_in_its_turn(night, file
     assert night({}, hour="07", FILES=files) == (["try 1 capex"], [])
 
 
-def test_nothing_runs_in_the_quiet_hours(night):
+def test_no_trial_runs_in_the_quiet_hours(night):
     assert night({"1.trial": live()}, hour="12") == ([], ["1.trial"])
+    assert night({"2.trial": "capex\n"}, hour="12") == ([], ["1.trial", "2.trial"])
+
+
+def test_a_deploy_goes_by_day_too_and_at_once(night):
+    did, left = night({"1.deploy": f"{SHA}\nt1\n", "2.trial": live(), "3.deploy": f"{SHA}\nt3\n"}, hour="12")
+    assert did == [f"deploy 1 {SHA} t1", f"deploy 3 {SHA} t3"] and left == ["2.trial"]
+    assert not (night.home / "log.waits").exists()  # no second look: a missed daily run starts only at night
+    night({"4.deploy": f"{SHA}\nt4\n"})
+    assert (night.home / "log.waits").read_text().split() == ["wait", "120"]
+
+
+def test_a_deploy_waits_while_production_is_busy_by_day_as_at_night(night):
+    asked = {"1.deploy": f"{SHA}\nt1\n"}
+    assert night(asked, hour="12", RUNS='{"runId":"x"}') == ([], ["1.deploy"])
+    assert night({}, hour="03", RUNS='{"runId":"x"}') == ([], ["1.deploy"])
+    assert night({}, hour="12") == ([f"deploy 1 {SHA} t1"], [])
 
 
 def test_a_malformed_live_line_is_never_run(night):

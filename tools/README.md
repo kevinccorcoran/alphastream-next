@@ -7,7 +7,7 @@ The scripts that try and deploy fixes, and the diagrams with their icons.
 - `merge_deploy.sh <pull request> <sha>`: puts a tried fix in production. It runs the unit tests on main with the fix merged in, then merges the pull request, deploys main and rebuilds production's numbers. Then it builds dev from the same main and refills it from production's copy. The front end's Merge and deploy button runs it, after Kevin confirms. With `--dry-run` it only checks.
 - `export_old_prices.py`: exports the old system's prices from its Postgres, once, as received, for `make job JOB=old-prices-load`. Run it on the Mac, beside the old system's container.
 - `trial_runner.sh`: runs the trials and deploys the front end asks for, one at a time, from the requests in `.trials/requests`.
-  With `QUIET_HOURS` set it runs them at night: deploys first, then each finished night fix, tried and put live when clean, then one trial you asked for. It waits while the Mac runs on its battery,
+  A deploy starts as soon as it is asked for, by day too. With `QUIET_HOURS` set, trials run only at night: first each finished night fix, tried and put live when clean, then one trial you asked for. It waits while the Mac runs on its battery,
   a production run or job goes, or the old system's Sunday run goes.
 - `launchd/com.alphastream-next.trial.plist`: the launchd job on the Mac that starts `trial_runner.sh`. Its first lines say how to install it.
 - `rename.sh <new-name>`: renames the GitHub repo and the files that carry its name.

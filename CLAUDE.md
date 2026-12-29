@@ -71,10 +71,11 @@ Ask Kevin before building on any of them. Do not guess.
   Its Merge and deploy button then puts a tried fix in production, after Kevin confirms: `tools/merge_deploy.sh` merges it,
   deploys main and rebuilds production's numbers, then builds dev from the same main and refills it from production's
   copy, so the two never drift apart. It refuses code its trial did not try, a trial with anything outside,
-  code whose unit tests fail once merged into main, a busy production and the quiet hours.
-  Trials and deploys run only at night: one asked in the quiet hours, or while production is busy, waits, and
-  `tools/trial_runner.sh` takes it once they end. A fix a night agent finished goes live the same night when its trial is clean, with no
-  click: its request says "live". One that changes the trial, the deploy or their checks never does. A trial Kevin asks
+  code whose unit tests fail once merged into main, and a busy production.
+  A deploy goes as soon as it is asked for, by day too: a fix that is ready never waits for the night.
+  Trials are heavy, so they run only at night: one asked in the quiet hours waits until they end. While production is
+  busy both wait, and `tools/trial_runner.sh` takes them once it is free. A fix a night agent finished goes live as soon as its trial
+  is clean, with no click: its request says "live". One that changes the trial, the deploy or their checks never does. A trial Kevin asks
   for runs last, from 07:00, and no other follows it that night, so it is never voided before he can deploy it.
 - The raw pulls and the map's versions go off site in the daily run, right after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
