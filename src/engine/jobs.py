@@ -1,11 +1,27 @@
-"""The engine's jobs. Each one is a single command: docker compose run --rm engine <job>"""
+"""The engine's jobs. Each one is a single command: docker compose run --rm job <job>"""
 
 import shutil
 from datetime import UTC, datetime
 
 import duckdb
 
-from engine import backup, catalog, clean, config, defects, features, map_versions, pool, price_index, report, sec, seed
+from engine import (
+    backup,
+    catalog,
+    clean,
+    config,
+    defects,
+    features,
+    map_versions,
+    massive,
+    models_repo,
+    old_prices,
+    pool,
+    price_index,
+    report,
+    sec,
+    seed,
+)
 
 
 def run(job, compact: bool = False) -> None:
@@ -112,6 +128,46 @@ def sec_fetch_pages() -> None:
     run(sec.pull_pages)
 
 
+def sec_fetch_files() -> None:
+    """Fetch the data file of each report whose figures the SEC's tables hold none of, and keep its figures. And of each
+    report whose balance sheet there gives equity and no retained earnings, at a company that gives it by the standard
+    name before and after, for its retained earnings under the company's own name. And of each report whose statements
+    there give an EPS and no average share count, for its average share counts under the company's own names. Each
+    daily run fetches the new ones; this fetches all of them, the first time: about 300 reports filed since 2012, 3,138
+    for retained earnings and 7,730 for average share counts, eight at once."""
+    sec_allowed()
+    run(sec.pull_files)
+
+
+def sec_load_old_pages() -> None:
+    """Read each old report page on disk not read yet, and keep the core figures it prints. The pages of 10-Ks and
+    10-Qs filed before each company's first report with figures in the SEC's tables were fetched once into their own
+    folder. Nothing is fetched: run it again once more pages are there. About a tenth of a second a page, four at once."""
+    run(sec.load_old_pages)
+
+
+def sec_load_old_page_lines() -> None:
+    """Read each old report page loaded already again, for the lines the reader learned since the first load alone,
+    and add their rows. The rows kept already stay as they are. Run it once each time the reader learns more lines.
+    Nothing is fetched. About as long as the first load."""
+    run(sec.load_old_page_lines)
+
+
+def sec_load_old_page_names() -> None:
+    """Read each old report page loaded already that gave no retained earnings again, for the names of it the reader
+    learned since alone, and add their rows. The rows kept already stay as they are. Run it once each time the reader
+    learns more names. Nothing is fetched. A few minutes: only those pages are read."""
+    run(sec.load_old_page_names)
+
+
+def sec_load_old_page_units() -> None:
+    """Read each old report page loaded already again, and replace the rows of each page whose figures the reader now
+    reads in another unit. A replaced page's rows stay as they were in raw.sec_old_page_replaced. The other pages stay
+    as they are. Run it once each time the reader reads units in more ways. Nothing is fetched. About as long as the
+    first load."""
+    run(sec.load_old_page_units)
+
+
 def clean_build() -> None:
     """Rebuild the clean layer from the raw SEC tables: each company's quarters, every version as it went public.
     Then the report views that show it."""
@@ -132,6 +188,16 @@ def features_build() -> None:
         report.build(con)
 
     run(job)
+
+
+def models_build() -> None:
+    """Build the models repo's own layers (alphastream-next-models, private) from this warehouse's. The daily run
+    starts it once it succeeds. Without that repo there is nothing to build, and it says why."""
+    reason = models_repo.why_not(config.models_dir())
+    if reason:
+        print(f"models: {reason}. Nothing to build", flush=True)
+        return
+    run(models_repo.find().build)
 
 
 def defects_save() -> None:
@@ -159,6 +225,36 @@ def price_index_fetch() -> None:
         price_index.load(con, path)
 
     run(job)
+
+
+def massive_allowed() -> None:
+    """The free plan allows 5 requests a minute for the one key every environment shares. Production fetches on its
+    schedule. Dev and staging fetch only when asked, while production is not fetching."""
+    if not config.is_prod() and config.setting("ALLOW_MASSIVE") != "1":
+        env = config.environment()
+        raise RuntimeError(
+            f"{env} does not fetch from Massive unless asked: production does. To fetch here once, "
+            f"while production is not fetching: make job ENV={env} JOB=<job> ALLOW_MASSIVE=1"
+        )
+
+
+def massive_fetch() -> None:
+    """Fetch every US stock's daily bars from Massive for each session since the last run, as traded, with the
+    splits and dividends of the last 60 days, and add what is new. The first run reaches about 2 years back."""
+    massive_allowed()
+    run(massive.daily)
+
+
+def massive_fetch_history() -> None:
+    """Fetch every split Massive lists since 2003, once: the old system's bars are put back as traded with them."""
+    massive_allowed()
+    run(massive.history)
+
+
+def old_prices_load() -> None:
+    """Load the newest export of the old system's prices, made on the Mac by tools/export_old_prices.py, into the raw
+    tables, in place of the last one. The next clean build puts its bars back as traded."""
+    run(old_prices.load, compact=True)
 
 
 def compact() -> None:
@@ -191,11 +287,20 @@ JOBS = {
     "sec-reload-history": sec_reload_history,
     "sec-fetch-daily": sec_fetch_daily,
     "sec-fetch-pages": sec_fetch_pages,
+    "sec-fetch-files": sec_fetch_files,
+    "sec-load-old-pages": sec_load_old_pages,
+    "sec-load-old-page-lines": sec_load_old_page_lines,
+    "sec-load-old-page-names": sec_load_old_page_names,
+    "sec-load-old-page-units": sec_load_old_page_units,
     "clean-build": clean_build,
     "features-build": features_build,
+    "models-build": models_build,
     "defects-save": defects_save,
     "defects-report": defects_report,
     "price-index-fetch": price_index_fetch,
+    "massive-fetch": massive_fetch,
+    "massive-fetch-history": massive_fetch_history,
+    "old-prices-load": old_prices_load,
     "backup": backup_raw,
     "backup-init": backup_init,
     "seed": seed_env,

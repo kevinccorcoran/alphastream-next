@@ -40,6 +40,12 @@ def is_prod() -> bool:
     return environment() == "prod"
 
 
+def models_dir() -> Path | None:
+    """Where the models repo (alphastream-next-models, private) is: mounted at /models in Docker. None when unset."""
+    folder = setting("MODELS_DIR")
+    return Path(folder).expanduser() if folder else None
+
+
 def data_dir() -> Path:
     return Path(setting("DATA_DIR") or ROOT / "data").expanduser()
 
@@ -48,12 +54,19 @@ def raw_dir(source: str) -> Path:
     return data_dir() / "raw" / source
 
 
+def old_pages_dir() -> Path:
+    """The old report pages, each in a folder of its own: old_pages/<cik>/<accession number>/. A folder holds the
+    report's main document and any EX-13, each gzipped as it came inside the filing, and note.json, written last: the
+    filing's URL, when it arrived and its checksum. A folder without note.json is a fetch cut short."""
+    return data_dir() / "old_pages"
+
+
 def live_warehouse() -> Path:
     """Set only inside the engine's container, so nothing on the Mac can open it by mistake."""
     live_dir = setting("LIVE_DIR")
     if not live_dir:
         raise RuntimeError(
-            "The live warehouse is inside Docker. Run jobs with: docker compose run --rm engine <job>. "
+            "The live warehouse is inside Docker. Run jobs with: docker compose run --rm job <job>. "
             f"To look at the data, open the copy: {warehouse_copy()}"
         )
     return Path(live_dir) / "warehouse.duckdb"

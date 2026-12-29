@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2008-06-30,3,32068,1000,Total revenue,
+pretax_income,2008-06-30,3,1003,1000,Income before income taxes,
+net_income,2008-06-30,3,-161,1000,Net (loss) income,
+eps_basic,2008-06-30,3,-0.01,1,Net (loss) income per common share — basic,
+eps_diluted,2008-06-30,3,-0.01,1,Net (loss) income per common share — diluted,
+shares_basic_average,2008-06-30,3,14320438,1,Weighted average shares outstanding — basic,whole: thousands except share data
+shares_diluted_average,2008-06-30,3,14320438,1,Weighted average shares outstanding — diluted,
+operating_cash_flow,2008-06-30,3,2393,1000,Net cash provided by operating activities,
+cash,2008-06-30,0,80913,1000,Cash and cash equivalents,
+total_assets,2008-06-30,0,136806,1000,Total assets,
+total_liabilities,2008-06-30,0,48511,1000,Total liabilities,
+equity,2008-06-30,0,88295,1000,Total stockholders' equity,
+retained_earnings,2008-06-30,0,-7712,1000,Accumulated deficit,
+shares,2008-06-30,0,13197203,1,"Common stock — 13,197,203 and 13,074,593 shares issued and outstanding at June 30, 2008 and March 31, 2008","first class of two (Class B 1,162,500)"

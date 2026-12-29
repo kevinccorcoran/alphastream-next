@@ -1,0 +1,9 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2011-03-31,3,1743,1000,Total cost of revenues,,
+gross_profit,2011-03-31,3,3377,1000,Gross profit,,
+research_and_development,2011-03-31,3,1865,1000,Research and development,,
+selling_general_admin,2011-03-31,3,,1000,,Sales and marketing and General and administrative on lines of their own,
+operating_expenses,2011-03-31,3,4718,1000,Total operating expenses,,
+operating_income,2011-03-31,3,-1341,1000,Operating loss,,
+interest_expense,2011-03-31,3,,1000,"Interest income, net",net of interest expense,
+income_tax,2011-03-31,3,42,1000,Provision for income taxes,an expense: the pretax loss of 351 less it is the net loss of 393,

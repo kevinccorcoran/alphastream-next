@@ -1,0 +1,11 @@
+figure,end,months,printed,unit,line,note,open_values
+revenue,2010-03-31,3,43163,1000,"(the operating revenue total, printed with no name)","home sales 37,862 and construction services 5,301",
+net_income,2010-03-31,3,-8484,1000,Net loss attributable to William Lyon Homes,"the company's own (consolidated net loss 8,454)",
+pretax_income,2010-03-31,3,-8519,1000,Loss before benefit from income taxes,,
+operating_cash_flow,2010-03-31,3,40204,1000,Net cash provided by operating activities,,
+cash,2010-03-31,0,151000,1000,Cash and cash equivalents,,
+total_assets,2010-03-31,0,859412,1000,"(the assets' total, printed with no name)",,
+total_liabilities,2010-03-31,0,708930,1000,"(the liabilities' total, printed with no name)","also the bottom line less equity of 142,116 and noncontrolling interest of 8,366",
+equity,2010-03-31,0,142116,1000,"(the stockholders' equity total, printed with no name)",before noncontrolling interest,
+retained_earnings,2010-03-31,0,93249,1000,Retained earnings,,
+shares,2010-03-31,0,1000,1,"Common stock, 1,000 shares outstanding at March 31, 2010",the balance sheet's unit leaves out the number of shares. No earnings per share printed,

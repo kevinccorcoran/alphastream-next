@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2008-03-31,3,11908,1000,Revenues: Net product revenue,the only revenue line
+pretax_income,2008-03-31,3,-14662,1000,(Loss) income from continuing operations before income taxes,
+net_income,2008-03-31,3,-10471,1000,Net (loss) income,
+eps_basic,2008-03-31,3,-0.14,1,Basic net (loss) income per common share: Net (loss) income,
+eps_diluted,2008-03-31,3,-0.14,1,Diluted net (loss) income per common share: Net (loss) income,
+shares_basic_average,2008-03-31,3,74620,1000,Weighted average number of common shares outstanding (thousands): Basic,
+shares_diluted_average,2008-03-31,3,74620,1000,Weighted average number of common shares outstanding (thousands): Diluted,
+operating_cash_flow,2008-03-31,3,-6193,1000,nameless total of the section Cash used in operating activities,
+cash,2008-03-31,0,119967,1000,Cash and cash equivalents,
+total_assets,2008-03-31,0,535977,1000,nameless total below the assets,
+total_liabilities,2008-03-31,0,327538,1000,nameless total below the liabilities,
+equity,2008-03-31,0,208439,1000,nameless total below the shareholders' equity,
+retained_earnings,2008-03-31,0,-724926,1000,Accumulated deficit,
+shares,2008-03-31,0,74620328,1,"Issued and outstanding Common shares: March 31, 2008 — 74,620,328 shares",

@@ -4,11 +4,16 @@ tools/try_fix.sh copies production into staging, keeps that copy as the before, 
 request's code and calls this on the two copies. Both start from the same raw files, so every difference comes from
 the fix, or from a tie. Each difference lands in one of four groups:
   ticket   a number in the columns the fix's tickets name, or a version of a quarter that held only such numbers,
-           or any version of a quarter the fix added or removed whole with such numbers, or one of the SEC's names
+           or any version of a quarter the fix added or removed whole with such numbers, or a version that goes,
+           in a quarter such numbers changed, because the version before it now holds what it brought: at its moment
+           the after copy keeps every cell it had and fills only such numbers. Or one of the SEC's names
            the build reads for such a number. Or, when a ticket names quarter_end, a rank whose quarter the fix moved
-           or emptied, with all it read from that quarter
+           or emptied, with all it read from that quarter. Or a row the fix adds, drops or changes in a list its
+           tickets name, such as clean.subsidiaries, the members never ranked from a day on
   built    a ratio of a company the fix changed, from the quarter it changed to two years on: a ratio reads up to
-           seven quarters back. Or a number the clean step works out from the ticket's, such as free cash flow. Or
+           seven quarters back. Or a number the clean step works out from the ticket's, such as free cash flow. A
+           quarter the fix changed is one whose ticket numbers changed in clean.quarter_values, or in
+           clean.fundamentals alone, as when a check empties a wrong figure there. Or
            what a ratio row copies from its own version, such as its fiscal year, when that changed in the ticket.
            Or a rank from the first day one of the fix's subsidiaries leaves the ranks: the pool is smaller from then.
            Or a rank on a day the fix moved or emptied another company's quarter: that day's pool ranks differently
@@ -35,7 +40,7 @@ import duckdb
 
 # the tables the clean and features builds make, each named by columns that stay put when a version comes or goes
 KEYS = {
-    "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
+    "clean.reported": ["cik", "concept", "accn", "period_start", "period_end", "public_at"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "public_at"],
     "features.ratios_as_known": ["cik", "quarter_end", "public_at"],
@@ -43,6 +48,8 @@ KEYS = {
     "clean.pool": ["cik"],
     "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
+    "clean.bars": ["ticker", "day"],
+    "clean.prices": ["ticker", "day"],
 }
 LONG = {"clean.reported", "clean.quarter_values"}  # one number a row, named in its concept column
 WIDE = "clean.fundamentals"  # one column per number
@@ -52,13 +59,14 @@ BUILT = {"features.ratios_as_known"}  # built from clean.fundamentals: follows t
 RANKS = "features.ranks"
 SUBSIDIARIES = "clean.subsidiaries"  # each one never ranked from its day on (since)
 NUMBERED = {"version"}  # each version's number in turn: one taken away renumbers the rest, so it is not compared
-FOUND = {"clean.bad_figures"}  # what a fix's own checks found: listed, never outside
+FOUND = {"clean.bad_figures", "clean.faulty_records"}  # what the checks found: listed, never outside
 # the SEC's names the build reads for each number: a name for one of the ticket's numbers is the ticket's own change
 NAMES = "clean.concepts"
 # the numbers clean.fundamentals works out from others (clean.py): a change in one follows its inputs
 DERIVED = {
     "free_cash_flow": ["operating_cash_flow", "capex"],
     "gross_profit": ["revenue", "cost_of_revenue"],
+    "cost_of_revenue": ["revenue", "gross_profit"],
     "operating_expenses": ["revenue", "cost_of_revenue", "gross_profit", "operating_income"],
     # the balance sheet's bottom line, which is its total assets, less its equity
     "total_liabilities": ["total_assets", "equity"],
@@ -103,9 +111,10 @@ def _tables(con: duckdb.DuckDBPyConnection, db: str) -> dict[str, dict[str, str]
     return out
 
 
-def _differs(column: str, kind: str) -> str:
-    """True when the before and after of a column differ: numbers by more than rounding, the rest at all."""
-    b, a = _q(column + "__b"), _q(column + "__a")
+def _differs(column: str, kind: str, b: str | None = None, a: str | None = None) -> str:
+    """True when the before and after of a column differ: numbers by more than rounding, the rest at all. Each side is
+    the paired table's column unless given."""
+    b, a = b or _q(column + "__b"), a or _q(column + "__a")
     if kind in ("DOUBLE", "FLOAT", "REAL") or kind.startswith("DECIMAL"):
         return f"({b} is distinct from {a} and not coalesce(abs({b} - {a}) <= {SAME} * greatest(abs({b}), abs({a})), false))"
     return f"({b} is distinct from {a})"
@@ -220,6 +229,15 @@ def compare(
 
     if WIDE in paired:
         d, rest = paired[WIDE]
+        # a number of the ticket's that changed in clean.fundamentals alone, such as a wrong figure a check emptied
+        # there (faulty.py), touches its quarter too: what is worked out from it and the ratios that read it follow
+        named = [c for c in rest if c in columns]
+        if named:
+            con.execute(
+                f"insert into touched select distinct cik, quarter_end from {d} "
+                f"where had and has and ({' or '.join(_differs(c, common[WIDE][c]) for c in named)}) "
+                "except select cik, q_end from touched"
+            )
         same_quarter = f"exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)"
         for column in rest:
             figure = _figure(column, rest)
@@ -252,14 +270,36 @@ def compare(
                 union all
                 (select distinct cik, quarter_end from b.{WIDE} except select distinct cik, quarter_end from a.{WIDE})"""
         )
+
+        # the versions that go while the after copy, at their moment, keeps every cell they had and fills only the
+        # ticket's numbers: the version before each now holds what it brought, as when the fix fills that earlier
+        # version from an earlier report. A version that changes no cell is dropped, so it goes
+        def kept(c: str) -> str:
+            b, a = f"{d}.{_q(c + '__b')}", f"av.{_q(c)}"
+            same = "not " + _differs(c, common[WIDE][c], b=b, a=a)
+            figure = _figure(c, rest)
+            fills = figure in columns or bool(set(DERIVED.get(figure, [])) & set(columns))
+            return f"({b} is null or {same})" if fills else same
+
+        con.execute(
+            f"""create temp table repeats as select {d}.cik, {d}.quarter_end, {d}.public_at from {d}
+                asof join a.{WIDE} av on {d}.cik = av.cik and {d}.quarter_end = av.quarter_end
+                    and {d}.public_at >= av.public_at
+                where {d}.had and not {d}.has and {" and ".join(kept(c) for c in rest) or "true"}"""
+        )
         # a version that comes or goes: in the ticket when only the ticket's numbers changed at that moment, or when
-        # its whole quarter came or went with the ticket's numbers, a later report's version of it too
+        # its whole quarter came or went with the ticket's numbers, a later report's version of it too. Or when it
+        # goes as a repeat of the version before it, in a quarter the ticket's numbers touched
         changes += _rows(
             con,
             f"""with qv as (select cik, q_end, public_at, bool_and(concept in (select c from ticket)) as only_ticket
                            from d_clean_quarter_values group by all)
                 select case when qv.only_ticket then 'ticket'
                             when exists (select 1 from whole w where w.cik = {d}.cik and w.quarter_end = {d}.quarter_end)
+                                 and exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)
+                            then 'ticket'
+                            when exists (select 1 from repeats r where r.cik = {d}.cik and r.quarter_end = {d}.quarter_end
+                                                                   and r.public_at = {d}.public_at)
                                  and exists (select 1 from touched t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)
                             then 'ticket'
                             when exists (select 1 from ties t where t.cik = {d}.cik and t.q_end = {d}.quarter_end)
@@ -336,7 +376,9 @@ def compare(
         )
     for table in [t for t in paired if t not in LONG and t not in (WIDE, RANKS, NAMES) and t not in BUILT]:
         d, _ = paired[table]
-        changes += _rows(con, f"select 'outside', '(whole row)', {_what(d)}, count(*) from {d} group by all", table)
+        # a list the tickets name, such as the members never ranked: each row the fix adds, drops or changes is its own
+        group = "ticket" if table in columns else "outside"
+        changes += _rows(con, f"select '{group}', '(whole row)', {_what(d)}, count(*) from {d} group by all", table)
     # tables with no key written down: whole rows, counted both ways
     for table in [t for t in common if t not in KEYS]:
         pick = ", ".join(_q(c) for c in common[table] if c not in NUMBERED)
@@ -413,7 +455,11 @@ def main(argv: list[str] | None = None) -> int:
     ask = argparse.ArgumentParser(prog="python -m engine.trial", description=__doc__.splitlines()[0])
     ask.add_argument("before", type=Path)
     ask.add_argument("after", type=Path)
-    ask.add_argument("--columns", default="", help="the columns the fix's tickets name, split by commas")
+    ask.add_argument(
+        "--columns",
+        default="",
+        help="the columns the fix's tickets name, or a list such as clean.subsidiaries, by commas",
+    )
     ask.add_argument("--pr", type=int)
     ask.add_argument("--sha", default="")
     ask.add_argument("--out", type=Path, required=True)
@@ -434,12 +480,10 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def ready(report: dict | None, sha: str, after: Path, now: datetime | None = None) -> str | None:
-    """Why a tried fix may not go to production now, in words, or None when it may. Its trial must have tried exactly
-    this code, on the staging copy still there, and changed nothing outside the tickets' columns. No deploy starts
-    inside the quiet hours, when another system's heavy jobs run on this Mac (tools/merge_deploy.sh)."""
-    from engine import pipeline  # Dagster's: only when asked
-
+def ready(report: dict | None, sha: str, after: Path) -> str | None:
+    """Why a tried fix may not go to production, in words, or None when it may. Its trial must have tried exactly
+    this code, on the staging copy still there, and changed nothing outside the tickets' columns. The hour does not
+    matter: a fix that is ready goes by day too (tools/merge_deploy.sh)."""
     if not report:
         return "it has not been tried"
     if report.get("sha") != sha:
@@ -453,8 +497,6 @@ def ready(report: dict | None, sha: str, after: Path, now: datetime | None = Non
         return "staging has changed since the try"
     if int((report.get("totals") or {}).get("outside", 0)):
         return "the try changed figures outside the tickets' columns"
-    if pipeline.in_quiet_hours(now or datetime.now(UTC)):
-        return "it is inside the quiet hours"
     return None
 
 

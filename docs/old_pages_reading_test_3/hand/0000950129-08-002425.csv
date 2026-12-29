@@ -1,0 +1,6 @@
+figure,end,months,printed,unit,line,note,open_values
+selling_general_admin,2008-03-31,3,,1000000,General and administrative,no selling costs in it,
+operating_expenses,2008-03-31,3,299,1000000,Total operating expenses,no cost of revenue line: the total of every operating cost,
+operating_income,2008-03-31,3,216,1000000,Income from operations,,
+interest_expense,2008-03-31,3,19,1000000,Interest expense,capitalized interest of 13 is a line of its own,
+income_tax,2008-03-31,3,-44,1000000,,"a benefit, the total under ""Income tax provision (benefit):"" with no name of its own: the pretax loss of 108 plus it is the loss of 64",

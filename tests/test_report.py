@@ -1,6 +1,7 @@
 """The report views, and the dollars they show at today's prices."""
 
 from datetime import date
+from pathlib import Path
 
 import duckdb
 
@@ -30,6 +31,14 @@ def test_each_view_waits_for_the_table_it_reads():
     report.build(con)
     assert {"report.fundamentals_latest", "report.fundamentals_trailing_years"} <= _views(con)
     assert "report.ratios_latest" in _views(con)  # worked out from the newest numbers, no ratios table needed
+
+
+def test_each_view_is_built_in_a_file_named_after_it():
+    con = _with_fundamentals()
+    con.execute("create schema raw; create table raw.price_index (month date, value double, fetched_at timestamptz)")
+    report.build(con)
+    files = {p.stem for p in Path(report.__file__).parent.glob("*.py") if p.name != "__init__.py"}
+    assert {name.removeprefix("report.") for name in _views(con)} == files
 
 
 def test_views_no_longer_built_are_dropped_wherever_a_warehouse_has_them():

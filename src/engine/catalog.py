@@ -27,11 +27,13 @@ import time
 
 import duckdb
 
-from engine import checks, clean, defects, targets
+from engine import checks, clean, defects, models_repo, pool, targets
 
 LAYERS = {  # what each layer holds, said on the map
-    "raw": "the SEC's data and the price index, exactly as received",
-    "clean": "each company's quarters, every version as it went public",
+    "raw": "the SEC's data, the price index, Massive's daily bars and the old system's copy of them, exactly as "
+    "received",
+    "clean": "each company's quarters, every version as it went public, and each stock's bars as traded, with "
+    "its splits and dividends",
     "features": "ratios as they could be known at each moment, and each company's place in the pool",
     "report": "views for looking only, with each quarter's newest numbers. The model never reads them",
     "defects": "each problem a fix closed, as the rows that had it before the fix, kept once and never changed",
@@ -49,11 +51,50 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "raw.sec_page_lines": "The lines of report pages that speak of net income or net loss, word for word: table "
     "rows, sentences, and figures tagged in the page. Only for reports that gave a net income figure another report "
     "gave with the other sign. Line 0 says the page was read. The pages stay whole on disk.",
+    "raw.sec_file_facts": "The figures of a report's own data file, one row per figure: only for reports whose "
+    "figures the SEC's tables hold none of, and only figures with no dimension, in dollars, shares or dollars per share. "
+    "For a report the tables hold whose balance sheet there gives equity and no retained earnings, only its retained "
+    "earnings under a name of the company's own, its taxonomy the company's prefix, such as msft. "
+    "For a report the tables hold whose statements there give an EPS and no average share count, only its weighted "
+    "average share counts under names of the company's own, such as hpp. "
+    "A row with no tag says the report was read, and names its data file: its taxonomy WeightedAv when read for the "
+    "average share counts alone. The files stay whole on disk.",
+    "raw.sec_old_page_figures": "The figures an old report's printed page gives, one row per figure: the core "
+    "figures, such as revenue, net income and total assets, and the other lines of its income statement, balance sheet "
+    "and cash flow statement, such as cost of revenue, inventory and capital spending, for the period the report covers. For 10-Ks and 10-Qs filed before the company's first "
+    "report with figures in the SEC's tables. A row with no figure says the page was read. The pages stay on disk.",
+    "raw.sec_old_page_replaced": "The rows of raw.sec_old_page_figures that a page read again replaced, as they "
+    "were, with when: each page whose figures the reader came to read in another unit, whole, as first read.",
     "raw.price_index": "The US consumer price index each month, from FRED: what the same basket of everyday goods "
     "costs, with 1982 to 1984 at 100. A month is added again only when its value changes.",
+    "raw.massive_daily": "Every US stock's open, high, low, close and volume for each session, from Massive: prices "
+    "as traded, never adjusted for a later split or dividend, and volume from every US venue. A session is fetched "
+    "until it has bars, for a week at most, so a later correction to a bar is not caught.",
+    "raw.massive_splits": "Each stock split Massive lists, with the day it takes effect and its ratio. A split is "
+    "added again only when what it says changes. One Massive withdraws stays.",
+    "raw.massive_dividends": "Each dividend Massive lists, with its ex-dividend day and the cash paid per share as "
+    "paid. A dividend is added again only when what it says changes. One Massive withdraws stays.",
+    "raw.old_bars": "The old system's copy of Massive's daily bars for the stocks it followed, back to 2003, as "
+    "exported once from its Postgres: prices adjusted for each split up to the day it fetched them, and most volumes "
+    "stored as an integer's raw bits. processed_at is when it fetched each, on Amsterdam's clock.",
+    "raw.old_delisted_bars": "The same for the stocks it followed that were delisted.",
+    "raw.old_splits": "The splits the old system kept, a small part of Massive's list.",
+    "raw.old_dividends": "The dividends the old system kept.",
+    "raw.old_tickers": "The delisted tickers the old system knew, with each one's company (cik) where it had one, "
+    "exchange, type and the days it was listed and delisted, as it last saw them.",
+    "clean.bars": "Each stock's open, high, low, close and volume for each session, as traded: Massive's daily bars, "
+    "and before them the old system's copy put back as traded. source says which. A ticker is as the source gives "
+    "it, not yet tied to a company.",
+    "clean.prices": "Each stock's close for each session it traded, with its last close before, the split and the "
+    "dividend between the two, the pool's member that held the ticker that day, when it was known, and what to look "
+    "at: a split the price does not show, left out, or a jump with no split.",
     "clean.concepts": "The numbers the warehouse keeps, such as revenue, and the SEC names each one is read from, "
     "in priority order.",
     "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
+    "clean.subsidiaries": "Each member of the pool the model never ranks from a day on, with the member it belongs to "
+    "and why: a subsidiary that files its reports with its parent, a member that reports another's figures, or a "
+    "company Kevin took out of the ranks because most of its core figures are faulty. Each stays in the pool, keeps "
+    "being fetched and keeps its figures.",
     "clean.reported": "Every reported number the warehouse uses, under the number it stands for, "
     "with the time it became public.",
     "clean.bad_figures": "Each figure a check found that cannot be right, with its kind, the figure it was "
@@ -64,6 +105,10 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "clean.fundamentals": "One row per company, quarter and version, with every number as known "
     "when that version became public, and each figure in dollars again in August 2012 dollars beside it, "
     "the same size in every year.",
+    "clean.faulty_records": "Each faulty figure the checks on the numbers found: a company's quarter whose figure is "
+    "wrong, emptied in clean.fundamentals, or blank where its reports do not explain it. With the check that found it, "
+    "its ticket, what is done with it (fixable, look or remove record), the approved fix whose rule fills it, whether "
+    "taking the company out is proposed, and the figure as it stood.",
     "features.ratios_as_known": "Margins, returns and growth per company, quarter and version, "
     "as they could be known at that moment. Size and growth also in August 2012 dollars. "
     "Try fix and later tests read it. For looking at the newest numbers, use report.ratios_latest.",
@@ -95,23 +140,111 @@ BUILT_FROM = {
     "raw.sec_tickers": [],
     "raw.sec_daily": [],
     "raw.sec_page_lines": [],
+    "raw.sec_file_facts": [],
+    "raw.sec_old_page_figures": [],
+    "raw.sec_old_page_replaced": ["raw.sec_old_page_figures"],  # its rows, as they were before a page was read again
     "raw.price_index": [],
+    "raw.massive_daily": [],
+    "raw.massive_splits": [],
+    "raw.massive_dividends": [],
+    "raw.old_bars": [],
+    "raw.old_delisted_bars": [],
+    "raw.old_splits": [],
+    "raw.old_dividends": [],
+    "raw.old_tickers": [],
     "clean.concepts": [],
     # decided from the SEC's company records, their filings and the day's ticker list, also saved in raw.sec_tickers
     "clean.pool": ["raw.sec_companies", "raw.sec_filings", "raw.sec_tickers"],
-    "clean.bad_figures": ["raw.sec_facts", "raw.sec_filings", "raw.sec_page_lines", "clean.concepts"],
-    "clean.reported": ["raw.sec_facts", "raw.sec_filings", "clean.concepts", "clean.bad_figures"],
-    "clean.quarter_values": ["clean.reported"],
+    # the members' reports filed together with another company, and who the SEC's tables put their figures under
+    "clean.subsidiaries": ["raw.sec_filings", "raw.sec_facts", "clean.pool"],
+    # each reads the SEC's numbers with a co-filer's under its member, and none of a company the pool leaves out. And
+    # the old report pages' figures, each company's former names telling a page that may be another company's
+    "clean.bad_figures": [
+        "raw.sec_facts",
+        "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_companies",
+        "raw.sec_filings",
+        "raw.sec_page_lines",
+        "clean.concepts",
+        "clean.pool",
+    ],
+    # and the old report pages' numbers, after the checks the pages take on their own, which read the printed sign
+    "clean.reported": [
+        "raw.sec_facts",
+        "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_companies",
+        "raw.sec_filings",
+        "raw.sec_page_lines",
+        "clean.concepts",
+        "clean.bad_figures",
+        "clean.pool",
+    ],
+    # and each average share count as its own year's reports gave it, read from each filing's readings (#120), the
+    # old report pages' counts among them after the checks the pages take on their own
+    "clean.quarter_values": [
+        "clean.reported",
+        "raw.sec_facts",
+        "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_companies",
+        "raw.sec_filings",
+        "raw.sec_page_lines",
+        "clean.concepts",
+        "clean.bad_figures",
+        "clean.pool",
+    ],
+    # and the old report pages' figures, which only fill where the filings give none, and the quarters a filing
+    # gives its own EPS for, which judge a share count far too small (#260); and what the checks on the numbers read,
+    # which correct or empty a filing's share count that only the pages' figures show too small
     "clean.fundamentals": [
         "clean.quarter_values",
+        "clean.reported",
         "clean.pool",
         "raw.price_index",
         "raw.sec_companies",
         "raw.sec_filings",
         "raw.sec_facts",
+        "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_page_lines",
+        "clean.concepts",
+        "clean.bad_figures",
+    ],
+    # and the wrong figures among the versions the old report pages add, worked out from counts after the checks
+    "clean.faulty_records": [
+        "clean.fundamentals",
+        "clean.quarter_values",
+        "clean.reported",
+        "clean.concepts",
+        "clean.bad_figures",
+        "raw.sec_facts",
+        "raw.sec_file_facts",
+        "raw.sec_old_page_figures",
+        "raw.sec_companies",
+        "raw.sec_filings",
+        "raw.sec_page_lines",
+        "clean.pool",
     ],
     "features.ratios_as_known": ["clean.fundamentals"],
-    "features.ranks": ["features.ratios_as_known", "clean.pool"],
+    "features.ranks": ["features.ratios_as_known", "clean.pool", "clean.subsidiaries"],
+    "clean.bars": [
+        "raw.massive_daily",
+        "raw.massive_splits",
+        "raw.old_bars",
+        "raw.old_delisted_bars",
+        "raw.old_splits",
+    ],
+    "clean.prices": [
+        "clean.bars",
+        "clean.pool",
+        "raw.massive_splits",
+        "raw.massive_dividends",
+        "raw.old_splits",
+        "raw.old_dividends",
+        "raw.old_tickers",
+    ],
 }
 
 # The columns that name one row of each table. Only clean.fundamentals and the features tables enforce theirs, with an
@@ -123,13 +256,32 @@ KEYS = {
     "raw.sec_tickers": ["fetched_at", "ticker"],  # one copy of the ticker list a day
     "raw.sec_daily": ["day"],
     "raw.sec_page_lines": ["accession_number", "line"],
+    # a figure once per report, and one row with no tag per company that read the report
+    "raw.sec_file_facts": ["cik", "accession_number", "taxonomy", "tag", "unit", "period_start", "period_end"],
+    # a figure once per page and period, and one row with no figure per company the page was read for
+    "raw.sec_old_page_figures": ["cik", "accession_number", "figure", "period_end", "days"],
+    # a page's rows once, as first read: a page replaced again keeps its first rows here
+    "raw.sec_old_page_replaced": ["cik", "accession_number", "figure", "period_end", "days"],
     "raw.price_index": ["month", "fetched_at"],  # a month again only when its value changed
+    "raw.massive_daily": ["ticker", "day", "fetched_at"],  # a session fetched again adds only bars new or changed
+    "raw.massive_splits": ["id", "fetched_at"],  # Massive's own id for each event
+    "raw.massive_dividends": ["id", "fetched_at"],
+    "raw.old_bars": ["ticker", "date"],  # one copy of the old system's tables, exported once
+    "raw.old_delisted_bars": ["ticker", "date"],
+    "raw.old_splits": ["id"],
+    "raw.old_dividends": ["id"],
+    "raw.old_tickers": ["ticker"],
     "clean.pool": ["cik"],
+    "clean.bars": ["ticker", "day"],
+    "clean.prices": ["ticker", "day"],
+    "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
-    "clean.reported": ["cik", "concept", "accn", "period_start", "period_end"],
+    # a period's figure again from each moment a judgement behind it changed, under the filing it came from (#120)
+    "clean.reported": ["cik", "concept", "accn", "period_start", "period_end", "public_at"],
     "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "version"],
+    "clean.faulty_records": ["cik", "quarter_end", "figure", "version", "found_by"],
     "features.ratios_as_known": ["cik", "quarter_end", "version"],
     "features.ranks": ["cik", "decision_date"],
 }
@@ -141,14 +293,30 @@ LINKS = [
     ("raw.sec_facts", ["taxonomy", "tag"], "raw.sec_tags", ["taxonomy", "tag"]),
     ("raw.sec_tickers", ["cik"], "raw.sec_companies", ["cik"]),
     ("raw.sec_page_lines", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
+    ("raw.sec_file_facts", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
+    ("raw.sec_old_page_figures", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
+    ("raw.sec_old_page_replaced", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
+    ("raw.old_delisted_bars", ["ticker"], "raw.old_tickers", ["ticker"]),
     ("clean.pool", ["cik"], "raw.sec_companies", ["cik"]),
+    ("clean.subsidiaries", ["cik"], "clean.pool", ["cik"]),
+    ("clean.subsidiaries", ["parent_cik"], "clean.pool", ["cik"]),
     ("clean.concepts", ["taxonomy", "tag"], "raw.sec_tags", ["taxonomy", "tag"]),
     ("clean.reported", ["cik", "accn"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.reported", ["concept"], "clean.concepts", ["concept"]),
     ("clean.bad_figures", ["cik", "accn"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.bad_figures", ["concept"], "clean.concepts", ["concept"]),
+    ("clean.quarter_values", ["cik"], "clean.pool", ["cik"]),
     ("clean.quarter_values", ["concept"], "clean.concepts", ["concept"]),
     ("clean.fundamentals", ["cik"], "clean.pool", ["cik"]),
+    ("clean.prices", ["ticker", "day"], "clean.bars", ["ticker", "day"]),
+    ("clean.prices", ["cik"], "clean.pool", ["cik"]),
+    (
+        "clean.faulty_records",
+        ["cik", "quarter_end", "version"],
+        "clean.fundamentals",
+        ["cik", "quarter_end", "version"],
+    ),
+    ("clean.faulty_records", ["figure"], "clean.concepts", ["concept"]),
     (
         "features.ratios_as_known",
         ["cik", "quarter_end", "version"],
@@ -164,14 +332,24 @@ LINKS = [
     ),
 ]
 
-# Each problem a fix closed keeps the rows that had it, one table per ticket (src/engine/defects.py)
+# Each problem a fix closed, listed once, and the rows that had it, marked with its ticket (src/engine/defects.py).
+# Every problem's rows share one table, so a fix adds rows and never a box. It reads each table a problem is found
+# in or its where reads.
 ABOUT |= {
-    defects.table(ticket): f"The rows that had ticket #{ticket}'s problem before its fix went live, kept as they were "
-    f"and never changed. {problem.about}"
-    for ticket, problem in defects.PROBLEMS.items()
+    defects.KEPT: "Each problem a fix closed, once: the problem in one sentence, the table and the where that found "
+    "its rows, and how many rows had it when its fix went live.",
+    defects.BEFORE: "The rows that had each problem before its fix went live, marked with its ticket, kept as they "
+    "were and never changed. A row fills the columns of the table its problem was found in.",
 }
-BUILT_FROM |= {defects.table(ticket): [problem.table] for ticket, problem in defects.PROBLEMS.items()}
-KEYS |= {defects.table(ticket): list(problem.key) for ticket, problem in defects.PROBLEMS.items()}
+BUILT_FROM |= {
+    defects.KEPT: [],
+    defects.BEFORE: sorted({name for p in defects.PROBLEMS.values() for name in (p.table, *p.reads)}),
+}
+KEYS |= {
+    defects.KEPT: ["ticket"],
+    defects.BEFORE: ["ticket", *dict.fromkeys(column for p in defects.PROBLEMS.values() for column in p.key)],
+}
+LINKS.append((defects.BEFORE, ["ticket"], defects.KEPT, ["ticket"]))
 
 TABLES = {  # the map's own tables, in the main schema
     "layers": "name varchar, about varchar",
@@ -197,13 +375,26 @@ TABLES = {  # the map's own tables, in the main schema
 TARGETS = "src/engine/targets.py"
 AT_LOAD = "A new value applies when the history is loaded again."
 AT_BUILD = "A new value applies at the next daily run."
+AT_SEED = "A new value applies when the environment is seeded again."
 LOADED = (
     "raw.sec_companies",
     "raw.sec_filings",
     "raw.sec_facts",
     "raw.sec_tickers",
     "raw.sec_page_lines",
+    "raw.sec_file_facts",
+    "raw.sec_old_page_figures",
+    "raw.sec_old_page_replaced",
 )  # held for the chosen companies only
+BY_TICKER = (  # every stock, by ticker alone
+    "raw.massive_daily",
+    "raw.massive_splits",
+    "raw.massive_dividends",
+    "raw.old_bars",
+    "raw.old_delisted_bars",
+    "raw.old_splits",
+    "raw.old_dividends",
+)
 # a statement that makes or fills a table or view: its name, then what it is made from
 MAKES = re.compile(
     r"^\s*(?:create\s+(?:or\s+replace\s+)?(?P<temp>temp(?:orary)?\s+)?(?P<kind>table|view)\s+"
@@ -252,6 +443,7 @@ def made(
     reads: dict[str, set[str]] = {}
     steps: dict[str, list[tuple[str, str]]] = {}
     fresh: set[str] = set()
+    ran: dict[tuple[str, str], int] = {}  # each step, and when it ran
     for sql in dict.fromkeys(statements):  # each once, in the order it first ran
         found = MAKES.match(sql)
         if not found or found["kept"]:
@@ -274,7 +466,12 @@ def made(
             elif source in temps:
                 read |= temps[source][0]
                 behind += [s for s in temps[source][1] if s not in behind]
+        behind.sort(key=ran.__getitem__)  # in the order they ran, not the order the query names them in
         name, step = found["name"], (found["name"], sql)
+        # a table that reads itself to fill its own blanks, as clean.quarter_values and clean.fundamentals once the old
+        # report pages fill them, is not built from itself
+        read.discard(name)
+        ran[step] = len(ran)
         if found["temp"] or "." not in name:
             temps[name] = (read, [*behind, step])
         elif sql.lstrip()[:6].lower() == "create":
@@ -311,8 +508,13 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     found = []
     chosen = targets.tickers()
     if chosen == targets.POOL:
-        only = "select cik from clean.pool where in_pool"
-        load = ("where company in pool", "TICKERS_FULL", "POOL")
+        # a member, or a co-filer: a company on a report a member filed, kept for that report (src/engine/sec.py)
+        only = (
+            "select cik from clean.pool where in_pool union select o.cik from raw.sec_filings o "
+            "join raw.sec_filings m on m.accession_number = o.accession_number and m.cik <> o.cik "
+            "where m.cik in (select cik from clean.pool where in_pool)"
+        )
+        load = ("where company in pool, or files a report with one", "TICKERS_FULL", "POOL")
     elif chosen is not targets.ALL:
         only = _sql(targets.resolve(con))[1:-1] or "null"
         load = (f"where ticker = {_said(chosen)}", "TICKERS_SUB", _written(chosen))
@@ -324,10 +526,48 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
                     name=name,
                     set_in=TARGETS,
                     applies=AT_LOAD,
-                    breaks=f"select count(*) from (select distinct cik from {name}) where cik not in ({only})",
+                    # each company is looked up once, and all its rows are counted
+                    breaks=f"select coalesce(sum(n), 0)::bigint from "
+                    f"(select cik, count(*) as n from {name} group by cik) where cik not in ({only})",
                 )
             )
+    if chosen != targets.POOL and chosen is not targets.ALL:  # dev's seed keeps the bars of its companies' tickers
+        tickers = (
+            f"select ticker from raw.sec_tickers where cik in ({only}) "
+            f"union select unnest(tickers) from raw.sec_companies where cik in ({only})"
+        )
+        for name in BY_TICKER:
+            found.append(
+                dict(
+                    zip(("condition", "variable", "value"), load, strict=True),
+                    name=name,
+                    set_in=TARGETS,
+                    applies=AT_SEED,
+                    breaks=f"select count(*) from {name} b where not exists "
+                    f"(select 1 from ({tickers}) k where k.ticker = b.ticker)",
+                )
+            )
+        found.append(  # the old system's tickers, by their company
+            dict(
+                zip(("condition", "variable", "value"), load, strict=True),
+                name="raw.old_tickers",
+                set_in=TARGETS,
+                applies=AT_SEED,
+                breaks=f"select count(*) from raw.old_tickers where cik is null or cik not in ({only})",
+            )
+        )
     forms = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS)]
+    duplicates = list(targets.POOL_DUPLICATES)
+    taken_out = list(targets.RANKS_TAKEN_OUT)
+    other_currency = list(targets.POOL_OTHER_CURRENCY)
+    # the numbers as the clean build reads them, the data files' and old pages' figures too once the warehouse holds them
+    outside = clean.left_out(con)  # the companies the pool leaves out: none of their figures is read
+    read = clean.read_facts(
+        "joint_moved",
+        f"({clean.file_facts()})" if clean.files_held(con) else None,
+        outside=outside,
+        pages=f"({clean.page_facts(clean.files_held(con))})" if clean.pages_held(con) else None,
+    )
     found += [
         {
             "name": "clean.pool",
@@ -347,6 +587,18 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "applies": AT_LOAD,
             "breaks": "select count(*) from clean.pool where in_pool and reason <> 'delisted, once on an exchange' "
             f"and (exchange is null or exchange not in {_sql(targets.POOL_EXCHANGES)})",
+        },
+        {
+            "name": "clean.pool",
+            "condition": f"where company is not one of the {len(other_currency)} that report in another currency"
+            if other_currency
+            else "where company is not one that reports in another currency: none listed",
+            "variable": "POOL_OTHER_CURRENCY",
+            "value": f"{len(other_currency)} companies",
+            "set_in": TARGETS,
+            "applies": AT_LOAD,
+            # any member the code lists: each is left out of the pool
+            "breaks": f"select count(*) from clean.pool where in_pool and cik in ({_sql(other_currency)[1:-1] or 'null'})",
         },
         {
             "name": "clean.reported",
@@ -375,9 +627,9 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "applies": AT_BUILD,
             # each report dated as the clean layer dates it: by the day its own figures end, read where the build
             # reads them, each joint report's under its owner. The joint reports are worked out once, as in the build
-            "breaks": f"with joint_moved as materialized ({clean.joint_reports()}) "
+            "breaks": f"with joint_moved as materialized ({clean.joint_reports(outside)}) "
             "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
-            f"where not exists (select 1 from ({clean.report_dates('(' + clean.owned_facts('joint_moved') + ')')}) s "
+            f"where not exists (select 1 from ({clean.report_dates('(' + read + ')')}) s "
             f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",
         },
         {
@@ -388,6 +640,43 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "set_in": TARGETS,
             "applies": AT_BUILD,
             "breaks": f"select count(*) from features.ranks where decision_date < date '{targets.RANKS_FROM}'",
+        },
+        {
+            "name": "features.ranks",
+            "condition": f"where company is not yet a subsidiary filing {targets.SUBSIDIARY_SHARE:.0%} of its reports "
+            "with its parent",
+            "variable": "SUBSIDIARY_SHARE",
+            "value": str(targets.SUBSIDIARY_SHARE),
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            # a subsidiary's ranks from its day in clean.subsidiaries on
+            "breaks": "select count(*) from features.ranks r join clean.subsidiaries s on s.cik = r.cik "
+            f"and s.since <= r.decision_date where s.reason = '{pool.SUBSIDIARY}'",
+        },
+        {
+            "name": "features.ranks",
+            "condition": f"where company is not {_said(duplicates)}, which reports another member's figures"
+            if duplicates
+            else "where company is not one that reports another member's figures: none listed",
+            "variable": "POOL_DUPLICATES",
+            "value": str(targets.POOL_DUPLICATES),
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            # any rank of a member the code lists: each is never ranked, from its first day in the pool
+            "breaks": f"select count(*) from features.ranks where cik in ({_sql(duplicates)[1:-1] or 'null'})",
+        },
+        {
+            "name": "features.ranks",
+            "condition": f"where company is not one of the {len(taken_out)} Kevin took out, most of whose core "
+            "figures are faulty"
+            if taken_out
+            else "where company is not one Kevin took out of the ranks: none listed",
+            "variable": "RANKS_TAKEN_OUT",
+            "value": f"{len(taken_out)} companies",
+            "set_in": TARGETS,
+            "applies": AT_BUILD,
+            # any rank of a company the code lists: each is never ranked, from its first day in the pool
+            "breaks": f"select count(*) from features.ranks where cik in ({_sql(taken_out)[1:-1] or 'null'})",
         },
     ]
     return found
@@ -422,6 +711,8 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
     A column the map names but its table lacks is left out too, and said. Each key is counted against the data.
     ran: the statements this job ran. The tables they made get their steps saved anew; the others keep theirs."""
     started = time.monotonic()
+    extra = models_repo.entries()  # the models repo's own layers, whose entries stay in that repo
+    built_from, keys_of, layers_of = BUILT_FROM | extra["BUILT_FROM"], KEYS | extra["KEYS"], LAYERS | extra["LAYERS"]
     columns: dict[str, set[str]] = {}
     for name, column in con.execute(
         "select schema_name || '.' || table_name, column_name from duckdb_columns() "
@@ -443,14 +734,14 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
             print(f"map: {name} has no {', '.join(missing)}, so it is left off the map", flush=True)
         return not missing
 
-    read_by = {name: [s for s in read if s in columns] for name, read in BUILT_FROM.items() if name in columns}
+    read_by = {name: [s for s in read if s in columns] for name, read in built_from.items() if name in columns}
     for name, sql in views.items():
         query = VIEW_SQL.match(sql)
         read_by[name] = sorted(s for s in (sources(con, query["query"]) if query else set()) if s in columns)
     lineage = [(name, source) for name, read in read_by.items() for source in read or [None]]
-    keys = [(name, key, repeated(con, name, key)) for name, key in KEYS.items() if has(name, key)]
-    links = [link for link in LINKS if has(link[0], link[1]) and has(link[2], link[3])]
-    layers = [(layer, about) for layer, about in LAYERS.items() if any(n.startswith(layer + ".") for n in columns)]
+    keys = [(name, key, repeated(con, name, key)) for name, key in keys_of.items() if has(name, key)]
+    links = [link for link in [*LINKS, *extra["LINKS"]] if has(link[0], link[1]) and has(link[2], link[3])]
+    layers = [(layer, about) for layer, about in layers_of.items() if any(n.startswith(layer + ".") for n in columns)]
     steps = _steps(con, ran or [], columns)
     try:
         chosen = [f for f in filters(con) if f["name"] in columns]
@@ -473,7 +764,10 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
     found = _checks(con, ran or [], columns)
     unknown = sorted(name for name in columns if name not in read_by)
     if unknown:
-        print(f"map: no entry for {', '.join(unknown)}. Add each to src/engine/catalog.py", flush=True)
+        print(
+            f"map: no entry for {', '.join(unknown)}. Add each to src/engine/catalog.py, or the models repo's build.py",
+            flush=True,
+        )
 
     con.execute("begin")
     try:

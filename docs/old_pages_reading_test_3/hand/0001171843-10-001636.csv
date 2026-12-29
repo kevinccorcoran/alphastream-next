@@ -1,0 +1,9 @@
+figure,end,months,printed,unit,line,note,open_values
+cost_of_revenue,2010-06-30,3,1397379,1,Cost of sales,the page prints whole dollars; the six months come first,
+cost_of_revenue,2010-06-30,6,2811946,1,Cost of sales,,
+operating_expenses,2010-06-30,3,,1,Operating expenses,one line beside the pension plan termination: no total without the cost of sales,
+operating_expenses,2010-06-30,6,,1,Operating expenses,one line beside the pension plan termination: no total without the cost of sales,
+operating_income,2010-06-30,3,780849,1,Income from operations,,
+operating_income,2010-06-30,6,2325148,1,Income from operations,,
+income_tax,2010-06-30,3,289201,1,Provision for income taxes,,
+income_tax,2010-06-30,6,829926,1,Provision for income taxes,,

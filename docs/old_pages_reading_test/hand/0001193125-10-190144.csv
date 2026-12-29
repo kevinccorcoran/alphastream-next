@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2010-06-30,3,6060,1000,Investment income: Interest income,the only investment income line (investment company)
+revenue,2010-06-30,6,9194,1000,Investment income: Interest income,the only investment income line (investment company)
+pretax_income,2010-06-30,3,,,,not printed: no tax line and no before-tax line
+pretax_income,2010-06-30,6,,,,not printed: no tax line and no before-tax line
+net_income,2010-06-30,3,-3717,1000,Net increase (decrease) in net assets resulting from operations,investment company bottom line
+net_income,2010-06-30,6,1152,1000,Net increase (decrease) in net assets resulting from operations,investment company bottom line
+eps_basic,2010-06-30,3,-0.19,1,Per share information basic and diluted: Net increase (decrease) in net assets resulting from operations,
+eps_basic,2010-06-30,6,0.07,1,Per share information basic and diluted: Net increase (decrease) in net assets resulting from operations,
+eps_diluted,2010-06-30,3,-0.19,1,Per share information basic and diluted: Net increase (decrease) in net assets resulting from operations,
+eps_diluted,2010-06-30,6,0.07,1,Per share information basic and diluted: Net increase (decrease) in net assets resulting from operations,
+shares_basic_average,2010-06-30,3,19627548,1,Weighted average shares outstanding (under per share information basic and diluted),whole shares per heading (except share amounts)
+shares_basic_average,2010-06-30,6,16442434,1,Weighted average shares outstanding (under per share information basic and diluted),
+shares_diluted_average,2010-06-30,3,19627548,1,Weighted average shares outstanding (under per share information basic and diluted),
+shares_diluted_average,2010-06-30,6,16442434,1,Weighted average shares outstanding (under per share information basic and diluted),
+operating_cash_flow,2010-06-30,6,-207163,1000,Net cash used in operating activities,
+cash,2010-06-30,0,41962,1000,Cash,
+total_assets,2010-06-30,0,389206,1000,Total assets,
+total_liabilities,2010-06-30,0,194908,1000,Total liabilities,
+equity,2010-06-30,0,194298,1000,Total stockholders' equity,
+retained_earnings,2010-06-30,0,,,,open: three lines make it up (undistributed realized gains 1400 and undistributed loss -688 and unrealized appreciation 2088) and none is named retained earnings or accumulated deficit
+shares,2010-06-30,0,21760988,1,Common stock 21760988 shares issued and outstanding,whole shares per heading (except share amounts)

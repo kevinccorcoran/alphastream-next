@@ -36,12 +36,49 @@ TICKERS_FULL = POOL
 POOL_TYPES = ("ordinary",)
 # The exchanges a company in the pool trades on, or once did. Applies when the history is loaded again
 POOL_EXCHANGES = ("Nasdaq", "NYSE")
+# Companies left out of the pool, by CIK, each with its name: they report in another currency. The clean layer reads
+# US dollars only, so their money figures would be blank. Kevin, 25 December 2026: 11 report in Canadian dollars, 3 in
+# Chinese yuan, 2 in euros and 1 in pounds. Applies when the history is loaded again
+POOL_OTHER_CURRENCY = {
+    16875: "Canadian Pacific Kansas City",
+    1737927: "Canopy Growth",
+    1507964: "Corvus Gold",
+    895728: "Enbridge",
+    49938: "Imperial Oil",
+    1506932: "Lone Pine Resources",
+    1319009: "Midway Gold",
+    844538: "Notox Technologies",
+    1930021: "New Horizon Aircraft",
+    795800: "NexMetals Mining",
+    1345111: "Tim Hortons",
+    1494558: "Ambow Education",
+    1261888: "ChinaCast Education",
+    28367: "Cogo Group",
+    1041934: "EDAP TMS",
+    1068084: "Private Media Group",
+    1270400: "Virgin Media",
+}
 # The reports the numbers are read from. Their amendments count too. Applies at the next build of the clean layer
 REPORT_FORMS = ("10-K", "10-Q")
 # The first month end the ranks take. Before it most of the pool had no numbers yet: the SEC's own tables began with
 # the biggest companies in 2009 and reached the rest in 2011, so an earlier rank compares big companies only.
 # Move it back once older numbers fill the pool. Applies at the next build of the features layer
 RANKS_FROM = "2012-09-30"
+# A member is another member's subsidiary, never ranked, from the first year in which it files at least this share of
+# its reports together with one company that usually holds their figures, its parent, and in every year after: Alabama
+# Power files its reports with Southern Company. It stays in the pool and is fetched (src/engine/pool.py).
+# Applies at the next build of the clean layer, and the ranks after it
+SUBSIDIARY_SHARE = 0.5
+# Members that report another member's figures, each with that member, by CIK: never ranked, from their first day in
+# the pool. They stay in it and are fetched. Carnival plc reports Carnival Corporation's combined figures, and became
+# its subsidiary when Carnival unified the two in May 2026. Applies at the next build of the clean layer, and the ranks
+POOL_DUPLICATES = {1125259: 815097}
+# Companies Kevin took out of the ranks, by CIK, each with its name: never ranked, from their first day in the pool.
+# They stay in it, keep being fetched and keep their figures. Applies at the next build of the clean layer, and the
+# ranks after it. #188: Kevin took out 210 on 24 December 2026, each faulty with no fix in at least half its quarters
+# for at least half the core figures (faulty.py), and brought them all back on 25 December: each faulty figure is
+# already left out on its own, and taking the whole company out hid its sound figures too
+RANKS_TAKEN_OUT: dict[int, str] = {}
 
 
 def tickers() -> list | str | None:

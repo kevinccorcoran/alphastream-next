@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2011-03-31,3,8398,1000,Total investment income,investment company
+revenue,2011-03-31,6,16405,1000,Total investment income,
+pretax_income,2011-03-31,3,,,,not printed: no tax line and no before-tax line
+pretax_income,2011-03-31,6,,,,not printed: no tax line and no before-tax line
+net_income,2011-03-31,3,-8381,1000,NET (DECREASE) INCREASE IN NET ASSETS RESULTING FROM OPERATIONS,investment company bottom line
+net_income,2011-03-31,6,-6250,1000,NET (DECREASE) INCREASE IN NET ASSETS RESULTING FROM OPERATIONS,
+eps_basic,2011-03-31,3,-0.40,1,NET (DECREASE) INCREASE IN NET ASSETS RESULTING FROM OPERATIONS PER SHARE Basic and Diluted,
+eps_basic,2011-03-31,6,-0.30,1,NET (DECREASE) INCREASE IN NET ASSETS RESULTING FROM OPERATIONS PER SHARE Basic and Diluted,
+eps_diluted,2011-03-31,3,-0.40,1,NET (DECREASE) INCREASE IN NET ASSETS RESULTING FROM OPERATIONS PER SHARE Basic and Diluted,
+eps_diluted,2011-03-31,6,-0.30,1,NET (DECREASE) INCREASE IN NET ASSETS RESULTING FROM OPERATIONS PER SHARE Basic and Diluted,
+shares_basic_average,2011-03-31,3,21039242,1,WEIGHTED AVERAGE SHARES OF COMMON STOCK OUTSTANDING Basic and Diluted,printed whole (the thousands heading is for dollar amounts)
+shares_basic_average,2011-03-31,6,21039242,1,WEIGHTED AVERAGE SHARES OF COMMON STOCK OUTSTANDING Basic and Diluted,
+shares_diluted_average,2011-03-31,3,21039242,1,WEIGHTED AVERAGE SHARES OF COMMON STOCK OUTSTANDING Basic and Diluted,
+shares_diluted_average,2011-03-31,6,21039242,1,WEIGHTED AVERAGE SHARES OF COMMON STOCK OUTSTANDING Basic and Diluted,
+operating_cash_flow,2011-03-31,6,-6723,1000,Net cash (used in) provided by operating activities,
+cash,2011-03-31,0,8871,1000,Cash,
+total_assets,2011-03-31,0,272536,1000,TOTAL ASSETS,
+total_liabilities,2011-03-31,0,37321,1000,TOTAL LIABILITIES,
+equity,2011-03-31,0,235215,1000,TOTAL NET ASSETS,investment company equity
+retained_earnings,2011-03-31,0,,,,open: several lines make it up (unrealized depreciation and overdistributed net investment income and accumulated net realized losses) and none is named retained earnings or accumulated deficit
+shares,2011-03-31,0,21039242,1,Common stock 21039242 shares issued and outstanding at March 31 2011,printed whole (the thousands heading is for dollar amounts)

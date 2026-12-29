@@ -22,7 +22,8 @@ Install git, Docker (OrbStack or Docker Desktop on a Mac) and uv (https://docs.a
     make check     # what CI checks: lint, format, tests and Dagster's definitions
 
 The tests need no data and no network. To run the pipeline yourself, put your own name and email in
-`SEC_USER_AGENT` in `.env` (the SEC requires one on every request) and keep about 20 GB free. Then:
+`SEC_USER_AGENT` in `.env` (the SEC requires one on every request), put a key from massive.com in `MASSIVE_API_KEY`
+(its free plan is enough) and keep about 20 GB free. Then:
 
     make build
     make job JOB=sec-fetch-history    # once: the SEC's history, a few GB
@@ -60,5 +61,6 @@ Ask before building on any of them.
 ## Diagrams
 The pictures in `tools/` come from their `.d2` files. `make diagrams` redraws them with Docker alone.
 The system picture has no picture file in `tools/`: the front end draws `tools/system_architecture.d2` on its Map tab
-(System) each time, so a change to the file shows there. `make diagrams` leaves it out. The README shows a dated copy,
-`docs/pictures/system_architecture.png`: draw it again when the picture changes.
+(System) as main has it, so a change shows there once it is merged. `make diagrams` leaves it out. The README shows a
+dated copy, `docs/pictures/system_architecture.png`. `make system-picture` draws it again as the Map tab does and
+saves the picture's checksum beside it. The tests fail when the picture changed and the copy did not.

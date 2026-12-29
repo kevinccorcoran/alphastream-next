@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2010-03-31,3,2277,1,Revenue,whole dollars (no thousands heading)
+pretax_income,2010-03-31,3,-18589,1,Income (loss) before income taxes,
+net_income,2010-03-31,3,-18589,1,Net income (loss),
+eps_basic,2010-03-31,3,0.00,1,Basic and diluted income (loss) per share,printed (0.00)
+eps_diluted,2010-03-31,3,0.00,1,Basic and diluted income (loss) per share,printed (0.00)
+shares_basic_average,2010-03-31,3,21013527,1,Weighted average number of shares outstanding,one line behind the basic and diluted per share line
+shares_diluted_average,2010-03-31,3,21013527,1,Weighted average number of shares outstanding,one line behind the basic and diluted per share line
+operating_cash_flow,2010-03-31,3,-8322,1,Net Cash Used In Operating Activities,
+cash,2010-03-31,0,502,1,Cash and cash equivalents,
+total_assets,2010-03-31,0,112866,1,TOTAL ASSETS,
+total_liabilities,2010-03-31,0,137677,1,Total liabilities,
+equity,2010-03-31,0,-24811,1,Total Stockholders' Equity,
+retained_earnings,2010-03-31,0,-389670,1,Accumulated deficit,
+shares,2010-03-31,0,22425224,1,19707678 and 22425224 shares issued and outstanding at December 31 2009 and March 31 2010,the parenthetical names December first (its common stock amount 224252 ties to 22425224 at par .01)

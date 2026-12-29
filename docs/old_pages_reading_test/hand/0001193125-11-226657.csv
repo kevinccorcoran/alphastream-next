@@ -1,0 +1,22 @@
+figure,end,months,printed,unit,line,note
+revenue,2011-06-30,3,0,1,Revenues,printed 0 (columns print 2010 first then 2011)
+revenue,2011-06-30,6,0,1,Revenues,printed 0
+pretax_income,2011-06-30,3,-1550825,1,Loss before income taxes,the earlier line Loss before other income (expense) and income taxes is before other income too so not taken
+pretax_income,2011-06-30,6,-4309096,1,Loss before income taxes,
+net_income,2011-06-30,3,-1550825,1,Net loss,before deemed dividend
+net_income,2011-06-30,6,-4309096,1,Net loss,
+eps_basic,2011-06-30,3,-0.05,1,Loss per share Basic and diluted,
+eps_basic,2011-06-30,6,-0.16,1,Loss per share Basic and diluted,
+eps_diluted,2011-06-30,3,-0.05,1,Loss per share Basic and diluted,
+eps_diluted,2011-06-30,6,-0.16,1,Loss per share Basic and diluted,
+shares_basic_average,2011-06-30,3,28326854,1,Weighted average number of shares Basic and diluted,whole dollars and shares
+shares_basic_average,2011-06-30,6,26331081,1,Weighted average number of shares Basic and diluted,
+shares_diluted_average,2011-06-30,3,28326854,1,Weighted average number of shares Basic and diluted,
+shares_diluted_average,2011-06-30,6,26331081,1,Weighted average number of shares Basic and diluted,
+operating_cash_flow,2011-06-30,6,-2810041,1,Net cash used in operating activities,
+cash,2011-06-30,0,10147636,1,Cash and cash equivalents,balance sheet prints December 31 2010 first then June 30 2011
+total_assets,2011-06-30,0,10239145,1,Total assets,
+total_liabilities,2011-06-30,0,6378272,1,worked out: total liabilities and equity 10239145 less total shareholders equity 3860873,no total printed (current 550716 plus warrant liability 5827556)
+equity,2011-06-30,0,3860873,1,Total shareholders' equity,
+retained_earnings,2011-06-30,0,-27262884,1,Deficit accumulated during the development stage,
+shares,2011-06-30,0,28358506,1,Common stock 28358506 shares issued and outstanding as of June 30 2011,

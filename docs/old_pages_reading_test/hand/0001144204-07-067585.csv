@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2007-11-17,3,1455655,1000,Net sales,"twelve weeks, the first quarter"
+pretax_income,2007-11-17,3,209313,1000,Income before income taxes,
+net_income,2007-11-17,3,132516,1000,Net income,
+eps_basic,2007-11-17,3,2.04,1,Basic earnings per share,
+eps_diluted,2007-11-17,3,2.02,1,Diluted earnings per share,
+shares_basic_average,2007-11-17,3,64855,1000,Weighted average shares for basic earnings per share,thousands per heading and NI/EPS
+shares_diluted_average,2007-11-17,3,65444,1000,Adjusted weighted average shares for diluted earnings per share,
+operating_cash_flow,2007-11-17,3,171045,1000,Net cash provided by operating activities,
+cash,2007-11-17,0,79813,1000,Cash and cash equivalents,
+total_assets,2007-11-17,0,4874217,1000,nameless total below the assets,
+total_liabilities,2007-11-17,0,4703164,1000,"worked out: nameless bottom line 4,874,217 less Stockholders' equity 171,053",no total line
+equity,2007-11-17,0,171053,1000,Stockholders' equity,
+retained_earnings,2007-11-17,0,,,none printed,one equity line only
+shares,2007-11-17,0,,,none printed,

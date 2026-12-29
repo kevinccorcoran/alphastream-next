@@ -1,0 +1,15 @@
+figure,end,months,printed,unit,line,note
+revenue,2009-12-31,3,1484934,1,Revenues from research services and other,the line that sums the revenue lines (royalties 1484934 plus license 0)
+pretax_income,2009-12-31,3,-4822957,1,Loss before provision for income taxes,
+net_income,2009-12-31,3,-4822957,1,Net loss,
+eps_basic,2009-12-31,3,-0.06,1,Basic and diluted net loss per share,
+eps_diluted,2009-12-31,3,-0.06,1,Basic and diluted net loss per share,
+shares_basic_average,2009-12-31,3,83159376,1,Basic and diluted weighted average number of common shares outstanding,whole dollars and shares
+shares_diluted_average,2009-12-31,3,83159376,1,Basic and diluted weighted average number of common shares outstanding,
+operating_cash_flow,2009-12-31,3,-6516291,1,Net cash used in operating activities,
+cash,2009-12-31,0,25116320,1,Cash and cash equivalents,
+total_assets,2009-12-31,0,28569726,1,TOTAL ASSETS,
+total_liabilities,2009-12-31,0,12573691,1,Total liabilities,
+equity,2009-12-31,0,15996035,1,Total stockholders' equity,
+retained_earnings,2009-12-31,0,-282813445,1,Accumulated deficit,
+shares,2009-12-31,0,83178113,1,Common stock 83178113 shares issued and outstanding as of December 31 2009,
