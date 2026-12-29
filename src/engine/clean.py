@@ -793,8 +793,20 @@ JOINT_USUAL = 2
 JOINT_AT_LEAST = 4
 NONE_LEFT_OUT = "select null::integer as cik where false"  # without a pool, no company is left out
 # The SEC's numbers as the clean layer reads them: raw.sec_facts with each joint report's figures under its owner, and
-# the figures of each report's own data file whose figures the SEC's tables hold none of
+# the figures of each report's own data file whose figures the SEC's tables hold none of. A temp view of FIGURES
 FACTS = "facts"
+# The clean layer's first boxes, the only ones its build makes from the SEC's raw tables (_first_boxes)
+FILINGS = "clean.filings"
+ADDED_FIGURES = "clean.added_figures"
+FIGURES = "clean.figures"
+EPS_AS_FILED = "clean.eps_as_filed"
+# where each of clean.added_figures comes from: a data file, an old report's page, or a page's liabilities worked out
+DATA_FILE, OLD_PAGE, PAGE_LIABILITIES = "data file", "old page", "old page liabilities"
+# each joint report whose figures the SEC put under a company other than their owner, from clean.filings
+MOVED = (
+    f"select distinct accession_number as accn, cik as from_cik, owner as to_cik, dropped from {FILINGS} "
+    "where owner is not null"
+)
 # The reported numbers are read in passes, each a share of the companies: all at once took more than staging's
 # 2 GB on 2026-12-23, once #250 read more names. A company's numbers are read on their own, so the rows are the same
 PASSES = 4
@@ -831,8 +843,9 @@ def forms(amended: bool = False) -> str:
 
 def report_dates(facts: str = "raw.sec_facts") -> str:
     """Each report the numbers are read from, with its own date (report_date), as SQL: the date the SEC's index gives
-    it, unless no figure of the company ends that day. Then the last day of the period the report covers: the last day,
-    up to the day it was filed, that both a flow and a balance of the report end. facts: where the figures are read."""
+    it (index_date), unless no figure of the company ends that day. Then the last day of the period the report covers:
+    the last day, up to the day it was filed, that both a flow and a balance of the report end. facts: where the
+    figures are read."""
     return f"""
         with ends as (   -- each day a report's figures end, up to the day it was filed, and whether a flow and a
                          -- balance both end that day, as on the last day of the period a report covers
@@ -860,7 +873,8 @@ def report_dates(facts: str = "raw.sec_facts") -> str:
                          and i.last_day >= i.report_date - {MOVED_BACK_AT_MOST}
                          and not exists (select 1 from indexed x where x.cik = i.cik and x.form in {forms()}
                                            and x.report_date = i.last_day and x.accession_number <> i.accession_number)
-                    then i.last_day else i.report_date end as report_date
+                    then i.last_day else i.report_date end as report_date,
+               i.report_date as index_date
         from indexed i"""
 
 
@@ -975,14 +989,15 @@ def eps_stood_in(facts: str = "raw.sec_facts") -> str:
         having bool_and(n.checked)"""
 
 
-def eps_own_given(facts: str = "raw.sec_facts") -> str:
+def eps_own_given(facts: str = "raw.sec_facts", filings: str = "raw.sec_filings") -> str:
     """SQL: each figure a report gave for a quarter's EPS under one of the number's own names, none of CONTINUING's or
-    PER_UNIT_OTHER's, with when a report first gave it: cik, concept, q_end, val, public_at."""
+    PER_UNIT_OTHER's, with when a report first gave it: cik, concept, q_end, val, public_at. filings: raw.sec_filings,
+    or clean.filings, which holds each of its rows the build reads a report from."""
     return f"""
         select f.cik, n.concept, f.period_end as q_end, f.val, min(s.acceptance_datetime::timestamptz) as public_at
         from {facts} f
         join ({_eps_named()}) n (concept, taxonomy, tag, checked) on n.taxonomy = f.taxonomy and n.tag = f.tag
-        join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+        join {filings} s on s.cik = f.cik and s.accession_number = f.accn
         -- rule: Takes each quarter's EPS a report gave under one of the number's own names
         where not n.checked and s.form in {forms(amended=True)}
           and abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}) <= 20
@@ -1042,16 +1057,26 @@ def like_numbers() -> str:
 
 def paged_dates(pages: bool = True) -> str:
     """SQL: each date an old report's page gives one of the numbers with like names for, read or not: cik, concept and
-    period_end, the page's report date. A like name never fills such a date, so the page's figure stands as it did.
+    period_end, the page's report date, as the SEC's index gives it. A like name never fills such a date, so the page's
+    figure stands as it did. Read from clean.filings, which notes the like numbers each page gives (page_likes).
     pages: whether the warehouse holds the pages (pages_held)."""
     if not pages:
         return "select null::integer as cik, null::varchar as concept, null::date as period_end where false"
     return f"""
-        select distinct g.cik, g.figure as concept, s.report_date as period_end
-        from {PAGE_FIGURES} g
-        join raw.sec_filings s on s.cik = g.cik and s.accession_number = g.accession_number
-        where g.figure in {like_numbers()} and g.val is not null
-          and s.form in {forms()} and s.filing_date < date '{PAGES_BEFORE}'"""
+        select distinct cik, concept, period_end
+        from (select cik, unnest(page_likes) as concept, index_date as period_end
+              from clean.filings
+              where page_likes is not null and form in {forms()} and filing_date < date '{PAGES_BEFORE}')"""
+
+
+def page_likes() -> str:
+    """SQL: the numbers with like names each old report's page gives a figure for, read or not: cik, accession_number
+    and page_likes, a list (paged_dates)."""
+    return f"""
+        select cik, accession_number, list(distinct figure order by figure) as page_likes
+        from {PAGE_FIGURES}
+        where figure in {like_numbers()} and val is not null
+        group by all"""
 
 
 def _shown_numbers() -> str:
@@ -1102,12 +1127,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             for priority, (name, stand_in) in enumerate(names(concept))
         ],
     )
-    _joint_reports(con)
+    _first_boxes(con)
     pool.subsidiaries(con)  # the members never ranked, read by the same test of who holds a joint report's figures
-    con.execute(f"""
-        create or replace temp table report_dates as   -- each report with its own date
-        {report_dates(FACTS)}""")
-    _accepted(con)
     _reported(con)
     checks.find(con, facts=FACTS)
     _leave_out(con)
@@ -1731,35 +1752,132 @@ def read_facts(
     return read
 
 
-def _joint_reports(con) -> None:
-    """The temp table moved: each joint report whose figures the SEC put under a company other than their owner. The
-    temp table file_figures: the figures of each report's own data file whose figures the SEC's tables hold none of.
-    And the temp view facts, raw.sec_facts with each joint report's figures under their owner and none left under a
-    company the pool leaves out, and those figures beside them, also none under such a company. Raw itself stays as
-    received. The temp table page_figures: the figures of each old report's printed page, kept apart from the facts:
-    they only fill the build from the filings (_fill_from_pages). And page_liabilities: each page's total liabilities,
-    which only fill (_worked_liabilities)."""
+def _first_boxes(con) -> None:
+    """The clean layer's first boxes, the only steps of its build that read the SEC's raw tables: clean.added_figures,
+    the figures the build reads beside the SEC's tables (_added_figures); clean.filings, each filing the numbers are
+    read from (_save_filings); the view clean.figures, the SEC's figures as the clean layer reads them (_figures); and
+    clean.eps_as_filed, each EPS a filing gives for a quarter as the SEC's tables hold it. Each is worked out by the SQL
+    the build used before it had them, then read back under the names the later steps read: moved, file_figures,
+    page_figures, page_liabilities, report_dates, accepted and facts. So every later step reads a box, never a raw
+    table, and the map shows each box built from the boxes before it. The joint reports are the temp table moved: each
+    whose figures the SEC put under a company other than their owner. Raw itself stays as received."""
     outside = left_out(con)
+    for name in ("moved", "report_dates", "accepted"):  # the views an earlier build in this connection read them by
+        _drop_temp(con, name)
     con.execute(f"create or replace temp table moved as {joint_reports(outside)}")
-    if files_held(con):
-        con.execute(f"create or replace temp table file_figures as {file_facts()}")
-    if pages_held(con):
-        con.execute(f"""
-            create or replace temp table page_figures as
-            select * from ({page_facts(files_held(con))})
-            -- rule: Reads no printed page's figures under a company the pool leaves out
-            where cik not in ({outside})""")
-        con.execute(f"""
-            create or replace temp table page_liabilities as
-            select * from ({page_facts(files_held(con), worked=True)}) where cik not in ({outside})""")
-    _filings(con, outside)
-
-
-def _filings(con, outside: str) -> None:
-    """The temp view facts: the filings' figures as the clean layer reads them (read_facts), the joint reports' under
-    their owner and the data files' beside them, none under a company the pool leaves out (outside, as SQL)."""
+    _added_figures(con, outside)
     files = "file_figures" if files_held(con) else None
     con.execute(f"create or replace temp view {FACTS} as {read_facts(files=files, outside=outside)}")
+    con.execute(f"""
+        create or replace temp table report_dates as   -- each report with its own date
+        {report_dates(FACTS)}""")
+    _accepted(con)
+    _save_filings(con)
+    _figures(con, outside)
+    con.execute(f"""
+        create or replace table {EPS_AS_FILED} as   -- each EPS a filing gives for a quarter, as the SEC's tables hold it
+        select f.*
+        from raw.sec_facts f
+        -- rule: Keeps each EPS the SEC's tables give for a quarter, under any of its names, as filed
+        semi join ({_eps_named()}) n (concept, taxonomy, tag, checked) on n.taxonomy = f.taxonomy and n.tag = f.tag
+        where abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}) <= 20""")
+
+
+def _added_figures(con, outside: str) -> None:
+    """clean.added_figures: the figures the build reads beside the SEC's tables, in raw.sec_facts' columns, each with
+    where it comes from (source). A report's own data file's, whose figures the SEC's tables hold none of (file_facts).
+    An old report's printed page's, none under a company the pool leaves out (page_facts): they only fill the build
+    from the filings (_fill_from_pages). And each page's total liabilities as worked out, with whether its page prints
+    it (printed): they only fill too (_worked_liabilities). Read back as the temp views file_figures, page_figures and
+    page_liabilities. A page's misreads are left out of it once they are found (_page_misreads)."""
+    files, pages = files_held(con), pages_held(con)
+    parts = []
+    if files:
+        parts.append(f"select *, '{DATA_FILE}' as source, null::boolean as printed from ({file_facts()})")
+    if pages:
+        parts.append(f"""
+            select *, '{OLD_PAGE}' as source, null::boolean as printed from ({page_facts(files)})
+            -- rule: Reads no printed page's figures under a company the pool leaves out
+            where cik not in ({outside})""")
+        parts.append(f"""
+            select *, '{PAGE_LIABILITIES}' as source from ({page_facts(files, worked=True)})
+            where cik not in ({outside})""")
+    if not parts:  # a warehouse with neither: no figures added, in the same columns
+        parts.append("select *, null::varchar as source, null::boolean as printed from raw.sec_facts where false")
+    con.execute(f"create or replace table {ADDED_FIGURES} as\n" + "\n        union all by name\n".join(parts))
+    own = f"select * exclude (source, printed) from {ADDED_FIGURES}"
+    if files:
+        con.execute(f"create or replace temp view file_figures as {own} where source = '{DATA_FILE}'")
+    if pages:
+        con.execute(f"create or replace temp view page_figures as {own} where source = '{OLD_PAGE}'")
+        con.execute(f"""
+            create or replace temp view page_liabilities as
+            select cik, accn, period_end, val, printed from {ADDED_FIGURES} where source = '{PAGE_LIABILITIES}'""")
+
+
+def _save_filings(con) -> None:
+    """clean.filings: each report, and each other filing the numbers are read from, once as raw.sec_filings lists it:
+    its company, form, the day it was filed, its SEC acceptance time and the date the SEC's index gives it
+    (index_date). With a report's own date (report_dates, report); when a filing the numbers are read from went public
+    (accepted, public_at); for a joint report whose figures the SEC put under another company than their owner, that
+    owner and whether it holds them too (moved: owner, dropped); and the numbers with like names an old report's page
+    gives (page_likes, paged_dates). Read back as the temp views report_dates, accepted and moved."""
+    likes = (
+        f"({page_likes()})"
+        if pages_held(con)
+        else "(select null::integer as cik, null::varchar as accession_number, null::varchar[] as page_likes where false)"
+    )
+    con.execute(f"""
+        create or replace table {FILINGS} as
+        with listed as (
+            select distinct cik, accession_number, form, filing_date, acceptance_datetime, report_date as index_date
+            from raw.sec_filings
+            -- rule: Lists each report, and each other filing the numbers are read from
+            where form in {forms(amended=True)} or accession_number in (select accn from accepted)
+        )
+        select l.*, r.report_date, r.cik is not null as report, a.since as public_at, m.to_cik as owner, m.dropped,
+               p.page_likes
+        from listed l
+        left join report_dates r on r.cik = l.cik and r.accession_number = l.accession_number and r.form = l.form
+                                and r.filing_date is not distinct from l.filing_date
+                                and r.acceptance_datetime is not distinct from l.acceptance_datetime
+                                and r.index_date is not distinct from l.index_date
+        left join accepted a on a.accn = l.accession_number
+        left join moved m on m.from_cik = l.cik and m.accn = l.accession_number
+        left join {likes} p on p.cik = l.cik and p.accession_number = l.accession_number""")
+    for name in ("moved", "report_dates", "accepted"):  # each is read back from clean.filings from here on
+        _drop_temp(con, name)
+    con.execute(f"""
+        create or replace temp view report_dates as
+        select cik, accession_number, form, filing_date, acceptance_datetime, report_date from {FILINGS} where report""")
+    con.execute(f"""
+        create or replace temp view accepted as
+        select distinct accession_number as accn, public_at as since from {FILINGS} where public_at is not null""")
+    con.execute(f"create or replace temp view moved as {MOVED}")
+
+
+def _drop_temp(con, name: str) -> None:
+    """Drops this connection's temp table or temp view of that name, if it has one: a view cannot replace a table."""
+    for kind, listed in (("table", "duckdb_tables()"), ("view", "duckdb_views()")):
+        if con.execute(f"select count(*) from {listed} where temporary and {kind}_name = ?", [name]).fetchone()[0]:
+            con.execute(f"drop {kind} {name}")
+
+
+def _figures(con, outside: str) -> None:
+    """The view clean.figures: the SEC's figures as the clean layer reads them (read_facts), each joint report's under
+    its owner (clean.filings) and the data files' beside them (clean.added_figures), none under a company the pool
+    leaves out (outside, as SQL). A view, so the warehouse holds no second copy of the SEC's tables. Read back as the
+    temp view facts."""
+    files = f"(select * exclude (source, printed) from {ADDED_FIGURES} where source = '{DATA_FILE}')"
+    read = read_facts(f"({MOVED})", files if files_held(con) else None, outside=outside)
+    con.execute(f"create or replace view {FIGURES} as {read}")
+    _filings(con)
+
+
+def _filings(con) -> None:
+    """The temp view facts: the filings' figures as the clean layer reads them, from clean.figures. The old report
+    pages' pass points it at the pages' figures for a while, then back here (_fill_from_pages)."""
+    con.execute(f"create or replace temp view {FACTS} as select * from {FIGURES}")
 
 
 def _accepted(con) -> None:
@@ -3547,9 +3665,10 @@ def _page_misreads(con) -> None:
         from (select * from eps_as_income union all by name select * from count_off) m
         left join accepted a on a.accn = m.accn""")
     con.execute(f"""
-        delete from page_figures p
+        delete from {ADDED_FIGURES} p
         -- rule: Leaves out each figure its own page shows misread
-        where exists (select 1 from misread m join {names} on n.figure = m.concept
+        where p.source = '{OLD_PAGE}'
+          and exists (select 1 from misread m join {names} on n.figure = m.concept
                       where m.cik = p.cik and m.accn = p.accn and n.taxonomy = p.taxonomy and n.tag = p.tag
                         and n.unit = p.unit and m.period_end = p.period_end
                         and m.period_start is not distinct from p.period_start)""")
@@ -3577,11 +3696,15 @@ def _fill_from_pages(con) -> None:
     con.execute(f"create or replace temp view {FACTS} as select * from page_figures")
     _reported(con)
     checks.find(con, facts=FACTS, into="temp table page_bad")
-    _leave_out(con, into="temp table page_reported", bad="page_bad")
-    _filings(con, left_out(con))  # the filings' figures again, for the quarters' fiscal names
-    # the pages' numbers, bad figures and counts join the filings', which stay as they are
+    # the pages' bad figures join the filings', which stay as they are, and the pages' numbers are read without them:
+    # a page's figures are its own report's, which no filing's figures share
+    con.execute("insert into clean.bad_figures select * from page_bad")
+    pages_bad = "(select * from clean.bad_figures where accn in (select accn from page_figures))"
+    _leave_out(con, into="temp table page_reported", bad=pages_bad)
+    _filings(con)  # the filings' figures again, for the quarters' fiscal names
+    # the pages' numbers, counts and misreads join the filings', which stay as they are
     con.execute("insert into clean.reported select * from page_reported")
-    con.execute("insert into clean.bad_figures select * from page_bad union all by name select * from misread")
+    con.execute("insert into clean.bad_figures by name select * from misread")
     con.execute("create or replace temp table page_counts as select * from own_year_counts")
     con.execute(
         "create or replace temp table own_year_counts as select * from filed_counts union all select * from page_counts"
