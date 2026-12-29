@@ -18,6 +18,8 @@ A layer in a folder has one file per table or view, named after it.
 
 ## Clean
 - `checks.py`: finds the figures that cannot be right, `clean.bad_figures`, before the quarters are built.
+- `scale.py`: finds each money figure a thousand or a million times off its printed report, and puts it right, before
+  the other checks.
 - `clean.py`: builds the clean layer: each company's figures for each quarter, every version as it became public.
 - `returns.py`: builds `clean.returns`, each stock's return for each session, with its splits and dividends, tied to
   its company.
