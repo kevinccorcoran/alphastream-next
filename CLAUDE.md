@@ -18,10 +18,11 @@ Ask Kevin before building on any of them. Do not guess.
 - The SEC's acceptance time (`acceptanceDateTime`) is true UTC. Filing headers show the same moment in US Eastern. Checked on 2026-11-03.
 - Price index: the US consumer price index (CPI-U, all items, not seasonally adjusted), from FRED, chosen 2026-11-30 (`price-index-fetch`, in the daily run). It makes old dollars and new ones the same size: every figure in dollars in `clean.fundamentals` has a twin beside it (`revenue_real`), at August 2012's prices (`BASE_OF` in `src/engine/price_index.py`), the last month whose prices every decision date knew, so the ratios get them too. The report views show them in today's dollars (`DOLLARS_OF`, October 2026), for looking only. Requests to FRED carry no name or email.
 - Prices and volume: Massive's grouped daily bars, chosen 2026-12-22 (`massive-fetch`, in the daily run): every US stock's bars for each session, as traded (`adjusted=false`), with volume from every US venue, plus its splits and dividends. Its free plan is enough: 5 requests a minute, 2 years back. The key, `MASSIVE_API_KEY` in `.env`, goes only in a header, never in a URL, because the notes go off site. A session is fetched once it is the next day in New York.
+- Prices and volume before Massive's daily bars: the old system's copy, back to 2003, exported once from its Postgres on 2026-12-22 (`tools/export_old_prices.py`, then `old-prices-load`). Its bars were adjusted for each split up to the day it fetched them; `clean.bars` puts them back as traded with Massive's full list of splits (`massive-fetch-history`). Before 2021 it holds about 3,000 stocks a session. A source for the rest is Kevin's call.
 
 ## Commands
 - `make setup` once, `make check` before every push (it is what CI runs), `make` alone lists the rest.
-- One command per job: `docker compose run --rm engine <job>`, or `make job JOB=<job>`. `make job` alone lists them.
+- One command per job: `docker compose run --rm job <job>`, or `make job JOB=<job>`. `make job` alone lists them.
 - Packages change only with `uv add` or `uv lock`, and `uv.lock` is committed with them. `.python-version` pins Python for `.venv`, CI and the image alike.
 
 ## Stack
@@ -49,11 +50,11 @@ Ask Kevin before building on any of them. Do not guess.
   `docker compose up -d` starts it in two containers from one image: the daemon keeps the schedule and the catch-up and runs the jobs; the webserver shows them at http://localhost:3000 and never opens the warehouse.
   A run still going after 4 hours is cancelled, so a run cut off by a restart cannot hold the one slot forever.
   All of as-next's data is in DuckDB. Dagster keeps only its own run log, a small SQLite file in the `engine_dagster` volume. No Postgres.
-  It runs one job at a time, because DuckDB allows one writer. `sec-fetch-daily` runs at 13:00 Amsterdam time.
-  When the machine was off at 13:00 or the run failed, the `catch_up` sensor starts it once the machine is back, never inside the quiet hours (`QUIET_HOURS`). One run fetches every day missed since the last one. The ticker list can't be caught up, so a missed day loses that day's copy.
+  It runs one job at a time, because DuckDB allows one writer. `sec-fetch-daily` runs at 06:30 Amsterdam time, at night, while the Mac is not in use.
+  When the machine was off at 06:30 or the run failed, the `catch_up` sensor starts it once the machine is back, never inside the quiet hours (`QUIET_HOURS`: 9-2 on the Mac, so it waits for the next night). One run fetches every day missed since the last one. The ticker list can't be caught up, so a missed day loses that day's copy.
 - The status page is the `status_page` package (Dash) at http://localhost:8060, its own service on the same image.
   It reads only the copy, opened fresh after each swap, and the raw folder. It never opens the live warehouse.
-- The compose project is always named `engine`, so an `up` from any checkout replaces the containers instead of doubling them. Both volumes are external, so no compose command can delete them.
+- The compose project is always named `alphastream-data-job` (dev and staging add `-dev` or `-staging`), so an `up` from any checkout replaces the containers instead of doubling them. Both volumes are external, so no compose command can delete them.
 - The containers run as a plain user, uid 1000, which owns the data folder, the live warehouse and Dagster's run log.
 
 ## Environments
@@ -71,6 +72,10 @@ Ask Kevin before building on any of them. Do not guess.
   deploys main and rebuilds production's numbers, then builds dev from the same main and refills it from production's
   copy, so the two never drift apart. It refuses code its trial did not try, a trial with anything outside,
   code whose unit tests fail once merged into main, a busy production and the quiet hours.
+  Trials and deploys run only at night: one asked in the quiet hours, or while production is busy, waits, and
+  `tools/trial_runner.sh` takes it once they end. A fix a night agent finished goes live the same night when its trial is clean, with no
+  click: its request says "live". One that changes the trial, the deploy or their checks never does. A trial Kevin asks
+  for runs last, from 07:00, and no other follows it that night, so it is never voided before he can deploy it.
 - The raw pulls and the map's versions go off site in the daily run, right after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
 - The Python packages are `engine` and `status_page`. Neither carries the repo name. The front end, the requirement tests and the launchd file name the repo's folder, so a rename touches them too (see Renaming).

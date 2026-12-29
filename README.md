@@ -66,7 +66,7 @@ The code is in four repositories.
 ## Timeline
 
 ### Data
-- **2026 Q4.** Public filings are chosen as the source. They are cleaned into figures for each item and each quarter. The items are ranked every month back to 2012. Checks find figures that cannot be right. Problems are filed as tickets. Daily prices and volume are chosen too: every US stock's bars, fetched each day.
+- **2026 Q4.** Public filings are chosen as the source. They are cleaned into figures for each item and each quarter. The items are ranked every month back to 2012. Checks find figures that cannot be right. Problems are filed as tickets. Daily prices and volume are chosen too: every US stock's bars, fetched each day, and the old system's copy back to 2003.
 
 ### Pipeline
 - **2026 Q4.** The jobs run once a day. A fix is tried on a full copy before it goes live.

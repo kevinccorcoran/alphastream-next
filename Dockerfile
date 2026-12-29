@@ -1,5 +1,5 @@
 # The engine's container. It runs the same on this Mac and on a server:
-#   docker compose run --rm engine <job>
+#   docker compose run --rm job <job>
 # Python and every package come from .python-version and uv.lock, the same as in .venv and in CI.
 FROM python:3.11.15-slim-trixie@sha256:90744cff8f32887f075c47d747a173ff333e9e98801667af93c357fa9f5e28ff
 

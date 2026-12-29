@@ -8,7 +8,7 @@ The catch-up makes sure that run starts once the machine is back, outside its qu
 Only production pulls from the SEC, backs up and runs on its own. In dev and staging the schedule and the catch-up
 start switched off, and the daily job rebuilds only clean and features, from what that environment already holds."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import dagster as dg
@@ -17,7 +17,9 @@ from engine import config, jobs
 
 PROD = config.is_prod()
 AMSTERDAM = ZoneInfo("Europe/Amsterdam")
-RUN_AT = 13  # the SEC has posted the day before, and on the Mac the quiet hours are over
+# At night, while the Mac is not in use: the day before has ended in New York, so its bars can be fetched, and the
+# SEC has posted its filings. A filing or a session not there yet comes with the next night's run.
+RUN_AT = time(6, 30)
 GRACE = timedelta(minutes=15)  # time for the schedule's own run to start before the catch-up steps in
 UNDER_WAY = [
     dg.DagsterRunStatus.QUEUED,
@@ -118,14 +120,14 @@ models = dg.define_asset_job("models", selection=dg.AssetSelection.groups("model
 
 
 def last_run_time(now: datetime) -> datetime:
-    """The latest 13:00 Amsterdam at or before now."""
-    at = now.astimezone(AMSTERDAM).replace(hour=RUN_AT, minute=0, second=0, microsecond=0)
+    """The latest 06:30 Amsterdam at or before now."""
+    at = now.astimezone(AMSTERDAM).replace(hour=RUN_AT.hour, minute=RUN_AT.minute, second=0, microsecond=0)
     return at if at <= now else at - timedelta(days=1)
 
 
 def quiet_hours() -> tuple[int, int] | None:
-    """Hours, Amsterdam time, in which no run may start: QUIET_HOURS in .env, for example 4-12 on the Mac,
-    which another system's heavy jobs use then. Unset means none."""
+    """Hours, Amsterdam time, in which no run, trial or deploy may start: QUIET_HOURS in .env, for example 9-2 on
+    the Mac, from 09:00 to 02:00, while Kevin uses it. They may pass midnight. Unset means none."""
     value = config.setting("QUIET_HOURS")
     if not value:
         return None
@@ -138,7 +140,10 @@ def quiet_hours() -> tuple[int, int] | None:
 
 def in_quiet_hours(now: datetime) -> bool:
     hours = quiet_hours()
-    return hours is not None and hours[0] <= now.astimezone(AMSTERDAM).hour < hours[1]
+    if hours is None:
+        return False
+    start, end, hour = *hours, now.astimezone(AMSTERDAM).hour
+    return start <= hour < end if start <= end else hour >= start or hour < end
 
 
 def ran_since(instance: dg.DagsterInstance, since: datetime) -> bool:
@@ -163,12 +168,12 @@ def catch_up_skip(now: datetime, ran_since: bool) -> str | None:
 
 @dg.schedule(
     job=daily,
-    cron_schedule=f"0 {RUN_AT} * * *",
+    cron_schedule=f"{RUN_AT.minute} {RUN_AT.hour} * * *",
     execution_timezone="Europe/Amsterdam",
     default_status=dg.DefaultScheduleStatus.RUNNING if PROD else dg.DefaultScheduleStatus.STOPPED,
 )
 def daily_schedule(context: dg.ScheduleEvaluationContext):
-    # After the machine was off, Dagster plays the missed 13:00 the moment it wakes. Inside the quiet hours it waits
+    # After the machine was off, Dagster plays the missed 06:30 the moment it wakes. Inside the quiet hours it waits
     if in_quiet_hours(datetime.now(AMSTERDAM)):
         return dg.SkipReason("Late inside the quiet hours. The catch-up starts it once they end.")
     return dg.RunRequest()
@@ -178,7 +183,7 @@ def daily_schedule(context: dg.ScheduleEvaluationContext):
     job=daily,
     minimum_interval_seconds=600,
     default_status=dg.DefaultSensorStatus.RUNNING if PROD else dg.DefaultSensorStatus.STOPPED,
-    description="Every 10 minutes: when no daily run has started or succeeded since the last 13:00, "
+    description="Every 10 minutes: when no daily run has started or succeeded since the last 06:30, "
     "because the machine was off or the run failed, start one outside the quiet hours.",
 )
 def catch_up(context: dg.SensorEvaluationContext):
@@ -187,7 +192,7 @@ def catch_up(context: dg.SensorEvaluationContext):
     skip = catch_up_skip(now, ran_since(context.instance, since))
     if skip:
         return dg.SkipReason(skip)
-    return dg.RunRequest(run_key=f"catch-up {since:%Y-%m-%d}")  # once per missed 13:00
+    return dg.RunRequest(run_key=f"catch-up {since:%Y-%m-%d}")  # once per missed 06:30
 
 
 @dg.run_status_sensor(
