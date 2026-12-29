@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 
 import duckdb
+import pytest
 from test_clean import _entries, _page_figures, _warehouse
 
 from engine import clean, faulty
@@ -637,6 +638,92 @@ def test_a_share_count_its_eps_shows_in_thousands_or_millions_is_corrected_by_th
         (3, "shares_diluted_average", q4, 427.0),
     ]
     assert faulty.ticket("too small", "shares") == faulty.ticket("too small", "eps_basic") == 260
+
+
+def _off_scale(eps, income=29e6, count=100e6, shares=None):
+    """A quarter's basic EPS as each filing in turn gave it, a year apart, beside this net income and average count:
+    what the check on its scale finds, as (val, factor), and the EPS kept_values holds. shares: the company's shares
+    outstanding a year on."""
+    end, later = ENDS[0], [date(2025 + i, 3, 31) for i in range(len(eps) - 1)]
+    values = [(1, "net_income", end, _public(end), income)]
+    if count is not None:
+        values.append((1, "shares_basic_average", end, _public(end), count))
+    if shares is not None:
+        values.append((1, "shares", later[0] if later else end, _public(later[0] if later else end), shares))
+    start = end - timedelta(days=90)
+    reported = []
+    for report, val in zip([end, *later], eps, strict=True):
+        values.append((1, "eps_basic", end, _public(report), val))
+        reported.append((1, "eps_basic", start, end, val, report))
+    con = _con(values, reported=reported)
+    faulty.leave_out_wrong(con)
+    found = "select val, factor from wrong_figures where found_by = 'EPS off scale' order by public_at"
+    kept = "select val from kept_values where concept = 'eps_basic' order by public_at"
+    return con.execute(found).fetchall(), [val for (val,) in con.execute(kept).fetchall()]
+
+
+@pytest.mark.parametrize(
+    "first, later, factor, count",
+    [
+        (0.29, 29.0, 1 / 100, 100e6),  # in cents, as Ultralife's 14.0 for 0.14
+        (0.29, 0.0029, 100, 100e6),  # a hundredth, as Aircastle's 0.0034 for 0.34
+        (0.29, 290.0, 1 / 1e3, 100e9),  # beside a count a thousand times too big, as Amyris's
+        (0.28, 290.0, 1 / 1e3, 100e6),  # the earlier one a cent off, as Thermo Fisher's 520,000 after 0.53
+        (0.28, 290_000.0, 1 / 1e6, 100e6),
+        (0.28, 289.42, 1 / 1e3, 100e6),  # worked out finer than printed, as Geeknet's -389.42
+    ],
+)
+def test_an_eps_off_scale_is_corrected_where_an_earlier_filing_gave_the_figure(first, later, factor, count):
+    found, kept = _off_scale([first, later], count=count)
+    assert found == [(later, pytest.approx(factor))]
+    assert kept == [first, pytest.approx(later * factor)]
+
+
+@pytest.mark.parametrize(
+    "eps",
+    [
+        290_000.0,  # Halliburton's 0.29, tagged in millions
+        290.0,
+        29.0,
+        0.0029,
+        100e6,  # the share count itself
+    ],
+)
+def test_an_eps_off_scale_that_no_earlier_filing_shows_is_emptied(eps):
+    assert _off_scale([eps]) == ([(eps, None)], [None])
+    # a later filing's right one stands, and the version before it stays empty: nothing showed the figure by then
+    assert _off_scale([eps, 0.29]) == ([(eps, None)], [None, 0.29])
+
+
+def test_an_eps_that_is_the_share_count_is_found_by_the_shares_outstanding_before_a_filing_gives_the_count():
+    # United States Antimony's 10-Q for March 2021 gave 92,711,336 as its EPS and no average count of its own
+    assert _off_scale([92_711_336.0], count=None, shares=106e6) == ([(92_711_336.0, None)], [None])
+    assert _off_scale([92_711_336.0], count=None) == ([], [92_711_336.0])  # nothing shows it
+
+
+@pytest.mark.parametrize(
+    "eps, count, shares",
+    [
+        ([0.29], 100e6, None),  # it meets net income
+        ([0.29, 28.89], 100e6, 100e6),  # uneven: on the shares of after a reverse split, as Interpace's -29.89
+        ([0.29, 29.0], 100e6, 1.1e6),  # a whole number by chance, but the shares show the split, as Guardion's
+        ([6.42], 45e9, None),  # its count is a thousand times too big, as Twist's beside -6.42
+        ([0.01], 0.3e6, None),  # a cent: no figure in cents read as dollars
+        ([0.001], 145e6, None),  # a hundred times it is 0.10, nowhere near net income over the count, 0.20
+    ],
+)
+def test_an_eps_a_split_or_a_wrong_count_explains_stands(eps, count, shares):
+    assert _off_scale(eps, count=count, shares=shares) == ([], eps)
+
+
+@pytest.mark.parametrize("later", [290.0, 290_000.0, 100e6])
+def test_an_eps_a_thousand_times_off_after_a_right_one_is_left_to_the_fix_that_lets_the_right_one_stand(later):
+    # REX American's 2,890 after 2.89: a later report's EPS that does not fit, #297's
+    assert _off_scale([0.29, later]) == ([], [0.29, later])
+
+
+def test_an_eps_off_scale_counts_under_its_ticket():
+    assert faulty.ticket("EPS off scale", "eps_basic") == faulty.ticket("EPS off scale", "eps_diluted") == 309
 
 
 def test_an_eps_a_filing_gave_only_from_continuing_operations_judges_a_share_count_once_its_own_names_give_it():

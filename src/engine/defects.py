@@ -643,6 +643,15 @@ PROBLEMS = {
         faulty.still_wrong("too small", (*faulty.CHECKS["too small"].figures, *faulty.EPS)),
         reads=("clean.quarter_values", "clean.reported"),
     ),
+    # The ones an earlier filing's right EPS can take the place of are #297's rows, and are kept with it
+    309: Problem(
+        "A filed EPS a hundred, a thousand or a million times its quarter's net income over its average share count, a "
+        "hundredth of it, or the share count itself, as Halliburton's 290,000 for March 2022, printed as 0.29.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        faulty.still_stands("EPS off scale", faulty.EPS),
+        reads=("clean.quarter_values", "clean.reported"),
+    ),
     188: Problem(
         "A company ranked though most of its core figures are faulty: one Kevin took out of the ranks.",
         "features.ranks",

@@ -265,6 +265,14 @@ def test_283_takes_a_page_s_figure_until_a_later_report_gives_its_period_again(t
     assert a6_versions == (1,)  # A6's version stands, unfound
 
 
+def test_309_finds_an_eps_off_scale_in_each_version_it_stands_in_until_it_is_emptied(tmp_path):
+    con = test_clean._eps_in_millions(tmp_path)
+    found = f"select version from clean.fundamentals where {defects.PROBLEMS[309].where} order by version"
+    assert con.execute(found).fetchall() == []
+    con.execute("update clean.fundamentals set eps_basic = 290000")  # as it was before the fix
+    assert con.execute(found).fetchall() == [(1,), (2,)]
+
+
 def test_323_finds_a_version_with_no_eps_whose_report_gives_it_from_continuing_operations(tmp_path):
     # the build now reads EPS from continuing operations where no business was sold, so the problem finds a version
     # only while EPS is blank, as the build left it before the fix: here emptied by hand. A report that shows a business

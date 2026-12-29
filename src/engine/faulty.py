@@ -25,7 +25,7 @@ gives it, beside its filed statement.
 
 A wrong figure is judged only by what was public when it went public, and is emptied from that version on, unless the
 company's own figures show how far off it is: then it is corrected. An emptied one's record sits in that version, and
-in the quarter's newest version while its blank stands there. Four checks find the wrong figures the checks on the
+in the quarter's newest version while its blank stands there. Five checks find the wrong figures the checks on the
 filings (checks.py) let through:
   - too big: a figure over a million dollars, over ten times the total assets known for its quarter, and over 500 times
     each of the company's two quarters before it, as filed by then, each at least 100,000 dollars: a slip of a
@@ -50,6 +50,15 @@ filings (checks.py) let through:
     count its EPS beside its net income bears out stays, however far below the company's other quarters: a reverse
     split, as LogicMark's of 1 for 750 in October 2025. EPS worked out over a count found too small is corrected or
     emptied with it
+  - EPS off scale: a filed EPS about a hundred, a thousand or a million times its quarter's net income over its average
+    count, or about a hundredth of it, or the count itself. Halliburton's 10-Q for its quarter to March 2022 prints
+    $0.29 and tags it 290,000. Ultralife's report for 2020 gave the quarter to June 2019 as 14.0, in cents, where its
+    10-Q gave 0.14. An EPS is printed in cents, so one a hundred times or more too big is a whole number, and one a
+    hundred times too small is finer than a cent. One that is neither, as Interpace's -29.89 after -0.30, is an EPS
+    on the shares of after a reverse split, and stays (#86). So
+    does one whose company's newest shares outstanding show such a split. It is corrected where an earlier filing gave the figure
+    the factor leads to, else emptied. One a thousand or a million times off, or the count, whose earlier filing's EPS
+    meets net income over the count is left as it is: that is a later report's EPS that does not fit (#297)
 
 Each blank figure of a quarter's newest version is put down to one cause, the first that fits (found_by):
   - emptied: a figure the checks on the filings emptied, a sign nothing settles
@@ -473,6 +482,22 @@ EPS_BESIDE = {"shares_basic_average": "eps_basic", "shares_diluted_average": "ep
 # 84.4% would have come within 1% of the company's own count, and 89.6% of the 211 where both show it. Under 90%. Yet
 # 92.6% are a slip: another filing gives 300 times the count or more
 COUNT_BESIDE = {"shares_basic_average": "shares", "shares_diluted_average": "shares", "shares": "shares_basic_average"}
+# EPS off scale: an EPS a thousand or a million times too big is at least this much, as the ticket counts it (#309), and
+# one that is the count itself is over this and within this share of it
+EPS_BIG = 5
+EPS_COUNT_FLOOR = 1e3
+EPS_COUNT_SAME = 0.01
+# An EPS in cents read as dollars, or in dollars read as cents, is off by this
+CENTS = 100
+# Unless the company's newest shares outstanding are this many times the quarter's average count, either way: a split
+# came between them. Guardion's -7.0 for March 2022, after -0.07, came with its reverse split of 2023, and its next
+# report gave -6.77
+SPLIT_SINCE = 10
+# Two figures are the same one a scale apart within this share
+EXACT = 1e-6
+# An EPS meets net income over the count within a cent and this share of it, added
+EPS_CENT = 0.01
+EPS_PART = 0.005
 # Taking a company out is proposed when, for this many core figures, its quarters faulty with no fix are this share
 TICKER_SHARE = 0.5
 TICKER_FIGURES = len(CORE) // 2
@@ -504,6 +529,12 @@ CHECKS = {
     "too small": Check(
         "A share count a thousand or a million times too small, a count in thousands or millions read as shares.",
         ("shares_basic_average", "shares_diluted_average", "shares"),
+        wrong=True,
+    ),
+    "EPS off scale": Check(
+        "An EPS a hundred, a thousand or a million times its net income over its average share count, a hundredth of "
+        "it, or the count itself.",
+        EPS,
         wrong=True,
     ),
     "emptied": Check(
@@ -561,6 +592,7 @@ TICKETS: dict[str | tuple[str, str], int] = {
     "fourth quarter": 111,
     "not above zero": 251,
     "too small": 260,
+    "EPS off scale": 309,
     "gross profit equals revenue": 174,
     "gross profit tops revenue": 174,
     "cost disagreed": 174,
@@ -661,6 +693,17 @@ def _beside(column: str, pairs: dict[str, str]) -> str:
     return f"case {column} {whens} end"
 
 
+def _meets(eps: str, worked: str) -> str:
+    """SQL for whether an EPS meets a quarter's net income over its average count, worked."""
+    return f"abs({eps} - {worked}) <= {EPS_CENT} + {EPS_PART} * abs({worked}) + 1e-9"
+
+
+def _times(eps: str, other: str, scales: tuple[float, ...]) -> str:
+    """SQL: the scale an EPS is exactly times another, else null."""
+    whens = " ".join(f"when abs({eps} / {other} / {scale} - 1) < {EXACT} then {scale}" for scale in scales)
+    return f"case when {other} = 0 then null {whens} end"
+
+
 def _wrong_figures() -> str:
     """SQL: each figure of clean.quarter_values a check finds wrong, with the check that found it (found_by), and what
     it is multiplied by to correct it (factor): none where it is emptied."""
@@ -669,6 +712,7 @@ def _wrong_figures() -> str:
     big, turned = CHECKS["too big"].figures, CHECKS["sign turned"].figures
     counts, small = CHECKS["not above zero"].figures, CHECKS["too small"].figures
     step = clean.AVERAGE_STEP
+    big_or_small = (CENTS, 1 / CENTS)
     worked_over = _beside("e.concept", {eps: count for count, eps in clean.SHARES_EPS.items()})
     return f"""
         with checked as (
@@ -858,6 +902,84 @@ def _wrong_figures() -> str:
             asof join count_versions k on k.cik = e.cik and k.q_end = e.q_end and k.public_at <= e.public_at
                                       and k.concept = {worked_over}
             where k.found_by is not null
+        ),
+        eps_beside as (   -- each EPS a filing gave, beside its quarter's count and net income as known then
+            select e.cik, e.concept, e.q_end, e.public_at, e.val, k.val as count, n.val / k.val as worked,
+                   e.val * k.val / nullif(n.val, 0) as ratio
+            from clean.quarter_values e
+            -- rule: Reads an EPS as a filing gave it, never one worked out
+            semi join filed_eps r on r.cik = e.cik and r.concept = e.concept and r.q_end = e.q_end
+                                 and r.public_at = e.public_at and r.val = e.val
+            -- rule: Beside the quarter's average count as known then, as its own check corrects it
+            asof left join leveled k on k.cik = e.cik and k.q_end = e.q_end and k.public_at <= e.public_at
+                                    and k.concept = {worked_over}
+            asof left join incomes n on n.cik = e.cik and n.q_end = e.q_end and n.public_at <= e.public_at
+            where e.concept in {_listed(EPS)} and e.val <> 0
+        ),
+        newest_shares as (
+            select e.cik, e.concept, e.q_end, e.public_at, k.val as shares
+            from eps_beside e
+            -- rule: Reads the company's newest shares outstanding known when the EPS went public
+            join leveled k on k.cik = e.cik and k.concept = 'shares' and k.public_at <= e.public_at
+            qualify row_number() over (partition by e.cik, e.concept, e.q_end, e.public_at
+                                       order by k.q_end desc, k.public_at desc) = 1
+        ),
+        eps_scaled as (
+            select e.*,
+                   -- rule: Finds an EPS that is the share count itself
+                   abs(val) > {EPS_COUNT_FLOOR}
+                   and case when count is not null then abs(val / count - 1) < {EPS_COUNT_SAME}
+                            -- rule: Or, where no filing gave the count yet, near its shares outstanding
+                            else coalesce(val / shares between {1 / SCALE_SPAN} and {SCALE_SPAN}, false) end as is_count,
+                   -- rule: And one about a thousand or a million times net income over the count
+                   case when abs(val) >= {EPS_BIG} then {_scale("ratio", SCALE_SPAN)} end as scale,
+                   -- rule: And one in cents, a whole number about a hundred times it
+                   case -- rule: But none where its newest shares outstanding show a split since, ten times either way
+                        when shares / count not between {1 / SPLIT_SINCE} and {SPLIT_SINCE} then null
+                        when val = round(val) and ratio between {CENTS / SCALE_SPAN} and {CENTS * SCALE_SPAN}
+                            then {CENTS}
+                        -- rule: And one about a hundredth of it, finer than a cent and in cents once corrected
+                        when abs(val * 100 - round(val * 100)) > {EXACT}
+                             and abs(val * 1e4 - round(val * 1e4)) < {EXACT}
+                             and ratio between {1 / CENTS / SCALE_SPAN} and {SCALE_SPAN / CENTS}
+                            then {1 / CENTS} end as cents
+            from eps_beside e
+            left join newest_shares using (cik, concept, q_end, public_at)
+        ),
+        eps_shown as (
+            select s.cik, s.concept, s.q_end, s.public_at, s.val, s.is_count, s.scale, s.cents, s.worked,
+                   -- rule: Reads whether an earlier filing's EPS meets net income over the count
+                   coalesce(bool_or({_meets("r.val", "s.worked")}), false) as met,
+                   -- rule: And whether it is exactly a thousandth or a millionth of this one
+                   coalesce(bool_or({_meets("r.val", "s.worked")}
+                                    and {_times("s.val", "r.val", SCALES)} is not null), false) as met_exactly,
+                   max(case when s.scale is not null then {_times("s.val", "r.val", SCALES)}
+                            else {_times("s.val", "r.val", big_or_small)} end) as shown,
+                   -- rule: Or both it and this one corrected meet net income over the count, above a cent
+                   coalesce(bool_or(abs(r.val) > {EPS_CENT} and {_meets("r.val", "s.worked")}
+                                    and {_meets("s.val / s.scale", "s.worked")}), false) as met_corrected
+            from eps_scaled s
+            left join filed_eps r on r.cik = s.cik and r.concept = s.concept and r.q_end = s.q_end
+                                 and r.public_at < s.public_at
+            where s.is_count or s.scale is not null or s.cents is not null
+            group by all
+        ),
+        eps_off as (
+            select cik, concept, q_end, public_at, val, 'EPS off scale' as found_by,
+                   -- rule: Corrects an EPS by the factor that leads to the figure an earlier filing gave
+                   case when is_count then null
+                        when shown is not null then 1 / shown
+                        when met_corrected then 1 / scale end as factor
+            from eps_shown
+            where case
+                      -- rule: Leaves an EPS an earlier filing's right one can take the place of (#297)
+                      when is_count then not met
+                      when scale is not null then not met_exactly
+                           -- rule: Empties one no earlier filing shows only when a whole number, printed cents
+                           and (shown is not null or met_corrected or val = round(val))
+                      -- rule: Empties one in cents only where corrected it meets net income over the count
+                      else shown is not null or {_meets("val / cents", "worked")}
+                  end
         )
         select *, null::double as factor from too_big
         union all
@@ -867,7 +989,9 @@ def _wrong_figures() -> str:
         union all
         select * from too_small
         union all
-        select * from followed"""
+        select * from followed
+        union all
+        select * from eps_off"""
 
 
 def wrong(found_by: str, figure: str) -> str:
@@ -889,6 +1013,17 @@ def still_wrong(found_by: str, figures: tuple[str, ...]) -> str:
             from ({_wrong_figures()}) w
             where w.found_by = '{found_by}' and w.cik = fundamentals.cik and w.q_end = fundamentals.quarter_end
               and w.public_at = fundamentals.public_at and ({held}))"""
+
+
+def still_stands(found_by: str, figures: tuple[str, ...]) -> str:
+    """SQL for a fix's problem in defects.py: the rows of clean.fundamentals that hold one of these figures as the check
+    found it wrong, in the version it went public in or a later one. None once it is emptied or corrected."""
+    held = " or ".join(f"(w.concept = '{figure}' and fundamentals.{figure} = w.val)" for figure in figures)
+    return f"""exists (
+            select 1
+            from ({_wrong_figures()}) w
+            where w.found_by = '{found_by}' and w.cik = fundamentals.cik and w.q_end = fundamentals.quarter_end
+              and w.public_at <= fundamentals.public_at and ({held}))"""
 
 
 def leave_out_wrong(con: duckdb.DuckDBPyConnection) -> None:
