@@ -138,6 +138,7 @@ def test_the_map_is_saved_into_the_warehouse(con):
     # a view's sources come from its own SQL
     assert lineage["report.income_statement_trailing_years"] == ["report.fundamentals_trailing_years"]
     assert lineage["raw.price_index"] == [None]
+    assert lineage["raw.sec_old_page_replaced"] == ["raw.sec_old_page_figures"]  # its rows come from there
     assert "raw.price_index" in lineage["clean.fundamentals"]  # each figure's twin in today's dollars
     assert lineage["report.fundamentals_trailing_years"] == ["raw.price_index", "report.fundamentals_latest"]
     assert lineage["report.ratios_latest"] == ["report.fundamentals_latest"]  # the newest numbers
@@ -455,15 +456,18 @@ def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsy
            (4, 'ordinary', null, true, 'delisted, once on an exchange'),
            (5, 'bank', 'NYSE', false, 'a bank, insurer or broker')"""
     )
-    con.execute("insert into raw.sec_filings (cik, accession_number, form) values (1, 'a', '10-K'), (5, 'b', '10-K')")
+    con.execute(
+        "insert into raw.sec_filings (cik, accession_number, form) "
+        "values (1, 'a', '10-K'), (5, 'b', '10-K'), (5, 'c', '10-Q')"
+    )
     catalog.save(con)
     said = _filters(con)
     assert [broken for *_, broken in said["clean.pool"]] == [1, 1, 0]  # a REIT is in, and a member trades elsewhere
-    assert said["raw.sec_filings"][0][-1] == 1  # a company outside the pool has a filing here
+    assert said["raw.sec_filings"][0][-1] == 2  # a company outside the pool has two filings here: its rows, not it
     assert said["raw.sec_companies"][0][-1] == 0
     out = capsys.readouterr().out
     assert "clean.pool (1 rows break 'where type = ordinary')" in out
-    assert "raw.sec_filings (1 rows break 'where company in pool, or files a report with one')" in out
+    assert "raw.sec_filings (2 rows break 'where company in pool, or files a report with one')" in out
     # a member the code says reports in another currency: it should be out of the pool
     monkeypatch.setattr(targets, "POOL_OTHER_CURRENCY", {1: "Listed Co"})
     catalog.save(con)

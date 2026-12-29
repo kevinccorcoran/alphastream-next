@@ -4,8 +4,8 @@ pipeline ran its private dbt project after its own.
 
 The models-build job runs it on the live warehouse like any build, and the daily run starts that job once it
 succeeds. The repo is mounted where MODELS_DIR points. Its build.py has build(con), and the map's entries for what it
-makes, in the shape of catalog.py's: LAYERS, BUILT_FROM and KEYS. Every job's map takes them in, so its tables sit on
-the map like any other. Without the setting or the file there is nothing to build, and the job says so.
+makes, in the shape of catalog.py's: LAYERS, BUILT_FROM, KEYS and LINKS. Every job's map takes them in, so its tables
+sit on the map like any other. Without the setting or the file there is nothing to build, and the job says so.
 
 Production takes it only from the repo's main branch, so a change still being worked on never reaches its numbers."""
 
@@ -17,7 +17,8 @@ from types import ModuleType
 from engine import config
 
 ENTRY = "build.py"
-ENTRIES = ("LAYERS", "BUILT_FROM", "KEYS")  # the map's entries it may give, each a dict like catalog.py's
+# the map's entries it may give, each a dict or a list like catalog.py's
+ENTRIES = {"LAYERS": dict, "BUILT_FROM": dict, "KEYS": dict, "LINKS": list}
 
 
 def branch(folder: Path) -> str | None:
@@ -55,7 +56,7 @@ def find() -> ModuleType | None:
     return module
 
 
-def entries() -> dict[str, dict]:
+def entries() -> dict[str, dict | list]:
     """The map's entries the models repo gives for its tables, each empty without one. A build.py that cannot be
     read gives none, and says so: the map is for looking, so it never fails a job."""
     try:
@@ -63,4 +64,4 @@ def entries() -> dict[str, dict]:
     except Exception as e:
         print(f"map: the models repo's entries are left out. {type(e).__name__}: {e}", flush=True)
         build = None
-    return {name: dict(getattr(build, name, {})) for name in ENTRIES}
+    return {name: shape(getattr(build, name, ())) for name, shape in ENTRIES.items()}

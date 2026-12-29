@@ -80,8 +80,8 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "raw.old_delisted_bars": "The same for the stocks it followed that were delisted.",
     "raw.old_splits": "The splits the old system kept, a small part of Massive's list.",
     "raw.old_dividends": "The dividends the old system kept.",
-    "raw.old_tickers": "The tickers the old system followed, with each one's company (cik), exchange, type and the "
-    "days it was listed and delisted, as it last saw them.",
+    "raw.old_tickers": "The delisted tickers the old system knew, with each one's company (cik) where it had one, "
+    "exchange, type and the days it was listed and delisted, as it last saw them.",
     "clean.bars": "Each stock's open, high, low, close and volume for each session, as traded: Massive's daily bars, "
     "and before them the old system's copy put back as traded. source says which. A ticker is as the source gives "
     "it, not yet tied to a company.",
@@ -142,7 +142,7 @@ BUILT_FROM = {
     "raw.sec_page_lines": [],
     "raw.sec_file_facts": [],
     "raw.sec_old_page_figures": [],
-    "raw.sec_old_page_replaced": [],
+    "raw.sec_old_page_replaced": ["raw.sec_old_page_figures"],  # its rows, as they were before a page was read again
     "raw.price_index": [],
     "raw.massive_daily": [],
     "raw.massive_splits": [],
@@ -296,6 +296,7 @@ LINKS = [
     ("raw.sec_file_facts", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("raw.sec_old_page_figures", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("raw.sec_old_page_replaced", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
+    ("raw.old_delisted_bars", ["ticker"], "raw.old_tickers", ["ticker"]),
     ("clean.pool", ["cik"], "raw.sec_companies", ["cik"]),
     ("clean.subsidiaries", ["cik"], "clean.pool", ["cik"]),
     ("clean.subsidiaries", ["parent_cik"], "clean.pool", ["cik"]),
@@ -304,6 +305,7 @@ LINKS = [
     ("clean.reported", ["concept"], "clean.concepts", ["concept"]),
     ("clean.bad_figures", ["cik", "accn"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.bad_figures", ["concept"], "clean.concepts", ["concept"]),
+    ("clean.quarter_values", ["cik"], "clean.pool", ["cik"]),
     ("clean.quarter_values", ["concept"], "clean.concepts", ["concept"]),
     ("clean.fundamentals", ["cik"], "clean.pool", ["cik"]),
     ("clean.prices", ["ticker", "day"], "clean.bars", ["ticker", "day"]),
@@ -524,7 +526,9 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
                     name=name,
                     set_in=TARGETS,
                     applies=AT_LOAD,
-                    breaks=f"select count(*) from (select distinct cik from {name}) where cik not in ({only})",
+                    # each company is looked up once, and all its rows are counted
+                    breaks=f"select coalesce(sum(n), 0)::bigint from "
+                    f"(select cik, count(*) as n from {name} group by cik) where cik not in ({only})",
                 )
             )
     if chosen != targets.POOL and chosen is not targets.ALL:  # dev's seed keeps the bars of its companies' tickers
@@ -736,7 +740,7 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
         read_by[name] = sorted(s for s in (sources(con, query["query"]) if query else set()) if s in columns)
     lineage = [(name, source) for name, read in read_by.items() for source in read or [None]]
     keys = [(name, key, repeated(con, name, key)) for name, key in keys_of.items() if has(name, key)]
-    links = [link for link in LINKS if has(link[0], link[1]) and has(link[2], link[3])]
+    links = [link for link in [*LINKS, *extra["LINKS"]] if has(link[0], link[1]) and has(link[2], link[3])]
     layers = [(layer, about) for layer, about in layers_of.items() if any(n.startswith(layer + ".") for n in columns)]
     steps = _steps(con, ran or [], columns)
     try:
