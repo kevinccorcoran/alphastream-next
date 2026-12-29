@@ -32,8 +32,8 @@ from engine import checks, clean, defects, models_repo, pool, targets
 LAYERS = {  # what each layer holds, said on the map
     "raw": "the SEC's data, the price index, Massive's daily bars and the old system's copy of them, exactly as "
     "received",
-    "clean": "each company's quarters, every version as it went public, and each stock's bars as traded, with "
-    "its splits and dividends",
+    "clean": "each company's quarters and the twelve months ending at each, every version as it went public, and "
+    "each stock's bars as traded, with its splits and dividends",
     "features": "ratios as they could be known at each moment, and each company's place in the pool",
     "report": "views for looking only, with each quarter's newest numbers. The model never reads them",
     "defects": "each problem a fix closed, as the rows that had it before the fix, kept once and never changed",
@@ -105,6 +105,10 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "clean.fundamentals": "One row per company, quarter and version, with every number as known "
     "when that version became public, and each figure in dollars again in August 2012 dollars beside it, "
     "the same size in every year.",
+    "clean.fundamentals_trailing": "The twelve months ending at each quarter, with clean.fundamentals' rows and "
+    "columns: one row per company, quarter and version. A figure that adds up, such as revenue, is the last four "
+    "quarters added up, each as known when the row went public, and empty unless the four span a year. A balance is "
+    "the quarter's end's. Each figure in dollars again in August 2012 dollars beside it.",
     "clean.faulty_records": "Each faulty figure the checks on the numbers found: a company's quarter whose figure is "
     "wrong, emptied in clean.fundamentals, or blank where its reports do not explain it. With the check that found it, "
     "its ticket, what is done with it (fixable, look or remove record), the approved fix whose rule fills it, whether "
@@ -120,14 +124,14 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "included, with how many years back it is. For looking only: the model uses the ratios as known on its "
     "decision date.",
     "report.fundamentals_trailing_years": "One row per company and year counted back from its newest quarter: "
-    "four quarters added up, and the balance at the year's end, each money line in today's dollars beside it. "
-    "Not the fiscal year.",
+    "four quarters added up, and the balance at the year's end, each money line in August 2012 dollars beside it. "
+    "Not the fiscal year. Every quarter's newest numbers, for looking: a test reads clean.fundamentals_trailing.",
     "report.income_statement_trailing_years": "The income statement's numbers per year counted back, "
-    "each in today's dollars beside it.",
+    "each in August 2012 dollars beside it.",
     "report.balance_sheet_trailing_years": "The balance sheet's numbers per year counted back, "
-    "each in today's dollars beside it.",
+    "each in August 2012 dollars beside it.",
     "report.cash_flow_trailing_years": "The cash flow statement's numbers per year counted back, "
-    "each in today's dollars beside it.",
+    "each in August 2012 dollars beside it.",
 }
 
 # What each table is built from. An empty list says nothing in the warehouse feeds it: the raw tables hold the
@@ -227,6 +231,7 @@ BUILT_FROM = {
         "raw.sec_page_lines",
         "clean.pool",
     ],
+    "clean.fundamentals_trailing": ["clean.fundamentals"],
     "features.ratios_as_known": ["clean.fundamentals"],
     "features.ranks": ["features.ratios_as_known", "clean.pool", "clean.subsidiaries"],
     "clean.bars": [
@@ -247,8 +252,8 @@ BUILT_FROM = {
     ],
 }
 
-# The columns that name one row of each table. Only clean.fundamentals and the features tables enforce theirs, with an
-# index. Every job counts the rows that repeat each of the others, and the map says so. raw.sec_facts has no key.
+# The columns that name one row of each table. Only clean.fundamentals, clean.fundamentals_trailing and the features
+# tables enforce theirs, with an index. Every job counts the rows that repeat each of the others, and the map says so. raw.sec_facts has no key.
 KEYS = {
     "raw.sec_companies": ["cik"],
     "raw.sec_filings": ["cik", "accession_number"],  # the SEC lists a few filings twice, row for row
@@ -281,6 +286,7 @@ KEYS = {
     "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "version"],
+    "clean.fundamentals_trailing": ["cik", "quarter_end", "version"],
     "clean.faulty_records": ["cik", "quarter_end", "figure", "version", "found_by"],
     "features.ratios_as_known": ["cik", "quarter_end", "version"],
     "features.ranks": ["cik", "decision_date"],
@@ -308,6 +314,13 @@ LINKS = [
     ("clean.quarter_values", ["cik"], "clean.pool", ["cik"]),
     ("clean.quarter_values", ["concept"], "clean.concepts", ["concept"]),
     ("clean.fundamentals", ["cik"], "clean.pool", ["cik"]),
+    (
+        "clean.fundamentals_trailing",
+        ["cik", "quarter_end", "version"],
+        "clean.fundamentals",
+        ["cik", "quarter_end", "version"],
+    ),
+    ("clean.fundamentals_trailing", ["cik"], "clean.pool", ["cik"]),
     ("clean.prices", ["ticker", "day"], "clean.bars", ["ticker", "day"]),
     ("clean.prices", ["cik"], "clean.pool", ["cik"]),
     (

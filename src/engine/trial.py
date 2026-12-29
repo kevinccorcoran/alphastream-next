@@ -43,6 +43,7 @@ KEYS = {
     "clean.reported": ["cik", "concept", "accn", "period_start", "period_end", "public_at"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "public_at"],
+    "clean.fundamentals_trailing": ["cik", "quarter_end", "public_at"],
     "features.ratios_as_known": ["cik", "quarter_end", "public_at"],
     "features.ranks": ["cik", "decision_date"],
     "clean.pool": ["cik"],
@@ -53,7 +54,8 @@ KEYS = {
 }
 LONG = {"clean.reported", "clean.quarter_values"}  # one number a row, named in its concept column
 WIDE = "clean.fundamentals"  # one column per number
-BUILT = {"features.ratios_as_known"}  # built from clean.fundamentals: follows the numbers it reads
+# built from clean.fundamentals: each follows the numbers it reads
+BUILT = {"clean.fundamentals_trailing", "features.ratios_as_known"}
 # each company's place in the pool on a date: one company's change moves every rank that day, so a change follows
 # from any change in the ratios public by then, or in the pool, or in the subsidiaries the ranks leave out from a day on
 RANKS = "features.ranks"
@@ -309,7 +311,7 @@ def compare(
                 where not ({d}.had and {d}.has) group by all""",
             WIDE,
         )
-    for table in [t for t in BUILT if t in paired]:
+    for table in [t for t in sorted(BUILT) if t in paired]:
         d, rest = paired[table]
         near = """exists (select 1 from {t} t where t.cik = {d}.cik
                   and {d}.quarter_end between t.q_end and t.q_end + interval {days} day)"""

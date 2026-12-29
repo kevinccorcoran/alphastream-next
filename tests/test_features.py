@@ -241,9 +241,7 @@ def test_each_statement_counted_back_by_years_has_its_own_numbers(con):
         ).fetchall()
         return {c for (c,) in found}
 
-    assert {"revenue", "net_income", "revenue_today", "todays_dollars_month"} <= columns(
-        "income_statement_trailing_years"
-    )
+    assert {"revenue", "net_income", "revenue_real", "real_dollars_month"} <= columns("income_statement_trailing_years")
     assert "eps_diluted" not in columns("income_statement_trailing_years")  # does not add up across quarters
     assert {"total_assets", "equity"} <= columns("balance_sheet_trailing_years")
     assert {"operating_cash_flow", "free_cash_flow"} <= columns("cash_flow_trailing_years")
