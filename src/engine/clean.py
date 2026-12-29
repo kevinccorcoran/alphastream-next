@@ -40,7 +40,9 @@ version that was public on its decision date. Rules built in:
   - a flow is kept when it spans one to four whole quarters, within 20 days. A nine months of 36 weeks counts as
     three: PepsiCo's and Costco's years are three 12 week quarters and one of 16, 23 days short of whole quarters
   - each number uses the highest priority name its filing reported (CONCEPTS). A name joined by +
-    is the sum of its parts, for a filing that reports every part. Once a report gives a period's net income under its
+    is the sum of its parts, for a filing that reports every part. Intangible assets are so the definite-lived and the
+    indefinite-lived lines together where a filing gives no total: Verizon's licenses are most of its own.
+    A later report that repeats only the definite-lived line for that date does not replace it (PART_ONCE_SUMMED). Once a report gives a period's net income under its
     best name, the owners' share, a later report's other name never replaces it (BEST_NAME_STAYS): Walmart's later
     reports gave its quarter to April 2023 only as the whole group's profit
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
@@ -141,6 +143,8 @@ version that was public on its decision date. Rules built in:
     first week takes the month before as its last. A month's prices come out during the next month, and a report out
     in that next month is first used at its end, a decision date, when they are out. So a report out before its
     quarter's last month ended has no twin, nor one whose prices are not out yet: its twin comes with them"""
+
+from itertools import combinations
 
 import duckdb
 
@@ -451,6 +455,40 @@ NONCURRENT_DEBT = (
     "ConstructionLoanNoncurrent",
     "CommercialPaperNoncurrent",
 )
+# Intangible assets that are never written off, such as wireless licenses and trade names, which many reports give on a
+# line of their own beside the definite-lived ones and with no total (#294): Equifax's balance sheet for December 2015
+# prints 94.7 million of them beside 827.9 million. The whole is the two lines together. First beside the name for all
+# of them, then beside the names for each kind the report gives, the most kinds first. Graded 2026-12-29 on the copy
+# beside the company's own total for the same date in the same filing: with the name for all of them the two lines came
+# within 1% of it on 92% of 17,105 filing dates, and the definite-lived line alone on 8%. With the names for each kind,
+# 83% and 11% of 4,386. As a stand-in, it is read only at a company whose own total agreed with it or never met one
+INDEFINITE_LIVED = "IndefiniteLivedIntangibleAssetsExcludingGoodwill"
+INDEFINITE_LIVED_KINDS = (
+    "IndefiniteLivedLicenseAgreements",
+    "IndefiniteLivedTradeNames",
+    "IndefiniteLivedTrademarks",
+    "IndefiniteLivedFranchiseRights",
+)
+BOTH_LIVES = [
+    "+".join(("FiniteLivedIntangibleAssetsNet", *lines))
+    for lines in (
+        (INDEFINITE_LIVED,),
+        *(
+            kinds
+            for n in range(len(INDEFINITE_LIVED_KINDS), 0, -1)
+            for kinds in combinations(INDEFINITE_LIVED_KINDS, n)
+        ),
+    )
+]
+# Numbers whose parts are not added up when two of them are the same figure: one line filed under two names. Blue Earth
+# gave its intangibles of December 2013, 19.8 million, both as definite-lived and as franchise rights. Nor when the sum
+# and the filing's goodwill come to more than its total assets, which cannot be: 374Water gave licenses of 0.67 million
+# beside total assets of 0.35 million in June 2016
+PARTS_CHECKED = ("intangibles",)
+# A number's own name that is only a part once a report gave the date as a sum holding it: a later report that gives
+# the name alone for that date, without the sum's other lines, is not read for it. Equifax's next quarterly report
+# repeats December 2015's definite-lived line and leaves out the other, which put the quarter back to 827.9 million
+PART_ONCE_SUMMED = {"intangibles": "FiniteLivedIntangibleAssetsNet"}
 # Stand-ins: names that hold the number for some companies and only part of it for others. Each was tested against
 # the totals companies filed beside it in the same filing for the same date (2026-11-21 and 2026-11-30). A company
 # keeps one only where it agreed (STAND_IN_AGREEMENT), or where it never gave the two in one filing for the same date.
@@ -518,7 +556,8 @@ STAND_INS = {
     "property_plant_equipment": _gaap(
         "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization"
     ),
-    "intangibles": _gaap("OtherIntangibleAssetsNet"),
+    # the definite-lived and the indefinite-lived lines together, ahead of the definite-lived line alone
+    "intangibles": _gaap(*BOTH_LIVES, "OtherIntangibleAssetsNet"),
     # The balance sheet's bottom line, which always equals total assets: CPS Technologies and Fonar file only it.
     # Tested 2026-12-22 on the copy: it agreed within 1% with total assets on 235,876 of the 237,061 dates giving both
     "total_assets": _gaap(LIABILITIES_AND_EQUITY),
@@ -887,6 +926,16 @@ def _shares() -> str:
 def _anchors() -> str:
     """ANCHORS as SQL rows: each line with its statement's anchor."""
     return ", ".join(f"('{line}', '{anchor}')" for anchor, lines in ANCHORS.items() for line in lines)
+
+
+def _parts_checked() -> str:
+    """PARTS_CHECKED as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in PARTS_CHECKED) + ")"
+
+
+def _part_once_summed() -> str:
+    """PART_ONCE_SUMMED as SQL rows: each number with its name."""
+    return ", ".join(f"('{concept}', '{name}')" for concept, name in PART_ONCE_SUMMED.items())
 
 
 def _fills_only() -> str:
@@ -1838,8 +1887,25 @@ def _reported(con) -> None:
                   group by all)
             group by cik, concept, kind, priority, stand_in, name, taxonomy, period_start, period_end, accn
             having count(*) = len(string_split(name, '+'))
+               -- rule: Adds up no intangibles where two parts are one figure: one line under two names
+               and (concept not in {_parts_checked()} or count(distinct val) = count(*))
         ),
-        filed as (select * from named union all by name select * from summed),
+        room as (   -- each filing's total assets on a date, less its goodwill
+            select cik, accn, period_end,
+                   min(val) filter (where tag = 'Assets') - coalesce(min(val) filter (where tag = 'Goodwill'), 0) as room
+            from {facts}
+            where taxonomy = 'us-gaap' and tag in ('Assets', 'Goodwill') and unit = 'USD' and period_start is null
+            group by all
+            having min(val) filter (where tag = 'Assets') > 0
+        ),
+        filed as (
+            select * from named
+            union all by name
+            select s.* from summed s
+            left join room r on r.cik = s.cik and r.accn = s.accn and r.period_end = s.period_end
+            -- rule: Adds up no intangibles that with goodwill come to more than the filing's total assets
+            where s.concept not in {_parts_checked()} or r.room is null or s.val <= r.room
+        ),
         flipped as (   -- a filing's period that gives revenue and every cost we read below zero: its signs are turned
             select cik, accn, period_start, period_end
             from filed
@@ -2150,6 +2216,25 @@ def _reported(con) -> None:
            -- rule: And only where its filing's net income over its count has its sign, within half to twice
            or not coalesce({eps_agrees("b", "n")}, false)""")
         con.execute(f"""
+        create or replace temp table parts_alone as   -- each figure under a name in PART_ONCE_SUMMED that its filing
+                                                     -- gives alone, for a date an earlier report gave as a sum
+        with earlier as (
+            select p.cik, p.concept, p.accn, p.name, p.period_end, p.since, w.taxonomy, w.name as whole
+            from read_candidates p
+            join read_candidates w on w.cik = p.cik and w.concept = p.concept and w.period_end = p.period_end
+                                  and w.accn <> p.accn and w.since <= p.since and w.name like p.name || '+%'
+            join report_dates s on s.cik = w.cik and s.accession_number = w.accn and s.form in {forms(amended=True)}
+            where (p.concept, p.name) in ({_part_once_summed()})
+              and not exists (select 1 from read_candidates o where o.cik = p.cik and o.concept = p.concept
+                                and o.accn = p.accn and o.period_end = p.period_end and o.name like p.name || '+%')
+        )
+        select distinct e.cik, e.concept, e.accn, e.name, e.period_end
+        from earlier e
+        asof left join read_trust t on t.cik = e.cik and t.concept = e.concept and t.taxonomy = e.taxonomy
+                                   and t.name = e.whole and t.since <= e.since
+        -- rule: Counts only a sum the company's own total agreed with, or never met, by then
+        where {_trusted("t", "e")}""")
+        con.execute(f"""
         create or replace temp table read_states as   -- what each filing gives for each period, when it went public and
                                                      -- at each later moment a judgement behind it changed
         with quarter_income as (   -- net income for one quarter, as each report gave it
@@ -2245,7 +2330,11 @@ def _reported(con) -> None:
             left join eps_unread u on u.cik = n.cik and u.accn = n.accn and u.concept = n.concept
                                   and u.taxonomy = n.taxonomy and u.name = n.name and u.period_start = n.period_start
                                   and u.period_end = n.period_end and u.val = n.val
+            left join parts_alone l on l.cik = n.cik and l.concept = n.concept and l.accn = n.accn and l.name = n.name
+                                   and l.period_end = n.period_end
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
+              -- rule: Reads no definite-lived intangibles alone for a date an earlier report gave with the others
+              and l.cik is null
               -- rule: Reads no continuing or per unit EPS its checks keep out (eps_unread)
               and u.cik is null
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
@@ -2425,6 +2514,7 @@ def _reported(con) -> None:
         "read_trust",
         "read_nearby",
         "read_apart",
+        "parts_alone",
         "read_states",
     ):
         con.execute(f"drop table {table}")  # their rows now live in reported_all and turned

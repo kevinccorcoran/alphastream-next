@@ -20,6 +20,8 @@ from .clean import (
     CURRENT_DEBT,
     DATED_AT_FILING,
     FILE_FACTS,
+    INDEFINITE_LIVED,
+    INDEFINITE_LIVED_KINDS,
     LIKE_AGREED,
     LIKE_NAMES,
     NEVER_NEGATIVE,
@@ -184,6 +186,10 @@ _LIKE_FIGURE = "case g.figure " + " ".join(f"when '{c}' then f.{c}" for c in LIK
 _LIKE_FACTS = f"""(select * from raw.sec_facts where period_start is null
           and (tag in (select tag from clean.concepts where concept in {_LIKE_NUMBERS})
                or tag in ({", ".join(f"'{n.split(':')[1]}'" for names in LIKE_NAMES.values() for n in names)})))"""
+
+
+# the names for intangible assets never written off (#294), as SQL
+_INDEFINITE = ", ".join(f"'{name}'" for name in (INDEFINITE_LIVED, *INDEFINITE_LIVED_KINDS))
 
 
 # One entry per ticket, added with its fix and never removed, so its kept rows keep their problem
@@ -961,6 +967,40 @@ PROBLEMS = {
             "raw.sec_old_page_figures",
             "raw.sec_old_page_replaced",
         ),
+    ),
+    294: Problem(
+        "A quarter whose intangible assets are only the definite-lived ones, though its report gives indefinite-lived "
+        "ones beside them and no total: Equifax's 827.9 million for December 2015, where it prints 922.6 million.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with lines as materialized (   -- each filing's intangible lines for a date, and when it went public
+                select f.cik, f.accn, f.period_end, min(s.acceptance_datetime::timestamptz) as public_at,
+                       min(f.val) filter (where f.tag = 'FiniteLivedIntangibleAssetsNet') as definite,
+                       min(f.val) filter (where f.tag = 'IntangibleAssetsNetExcludingGoodwill') as total,
+                       list(f.val) filter (where f.tag in ({_INDEFINITE}) and f.val > 0) as indefinite
+                from raw.sec_facts f
+                join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+                where f.taxonomy = 'us-gaap' and f.unit = 'USD' and f.period_start is null
+                  and f.tag in ('FiniteLivedIntangibleAssetsNet', 'IntangibleAssetsNetExcludingGoodwill', {_INDEFINITE})
+                  and s.form in {forms(amended=True)}
+                group by all
+                having definite is not null and indefinite is not null
+            ),
+            parts as (   -- the definite-lived line beside another, one of them not the same figure under two names
+                select * from lines where total is null and len(list_distinct(list_append(indefinite, definite))) > 1
+            )
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join parts p on p.cik = f.cik and p.period_end = f.quarter_end and p.public_at <= f.public_at
+                        and p.definite = f.intangibles
+            -- unless the company's own total showed by then that the definite-lived line is the whole
+            where not coalesce((select count(*) filter (where abs(t.definite - t.total)
+                                                              <= {STAND_IN_TOLERANCE} * abs(t.total))
+                                       >= {STAND_IN_AGREEMENT} * nullif(count(*), 0)
+                                from lines t
+                                where t.cik = f.cik and t.total is not null and t.public_at <= f.public_at), false))""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
     ),
     315: Problem(
         "A quarter blank though a name like the figure's gives it, at a company where that name agreed with its own "
