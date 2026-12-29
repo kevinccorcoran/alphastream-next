@@ -33,7 +33,7 @@ LAYERS = {  # what each layer holds, said on the map
     "raw": "the SEC's data, the price index, Massive's daily bars and the old system's copy of them, exactly as "
     "received",
     "clean": "each company's quarters, every version as it went public, and each stock's bars as traded, with "
-    "its returns",
+    "its splits and dividends",
     "features": "ratios as they could be known at each moment, and each company's place in the pool",
     "report": "views for looking only, with each quarter's newest numbers. The model never reads them",
     "defects": "each problem a fix closed, as the rows that had it before the fix, kept once and never changed",
@@ -85,10 +85,9 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "clean.bars": "Each stock's open, high, low, close and volume for each session, as traded: Massive's daily bars, "
     "and before them the old system's copy put back as traded. source says which. A ticker is as the source gives "
     "it, not yet tied to a company.",
-    "clean.returns": "Each stock's return for each session it traded: its close and any dividend, over its last "
-    "close in today's shares. With the split and dividend between the two bars, the pool's member that held the "
-    "ticker that day, when the return was known, and what to look at: a split the price does not show, left out, "
-    "or a jump with no split.",
+    "clean.prices": "Each stock's close for each session it traded, with its last close before, the split and the "
+    "dividend between the two, the pool's member that held the ticker that day, when it was known, and what to look "
+    "at: a split the price does not show, left out, or a jump with no split.",
     "clean.concepts": "The numbers the warehouse keeps, such as revenue, and the SEC names each one is read from, "
     "in priority order.",
     "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
@@ -237,7 +236,7 @@ BUILT_FROM = {
         "raw.old_delisted_bars",
         "raw.old_splits",
     ],
-    "clean.returns": [
+    "clean.prices": [
         "clean.bars",
         "clean.pool",
         "raw.massive_splits",
@@ -274,7 +273,7 @@ KEYS = {
     "raw.old_tickers": ["ticker"],
     "clean.pool": ["cik"],
     "clean.bars": ["ticker", "day"],
-    "clean.returns": ["ticker", "day"],
+    "clean.prices": ["ticker", "day"],
     "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
     # a period's figure again from each moment a judgement behind it changed, under the filing it came from (#120)
@@ -307,8 +306,8 @@ LINKS = [
     ("clean.bad_figures", ["concept"], "clean.concepts", ["concept"]),
     ("clean.quarter_values", ["concept"], "clean.concepts", ["concept"]),
     ("clean.fundamentals", ["cik"], "clean.pool", ["cik"]),
-    ("clean.returns", ["ticker", "day"], "clean.bars", ["ticker", "day"]),
-    ("clean.returns", ["cik"], "clean.pool", ["cik"]),
+    ("clean.prices", ["ticker", "day"], "clean.bars", ["ticker", "day"]),
+    ("clean.prices", ["cik"], "clean.pool", ["cik"]),
     (
         "clean.faulty_records",
         ["cik", "quarter_end", "version"],

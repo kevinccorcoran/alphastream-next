@@ -1,22 +1,23 @@
-"""clean.returns: each stock's return for each session it traded, with its splits and dividends, tied to its company.
+"""clean.prices: each stock's close for each session it traded, with the split and the dividend since its last bar,
+tied to its company.
 
-A session's return runs from the stock's last bar before it, however many sessions back, to its own close. A split
-between the two puts the earlier close in today's shares. A dividend whose ex-dividend day falls between them is added
-to the close. A session with no bar has no row: nothing is filled in.
+Each row holds the stock's last close before, however many sessions back, and the split and the dividend between the
+two: each split taking effect, and each dividend going ex, after the last bar up to the session's own day. A session
+with no bar has no row: nothing is filled in.
 
-A split the price does not show is not applied, and its row says so: a large split with a price that barely moved is a
-wrong listing, and applying it would make a gain or a loss that never happened. A jump with no split is kept as it is,
+A split the price does not show is left out, and its row says so: a large split with a price that barely moved is a
+wrong listing, and a return worked out with it would show a gain or a loss that never happened. A jump with no split is kept as it is,
 and its row says so too, to look at.
 
 The company is the pool's member that held the ticker that day: by the pool's own ticker while listed, or else by the
-old system's list of tickers, with the days each was listed. A stock that is no member has none. Each return is known
-once Massive publishes the session's bars, at 8:15 PM in New York."""
+old system's list of tickers, with the days each was listed. A stock that is no member has none. And
+each row is known once Massive publishes the session's bars, at 8:15 PM in New York."""
 
 import duckdb
 
 COLUMNS = (
     "ticker varchar, day date, cik integer, prev_day date, close double, prev_close double, split double, "
-    "dividend double, total_return double, public_at timestamptz, look varchar"
+    "dividend double, public_at timestamptz, look varchar"
 )
 SHOWN = 1.5  # a split this large or more, either way, must move the price by this much, or it is not applied
 JUMP = 3.0  # a price that moves this much or more, either way, with no split, is marked to look at
@@ -35,10 +36,11 @@ def _held(con: duckdb.DuckDBPyConnection) -> set[str]:
 
 
 def build(con: duckdb.DuckDBPyConnection) -> None:
-    """Build clean.returns from clean.bars, empty while the warehouse lacks the bars or Massive's lists."""
+    """Build clean.prices from clean.bars, empty while the warehouse lacks the bars or Massive's lists."""
+    con.execute("drop table if exists clean.returns")  # the table's name until 2026-12-29
     held = _held(con)
     if not {"clean.bars", "clean.pool", "raw.massive_splits", "raw.massive_dividends"} <= held:
-        con.execute(f"create or replace table clean.returns ({COLUMNS})")
+        con.execute(f"create or replace table clean.prices ({COLUMNS})")
         return
     old_splits = (
         "union all select ticker, execution_date, split_from, split_to, processed_at from raw.old_splits"
@@ -61,7 +63,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         else ""
     )
     con.execute(f"""
-        create or replace table clean.returns as
+        create or replace table clean.prices as
         with splits as (
             select ticker, execution_date as day, arg_max(split_to / split_from, fetched_at) as ratio
             from (
@@ -92,7 +94,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         ),
         pairs as (
             select ticker, day, close,
-                -- rule: Runs each return from the stock's last bar before, however many sessions back
+                -- rule: Holds the stock's last bar before, however many sessions back
                 lag(day) over (partition by ticker order by day) as prev_day,
                 lag(close) over (partition by ticker order by day) as prev_close
             from clean.bars
@@ -142,12 +144,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         select m.ticker, m.day, t.cik, m.prev_day, m.close, m.prev_close,
             case when m.not_shown then 1 else coalesce(m.ratio, 1) end as split,
             m.dividend,
-            -- rule: Works out the return: the close and its dividend, over the last close in today's shares
-            case when m.prev_close > 0
-                then (m.close + m.dividend) * (case when m.not_shown then 1 else coalesce(m.ratio, 1) end)
-                    / m.prev_close - 1
-            end as total_return,
-            -- rule: Counts each return known once Massive publishes the session's bars in New York
+            -- rule: Counts each row known once Massive publishes the session's bars in New York
             timezone('America/New_York', m.day + time '{PUBLISHED}') as public_at,
             -- rule: Marks a split the price does not show, and a jump with no split, to look at
             case

@@ -10,7 +10,7 @@ such as dev's. On 2026-12-22, 99.88% of closes and 99.55% of volumes agreed.
 What is left is Massive's own: a split its list gives that its adjusted bars never applied, and trades reported after
 the old system fetched the session.
 
-The tickers are as each source gives them. clean.returns ties each one to its company, by day."""
+The tickers are as each source gives them. clean.prices ties each one to its company, by day."""
 
 from datetime import date
 

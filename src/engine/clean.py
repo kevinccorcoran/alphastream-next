@@ -144,7 +144,7 @@ version that was public on its decision date. Rules built in:
 
 import duckdb
 
-from . import bars, checks, data_files, faulty, old_pages, pool, price_index, returns, sec, targets
+from . import bars, checks, data_files, faulty, old_pages, pool, price_index, prices, sec, targets
 
 
 def _gaap(*tags):
@@ -1125,7 +1125,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         print(f"clean.{table}  {con.execute(f'select count(*) from clean.{table}').fetchone()[0]:,} rows", flush=True)
     faulty.build(con)
     bars.build(con)
-    returns.build(con)
+    prices.build(con)
 
 
 def _prices(con) -> None:
