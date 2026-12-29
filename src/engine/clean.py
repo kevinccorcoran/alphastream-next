@@ -714,6 +714,12 @@ NEVER_NEGATIVE = (
 # quarters, as first filed: 3,484 are worked out, 84% within 1% of the company's own count and 94% within 5%, and
 # their diluted EPS within a cent 86% of the time. The year less its quarters alone came within 1% 79% of the time
 SHARES_EPS = {"shares_basic_average": "eps_basic", "shares_diluted_average": "eps_diluted"}
+# A quarter's EPS meets its net income over its average count within EPS_CENT and EPS_PART of it, added (#297)
+EPS_CENT = 0.01
+EPS_PART = 0.005
+# A later report's EPS this near the one before it, or nearer, is left as it is: it may be a true restatement. Whether
+# it should stand is Kevin's call (#297)
+EPS_NEAR = 0.02
 # A quarter's average share count worked out from its year so far is read only within this factor of the months
 # before's count, either way. Further is a split or a new share basis between them. Tested 2026-12-22 on the 4,152
 # fourth quarters companies gave themselves beside their year and three quarters, as first filed: worked out with no
@@ -1119,6 +1125,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     _fundamentals(con)
     if pages_held(con):
         _fill_from_pages(con)
+    _keep_fitting_eps(con)
     # one row per company, quarter and version: a build that would double one stops here
     con.execute("create unique index fundamentals_key on clean.fundamentals (cik, quarter_end, version)")
     for table in ("reported", "quarter_values", "fundamentals"):
@@ -3485,6 +3492,106 @@ def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
                -- rule: Adds 2012 dollars: a quarter's flows at its average prices, a balance at its month's
                {twins}
         from rises""")
+
+
+def eps_off(table: str = "clean.fundamentals") -> str:
+    """SQL: each version's EPS in table that misses the version's net income over its average count, where an earlier
+    version's EPS meets it (EPS_CENT, EPS_PART), with the newest such one: cik, quarter_end, version, public_at,
+    figure, val, kept, worked (net income over the count), count."""
+    figures = "\n            union all\n            ".join(
+        f"select cik, quarter_end, version, public_at, '{eps}' as figure, {eps} as val, net_income / {count} as worked, "
+        f"{count} as count\n            from {table} where {eps} is not null and {count} > 0"
+        for count, eps in SHARES_EPS.items()
+    )
+    earlier = "\n            union all\n            ".join(
+        f"select cik, quarter_end, version, '{eps}' as figure, {eps} as val from {table} where {eps} is not null"
+        for eps in SHARES_EPS.values()
+    )
+
+    def meets(row: str) -> str:
+        return f"abs({row}.val - x.worked) <= {EPS_CENT} + {EPS_PART} * abs(x.worked) + 1e-9"
+
+    return f"""
+        select x.cik, x.quarter_end, x.version, x.public_at, x.figure, x.val, e.val as kept,
+               x.worked, x.count
+        from (
+            {figures}) x
+        join (
+            {earlier}) e on e.cik = x.cik and e.quarter_end = x.quarter_end and e.figure = x.figure
+                        and e.version < x.version
+        -- rule: Finds an EPS that misses net income over the count where an earlier version's meets it
+        where not {meets("x")} and {meets("e")} and abs(x.val - e.val) > 0.005
+        -- rule: Holds it against the newest earlier one that meets it
+        qualify row_number() over (partition by x.cik, x.quarter_end, x.figure, x.version order by e.version desc) = 1"""
+
+
+def eps_no_split(row: str) -> str:
+    """SQL for whether no share split can give the EPS row.val for the one before it, row.kept: it turned the sign, or
+    has the other sign from net income (row.worked), is zero, is exactly a thousand or a million times off, or is the
+    share count itself, row.count. Any other may be the same EPS on the shares of after a split, as IDEXX's 0.45 for
+    0.90, and stays: Kevin's call (#297, #86). So does any within EPS_NEAR."""
+    return f"""(abs({row}.val - {row}.kept) > {EPS_NEAR} + 1e-9
+                and ({row}.val * {row}.kept < 0 or {row}.val * {row}.worked < 0 or {row}.val = 0
+                     or abs(abs({row}.val) / {row}.count - 1) < 0.01 and abs({row}.val) > 1000
+                     or {row}.kept <> 0 and (abs({row}.val / {row}.kept / 1e3 - 1) < 1e-6
+                                             or abs({row}.val / {row}.kept / 1e6 - 1) < 1e-6
+                                             or abs({row}.val / {row}.kept * 1e3 - 1) < 1e-6)))"""
+
+
+def _keep_fitting_eps(con) -> None:
+    """clean.fundamentals once every figure is in: a later report's EPS that misses the version's net income over its
+    average count, where an earlier report's meets it, is left out and the earlier one stands. Sempra's annual report
+    for 2019 gave 0.18, its discontinued operations' EPS, for the quarter to June 2018 whose 10-Q gave -2.11. Only one
+    no split can give (eps_no_split). Each version is judged by what was public at its moment, so an EPS left out
+    stands again from a version whose net income it meets. Each one left out joins clean.bad_figures, with its report.
+    The version its report made stays, as when a check on the numbers empties a figure."""
+    con.execute(f"""
+        create or replace temp table eps_left_out as
+        with off as ({eps_off()}
+        )
+        select o.*, r.accn, r.form, r.period_start, r.nq, r.public_at as filed_at
+        from off o
+        -- rule: Only an EPS a report gave, never one worked out
+        join clean.reported r on r.cik = o.cik and r.concept = o.figure and r.period_end = o.quarter_end and r.nq = 1
+                             and r.val = o.val and r.public_at <= o.public_at
+        -- rule: Only one no split can give: its sign turned, zero, a thousand times off or the count
+        where {eps_no_split("o")}
+        -- rule: Takes the newest report that gave it by then
+        qualify row_number() over (partition by o.cik, o.quarter_end, o.figure, o.version
+                                   order by r.public_at desc, r.accn desc) = 1""")
+    con.execute(f"""
+        insert into clean.bad_figures by name
+        select cik, figure as concept, '{checks.EPS_OFF}' as kind, '{checks.LEFT_OUT}' as fix, period_start,
+               quarter_end as period_end, nq, accn, form, filed_at as public_at, val, kept as against
+        from eps_left_out
+        -- rule: Keeps each EPS left out once, with its report, however many versions it stood in
+        qualify row_number() over (partition by cik, figure, accn, period_start, quarter_end order by version) = 1""")
+    joins = "\n        ".join(
+        f"left join eps_left_out o_{eps} on o_{eps}.figure = '{eps}' and o_{eps}.cik = f.cik\n"
+        f"                  and o_{eps}.quarter_end = f.quarter_end and o_{eps}.version = f.version"
+        for eps in SHARES_EPS.values()
+    )
+    cells = ", ".join(
+        f"case when o_{eps}.cik is null then f.{eps} else o_{eps}.kept end as {eps}" for eps in SHARES_EPS.values()
+    )
+    con.execute(f"""
+        create or replace temp table fitting_versions as   -- each version with one left out, the earlier EPS in its place
+        select f.* replace (
+                -- rule: Keeps the EPS that meets net income over the count where a later report's was left out
+                {cells})
+        from clean.fundamentals f
+        {joins}
+        where {" or ".join(f"o_{eps}.cik is not null" for eps in SHARES_EPS.values())}""")
+    con.execute("""
+        delete from clean.fundamentals f
+        where exists (select 1 from fitting_versions v
+                      where v.cik = f.cik and v.quarter_end = f.quarter_end and v.version = f.version)""")
+    # put back, not made anew: the map keeps what the rest of the table is built from
+    con.execute("insert into clean.fundamentals select * from fitting_versions")
+    found = con.execute("select count(*) from clean.bad_figures where kind = ?", [checks.EPS_OFF]).fetchone()[0]
+    print(f"clean.bad_figures  {found:,} more: {checks.EPS_OFF}", flush=True)
+    con.execute("drop table fitting_versions")
+    con.execute("drop table eps_left_out")
 
 
 def _page_misreads(con) -> None:
