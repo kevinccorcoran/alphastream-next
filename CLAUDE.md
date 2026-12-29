@@ -72,8 +72,9 @@ Ask Kevin before building on any of them. Do not guess.
   copy, so the two never drift apart. It refuses code its trial did not try, a trial with anything outside,
   code whose unit tests fail once merged into main, a busy production and the quiet hours.
   Trials and deploys run only at night: one asked in the quiet hours, or while production is busy, waits, and
-  `tools/trial_runner.sh` takes it once they end. Deploys go first, then at most one trial a night, so a tried fix is
-  never voided by the next trial before Kevin can deploy it.
+  `tools/trial_runner.sh` takes it once they end. A fix a night agent finished goes live the same night when its trial is clean, with no
+  click: its request says "live". One that changes the trial, the deploy or their checks never does. A trial Kevin asks
+  for runs last, from 07:00, and no other follows it that night, so it is never voided before he can deploy it.
 - The raw pulls and the map's versions go off site in the daily run, right after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
 - The Python packages are `engine` and `status_page`. Neither carries the repo name. The front end, the requirement tests and the launchd file name the repo's folder, so a rename touches them too (see Renaming).
