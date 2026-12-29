@@ -7,7 +7,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import clean, trial
+from engine import clean, trailing, trial
 
 BEFORE = """
     create schema clean; create schema features;
@@ -117,6 +117,23 @@ def test_each_difference_lands_in_the_ticket_in_what_is_built_from_it_or_outside
     assert report["totals"] == {"ticket": 6, "built": 1, "tie": 4, "outside": 5}
     assert report["tables_new"] == [{"table": "clean.bad_figures", "rows": 2}]
     assert report["tables_gone"] == [] and report["columns_new"] == [] and report["columns_gone"] == []
+
+
+def test_a_twelve_month_figure_follows_the_quarters_it_adds_up(tmp_path):
+    years = """;
+        create table clean.fundamentals_trailing as select cik, quarter_end::date as quarter_end, version,
+            public_at::timestamptz as public_at, net_income::double as net_income from (values
+            (1, '2020-06-30', 1, '2020-08-01 12:00', 10e6),
+            (1, '2023-06-30', 1, '2023-08-01 12:00', 10e6)
+        ) t(cik, quarter_end, version, public_at, net_income)"""
+    moved = """;
+        update clean.fundamentals_trailing set net_income = 20e6 where quarter_end = '2020-06-30';
+        update clean.fundamentals_trailing set net_income = 11e6 where quarter_end = '2023-06-30'"""
+    before = make(tmp_path / "before.duckdb", BEFORE + years)
+    after = make(tmp_path / "after.duckdb", BEFORE + years + AFTER + moved)
+    found = {c[1:] for c in grouped(trial.compare(before, after, ["net_income"])) if c[0] == trailing.NAME}
+    # the year that adds up the quarter turned back is built from it. One three years on is out of its reach
+    assert found == {("net_income", "changed", "built", 1), ("net_income", "changed", "outside", 1)}
 
 
 def test_the_sample_is_the_tickets_figures_as_filed_each_with_its_filing(tmp_path):

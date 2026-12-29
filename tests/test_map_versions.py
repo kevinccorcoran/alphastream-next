@@ -72,7 +72,7 @@ def test_a_new_description_keeps_a_new_version(con):
 )
 def test_a_view_duckdb_writes_back_in_another_order_keeps_nothing(code, tmp_path, monkeypatch):
     """DuckDB writes the lists after a view's star back in another order whenever it writes the view again, as the
-    comment each job saves on it does. The report views that show today's dollars have one."""
+    comment each job saves on it does. The report views that show 2012 dollars have one."""
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     path = str(tmp_path / "w.duckdb")
     with duckdb.connect(path) as con:

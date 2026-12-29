@@ -140,11 +140,13 @@ version that was public on its decision date. Rules built in:
     flows count at its three months' average prices, a balance at its last month's. A quarter ending in a month's
     first week takes the month before as its last. A month's prices come out during the next month, and a report out
     in that next month is first used at its end, a decision date, when they are out. So a report out before its
-    quarter's last month ended has no twin, nor one whose prices are not out yet: its twin comes with them"""
+    quarter's last month ended has no twin, nor one whose prices are not out yet: its twin comes with them
+The build ends with clean.fundamentals_trailing, the twelve months ending at each quarter, with the same rows and
+columns (trailing.py)."""
 
 import duckdb
 
-from . import bars, checks, data_files, faulty, old_pages, pool, price_index, prices, sec, targets
+from . import bars, checks, data_files, faulty, old_pages, pool, price_index, prices, sec, targets, trailing
 
 
 def _gaap(*tags):
@@ -1124,6 +1126,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     for table in ("reported", "quarter_values", "fundamentals"):
         print(f"clean.{table}  {con.execute(f'select count(*) from clean.{table}').fetchone()[0]:,} rows", flush=True)
     faulty.build(con)
+    trailing.build(con)
     bars.build(con)
     prices.build(con)
 
