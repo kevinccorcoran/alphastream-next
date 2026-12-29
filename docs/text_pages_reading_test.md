@@ -44,4 +44,18 @@ text (`<pre>`) and gave no figure before. None of them is among the reports belo
 
 ## Readout
 
-Not read yet.
+Read on 2026-12-29 at 16:46. The 30 reports drawn were all fetched, so none was replaced. The hand reading
+(`hand.tsv`) was committed before the reader ran on any of them. Each figure is in `scored.tsv`.
+
+- Of 175 figures the reader gives, 174 equal what the report prints: 99.4%. **Pass.**
+- The miss: Fremont General's cash from operations for the nine months to September 2006. The reader takes the line
+  before its loans held for sale, 175.0 million, and the statement's total is a loss of 24.3 million.
+- Coverage: 175 of the 218 figures written down, 80%. The 43 left blank:
+  - 9 are the year so far, printed as a statement of its own below the quarter's: the reader takes the first (ePlus,
+    Cadiz, Anaren, Gasco).
+  - 6 are all of American Biltrite's, whose statements print each part of the group beside the whole.
+  - 5 are Benihana's, which names its periods of 12 and 40 weeks "three periods" and "ten periods".
+  - 5 are Synovis Life's income statement and balance sheet, not looked into.
+  - 7 are totals printed with no name, or under a bare "Total" (PAR Technology, Atrion, Gasco).
+  - 4 are on balance sheets set in two parts (Keystone, C&D Technologies, Dynasil), 3 on one with three dates (Tootsie
+    Roll), and 4 are single lines at three other companies.
