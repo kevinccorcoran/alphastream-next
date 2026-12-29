@@ -14,7 +14,9 @@ def build(con):
 LAYERS = {"made": "what the stand-in repo makes"}
 BUILT_FROM = {"made.things": ["clean.fundamentals"]}
 KEYS = {"made.things": ["cik"]}
+LINKS = [("made.things", ["cik"], "clean.fundamentals", ["cik"])]
 """
+NONE = {"LAYERS": {}, "BUILT_FROM": {}, "KEYS": {}, "LINKS": []}  # what the map gets when the repo gives nothing
 
 
 @pytest.fixture
@@ -38,6 +40,9 @@ def test_after_the_build_the_copy_holds_its_table_on_the_map_with_its_arrow(repo
             ("clean.fundamentals",)
         ]
         assert con.execute("select columns from main.keys where name = 'made.things'").fetchall() == [(["cik"],)]
+        assert con.execute("select * from main.links where name = 'made.things'").fetchall() == [
+            ("made.things", ["cik"], "clean.fundamentals", ["cik"])
+        ]
         assert con.execute("select about from main.layers where name = 'made'").fetchall() == [
             ("what the stand-in repo makes",)
         ]
@@ -85,8 +90,14 @@ def test_a_build_that_fails_leaves_the_warehouse_and_its_copy_as_they_were(repo)
 
 def test_a_build_py_that_cannot_be_read_gives_the_map_no_entries_and_says_so(repo, capsys):
     (repo / "build.py").write_text("this is not python")
-    assert models_repo.entries() == {"LAYERS": {}, "BUILT_FROM": {}, "KEYS": {}}
+    assert models_repo.entries() == NONE
     assert "the models repo's entries are left out" in capsys.readouterr().out
+
+
+def test_a_build_py_without_joins_still_gives_its_other_entries(repo):
+    (repo / "build.py").write_text(BUILD[: BUILD.index("LINKS")])
+    given = models_repo.entries()
+    assert given["LINKS"] == [] and given["KEYS"] == {"made.things": ["cik"]}
 
 
 def test_the_daily_run_leaves_the_build_to_its_own_job_which_starts_once_it_succeeds():
@@ -100,5 +111,5 @@ def test_the_daily_run_leaves_the_build_to_its_own_job_which_starts_once_it_succ
 
 
 def test_the_map_s_own_entries_are_unchanged_without_the_repo():
-    assert models_repo.entries() == {"LAYERS": {}, "BUILT_FROM": {}, "KEYS": {}}
+    assert models_repo.entries() == NONE
     assert "made.things" not in catalog.BUILT_FROM
