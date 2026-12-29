@@ -785,7 +785,7 @@ MISDATED = 2
 # dollar, has at least OTHER_DIGITS digits before its closing zeros, and is further than OTHER_FAR from the first
 # figure filed for its own period (#299). Only three kinds of later figure are judged: a 10-Q's twelve months, a 10-Q's
 # flow that ended more than OLD_FLOW days before the report's own date, and any figure filed more than OLD_FIGURE days
-# after its period ended. Tested 2026-12-29 on production's copy: 2,087 such figures at 799 companies. Where a later
+# after its period ended. Tested 2026-12-29 on production's copy: 2,085 such figures at 798 companies. Where a later
 # report gave one of the flows' periods again, the next one went back to the first figure 470 times and kept the later
 # one 35 times. Of the flows judged that are no other period's figure, it kept the later one 1,471 times and went back
 # 174 times: most are true restatements, so they stand. A balance is seldom given again, and then most often by a report
@@ -794,6 +794,17 @@ OTHER_DIGITS = 4
 OTHER_FAR = 0.05
 OLD_FLOW = 400
 OLD_FIGURE = 3 * 365 + 1
+# The balances not judged so: a share count often stays the same from one date to the next, and #299 measured none of
+# the other lines
+NOT_JUDGED = (
+    "shares",
+    "short_term_investments",
+    "inventory",
+    "current_assets",
+    "accounts_payable",
+    "current_debt",
+    "current_liabilities",
+)
 # The figures in dollars, each with a twin beside it at one month's prices (<figure>_real). Shares and per share
 # figures stay as they are
 MONEY = [c for c, (_, unit, _) in CONCEPTS.items() if unit == "USD"] + ["free_cash_flow"]
@@ -882,15 +893,20 @@ def report_dates(facts: str = "raw.sec_facts") -> str:
         from indexed i"""
 
 
+def _not_judged() -> str:
+    """The balances not judged as another date's, as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in NOT_JUDGED) + ")"
+
+
 def dated_wrong(figures: str) -> str:
     """Each later report's figure for an old period that is another period's, dated wrong, as SQL: the rows of figures,
     with first_val, the first figure filed for the period. figures, SQL: each report's figure for each period, with the
-    report's own date (report_date). Judged only by what was public when the figure went public (#120). An average or a
-    share count is not judged: EPS has too few digits, and a count often stays the same from one date to the next."""
+    report's own date (report_date). Judged only by what was public when the figure went public (#120). No average is
+    judged, as EPS has too few digits, and no balance in NOT_JUDGED."""
     return f"""
         with figures as (
             select * from ({figures})
-            where kind in ('flow', 'stock') and concept <> 'shares' and val is not null
+            where kind in ('flow', 'stock') and concept not in {_not_judged()} and val is not null
         ),
         firsts as (
             select f.*, date_diff('day', f.period_end, f.report_date) as age,
