@@ -142,7 +142,7 @@ def test_the_map_is_saved_into_the_warehouse(con):
     assert "raw.price_index" in lineage["clean.fundamentals"]  # each figure's twin in 2012 dollars
     assert lineage["clean.fundamentals_trailing"] == ["clean.fundamentals"]  # the twelve months add up its quarters
     assert lineage["report.fundamentals_trailing_years"] == ["report.fundamentals_latest"]  # the twins come with them
-    assert lineage["report.ratios_latest"] == ["report.fundamentals_latest"]  # the newest numbers
+    assert lineage["report.ratios_latest"] == ["clean.fundamentals"]  # ratios divide figures as filed
     tables, views = _held(con)
     assert set(lineage) == tables | views
     # each description is the table's or view's own comment, so every tool that opens the copy shows it

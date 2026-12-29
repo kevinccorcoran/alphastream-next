@@ -119,19 +119,18 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "features.ranks": "Each company's place in the pool at each month's end, from 0 to 1 for each figure, "
     "against that day's pool and inside its size group, from the numbers public by then.",
     "report.fundamentals_latest": "Each quarter's newest version, with how many years back it is. "
-    "For looking only: the model uses the version public on its decision date.",
+    "Money in August 2012 dollars only: clean.fundamentals has it as filed. For looking only: the model uses the version public on its decision date.",
     "report.ratios_latest": "The ratios worked out from each quarter's newest numbers, corrections made later "
-    "included, with how many years back it is. For looking only: the model uses the ratios as known on its "
+    "included, with how many years back it is. Size and growth in August 2012 dollars only. For looking only: the model uses the ratios as known on its "
     "decision date.",
     "report.fundamentals_trailing_years": "One row per company and year counted back from its newest quarter: "
-    "four quarters added up, and the balance at the year's end, each money line in August 2012 dollars beside it. "
+    "four quarters added up, and the balance at the year's end, money in August 2012 dollars. "
     "Not the fiscal year. Every quarter's newest numbers, for looking: a test reads clean.fundamentals_trailing.",
     "report.income_statement_trailing_years": "The income statement's numbers per year counted back, "
-    "each in August 2012 dollars beside it.",
-    "report.balance_sheet_trailing_years": "The balance sheet's numbers per year counted back, "
-    "each in August 2012 dollars beside it.",
+    "in August 2012 dollars.",
+    "report.balance_sheet_trailing_years": "The balance sheet's numbers per year counted back, in August 2012 dollars.",
     "report.cash_flow_trailing_years": "The cash flow statement's numbers per year counted back, "
-    "each in August 2012 dollars beside it.",
+    "in August 2012 dollars.",
 }
 
 # What each table is built from. An empty list says nothing in the warehouse feeds it: the raw tables hold the

@@ -1,12 +1,13 @@
 """The report layer: views for looking at companies. The model never reads them.
 
 Each quarter's newest version and the ratios worked out from the newest numbers, and each company's years counted
-back from its newest quarter, also split by statement. Each year shows every money line twice: as filed, and in
-August 2012 dollars beside it (revenue_real), from each quarter's twin in clean.fundamentals (price_index.py). The
-statements show the same pairs. So the views and the tables under them name the same figure the same way. A view is
-a saved query, so it always shows what the tables under it hold now, corrections made later included. That is why the
-model reads the clean and features tables instead, where each number is the version that was public on its decision
-date: clean.fundamentals for a quarter, clean.fundamentals_trailing for the twelve months ending at it.
+back from its newest quarter, also split by statement. Money is in August 2012 dollars only (revenue_real), from each
+quarter's twin in clean.fundamentals (price_index.py), so a size means the same in any year. The figures as filed are
+in the clean layer. Shares, per share figures and ratios have one column each, as they are.
+
+A view is a saved query, so it always shows what the tables under it hold now, corrections made later included. That
+is why the model reads the clean and features tables instead, where each number is the version that was public on its
+decision date: clean.fundamentals for a quarter, clean.fundamentals_trailing for the twelve months ending at it.
 
 The clean and features jobs end by building these views again. Each view is built once the table it reads exists.
 Each view is built in a file of its own, named after it."""
