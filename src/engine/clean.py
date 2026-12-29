@@ -1530,10 +1530,13 @@ def name_letters(name: str) -> str:
 # The reader then takes the period from the page's own headings (old_pages.read), but the clean layer dates a page's
 # figures at its report's date, so such a page would make a quarter on the wrong day
 DATED_AT_FILING = 10
-# The companies whose pages a rename that keeps the name still bars, each with why: the reader misreads their pages
+# The companies whose pages from before a rename stay barred, whatever it changed, each with why: the reader misreads
+# their pages
 STILL_BARRED = {
     6845: "Apogee: the reader takes no title Consolidated Results of Operations for an income statement, and reads a "
     "note's statement of its discontinued businesses instead (#314)",
+    313478: "HKN, then Harken Energy: its annual report for 2005 prints its balance sheet in whole dollars, and the reader "
+    "takes them for thousands: total assets of 153 billion for 153 million",
 }
 
 
