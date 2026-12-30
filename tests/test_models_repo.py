@@ -1,10 +1,17 @@
 """The models repo's build: found where MODELS_DIR points, run on the live warehouse after each daily run, and put on
 the map with the entries it gives. Each test makes a stand-in repo: its names here are made up."""
 
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
 import dagster as dg
 import pytest
 
 from engine import catalog, config, jobs, models_repo, pipeline
+
+MAKEFILE = Path(__file__).resolve().parents[1] / "Makefile"
 
 BUILD = """
 def build(con):
@@ -14,7 +21,9 @@ def build(con):
 LAYERS = {"made": "what the stand-in repo makes"}
 BUILT_FROM = {"made.things": ["clean.fundamentals"]}
 KEYS = {"made.things": ["cik"]}
+LINKS = [("made.things", ["cik"], "clean.fundamentals", ["cik"])]
 """
+NONE = {"LAYERS": {}, "BUILT_FROM": {}, "KEYS": {}, "LINKS": []}  # what the map gets when the repo gives nothing
 
 
 @pytest.fixture
@@ -38,6 +47,9 @@ def test_after_the_build_the_copy_holds_its_table_on_the_map_with_its_arrow(repo
             ("clean.fundamentals",)
         ]
         assert con.execute("select columns from main.keys where name = 'made.things'").fetchall() == [(["cik"],)]
+        assert con.execute("select * from main.links where name = 'made.things'").fetchall() == [
+            ("made.things", ["cik"], "clean.fundamentals", ["cik"])
+        ]
         assert con.execute("select about from main.layers where name = 'made'").fetchall() == [
             ("what the stand-in repo makes",)
         ]
@@ -85,8 +97,14 @@ def test_a_build_that_fails_leaves_the_warehouse_and_its_copy_as_they_were(repo)
 
 def test_a_build_py_that_cannot_be_read_gives_the_map_no_entries_and_says_so(repo, capsys):
     (repo / "build.py").write_text("this is not python")
-    assert models_repo.entries() == {"LAYERS": {}, "BUILT_FROM": {}, "KEYS": {}}
+    assert models_repo.entries() == NONE
     assert "the models repo's entries are left out" in capsys.readouterr().out
+
+
+def test_a_build_py_without_joins_still_gives_its_other_entries(repo):
+    (repo / "build.py").write_text(BUILD[: BUILD.index("LINKS")])
+    given = models_repo.entries()
+    assert given["LINKS"] == [] and given["KEYS"] == {"made.things": ["cik"]}
 
 
 def test_the_daily_run_leaves_the_build_to_its_own_job_which_starts_once_it_succeeds():
@@ -100,5 +118,38 @@ def test_the_daily_run_leaves_the_build_to_its_own_job_which_starts_once_it_succ
 
 
 def test_the_map_s_own_entries_are_unchanged_without_the_repo():
-    assert models_repo.entries() == {"LAYERS": {}, "BUILT_FROM": {}, "KEYS": {}}
+    assert models_repo.entries() == NONE
     assert "made.things" not in catalog.BUILT_FROM
+
+
+def test_a_folder_with_no_build_gives_the_map_no_entries_and_says_why(repo, capsys):
+    (repo / "build.py").unlink()  # as the empty folder the deploy's jobs once mounted
+    assert models_repo.entries() == {"LAYERS": {}, "BUILT_FROM": {}, "KEYS": {}, "LINKS": []}
+    assert "the models repo's entries are left out: no models repo at" in capsys.readouterr().out
+
+
+def _models_dir_of_make(folder: Path) -> str:
+    """MODELS_DIR as make sets it for compose when it runs in this folder, read from make's own list of variables."""
+    env = {k: v for k, v in os.environ.items() if k != "MODELS_DIR"}
+    listed = subprocess.run(
+        ["make", "-pn", "-C", str(folder), "help"], env=env, capture_output=True, text=True, check=True
+    ).stdout
+    return next(line.split(":=", 1)[1].strip() for line in listed.splitlines() if line.startswith("MODELS_DIR :="))
+
+
+def test_make_mounts_the_models_repo_beside_the_main_checkout_also_from_a_worktree(tmp_path):
+    main = tmp_path / "alphastream-next"
+    main.mkdir()
+    shutil.copy(MAKEFILE, main / "Makefile")
+    git = ["git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", str(main)], check=True)
+    subprocess.run([*git, "add", "Makefile"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "make"], check=True)
+    deploy = main / ".trials" / "deploy"  # where the merge and deploy runs its jobs
+    subprocess.run([*git, "worktree", "add", "-q", "--detach", str(deploy)], check=True)
+    beside = os.path.realpath(tmp_path / "alphastream-next-models")
+    assert os.path.realpath(_models_dir_of_make(deploy)) == beside
+    assert os.path.realpath(_models_dir_of_make(main)) == beside
+    (main / ".env").write_text("MODELS_DIR=/srv/models\n")
+    (deploy / ".env").symlink_to(main / ".env")  # as the deploy links it
+    assert _models_dir_of_make(deploy) == "/srv/models"

@@ -16,7 +16,7 @@ Ask Kevin before building on any of them. Do not guess.
 - Old report pages: the printed pages of the 10-Ks and 10-Qs filed since 2006 before each company's first report with figures in the SEC's tables, chosen 2026-12-24 (#91). The reader passed its second reading test (`docs/old_pages_reading_test_2.md`): 356 of 356 figures equal the page. They were fetched once, each filing's main document and any EX-13 as they came inside it, into `data/old_pages`, outside `raw/` (`config.old_pages_dir`). `sec-load-old-pages` reads each one once and keeps its core figures in `raw.sec_old_page_figures` (`src/engine/old_pages.py`). The clean layer reads them only for reports the SEC's tables and data files hold none of, and they only fill: a page's figure stands only where the build from the filings alone has none at that moment. A balance sheet a thousand or a million times off the company's own before and after it is read in their unit (`clean._sheet_units`, `docs/old_pages_beside_check.md`: 9 pages).
 - Every SEC request carries `SEC_USER_AGENT` from `.env`. Stay under 10 requests a second.
 - The SEC's acceptance time (`acceptanceDateTime`) is true UTC. Filing headers show the same moment in US Eastern. Checked on 2026-11-03.
-- Price index: the US consumer price index (CPI-U, all items, not seasonally adjusted), from FRED, chosen 2026-11-30 (`price-index-fetch`, in the daily run). It makes old dollars and new ones the same size: every figure in dollars in `clean.fundamentals` has a twin beside it (`revenue_real`), at August 2012's prices (`BASE_OF` in `src/engine/price_index.py`), the last month whose prices every decision date knew, so the ratios get them too. The report views show them in today's dollars (`DOLLARS_OF`, October 2026), for looking only. Requests to FRED carry no name or email.
+- Price index: the US consumer price index (CPI-U, all items, not seasonally adjusted), from FRED, chosen 2026-11-30 (`price-index-fetch`, in the daily run). It makes old dollars and new ones the same size: every figure in dollars in `clean.fundamentals` has a twin beside it (`revenue_real`), at August 2012's prices (`BASE_OF` in `src/engine/price_index.py`), the last month whose prices every decision date knew, so the ratios get them too. `clean.fundamentals_trailing`, the twelve months ending at each quarter, and the report views carry the same 2012 dollars under the same names: one inflation-free figure everywhere, chosen 2026-12-29. The report views show only those: the figures as filed are in the clean layer. Per share figures stay as filed. Requests to FRED carry no name or email.
 - Prices and volume: Massive's grouped daily bars, chosen 2026-12-22 (`massive-fetch`, in the daily run): every US stock's bars for each session, as traded (`adjusted=false`), with volume from every US venue, plus its splits and dividends. Its free plan is enough: 5 requests a minute, 2 years back. The key, `MASSIVE_API_KEY` in `.env`, goes only in a header, never in a URL, because the notes go off site. A session is fetched once it is the next day in New York.
 - Prices and volume before Massive's daily bars: the old system's copy, back to 2003, exported once from its Postgres on 2026-12-22 (`tools/export_old_prices.py`, then `old-prices-load`). Its bars were adjusted for each split up to the day it fetched them; `clean.bars` puts them back as traded with Massive's full list of splits (`massive-fetch-history`). Before 2021 it holds about 3,000 stocks a session. A source for the rest is Kevin's call.
 
@@ -44,7 +44,8 @@ Ask Kevin before building on any of them. Do not guess.
 - This repo holds loading, features, checks and reports. The models live in `alphastream-next-models`.
   Once a daily run succeeds, the engine runs that repo's build on the live warehouse (`models-build`, `src/engine/models_repo.py`), as the old system's pipeline ran its private dbt project after its own.
   It adds that repo's own layers, such as `metrics`, and their entries on the map. Their names and formulas stay in that repo.
-  The repo is mounted read only where `MODELS_DIR` points. Production builds only its main branch. A build that fails leaves the daily run's work as it is.
+  The repo is mounted read only where `MODELS_DIR` points. Unset, make points it at the folder beside the main checkout,
+  also from a worktree, where compose alone would mount an empty folder. Production builds only its main branch. A build that fails leaves the daily run's work as it is.
 - Dagster runs the pipeline, chosen 2026-11-03 instead of Airflow. `src/engine/pipeline.py` makes each layer an asset built by one engine job.
   `docker compose up -d` starts it in two containers from one image: the daemon keeps the schedule and the catch-up and runs the jobs; the webserver shows them at http://localhost:3000 and never opens the warehouse.
   A run still going after 4 hours is cancelled, so a run cut off by a restart cannot hold the one slot forever.
@@ -70,10 +71,12 @@ Ask Kevin before building on any of them. Do not guess.
   Its Merge and deploy button then puts a tried fix in production, after Kevin confirms: `tools/merge_deploy.sh` merges it,
   deploys main and rebuilds production's numbers, then builds dev from the same main and refills it from production's
   copy, so the two never drift apart. It refuses code its trial did not try, a trial with anything outside,
-  code whose unit tests fail once merged into main, a busy production and the quiet hours.
-  Trials and deploys run only at night: one asked in the quiet hours, or while production is busy, waits, and
-  `tools/trial_runner.sh` takes it once they end. Deploys go first, then at most one trial a night, so a tried fix is
-  never voided by the next trial before Kevin can deploy it.
+  code whose unit tests fail once merged into main, and a busy production.
+  A deploy goes as soon as it is asked for, by day too: a fix that is ready never waits for the night.
+  Trials are heavy, so they run only at night: one asked in the quiet hours waits until they end. While production is
+  busy both wait, and `tools/trial_runner.sh` takes them once it is free. A fix a night agent finished goes live as soon as its trial
+  is clean, with no click: its request says "live". One that changes the trial, the deploy or their checks never does. A trial Kevin asks
+  for runs last, from 07:00, and no other follows it that night, so it is never voided before he can deploy it.
 - The raw pulls and the map's versions go off site in the daily run, right after the fetch, with restic (encrypted, versioned, never pruned). Settings in `.env`; empty means no backup.
   The warehouse is not backed up: it can be rebuilt from the raw pulls.
 - The Python packages are `engine` and `status_page`. Neither carries the repo name. The front end, the requirement tests and the launchd file name the repo's folder, so a rename touches them too (see Renaming).
