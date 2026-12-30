@@ -72,7 +72,8 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
 A version that gives the figure as first filed again is never bad: Edgewell's report for 2026 turned 2024's back.
 
 One kind is found later, in the finished numbers (clean._keep_fitting_eps), and kept in the same table: a later
-report's EPS that misses its quarter's net income over its average share count, where an earlier report's meets it.
+report's EPS that misses its quarter's net income over its average share count, where the quarter's own report's meets
+it.
 
 Cash from operations and net income take every check. Revenue takes only the scale checks, graded on every case in
 production's figures on 2026-11-30:
@@ -204,9 +205,9 @@ KINDS = {
     COUNT_OFF: "A share count an old report's printed page gives a thousand times off, either way, the page's own net "
     "income over its EPS: the reader took a count in thousands for shares, or shares for thousands. Left out: the "
     "page fills nothing with it.",
-    EPS_OFF: "A quarter's EPS from a later report that misses its net income over its average share count, where an "
-    "earlier report's meets it: its sign turned, zero, a thousand or a million times off, or the count itself, so no "
-    "share split explains it. Left out: the earlier one stands.",
+    EPS_OFF: "A quarter's EPS from a later report that misses its net income over its average share count, where the "
+    "quarter's own report's meets it, as it met that report's own: its sign turned, zero, a thousand or a million "
+    "times off, or the count itself, so no share split explains it. Left out: the own report's stands.",
 }
 
 

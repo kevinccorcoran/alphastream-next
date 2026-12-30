@@ -3572,35 +3572,66 @@ def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
         from rises""")
 
 
-def eps_off(table: str = "clean.fundamentals") -> str:
-    """SQL: each version's EPS in table that misses the version's net income over its average count, where an earlier
-    version's EPS meets it (EPS_CENT, EPS_PART), with the newest such one: cik, quarter_end, version, public_at,
-    figure, val, kept, worked (net income over the count), count."""
-    figures = "\n            union all\n            ".join(
+def _eps_worked(table: str) -> str:
+    """SQL: each version's EPS in table beside that version's net income over its average count on the same basis: cik,
+    quarter_end, version, public_at, figure, val, worked, count."""
+    return "\n            union all\n            ".join(
         f"select cik, quarter_end, version, public_at, '{eps}' as figure, {eps} as val, net_income / {count} as worked, "
         f"{count} as count\n            from {table} where {eps} is not null and {count} > 0"
         for count, eps in SHARES_EPS.items()
     )
+
+
+def _eps_meets(val: str, worked: str) -> str:
+    """SQL for whether an EPS meets a net income over its count: within EPS_CENT plus EPS_PART of it."""
+    return f"abs({val} - {worked}) <= {EPS_CENT} + {EPS_PART} * abs({worked}) + 1e-9"
+
+
+def eps_off(table: str = "clean.fundamentals") -> str:
+    """SQL: each version's EPS in table that misses the version's net income over its average count, where an earlier
+    version's EPS meets it (EPS_CENT, EPS_PART), with the newest such one: cik, quarter_end, version, public_at,
+    figure, val, kept, worked (net income over the count), count."""
     earlier = "\n            union all\n            ".join(
         f"select cik, quarter_end, version, '{eps}' as figure, {eps} as val from {table} where {eps} is not null"
         for eps in SHARES_EPS.values()
     )
-
-    def meets(row: str) -> str:
-        return f"abs({row}.val - x.worked) <= {EPS_CENT} + {EPS_PART} * abs(x.worked) + 1e-9"
-
     return f"""
         select x.cik, x.quarter_end, x.version, x.public_at, x.figure, x.val, e.val as kept,
                x.worked, x.count
         from (
-            {figures}) x
+            {_eps_worked(table)}) x
         join (
             {earlier}) e on e.cik = x.cik and e.quarter_end = x.quarter_end and e.figure = x.figure
                         and e.version < x.version
         -- rule: Finds an EPS that misses net income over the count where an earlier version's meets it
-        where not {meets("x")} and {meets("e")} and abs(x.val - e.val) > 0.005
+        where not {_eps_meets("x.val", "x.worked")} and {_eps_meets("e.val", "x.worked")} and abs(x.val - e.val) > 0.005
         -- rule: Holds it against the newest earlier one that meets it
         qualify row_number() over (partition by x.cik, x.quarter_end, x.figure, x.version order by e.version desc) = 1"""
+
+
+def eps_own(table: str = "clean.fundamentals") -> str:
+    """SQL: each quarter's EPS as its own report gave it, the first report for the period ending that day, where it
+    met the net income over the average count of the version that report made (EPS_CENT, EPS_PART): cik, quarter_end,
+    figure, val. Only such an EPS stands over a later report's (_keep_fitting_eps). One that met nothing when it was
+    filed proves nothing by meeting a later version: Zion Oil's 10-Q for March 2023 gave -4 for the -0.004 it printed,
+    over 531 million shares, and met only its next year's report's count, a thousand times too small."""
+    figures = ", ".join(f"'{eps}'" for eps in SHARES_EPS.values())
+    return f"""
+        select r.cik, r.quarter_end, r.figure, r.val
+        from (
+            select cik, period_end as quarter_end, concept as figure, val, public_at
+            from clean.reported p
+            -- rule: Only the EPS of the report for the period ending that day
+            where concept in ({figures}) and nq = 1
+                  and exists (select 1 from raw.sec_filings g
+                              where g.accession_number = p.accn and g.report_date = p.period_end)
+            -- rule: Takes the first such report
+            qualify row_number() over (partition by cik, concept, period_end order by public_at, accn) = 1) r
+        join (
+            {_eps_worked(table)}) x on x.cik = r.cik and x.quarter_end = r.quarter_end and x.figure = r.figure
+                                   and x.public_at = r.public_at
+        -- rule: Only where the version its report made shows it, and it meets that version's net income over the count
+        where abs(x.val - r.val) < 0.005 and {_eps_meets("r.val", "x.worked")}"""
 
 
 def eps_no_split(row: str) -> str:
@@ -3618,17 +3649,25 @@ def eps_no_split(row: str) -> str:
 
 def _keep_fitting_eps(con) -> None:
     """clean.fundamentals once every figure is in: a later report's EPS that misses the version's net income over its
-    average count, where an earlier report's meets it, is left out and the earlier one stands. Sempra's annual report
-    for 2019 gave 0.18, its discontinued operations' EPS, for the quarter to June 2018 whose 10-Q gave -2.11. Only one
-    no split can give (eps_no_split). Each version is judged by what was public at its moment, so an EPS left out
-    stands again from a version whose net income it meets. Each one left out joins clean.bad_figures, with its report.
-    The version its report made stays, as when a check on the numbers empties a figure."""
+    average count, where the quarter's own report's meets it, is left out and the own report's stands. Sempra's annual
+    report for 2019 gave 0.18, its discontinued operations' EPS, for the quarter to June 2018 whose 10-Q gave -2.11.
+    Only one no split can give (eps_no_split), and only where the EPS that stood before it is the one the quarter's
+    own report gave, which met that report's own net income over its count (eps_own). Where the EPS that fits came from
+    a later report that gave the quarter anew, as Livent's -0.07 for September 2020 in its next year's 10-Q after
+    -0.08, the later one stays as it is: Kevin's call (#297). Each version is judged by what was public at its moment,
+    so an EPS left out stands again from a version whose net income it meets. Each one left out joins
+    clean.bad_figures, with its report. The version its report made stays, as when a check on the numbers empties a
+    figure."""
     con.execute(f"""
         create or replace temp table eps_left_out as
         with off as ({eps_off()}
+        ), own as ({eps_own()}
         )
         select o.*, r.accn, r.form, r.period_start, r.nq, r.public_at as filed_at
         from off o
+        -- rule: Only where the EPS that stood before is the one the quarter's own report gave, which fit that report
+        join own w on w.cik = o.cik and w.quarter_end = o.quarter_end and w.figure = o.figure
+                  and abs(w.val - o.kept) < 0.005
         -- rule: Only an EPS a report gave, never one worked out
         join clean.reported r on r.cik = o.cik and r.concept = o.figure and r.period_end = o.quarter_end and r.nq = 1
                              and r.val = o.val and r.public_at <= o.public_at

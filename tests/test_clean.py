@@ -3652,6 +3652,61 @@ def test_a_later_eps_a_split_may_give_or_near_the_first_or_after_one_that_missed
     assert con.execute("select count(*) from clean.bad_figures").fetchone() == (0,)
 
 
+def _eps_reports(tmp_path, eps, income, count):
+    """The build of a quarter to March 2024 from what each report gives for it: each a list of a report and its
+    figure. A1 is the quarter's own report, A2 the next quarter's and A4 the annual report."""
+    q1 = ("2024-01-01", "2024-03-31")
+    names = (
+        ("NetIncomeLoss", "USD", income),
+        ("WeightedAverageNumberOfSharesOutstandingBasic", "shares", count),
+        ("EarningsPerShareBasic", "USD/shares", eps),
+    )
+    facts = {tag: {"units": {unit: _entries([(accn, *q1, val) for accn, val in rows])}} for tag, unit, rows in names}
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": facts}})
+    versions = "select eps_basic, shares_basic_average from clean.fundamentals where quarter_end = '2024-03-31'"
+    return con, con.execute(versions + " order by version").fetchall()
+
+
+def test_a_later_eps_stands_where_the_first_met_nothing_in_its_own_report(tmp_path):
+    # Zion Oil's 10-Q for March 2023 gave -4 for the -0.004 it printed, over 531 million shares. Its next year's report
+    # gave 0.00 and the count a thousand times too small, which alone made -4 fit: 0.00 stays
+    con, versions = _eps_reports(
+        tmp_path,
+        eps=[("A1", -4.0), ("A4", 0.0)],
+        income=[("A1", -400_000)],
+        count=[("A1", 100_000_000), ("A4", 100_000)],
+    )
+    assert versions == [(-4.0, 100_000_000), (0.0, 100_000)]
+    assert con.execute("select count(*) from clean.bad_figures").fetchone() == (0,)
+
+
+def test_a_later_eps_stands_where_the_one_that_fits_is_not_the_own_report_s(tmp_path):
+    # Livent's 10-Q for September 2021 gave its quarter to September 2020 anew, -0.07 on a smaller loss after -0.08,
+    # and its annual report then gave -70,000. The EPS that fits is the later 10-Q's, so the annual report's stays:
+    # whether a later report's EPS that fits stands over it is Kevin's call (#297)
+    con, versions = _eps_reports(
+        tmp_path,
+        eps=[("A1", -0.08), ("A2", -0.07), ("A4", -70_000.0)],
+        income=[("A1", -8_000), ("A2", -7_000)],
+        count=[("A1", 100_000)],
+    )
+    assert [eps for eps, _ in versions] == [-0.08, -0.07, -70_000.0]
+    assert con.execute("select count(*) from clean.bad_figures").fetchone() == (0,)
+
+
+def test_a_later_eps_stands_where_the_own_report_gave_no_count(tmp_path):
+    # GenVec's 10-Q for June 2013 gave -0.24 and no count, and its next year's gave the count and 0.24: the first met
+    # nothing its own report gave, so nothing shows it was right then
+    con, versions = _eps_reports(
+        tmp_path,
+        eps=[("A1", -0.24), ("A4", 0.24)],
+        income=[("A1", -24_000)],
+        count=[("A4", 100_000)],
+    )
+    assert versions == [(-0.24, None), (0.24, 100_000)]
+    assert con.execute("select count(*) from clean.bad_figures").fetchone() == (0,)
+
+
 def test_a_page_s_misread_figures_are_left_out_as_bad_figures(tmp_path, pages_of_2024):
     # Brightpoint's pages of 2008 gave its EPS times a thousand as its net income: the reader took the EPS line. And a
     # count read in thousands as shares is a thousand times off the page's own net income over its EPS
