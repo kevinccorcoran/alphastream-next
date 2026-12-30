@@ -424,6 +424,58 @@ def test_a_cost_below_zero_is_never_worked_out_again_as_nothing(tmp_path):
     assert values and set(values) == {None} and why == [("below zero", 293)]
 
 
+def test_a_cost_below_zero_is_never_worked_out_again_onto_another_line(tmp_path):
+    # the months before were read from one line and the year from the same: 35 after nine months, 33 for the year. A
+    # larger line beside each, 216 and 270, is another line: the quarters before were not read from it, so the 54
+    # between the two is no figure of this one. So Ranpak's converter equipment stood beside its other property
+    read = [("A3", "2024-01-01", "2024-09-30", 35), ("A4", "2024-01-01", "2024-12-31", 33)]
+    beside = [("A3", "2024-01-01", "2024-09-30", 216), ("A4", "2024-01-01", "2024-12-31", 270)]
+    values, why = _costs_q4(tmp_path, "interest_expense", InterestExpense=read, InterestExpenseNonoperating=beside)
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+
+
+def test_what_a_cash_flow_statement_prints_in_several_lines_is_never_worked_out_again(tmp_path):
+    # InfuSystem's nine months of 2018 print 4,962 thousand of medical equipment and property in one line. Its year
+    # prints 8,022 of medical equipment beside 281 of property, the name read first. The quarter is 3,341, not the
+    # 3,060 between the two largest: a cash flow statement's lines are split and joined from one report to the next
+    values, why = _costs_q4(
+        tmp_path,
+        "capex",
+        PaymentsToAcquirePropertyPlantAndEquipment=[("A4", "2024-01-01", "2024-12-31", 281)],
+        PaymentsToAcquireMachineryAndEquipment=[
+            ("A3", "2024-01-01", "2024-09-30", 4962),
+            ("A4", "2024-01-01", "2024-12-31", 8022),
+        ],
+    )
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+    # NuZee's six months print 1,326,055 of stock-based compensation, its nine months 1,480,480 of stock options
+    # beside 7,500 of warrants, the name read first
+    (tmp_path / "stock").mkdir()
+    values, why = _costs_q4(
+        tmp_path / "stock",
+        "stock_compensation",
+        ShareBasedCompensation=[("A4", "2024-01-01", "2024-12-31", 7500)],
+        AllocatedShareBasedCompensationExpense=[
+            ("A3", "2024-01-01", "2024-09-30", 1326055),
+            ("A4", "2024-01-01", "2024-12-31", 1480480),
+        ],
+    )
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+
+
+def test_a_cost_of_revenue_emptied_as_below_zero_is_not_worked_out_from_revenue_less_gross_profit(tmp_path):
+    # Comfort Systems' cost works out below zero from two figures that do not belong together, and so does its gross
+    # profit: revenue less that gross profit gave a cost of 3,764 million for a quarter that cost 1,971 million
+    last = ("2024-10-01", "2024-12-31")
+    filed = [("A3", "2024-01-01", "2024-09-30", 4934), ("A4", "2024-01-01", "2024-12-31", 1428)]
+    values, why = _costs_q4(tmp_path, "cost_of_revenue", CostOfRevenue=filed, GrossProfit=[("A4", *last, 30)])
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+    # with no cost of its own filed, the same quarter is worked out as before: revenue of 130 less 30
+    (tmp_path / "none").mkdir()
+    values, why = _costs_q4(tmp_path / "none", "cost_of_revenue", GrossProfit=[("A4", *last, 30)])
+    assert values == [100] and why == []
+
+
 def test_a_cost_below_zero_nothing_confirms_is_blank_with_a_faulty_record(tmp_path):
     # a year of capital spending under its nine months, and no quarters of its own that add up to them
     spent = [("A3", "2024-01-01", "2024-09-30", 966), ("A4", "2024-01-01", "2024-12-31", 678)]
@@ -439,6 +491,31 @@ def test_operating_expenses_that_gross_profit_less_operating_income_puts_below_z
 
     assert worked_out(20) == ([30], [])
     assert worked_out(60) == ([None], [("below zero", 293)])
+
+
+def test_operating_expenses_emptied_as_below_zero_are_not_worked_out_from_gross_profit(tmp_path):
+    # Drive Shack's nine months of 2019 give its total operating costs, 247 million, and its year one line of them,
+    # 229 million. Its annual report prints 92 million of total operating costs for the fourth quarter. Gross profit
+    # less operating income, 67 and a loss of 20, would give 87: without the cost of sales the filed figure counts
+    last = ("2024-10-01", "2024-12-31")
+    filed = [("A3", "2024-01-01", "2024-09-30", 247), ("A4", "2024-01-01", "2024-12-31", 229)]
+    values, why = _costs_q4(
+        tmp_path,
+        "operating_expenses",
+        OperatingExpenses=filed,
+        GrossProfit=[("A4", *last, 67)],
+        OperatingIncomeLoss=[("A4", *last, -20)],
+    )
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+    # with no operating expenses of its own filed, the same quarter is worked out as before
+    (tmp_path / "none").mkdir()
+    values, why = _costs_q4(
+        tmp_path / "none",
+        "operating_expenses",
+        GrossProfit=[("A4", *last, 67)],
+        OperatingIncomeLoss=[("A4", *last, -20)],
+    )
+    assert values == [87] and why == []
 
 
 def test_a_cost_whose_signs_a_later_report_turned_is_emptied_never_left_at_a_mix_of_both(tmp_path, monkeypatch):

@@ -1,58 +1,164 @@
-# Costs worked out below zero: 40 quarters given a new figure (#293)
+# Costs worked out below zero: the new figures held against their printed pages (#293)
 
-A cost or a payment works out below zero when its year so far is smaller than the months before. Where a report gives a
-larger figure under another name, the clean layer works the quarter out again from the largest figure of each, when both
-come from one year's reports. Else it leaves the quarter blank, with a faulty record.
+The ticket's check before the fix goes live: each changed quarter in a sample of 40 matches its printed page, or the
+figure a later report gives for it.
 
-This holds 40 of the 75 newest quarters given a new figure in a build of a tenth of the companies, from production's
-copy of 2026-12-28. They were drawn by a hash of the company, figure and quarter, not picked.
+**Read out on 30 December 2026: 40 of 40 match.** The first reading failed, at 34 of 40. The rule was corrected on
+what the pages print, the sample was filled again from the corrected rule's figures, and those were read.
 
-- For 37 of the 40, one SEC name gives both the year so far and the months before, and the one less the other is the new
-  figure. Of all 75, that holds for 66.
-- For the others, no one name gives both. Some come from other lines, such as revenue less gross profit.
-- **No printed page was opened.** These are the filings' own tagged figures. The ticket asks for each of the 40 to match
-  its printed page, or the figure a later report gives, before the fix goes live. No filing gives any of the 75 quarters
-  a figure of its own to hold it against.
+## The check
 
-| Company | Quarter | Figure | Before | After | Name that gives both | Year so far | Months before | Report of the first | Report of the second |
-|---|---|---|---|---|---|---|---|---|---|
-| ALPHA MODUS HOLDINGS, INC. (1862463) | 2024-12-31 | interest_expense | -113,442 | 40,994 | InterestExpenseNonoperating | 168,886 | 127,892 | 0001493152-26-014230 | 0001493152-25-023547 |
-| Alteryx, Inc. (1689923) | 2020-12-31 | depreciation_amortization | -325,000 | 3,676,000 | DepreciationAndAmortization | 12,101,000 | 8,425,000 | 0001689923-21-000024 | 0001689923-20-000099 |
-| Alteryx, Inc. (1689923) | 2022-12-31 | depreciation_amortization | -3,000,000 | 10,000,000 | DepreciationAndAmortization | 37,000,000 | 27,000,000 | 0001689923-24-000006 | 0001689923-23-000077 |
-| Alteryx, Inc. (1689923) | 2017-12-31 | depreciation_amortization | -370,000 | 1,287,000 | DepreciationAndAmortization | 3,957,000 | 2,670,000 | 0001193125-18-073878 | 0001193125-17-338984 |
-| Alteryx, Inc. (1689923) | 2023-12-31 | depreciation_amortization | -4,000,000 | 9,000,000 | DepreciationAndAmortization | 36,000,000 | 27,000,000 | 0001689923-24-000006 | 0001689923-23-000077 |
-| CEL SCI CORP (725363) | 2023-09-30 | depreciation_amortization | -845,681 | 998,653 | DepreciationAndAmortization | 3,958,334 | 2,959,681 | 0001654954-23-015877 | 0001654954-23-010485 |
-| CEL SCI CORP (725363) | 2021-09-30 | depreciation_amortization | -1,202,699 | 581,409 | DepreciationAndAmortization | 2,231,108 | 1,649,699 | 0001654954-21-013417 | 0001654954-21-008919 |
-| CEL SCI CORP (725363) | 2022-09-30 | depreciation_amortization | -868,978 | 982,939 | DepreciationAndAmortization | 3,828,917 | 2,845,978 | 0001654954-22-016959 | 0001654954-22-011196 |
-| CEL SCI CORP (725363) | 2025-09-30 | depreciation_amortization | -868,303 | 960,850 | DepreciationAndAmortization | 3,885,153 | 2,924,303 | 0001654954-25-014303 | 0001654954-25-009568 |
-| Emerald Oil, Inc. (1283843) | 2015-09-30 | capex | -378,138 | 38,770,243 | PaymentsToAcquireOilAndGasPropertyAndEquipment | 175,371,888 | 136,601,645 | 0001144204-15-063410 | 0001144204-15-046282 |
-| Glucotrack, Inc. (1506983) | 2020-12-31 | depreciation_amortization | -3,000 | 12,000 | Depreciation | 47,000 | 35,000 | 0001493152-21-008654 | 0001493152-21-028480 |
-| HAUPPAUGE DIGITAL INC (930803) | 2012-09-30 | cost_of_revenue | -23,208,202 | 6,441,000 | CostOfGoodsAndServicesSold | 31,144,077 | 24,703,077 | 0001144204-12-069946 | 0001144204-12-045520 |
-| HAUPPAUGE DIGITAL INC (930803) | 2013-09-30 | cost_of_revenue | -15,902,683 | 4,133,119 | CostOfGoodsAndServicesSold | 21,664,056 | 17,530,937 | 0001144204-13-069429 | 0001144204-13-045724 |
-| HECLA MINING CO/DE/ (719413) | 2024-12-31 | interest_expense | -85,884,000 | 13,784,000 | InterestExpenseNonoperating | 49,834,000 | 36,050,000 | 0000950170-25-019955 | 0000950170-24-123004 |
-| INTERPARFUMS INC (822663) | 2012-12-31 | depreciation_amortization | -2,808,000 | 4,146,000 | DepreciationAndAmortization | 15,554,000 | 11,408,000 | 0001144204-13-014616 | 0001144204-12-060095 |
-| INTERPARFUMS INC (822663) | 2013-12-31 | depreciation_amortization | -3,551,000 | 2,659,000 | DepreciationAndAmortization | 11,110,000 | 8,451,000 | 0001144204-14-014887 | 0001144204-13-059237 |
-| JOHNSON & JOHNSON (200406) | 2023-12-31 | research_and_development | -10,122,000,000 | 4,480,000,000 | ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost | 15,085,000,000 | 10,605,000,000 | 0000200406-24-000013 | 0000200406-23-000102 |
-| JOHNSON & JOHNSON (200406) | 2025-12-28 | research_and_development | -10,304,000,000 | 4,252,000,000 | ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost | 14,665,000,000 | 10,413,000,000 | 0000200406-26-000016 | 0000200406-25-000209 |
-| MAIA Biotechnology, Inc. (1878313) | 2025-12-31 | research_and_development | -12,211,943 | 1,881,644 | ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost | 14,547,332 | 12,665,688 | 0001493152-26-012088 | 0001493152-25-021272 |
-| MARINUS PHARMACEUTICALS, INC. (1267813) | 2022-12-31 | depreciation_amortization | -36,000 | 82,000 | Depreciation | 418,000 | 336,000 | 0001558370-23-003305 | 0001558370-22-016604 |
-| MCKESSON CORP (927653) | 2026-03-31 | depreciation_amortization | -246,000,000 | 196,000,000 | DepreciationAndAmortization | 729,000,000 | 533,000,000 | 0000927653-26-000069 | 0000927653-26-000017 |
-| MEDIWARE INFORMATION SYSTEMS INC (874733) | 2012-06-30 | depreciation_amortization | -4,239,000 | 1,714,000 | DepreciationAmortizationAndAccretionNet | 6,544,000 | 4,830,000 | 0001437749-12-009322 | 0001437749-12-004613 |
-| Neutron Holdings, Inc. (1699963) | 2026-09-30 | capex | -3,291,000 | 19,533,000 | PaymentsToAcquireMachineryAndEquipment | 142,095,000 | 122,562,000 | 0001628280-26-073057 | 0001628280-26-055698 |
-| Nielsen Holdings plc (1492633) | 2019-12-31 | depreciation_amortization | -392,000,000 | 206,000,000 | DepreciationAndAmortization | 756,000,000 | 550,000,000 | 0001564590-20-007004 | 0001564590-19-041345 |
-| Nielsen Holdings plc (1492633) | 2021-12-31 | depreciation_amortization | -325,000,000 | 130,000,000 | DepreciationAndAmortization | 548,000,000 | 418,000,000 | 0001564590-22-007612 | 0001564590-21-052641 |
-| Nielsen Holdings plc (1492633) | 2017-12-31 | depreciation_amortization | -306,000,000 | 163,000,000 | DepreciationAndAmortization | 640,000,000 | 477,000,000 | 0001564590-18-001617 | 0001564590-17-019953 |
-| Nielsen Holdings plc (1492633) | 2018-12-31 | depreciation_amortization | -335,000,000 | 171,000,000 | DepreciationAndAmortization | 675,000,000 | 504,000,000 | 0001564590-19-005165 | 0001564590-18-025003 |
-| Ranpak Holdings Corp. (1712463) | 2025-12-31 | capex | -200,000 | 5,400,000 | PaymentsToAcquireMachineryAndEquipment | 27,000,000 | 21,600,000 | 0001628280-26-015027 | 0001628280-25-047394 |
-| Ranpak Holdings Corp. (1712463) | 2024-09-30 | capex | -400,000 | 6,000,000 | PaymentsToAcquireMachineryAndEquipment | 21,300,000 | 15,300,000 | 0001628280-24-044469 | 0001628280-24-033913 |
-| SKYWEST INC (793733) | 2023-12-31 | capex | -720,000 | 81,717,000 | PaymentsToAcquireProductiveAssets | 263,909,000 | 182,192,000 | 0001104659-26-016358 | 0001558370-23-016945 |
-| Science Applications International Corp (1571123) | 2019-02-01 | depreciation_amortization | -10,000,000 | 16,000,000 | DepreciationAndAmortization | 49,000,000 | 33,000,000 | 0001571123-19-000004 | 0001571123-18-000079 |
-| Science Applications International Corp (1571123) | 2022-01-28 | depreciation_amortization | -86,000,000 | 42,000,000 | DepreciationAndAmortization | 165,000,000 | 123,000,000 | 0001571123-22-000007 | 0001571123-21-000043 |
-| Science Applications International Corp (1571123) | 2016-01-29 | depreciation_amortization | -16,000,000 | 20,000,000 | DepreciationAndAmortization | 62,000,000 | 42,000,000 | 0001564590-16-015504 | 0001564590-15-011216 |
-| Science Applications International Corp (1571123) | 2026-01-30 | depreciation_amortization | -79,000,000 | 40,000,000 | DepreciationAndAmortization | 149,000,000 | 109,000,000 | 0001571123-26-000029 | 0001571123-25-000189 |
-| Silo Pharma, Inc. (1514183) | 2020-12-31 | interest_expense | -268,916 | 47 | InterestExpenseDebt | 269,043 | 268,996 | 0001213900-21-018270 | 0001213900-20-035267 |
-| Solstice Advanced Materials Inc. (2064953) | 2025-12-31 | depreciation_amortization | -127,000,000 | 40,000,000 | Depreciation | 191,000,000 | 151,000,000 | 0002064953-26-000008 | 0002064953-25-000018 |
-| Zedge, Inc. (1667313) | 2024-07-31 | depreciation_amortization | -1,046,000 | 334,000 | DepreciationAndAmortization | 2,454,000 | 2,120,000 | 0001213900-24-091735 | 0001213900-24-051744 |
-| BLYTH INC (921503) | 2014-12-31 | selling_general_admin | -123,393,000 | 94,649,000 | none |  |  |  |  |
-| Drive Shack Inc. (1175483) | 2019-12-31 | operating_expenses | -18,105,000 | 87,177,000 | none |  |  |  |  |
-| Weatherford International Corp (1603923) | 2018-09-30 | cost_of_revenue | -273,000,000 | 1,105,000,000 | none |  |  |  |  |
+A cost or a payment works out below zero when its year so far is smaller than the months before. The fix gives such a
+quarter a new figure in one way only: the largest figure its year's report gives, less the largest its months before
+give. Every other one is left blank, with a faulty record.
+
+- The frame: the newest quarters given a new figure in a build of a tenth of the companies, with main's code and with
+  the fix's. The tenth is every company whose CIK ends in 3, and Johnson & Johnson, the ticket's example: 719
+  companies, from production's copy of 30 December 2026.
+- For each quarter both reports' pages were opened. The line was found on each, and the year so far and the months
+  before were read as printed.
+- A figure matches when both pages print the two on the same line, one less the other is the new figure to the last
+  unit the page prints, and that line is the one the months before were read from.
+- The pages came from the SEC's archive on 30 December 2026: each report's main document, one at a time, with the
+  engine's own download (`sec.download`). 108 pages, for 54 quarters. No page counts as opened that was not.
+
+## First reading: 34 of 40
+
+The first sample was 40 of the 75 quarters the first rule gave a new figure, drawn the night before by a hash of the
+company, figure and quarter, from a build on the copy of 28 December. 34 matched. 6 did not:
+
+| Company | Quarter | Figure | The first rule gave | What the pages print |
+|---|---|---|---|---|
+| Ranpak Holdings Corp. (1712463) | 2025-12-31 | capex | 5,400,000 | Purchases of converter equipment: 27.0 less 21.6 million. The quarters before are read from another line, purchases of other property, plant and equipment: 3.3 after 3.5 million. |
+| Ranpak Holdings Corp. (1712463) | 2024-09-30 | capex | 6,000,000 | Purchases of converter equipment: 21.3 less 15.3 million. The other line: 4.0 after 4.4 million. |
+| Neutron Holdings, Inc. (1699963) | 2026-09-30 | capex | 19,533,000 | Purchases of vehicle assets: 142,095 less 122,562 thousand. Beside it: purchases of non-vehicle assets, 16,862 after 10,589, and a payment for an asset acquisition, 7,298. |
+| Emerald Oil, Inc. (1283843) | 2015-09-30 | capex | 38,770,243 | Investment in oil and natural gas properties: 175,371,888 less 136,601,645. The line read before, purchases of other property and equipment: 1,683,390 after 2,061,528. |
+| SKYWEST INC (793733) | 2023-12-31 | capex | 81,717,000 | Capital expenditures (including non-cash), in the note on segments: 263,909 less 182,192 thousand. The cash flow statement's two lines come to 251,326 less 165,578: 85,748. |
+| Drive Shack Inc. (1175483) | 2019-12-31 | operating expenses | 87,177,000 | The annual report's table of quarters prints 91,936 thousand of total operating costs for this quarter, the line the other quarters are read from. The figure was gross profit less operating income, which leaves out 4,759 of cost of sales. |
+
+A seventh matched, and its way was then found wrong elsewhere. Weatherford's cost of revenue for its third quarter of
+2018 read 1,105 million, and its report prints 499 of products and 606 of services. But it was not worked out from the
+largest figures: the fix emptied the cost, and an older rule filled it with revenue less gross profit. Three more
+quarters of the build were filled that way. Their pages were not opened: the SEC's own tables show each is wrong.
+
+| Company | Quarter | Filled with | The SEC's tables: year so far less months before |
+|---|---|---|---|
+| COMFORT SYSTEMS USA INC (1035983) | 2025-12-31 | 3,763,835,000 | 6,905,742,000 less 4,934,390,000: 1,971,352,000 |
+| VERUS INTERNATIONAL, INC. (1430523) | 2020-10-31 | 8,193,345 | 18,380,162 less 14,212,214: 4,167,948 |
+| XTI Aerospace, Inc. (1529113) | 2022-12-31 | 13,021,000 | 5,489,000 less 4,037,000: 1,452,000 |
+
+At each, the two figures that put the cost below zero put gross profit out as well, so revenue less that gross profit
+is no cost.
+
+## What the rule became
+
+1. **Only onto the line the months before were read from.** A quarter is worked out again only where its months before
+   already are the largest figure their report gives. Then the quarters before were read from that line, and only the
+   year is brought onto it. Where both would give way to a larger figure, it is another line, as Ranpak's converter
+   equipment. All five quarters of capital spending above were of that kind.
+2. **Never what a cash flow statement prints in several lines.** Capital spending, stock compensation, dividends and
+   buybacks are left blank. With the first correction alone the build still gave four quarters of capital spending
+   and three of stock compensation a new figure, and all seven were read:
+
+   | Company | Quarter | Figure | Given | What the pages print |
+   |---|---|---|---|---|
+   | InfuSystem Holdings, Inc (1337013) | 2018-12-31 | capex | 3,060,000 | Nine months: purchase of medical equipment and property, 4,962 thousand, one line. Year: purchases of medical equipment, 8,022, beside purchases of property and equipment, 281. The quarter is 3,341. |
+   | InfuSystem Holdings, Inc (1337013) | 2017-12-31 | capex | 470,000 | Nine months: 2,829 in one line. Year: 3,299 beside 104. The quarter is 574. |
+   | EQT Corp (33213) | 2013-12-31 | capex | 562,115,000 | The total of the note on segments in both reports: 1,796,876 less 1,234,761 thousand. The cash flow statement's lines come to 542,720. |
+   | Berry Corp (bry) (1705873) | 2021-12-31 | capex | 27,673,000 | Capital expenditures: 132,719 less 105,046 thousand. A match. |
+   | CIMG Inc. (1527613) | 2014-06-30 | stock compensation | 154,425 | Six months: stock-based compensation, 1,326,055. Nine months: stock option expense, 1,480,480, beside warrant expense, 7,500. With the warrants the quarter is 161,925. |
+   | CUMULUS MEDIA INC (1058623) | 2012-12-31 | stock compensation | 3,108,000 | The income statement's stock-based compensation expense: 18,779 less 15,671 thousand. The year's cash flow statement prints 11,893 of it as non-cash. A match on the first line only. |
+   | Nixxy, Inc. (1462223) | 2022-12-31 | stock compensation | 690,370 | Equity based compensation expense: 4,106,040 less 3,415,670. A match. |
+
+   So of nine quarters of capital spending read, seven were not the page's figure, and of three of stock
+   compensation, one. No page was read for dividends or buybacks: the build gave none a new figure.
+3. **An emptied cost stays blank.** Operating expenses the fix empties are not worked out from gross profit less
+   operating income, and a cost of revenue it empties is not worked out from revenue less gross profit. Both still
+   fill a quarter whose company files no figure of its own, as before.
+
+Each is in `src/engine/clean.py`, with its test in `tests/test_clean.py`. The 17 quarters named above, the matches
+among them too, get no figure from the final rule: each is blank in the final build, with a faulty record found by
+`below zero`.
+
+## Second reading: 40 of 40
+
+The final build gives 52 newest quarters a new figure, at 21 companies. The sample:
+
+- the 33 quarters of the first sample that the final rule still gives a new figure, each the same figure as before;
+- 7 more from the other 19, in the order of the md5 of `costs-below-zero-check:<CIK>:<figure>:<quarter end>`, lowest
+  first.
+
+All 40 match. Each new figure is the year so far less the months before, as the two pages print them on one line.
+
+| Company | Quarter | Figure | Before | After | The line, as both pages print it | Year so far, as printed | Months before, as printed | Printed in | Report of the first | Report of the second | Drawn | Note |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ALPHA MODUS HOLDINGS, INC. (1862463) | 2024-12-31 | interest expense | -113,442 | 40,994 | Interest expense | (168,886) | (127,892) | dollars | 0001493152-26-014230 | 0001493152-25-023547 | first | Both in the 2024 column of the next year's reports. |
+| Alteryx, Inc. (1689923) | 2020-12-31 | depreciation and amortization | -325,000 | 3,676,000 | Depreciation and amortization | 12,101 | 8,425 | thousands | 0001689923-21-000024 | 0001689923-20-000099 | first |  |
+| Alteryx, Inc. (1689923) | 2022-12-31 | depreciation and amortization | -3,000,000 | 10,000,000 | Depreciation and amortization | 37 | 27 | millions | 0001689923-24-000006 | 0001689923-23-000077 | first | Both in the 2022 column of the next year's reports. |
+| Alteryx, Inc. (1689923) | 2017-12-31 | depreciation and amortization | -370,000 | 1,287,000 | Depreciation and amortization | 3,957 | 2,670 | thousands | 0001193125-18-073878 | 0001193125-17-338984 | first |  |
+| Alteryx, Inc. (1689923) | 2023-12-31 | depreciation and amortization | -4,000,000 | 9,000,000 | Depreciation and amortization | 36 | 27 | millions | 0001689923-24-000006 | 0001689923-23-000077 | first |  |
+| CEL SCI CORP (725363) | 2023-09-30 | depreciation and amortization | -845,681 | 998,653 | Depreciation and amortization | 3,958,334 | 2,959,681 | dollars | 0001654954-23-015877 | 0001654954-23-010485 | first |  |
+| CEL SCI CORP (725363) | 2021-09-30 | depreciation and amortization | -1,202,699 | 581,409 | Depreciation and amortization | 2,231,108 | 1,649,699 | dollars | 0001654954-21-013417 | 0001654954-21-008919 | first |  |
+| CEL SCI CORP (725363) | 2022-09-30 | depreciation and amortization | -868,978 | 982,939 | Depreciation and amortization | 3,828,917 | 2,845,978 | dollars | 0001654954-22-016959 | 0001654954-22-011196 | first |  |
+| CEL SCI CORP (725363) | 2025-09-30 | depreciation and amortization | -868,303 | 960,850 | Depreciation and amortization | 3,885,153 | 2,924,303 | dollars | 0001654954-25-014303 | 0001654954-25-009568 | first |  |
+| Glucotrack, Inc. (1506983) | 2020-12-31 | depreciation and amortization | -3,000 | 12,000 | Depreciation | 47 | 35 | thousands | 0001493152-21-008654 | 0001493152-21-028480 | first | The nine months are the 2020 column of the report for September 2021. The page prints no amortization. |
+| HAUPPAUGE DIGITAL INC (930803) | 2012-09-30 | cost of revenue | -23,208,202 | 6,441,000 | Cost of sales | 31,144,077 | 24,703,077 | dollars | 0001144204-12-069946 | 0001144204-12-045520 | first |  |
+| HAUPPAUGE DIGITAL INC (930803) | 2013-09-30 | cost of revenue | -15,902,683 | 4,133,119 | Cost of sales | 21,664,056 | 17,530,937 | dollars | 0001144204-13-069429 | 0001144204-13-045724 | first |  |
+| HECLA MINING CO/DE/ (719413) | 2024-12-31 | interest expense | -85,884,000 | 13,784,000 | Interest expense | (49,834) | (36,050) | thousands | 0000950170-25-019955 | 0000950170-24-123004 | first |  |
+| INTERPARFUMS INC (822663) | 2012-12-31 | depreciation and amortization | -2,808,000 | 4,146,000 | Depreciation and amortization | 15,554 | 11,408 | thousands | 0001144204-13-014616 | 0001144204-12-060095 | first |  |
+| INTERPARFUMS INC (822663) | 2013-12-31 | depreciation and amortization | -3,551,000 | 2,659,000 | Depreciation and amortization | 11,110 | 8,451 | thousands | 0001144204-14-014887 | 0001144204-13-059237 | first |  |
+| JOHNSON & JOHNSON (200406) | 2023-12-31 | research and development | -10,122,000,000 | 4,480,000,000 | Research and development expense | 15,085 | 10,605 | millions | 0000200406-24-000013 | 0000200406-23-000102 | first |  |
+| JOHNSON & JOHNSON (200406) | 2025-12-28 | research and development | -10,304,000,000 | 4,252,000,000 | Research and development expense | 14,665 | 10,413 | millions | 0000200406-26-000016 | 0000200406-25-000209 | first | The 109 the build read is the cash flow line for acquired research. |
+| MAIA Biotechnology, Inc. (1878313) | 2025-12-31 | research and development | -12,211,943 | 1,881,644 | Research and development expenses | 14,547,332 | 12,665,688 | dollars | 0001493152-26-012088 | 0001493152-25-021272 | first |  |
+| MARINUS PHARMACEUTICALS, INC. (1267813) | 2022-12-31 | depreciation and amortization | -36,000 | 82,000 | Depreciation and amortization | 418 | 336 | thousands | 0001558370-23-003305 | 0001558370-22-016604 | first |  |
+| MCKESSON CORP (927653) | 2026-03-31 | depreciation and amortization | -246,000,000 | 196,000,000 | Total segment depreciation and amortization | 729 | 533 | millions | 0000927653-26-000069 | 0000927653-26-000017 | first | The cash flow statement prints the same in two lines: depreciation 256 and amortization 473, then 189 and 344. |
+| MEDIWARE INFORMATION SYSTEMS INC (874733) | 2012-06-30 | depreciation and amortization | -4,239,000 | 1,714,000 | Depreciation and amortization | 6,544 | 4,830 | thousands | 0001437749-12-009322 | 0001437749-12-004613 | first |  |
+| Nielsen Holdings plc (1492633) | 2019-12-31 | depreciation and amortization | -392,000,000 | 206,000,000 | Depreciation and amortization | 756 | 550 | millions | 0001564590-20-007004 | 0001564590-19-041345 | first |  |
+| Nielsen Holdings plc (1492633) | 2021-12-31 | depreciation and amortization | -325,000,000 | 130,000,000 | Depreciation and amortization | 548 | 418 | millions | 0001564590-22-007612 | 0001564590-21-052641 | first |  |
+| Nielsen Holdings plc (1492633) | 2017-12-31 | depreciation and amortization | -306,000,000 | 163,000,000 | Depreciation and amortization | 640 | 477 | millions | 0001564590-18-001617 | 0001564590-17-019953 | first |  |
+| Nielsen Holdings plc (1492633) | 2018-12-31 | depreciation and amortization | -335,000,000 | 171,000,000 | Depreciation and amortization | 675 | 504 | millions | 0001564590-19-005165 | 0001564590-18-025003 | first |  |
+| Science Applications International Corp (1571123) | 2019-02-01 | depreciation and amortization | -10,000,000 | 16,000,000 | Depreciation and amortization | 49 | 33 | millions | 0001571123-19-000004 | 0001571123-18-000079 | first |  |
+| Science Applications International Corp (1571123) | 2022-01-28 | depreciation and amortization | -86,000,000 | 42,000,000 | Depreciation and amortization | 165 | 123 | millions | 0001571123-22-000007 | 0001571123-21-000043 | first |  |
+| Science Applications International Corp (1571123) | 2016-01-29 | depreciation and amortization | -16,000,000 | 20,000,000 | Depreciation and amortization | 62 | 42 | millions | 0001564590-16-015504 | 0001564590-15-011216 | first |  |
+| Science Applications International Corp (1571123) | 2026-01-30 | depreciation and amortization | -79,000,000 | 40,000,000 | Depreciation and amortization | 149 | 109 | millions | 0001571123-26-000029 | 0001571123-25-000189 | first |  |
+| Silo Pharma, Inc. (1514183) | 2020-12-31 | interest expense | -268,916 | 47 | Interest expense | (269,043) | (268,996) | dollars | 0001213900-21-018270 | 0001213900-20-035267 | first |  |
+| Solstice Advanced Materials Inc. (2064953) | 2025-12-31 | depreciation and amortization | -127,000,000 | 40,000,000 | Depreciation | 191 | 151 | millions | 0002064953-26-000008 | 0002064953-25-000018 | first | The line the quarter before is read from. Both pages print amortization on a line of its own, 29 and 15, which the column leaves out there before and after the fix. |
+| Zedge, Inc. (1667313) | 2024-07-31 | depreciation and amortization | -1,046,000 | 334,000 | Depreciation and amortization | 2,454 | 2,120 | thousands | 0001213900-24-091735 | 0001213900-24-051744 | first |  |
+| BLYTH INC (921503) | 2014-12-31 | selling, general and admin | -123,393,000 | 94,649,000 | Total operating expense | 300,143 | 205,494 | thousands | 0000921503-15-000013 | 0000921503-14-000081 | first | Selling, and administrative and other: 223,742 and 76,401, then 148,930 and 56,564. |
+| Alteryx, Inc. (1689923) | 2021-12-31 | depreciation and amortization | -188,000 | 4,792,000 | Depreciation and amortization | 16,380 | 11,588 | thousands | 0001689923-22-000023 | 0001689923-21-000097 | second |  |
+| HECLA MINING CO/DE/ (719413) | 2025-12-31 | interest expense | -77,636,000 | 5,526,000 | Interest expense | (41,581) | (36,055) | thousands | 0001193125-26-055059 | 0001193125-25-267093 | second |  |
+| INTERPARFUMS INC (822663) | 2015-12-31 | depreciation and amortization | -3,418,000 | 2,360,000 | Depreciation and amortization | 9,078 | 6,718 | thousands | 0001144204-16-087700 | 0001144204-15-063769 | second |  |
+| Science Applications International Corp (1571123) | 2024-02-02 | depreciation and amortization | -80,000,000 | 36,000,000 | Depreciation and amortization | 142 | 106 | millions | 0001571123-24-000045 | 0001571123-23-000135 | second |  |
+| XPO, Inc. (1166003) | 2017-12-31 | depreciation and amortization | -1,400,000 | 169,300,000 | Depreciation and amortization | 658.4 | 489.1 | millions | 0001166003-18-000022 | 0001166003-17-000038 | second |  |
+| Science Applications International Corp (1571123) | 2025-01-31 | depreciation and amortization | -79,000,000 | 36,000,000 | Depreciation and amortization | 140 | 104 | millions | 0001571123-25-000022 | 0001571123-24-000153 | second |  |
+| JOHNSON & JOHNSON (200406) | 2024-12-29 | research and development | -10,093,000,000 | 5,298,000,000 | Research and development expense | 17,232 | 11,934 | millions | 0000200406-25-000038 | 0000200406-24-000096 | second |  |
+
+The 12 quarters given a new figure and not read are all depreciation and amortization: Ascent Industries (2), CEL-SCI,
+CombiMatrix, Interparfums, Mediware, Nielsen, Science Applications International (4) and Zedge.
+
+## Third reading: another tenth, which the rule has not seen
+
+Written on 30 December 2026 at 07:35 CET, before that tenth is built and before any of its quarters is drawn or read.
+
+The rule was corrected on the first tenth's pages, and 33 of the 40 above were read before the corrections. So the
+final rule is read once more where nothing shaped it.
+
+- The frame: the newest quarters the final rule gives a new figure in a build of every company whose CIK ends in 7,
+  from the same copy, with main's code and with the fix's.
+- The sample: 40 quarters, in the order of the md5 of `costs-below-zero-check-2:<CIK>:<figure>:<quarter end>`, lowest
+  first. A company gives at most 3: a fourth is passed over. If that leaves fewer than 40, the ones passed over fill
+  it in the same order. A frame of under 40 is read whole.
+- Each is read and scored as above, from both reports' pages, opened the same way.
+- Readout: once. Pass means every one matches. On any miss the fix is not ready to go live, and the miss is written
+  here with what its pages print.
+
+## Good to know
+
+- Solstice's two reports print depreciation and amortization on two lines. The column reads the depreciation line
+  there, in the quarter before as well, so the new figure is that line's: 40 million. With amortization the quarter is
+  54 million. The fix does not change which line is read.
+- McKesson's figure is the total its note on segments prints. Its cash flow statement prints the same in two lines.
+- Three figures are read from the earlier year's column of the next year's reports: Alpha Modus, Alteryx for 2022, and
+  Glucotrack's nine months.
+- By figure, the 52: depreciation and amortization 41, interest expense 4, research and development 4, cost of
+  revenue 2, selling, general and admin 1. The sample holds 29, 4, 4, 2 and 1 of them.
