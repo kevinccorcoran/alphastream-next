@@ -434,6 +434,22 @@ def test_a_cost_below_zero_is_never_worked_out_again_onto_another_line(tmp_path)
     assert values and set(values) == {None} and why == [("below zero", 293)]
 
 
+def test_a_cost_below_zero_is_never_worked_out_again_from_figures_under_two_names(tmp_path):
+    # Galera's report for 2024 files 3,843 thousand of acquired research under one name, beside 3,151 of research and
+    # development under the name its nine months' 3,223 came under. The months before are the largest figure of their
+    # report, but the year's largest is another line: 3,843 less 3,223 is no quarter of either
+    values, why = _costs_q4(
+        tmp_path,
+        "research_and_development",
+        ResearchAndDevelopmentExpense=[
+            ("A3", "2024-01-01", "2024-09-30", 3223),
+            ("A4", "2024-01-01", "2024-12-31", 3151),
+        ],
+        ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost=[("A4", "2024-01-01", "2024-12-31", 3843)],
+    )
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+
+
 def test_what_a_cash_flow_statement_prints_in_several_lines_is_never_worked_out_again(tmp_path):
     # InfuSystem's nine months of 2018 print 4,962 thousand of medical equipment and property in one line. Its year
     # prints 8,022 of medical equipment beside 281 of property, the name read first. The quarter is 3,341, not the
@@ -516,6 +532,30 @@ def test_operating_expenses_emptied_as_below_zero_are_not_worked_out_from_gross_
         OperatingIncomeLoss=[("A4", *last, -20)],
     )
     assert values == [87] and why == []
+
+
+def test_operating_expenses_emptied_as_below_zero_stay_blank_when_a_later_report_restates_the_year(
+    tmp_path, monkeypatch
+):
+    # Progress Software's operating expenses for its quarter to November 2011 were emptied when its report for 2012
+    # came. Its report for 2013 restated the year again, a moment that keeps what stood before. Read as no longer
+    # emptied there, they were filled with gross profit less operating income
+    later = [("B4", "10-K", "2025-12-31", "2026-02-15T20:00:00.000Z", "FY")]
+    monkeypatch.setattr(sys.modules[__name__], "FILINGS", FILINGS + later)
+    last = ("2024-10-01", "2024-12-31")
+    filed = [
+        ("A3", "2024-01-01", "2024-09-30", 247),
+        ("A4", "2024-01-01", "2024-12-31", 229),
+        ("B4", "2024-01-01", "2024-12-31", 188),
+    ]
+    values, why = _costs_q4(
+        tmp_path,
+        "operating_expenses",
+        OperatingExpenses=filed,
+        GrossProfit=[("A4", *last, 67), ("B4", *last, 60)],
+        OperatingIncomeLoss=[("A4", *last, -20), ("B4", *last, -15)],
+    )
+    assert len(values) > 1 and set(values) == {None} and why == [("below zero", 293)]
 
 
 def test_a_cost_whose_signs_a_later_report_turned_is_emptied_never_left_at_a_mix_of_both(tmp_path, monkeypatch):

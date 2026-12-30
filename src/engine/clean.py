@@ -101,7 +101,10 @@ version that was public on its decision date. Rules built in:
     from its other property, 3.3 million for 2025 after 3.5 million in nine months, beside 27.0 and 21.6 million of
     converter equipment, and the 5.4 million between those two is not the line of the quarters around it. And never
     capital spending, stock compensation, dividends or buybacks (PRINTED_IN_LINES): a cash flow statement prints them
-    in several lines, and the largest is one of them. Otherwise revenue keeps the value it had, as HP's does.
+    in several lines, and the largest is one of them. And only where both reports file the two figures under one
+    name: Galera's report for 2024 files 3,843 thousand of acquired research under one name beside 3,151 of research
+    and development under the name its nine months' 3,223 came under, and 3,843 less 3,223 is no quarter of either.
+    Otherwise revenue keeps the value it had, as HP's does.
     A cost or payment is emptied, and the checks on the numbers keep it
     (faulty.py, below zero), since the value it had often mixes two years' reports: Williams' six months of 2008 were
     filed again as -359 million of buybacks before its nine months were, so its third quarter read 474 less -359, 833
@@ -804,7 +807,11 @@ MOST_TAKEN_BACK = 0.5
 # and its nine months 1,480,480 of stock options beside 7,500 of warrants. No page was read for the other two
 PRINTED_IN_LINES = ("capex", "stock_compensation", "dividends_paid", "buybacks")
 # A cost or payment whose quarter stands emptied at a moment because it works out below zero, neither confirmed nor
-# worked out again (f: flow_pairs, b: worked_below_zero)
+# worked out again (f: flow_pairs, b: worked_below_zero). A later moment that only keeps what stood before, as a
+# restated year beside months as first filed, leaves it emptied: Progress Software's operating expenses for its
+# quarter to November 2011 were emptied when its report for 2012 came, and its report for 2013 restated the year
+# again. Read as no longer emptied there, they were filled with gross profit less operating income, 54,114 thousand,
+# where the year's own report prints 90,957 for the quarter
 EMPTIED_BELOW_ZERO = (
     "(f.concept <> 'revenue' and f.filed is null and not f.p_worked "
     "and not (f.y_later <> f.p_later and (f.y_restated or f.p_restated)) "
@@ -2918,7 +2925,8 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
                    y.val as y_val, y.years_later as y_later, y.restated as y_restated, y.largest as y_largest,
                    y.business_sold as y_sold,
                    p.val as p_val, p.years_later as p_later, p.restated as p_restated, p.largest as p_largest,
-                   p.nq as p_nq, p.worked as p_worked, y.public_at = ev.t or p.public_at = ev.t as moved
+                   p.nq as p_nq, p.worked as p_worked, y.public_at = ev.t or p.public_at = ev.t as moved,
+                   y.accn as y_accn, p.accn as p_accn
             from flow_events ev
             join quarters q on q.cik = ev.cik and q.concept = ev.concept and q.q_end = ev.q_end
             -- rule: Uses only what was public at that moment
@@ -2937,7 +2945,7 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
         events as (   -- at each moment, the quarter's own figure and the two it comes from, as then given
             select ev.cik, ev.concept, ev.q_end, w.s, w.prev_e, ev.t as public_at, d.val as filed,
                    d.public_at as filed_at, w.y_val, w.y_later, w.y_restated, w.y_largest, w.y_sold,
-                   w.p_val, w.p_later, w.p_restated, w.p_largest, w.p_nq, w.p_worked,
+                   w.p_val, w.p_later, w.p_restated, w.p_largest, w.p_nq, w.p_worked, w.y_accn, w.p_accn,
                    -- a figure the checks emptied is there, with no value: it cannot be known from that moment on
                    (d.public_at is not null and d.val is null) or (w.t is not null and (w.y_val is null or w.p_val is null))
                    -- rule: Empties a quarter from a moment nothing then gives it
@@ -2969,6 +2977,19 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
                    and d.q_end > b.s and d.q_end <= b.prev_e and d.public_at <= b.public_at
                   group by all)
             group by all
+        ),
+        one_name as (   -- the moments a cost's two largest figures are filed under one name, each in its own report
+            select distinct b.cik, b.concept, b.q_end, b.public_at
+            from below b
+            join {FACTS} y on y.cik = b.cik and y.accn = b.y_accn and y.period_start = b.s
+                          and y.period_end = b.q_end and y.val = b.y_largest
+            -- rule: Counts only a name the number is read from
+            join clean.concepts c on c.concept = b.concept and c.taxonomy = y.taxonomy and c.tag = y.tag
+                                 and c.unit = y.unit
+            join {FACTS} p on p.cik = b.cik and p.accn = b.p_accn and p.taxonomy = y.taxonomy and p.tag = y.tag
+                          and p.unit = y.unit and p.period_start = b.s and p.period_end = b.prev_e
+                          and p.val = b.p_largest
+            where b.concept <> 'revenue'
         )
         select b.cik, b.concept, b.q_end, b.public_at,
                -- rule: Keeps one below zero only when the company's own figures confirm it
@@ -2987,13 +3008,18 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
                          -- and only onto the line its months before were read from, their report's largest: where
                          -- both give way to a larger figure it is another line, as Ranpak's converter equipment
                          -- and never what the cash flow statement prints in several lines (PRINTED_IN_LINES)
+                         -- and only where both reports file the two under one name (one_name): two names are two
+                         -- lines, as Galera's acquired research beside its research and development
                          and (b.concept = 'revenue' or (b.y_later = b.p_later and b.y_largest > b.p_largest
                                                         and b.p_val = b.p_largest
-                                                        and b.concept not in {PRINTED_IN_LINES}))
+                                                        and b.concept not in {PRINTED_IN_LINES}
+                                                        and n.cik is not null))
                     then b.y_largest - b.p_largest end as full_quarter
         from below b
         left join own_quarters o on o.cik = b.cik and o.concept = b.concept and o.q_end = b.q_end
-                                and o.public_at = b.public_at""")
+                                and o.public_at = b.public_at
+        left join one_name n on n.cik = b.cik and n.concept = b.concept and n.q_end = b.q_end
+                            and n.public_at = b.public_at""")
     con.execute(f"""
         create or replace temp table emptied_below_zero as   -- each moment of a quarter's operating expenses or cost
                                                              -- of revenue, the two that are also worked out
@@ -3003,7 +3029,10 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
         from flow_pairs f
         left join worked_below_zero b on b.cik = f.cik and b.concept = f.concept and b.q_end = f.q_end
                                       and b.public_at = f.public_at
-        where f.concept in ('operating_expenses', 'cost_of_revenue')""")
+        where f.concept in ('operating_expenses', 'cost_of_revenue')
+          -- rule: Passes over a moment that keeps what stood before it: an emptied cost stays emptied through it
+          and (f.filed is null and not f.in_doubt and f.y_val < f.p_val
+               and (f.p_worked or (f.y_later <> f.p_later and (f.y_restated or f.p_restated)))) is not true""")
     # DuckDB guesses from the conditions in tiled that the share count steps after it hold a few rows. So it would
     # match each of their moments to the figure read then by trying every pair of rows, a nested loop: 48 minutes on
     # production's copy of 2026-12-24, where its ASOF join takes seconds. There each figure it matches has one row a

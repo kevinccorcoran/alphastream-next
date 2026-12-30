@@ -218,11 +218,35 @@ Four do not match:
 What the four say about the rule:
 
 - The first two are one kind: the two largest figures are filed under two names. In the SEC's tables Galera's 3,843
-  is under one name and its 3,223 under another, and so are Planet Green's two. Of the 114 new figures of both
-  tenths, these two are the only ones so. All 74 read figures that were worked out again and match are filed under
-  one name in both reports.
+  is under one name and its 3,223 under another, and so are Planet Green's two. Of the 110 figures worked out again
+  in both tenths, these two are the only ones so. All 74 read figures that were worked out again and match are filed
+  under one name in both reports.
 - The other two are a gap in the third correction above: an emptied cost must stay emptied through a later moment
   that keeps what stood before.
+
+## What the rule became after the third reading
+
+4. **Only where both reports file the two figures under one name.** A cost is worked out again only where the year's
+   largest figure and the months' before are filed under one name, each in its own report. Two names are two lines.
+5. **An emptied cost stays emptied.** A later moment that only keeps what stood before, as a year restated again
+   beside months as first filed, no longer lets the older rules fill a cost the fix emptied.
+
+Both are in `src/engine/clean.py`, each with its test. Both only leave more quarters blank: neither gives a figure
+the rule before did not.
+
+## Fourth reading: a third tenth
+
+Written on 30 December 2026 at 08:50 CET, before that tenth is built and before any of its quarters is drawn or read.
+
+- The frame: the newest quarters the rule, as it now stands, gives a new figure in a build of every company whose CIK
+  ends in 1, from the same copy, with main's code and with the fix's.
+- The sample: 40 quarters, in the order of the md5 of `costs-below-zero-check-3:<CIK>:<figure>:<quarter end>`, lowest
+  first. A company gives at most 3: a fourth is passed over. If that leaves fewer than 40, the ones passed over fill
+  it in the same order. A frame of under 40 is read whole.
+- Each is read and scored as above, from both reports' pages, opened the same way. A quarter that keeps an older
+  figure is read against the pages that figure came from.
+- Readout: once. Pass means every one matches. On any miss the fix is not ready to go live, and the miss is written
+  here with what its pages print. The rule is not corrected again tonight.
 
 ## Good to know
 
