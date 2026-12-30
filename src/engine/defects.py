@@ -1208,8 +1208,10 @@ def save(con: duckdb.DuckDBPyConnection) -> list[int]:
         print(f"{BEFORE}  {n:,} rows: #{ticket}'s problem as it is before its fix", flush=True)
         saved.append(ticket)
     for ticket, problem in LATER.items():
-        listed = con.execute(f"select where_sql from {KEPT} where ticket = ?", [ticket]).fetchone()
-        if listed is None or problem.where in listed[0]:
+        listed = con.execute(f"select about, where_sql from {KEPT} where ticket = ?", [ticket]).fetchone()
+        # Joined already when the list holds its words, or its where: the where is built from the clean layer's own
+        # code, so it reads otherwise after any change there, and its words must then say it is in
+        if listed is None or problem.about in listed[0] or problem.where in listed[1]:
             continue  # nothing to join, or joined already: a later run must never add to it
         n = _keep_later(con, ticket)
         print(f"{BEFORE}  {n:,} rows joined #{ticket}'s: what its later fix closes, as it is before it", flush=True)

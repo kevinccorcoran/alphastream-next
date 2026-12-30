@@ -64,6 +64,12 @@ def test_a_ticket_s_later_fix_adds_its_rows_once_beside_those_kept_first(toy, mo
     assert toy.execute(listed).fetchall() == [("A figure below zero. And one above four.", where, ["clean.more"], 3)]
     toy.execute("insert into clean.figures values (4, 12)")
     assert defects.save(toy) == []  # joined already
+    # and still joined once the code its where is built from changes: a later deploy must add no row
+    again = defects.Problem(later.about, later.table, later.key, "val > 3 or cik = 3", later.reads)
+    monkeypatch.setattr(defects, "LATER", {7: again})
+    assert defects.save(toy) == []
+    assert kept(toy, 7) == [(1, 5), (2, -3), (3, -8)]
+    monkeypatch.setattr(defects, "LATER", {7: later})
     assert "3 rows of `clean.figures` had it" in defects.report(toy, 7)
     assert "Now 4 rows have it" in defects.report(toy, 7)
 
