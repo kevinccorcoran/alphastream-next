@@ -3734,6 +3734,30 @@ def test_no_eps_is_worked_out_over_a_share_count_of_zero(tmp_path):
     assert con.execute(found).fetchall() == [("shares_basic_average", 251, 0.0), ("shares_diluted_average", 251, 0.0)]
 
 
+def _eps_in_millions(tmp_path):
+    """The build of Halliburton's quarter to March 2022: its 10-Q tags a basic EPS of 0.29 as 290,000, no later filing
+    gives it right, and its year's report changes another figure."""
+    q1 = ("2024-01-01", "2024-03-31")
+    facts = _us_gaap(NetIncomeLoss=[("A1", *q1, 263e6)], Revenues=[("A1", *q1, 4e9), ("A4", *q1, 4.1e9)])
+    for tag, unit, val in (
+        ("EarningsPerShareBasic", "USD/shares", 290_000.0),
+        ("WeightedAverageNumberOfSharesOutstandingBasic", "shares", 899e6),
+    ):
+        facts["facts"]["us-gaap"][tag] = {"units": {unit: _entries([("A1", *q1, val)])}}
+    return _warehouse(tmp_path, facts)
+
+
+def test_an_eps_a_million_times_off_is_emptied_and_kept_as_faulty_in_the_newest_version_too(tmp_path):
+    con = _eps_in_millions(tmp_path)
+    found = "select version, revenue, eps_basic from clean.fundamentals order by version"
+    assert con.execute(found).fetchall() == [(1, 4e9, None), (2, 4.1e9, None)]
+    found = "select version, figure, ticket, action, val from clean.faulty_records where found_by = 'EPS off scale'"
+    assert con.execute(found + " order by all").fetchall() == [
+        (1, "eps_basic", 309, "remove record", 290_000.0),
+        (2, "eps_basic", 309, "remove record", 290_000.0),
+    ]
+
+
 def test_a_share_count_in_thousands_is_corrected_and_one_with_no_eps_beside_it_emptied_with_its_eps(tmp_path):
     # Hub Group gave its average counts in thousands as shares. Each quarterly report's EPS beside its net income
     # shows it: the count is corrected. The fourth quarter's count, worked out from the year's, has no EPS of its own
