@@ -152,6 +152,78 @@ final rule is read once more where nothing shaped it.
 - Readout: once. Pass means every one matches. On any miss the fix is not ready to go live, and the miss is written
   here with what its pages print.
 
+### Read out on 30 December 2026: 36 of 40. Not passed
+
+The build of that tenth: 710 companies. The final rule gives 62 newest quarters a new figure, at 23 companies, and
+leaves 952 blank. The 40 were drawn as written, and 76 more pages were opened for them, 184 in all.
+
+Four do not match:
+
+- **Galera Therapeutics, research and development, 2024-12-31.** The year's report prints two lines: acquired
+  in-process research and development, 3,843 thousand, and research and development, 3,151. The nine months print
+  research and development, 3,223. The fix took 3,843 less 3,223. The months before were the largest figure of their
+  report, as the rule asks, yet the year's largest is another line.
+- **Planet Green Holdings, depreciation and amortization, 2023-06-30.** The six months are the cash flow statement's
+  depreciation line, 1,038,757. The three months are a sentence of the note on property, 664,073, where their cash
+  flow statement prints 528,762 on that line. Two places, and the company's own two do not agree.
+- **Progress Software, operating expenses and cost of revenue, 2011-11-30.** Neither was worked out again. The fix
+  emptied both when the next year's report came. A year later another report restated the year again, a moment that
+  keeps what stood before. The older rules then read the cost as no longer emptied and filled it: gross profit less
+  operating income, 54,114 thousand, and revenue less gross profit, 11,008. The year's own report prints 110,142 less
+  19,185 for the quarter: 90,957 of operating expenses.
+
+| Company | Quarter | Figure | Before | After | The line, as the pages print it | Year so far, as printed | Months before, as printed | Printed in | Report of the first | Report of the second | Matches | Note |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| IRONWOOD PHARMACEUTICALS INC (1446847) | 2024-12-31 | depreciation and amortization | -326,000 | 485,000 | Depreciation and amortization | 2,011 | 1,526 | thousands | 0001558370-25-004072 | 0001558370-24-014909 | yes |  |
+| SIRONA DENTAL SYSTEMS, INC. (1014507) | 2010-09-30 | depreciation and amortization | -40,392,000 | 20,452,000 | Depreciation and amortization | 82,724 | 62,272 | thousands | 0001193125-11-318651 | 0001193125-11-212472 | yes | Both in the 2010 column of the next year's reports. |
+| Anywhere Real Estate Inc. (1398987) | 2020-12-31 | depreciation and amortization | -25,000,000 | 52,000,000 | Depreciation and amortization | 186 | 134 | millions | 0001398987-21-000038 | 0001398987-20-000116 | yes |  |
+| Anywhere Real Estate Inc. (1398987) | 2019-12-31 | depreciation and amortization | -24,000,000 | 69,000,000 | Depreciation and amortization | 195 | 126 | millions | 0001398987-21-000038 | 0001398987-20-000116 | yes | Both in the 2019 column of the next year's reports. |
+| Energy Recovery, Inc. (1421517) | 2012-12-31 | depreciation and amortization | -145,000 | 857,000 | Depreciation and amortization | 3,802 | 2,945 | thousands | 0001437749-13-002691 | 0001437749-12-011226 | yes |  |
+| Anywhere Real Estate Inc. (1398987) | 2022-12-31 | depreciation and amortization | -41,000,000 | 55,000,000 | Depreciation and amortization | 214 | 159 | millions | 0001398987-23-000016 | 0001398987-22-000163 | yes |  |
+| Sunrun Inc. (1469367) | 2017-12-31 | depreciation and amortization | -80,174,000 | 36,687,000 | Depreciation and amortization, net of amortization of deferred grants | 136,361 | 99,674 | thousands | 0001469367-18-000031 | 0001469367-17-000022 | yes |  |
+| EXELON CORP (1109357) | 2013-12-31 | depreciation and amortization | -691,000,000 | 935,000,000 | Depreciation, amortization, depletion and accretion, including nuclear fuel and energy contract amortization | 3,779 | 2,844 | millions | 0001193125-14-051838 | 0001193125-13-430592 | yes |  |
+| LISATA THERAPEUTICS, INC. (320017) | 2018-12-31 | depreciation and amortization | -7,981 | 17,019 | Depreciation and amortization | 225 thousand | 207,981 | dollars | 0000320017-19-000024 | 0000320017-18-000122 | yes | The year is printed in thousands, the nine months in dollars: the figure is right to the year's last digit. |
+| NetApp, Inc. (1002047) | 2023-04-28 | depreciation and amortization | -1,000,000 | 66,000,000 | Depreciation and amortization | 248 | 182 | millions | 0000950170-23-027948 | 0000950170-23-005545 | yes |  |
+| SIRONA DENTAL SYSTEMS, INC. (1014507) | 2011-09-30 | depreciation and amortization | -33,608,000 | 21,334,000 | Depreciation and amortization | 81,173 | 59,839 | thousands | 0001193125-11-318651 | 0001193125-11-212472 | yes |  |
+| SIRONA DENTAL SYSTEMS, INC. (1014507) | 2014-09-30 | depreciation and amortization | -16,400,000 | 19,800,000 | Depreciation and amortization | 76.3 | 56.5 | millions | 0001571049-14-006714 | 0001571049-14-003826 | yes |  |
+| Sunrun Inc. (1469367) | 2021-12-31 | depreciation and amortization | -263,001,000 | 102,095,000 | Depreciation and amortization, net of amortization of deferred grants | 388,096 | 286,001 | thousands | 0001469367-22-000033 | 0001469367-21-000237 | yes |  |
+| EXELON CORP (1109357) | 2011-12-31 | depreciation and amortization | -367,000,000 | 602,000,000 | Depreciation, amortization and accretion, including nuclear fuel amortization | 2,304 | 1,702 | millions | 0001193125-12-049043 | 0001193125-11-281748 | yes |  |
+| IRONWOOD PHARMACEUTICALS INC (1446847) | 2020-12-31 | depreciation and amortization | -843,000 | 421,000 | Depreciation and amortization | 3,564 | 3,143 | thousands | 0001558370-21-001136 | 0001558370-20-012918 | yes |  |
+| RYTHM, Inc. (1800637) | 2024-12-31 | interest expense | -10,000 | 90,000 | Interest expense, net | (256) | (166) | thousands | 0001213900-26-023069 | 0001213900-25-107368 | yes | Both in the 2024 column of the next year's reports. |
+| Edgio, Inc. (1391127) | 2010-09-30 | interest expense | -5,000 | 6,000 | Interest expense | (6) for the three months |  | thousands | 0001193125-10-250010 |  | yes | Not worked out again: the quarter keeps the figure its own report prints for it. The next year's report prints none for it, and 6 among the operations since sold. |
+| Galera Therapeutics, Inc. (1563577) | 2024-12-31 | research and development | -72,000 | 620,000 | Acquired in-process research and development, then Research and development | 3,843 | 3,223 | thousands | 0000950170-25-047798 | 0001193125-24-277849 | **no** | Two lines. The year prints Research and development at 3,151, under the nine months' 3,223: the quarter is 72 below zero on the page. |
+| Sunrun Inc. (1469367) | 2025-12-31 | depreciation and amortization | -502,849,000 | 184,429,000 | Depreciation and amortization, net of amortization of deferred grants | 725,578 | 541,149 | thousands | 0001628280-26-012289 | 0001628280-25-050191 | yes |  |
+| EXELON CORP (1109357) | 2010-12-31 | depreciation and amortization | -180,000,000 | 688,000,000 | Depreciation, amortization and accretion, including nuclear fuel amortization | 2,943 | 2,255 | millions | 0001193125-12-049043 | 0001193125-11-281748 | yes | Both in the 2010 column of the next year's reports. |
+| Planet Green Holdings Corp. (1117057) | 2023-06-30 | depreciation and amortization | -33,815 | 374,684 | Depreciation, then a sentence of the note on property | 1,038,757 | 664,073 | dollars | 0001213900-23-067118 | 0001213900-23-039719 | **no** | Two places. The six months are the cash flow statement's Depreciation line. The three months are the note's depreciation expense: their cash flow statement prints 528,762 on that line. |
+| 1847 Holdings LLC (1599407) | 2024-12-31 | interest expense | -3,096,194 | 1,126,851 | Interest expense | (4,262,224) | (3,135,373) | dollars | 0001213900-25-026414 | 0001213900-24-100149 | yes |  |
+| 1847 Holdings LLC (1599407) | 2023-12-31 | interest expense | -3,925,251 | 654,411 | Interest expense | (4,628,194) | (3,973,783) | dollars | 0001213900-25-026414 | 0001213900-24-100149 | yes | Both in the 2023 column of the next year's reports. |
+| PROGRESS SOFTWARE CORP /MA (876167) | 2011-11-30 | operating expenses | -29,998,000 | 54,114,000 | Gross profit less income from operations |  |  | thousands | 0001193125-12-029136 |  | **no** | Not worked out again: emptied, then filled by gross profit less operating income. The year's report prints 110,142 less 19,185 for the quarter: 90,957, not 54,114. |
+| NetApp, Inc. (1002047) | 2018-04-27 | depreciation and amortization | -5,000,000 | 48,000,000 | Depreciation and amortization | 198 | 150 | millions | 0001564590-18-015820 | 0001564590-18-002876 | yes |  |
+| PROGRESS SOFTWARE CORP /MA (876167) | 2011-11-30 | cost of revenue | -26,274,000 | 11,008,000 | Revenue less gross profit |  |  | thousands | 0001193125-12-029136 |  | **no** | Not worked out again: emptied, then filled by revenue less gross profit, each from two reports that count different businesses. No page prints 11,008. |
+| Agritech Worldwide, Inc. (1052257) | 2011-12-31 | interest expense | -2,363,143 | 476,407 | Interest expense - Note Payable | (2,840,157) | (2,363,750) | dollars | 0001052257-12-000015 | 0001052257-11-000040 | yes |  |
+| Nano Magic Inc. (891417) | 2014-12-31 | depreciation and amortization | -2,246 | 152,931 | Depreciation and amortization expense | 324,433 | 171,502 | dollars | 0001493152-15-001364 | 0001493152-14-003721 | yes |  |
+| INNOVATE Corp. (1006837) | 2010-12-31 | selling, general and admin | -36,541,000 | 48,652,000 | Selling, general and administrative | 198,201 | 149,549 | thousands | 0001193125-11-077873 | 0001193125-10-260891 | yes | Not worked out again: the quarter keeps the figure from its own year's reports, both as first filed. |
+| LISATA THERAPEUTICS, INC. (320017) | 2013-12-31 | depreciation and amortization | -197,801 | 407,807 | Depreciation and amortization | 1,605,608 | 1,197,801 | dollars | 0000320017-14-000007 | 0000320017-13-000111 | yes |  |
+| ATMI INC (1041577) | 2013-12-31 | depreciation and amortization | -1,261,000 | 7,171,000 | Depreciation and amortization | 28,832 | 21,661 | thousands | 0001041577-14-000003 | 0001041577-13-000005 | yes |  |
+| OCEAN BIO CHEM INC (350737) | 2017-12-31 | cost of revenue | -17,635,432 | 5,978,516 | Cost of goods sold | 24,309,132 | 18,330,616 | dollars | 0001213900-19-005188 | 0001213900-18-015662 | yes | Both in the 2017 column of the next year's reports. |
+| InspireMD, Inc. (1433607) | 2016-12-31 | depreciation and amortization | -1,000 | 48,000 | Depreciation and amortization | 191 | 143 | thousands | 0001493152-17-001710 | 0001493152-16-014916 | yes |  |
+| TETRAPHASE PHARMACEUTICALS INC (1373707) | 2019-09-30 | depreciation and amortization | -205,000 | 115,000 | Depreciation and amortization | 520 | 405 | thousands | 0001564590-19-043013 | 0001564590-19-030922 | yes | Nine months and six months. |
+| Diamond Foods Inc (1320947) | 2011-07-31 | depreciation and amortization | -2,299,000 | 5,817,000 | Depreciation and amortization | 28,116 | 22,299 | thousands | 0001193125-12-495317 | 0001193125-12-470713 | yes | Both in the 2011 column of the next year's reports, the nine months as restated. |
+| IRONWOOD PHARMACEUTICALS INC (1446847) | 2025-12-31 | depreciation and amortization | -321,000 | 460,000 | Depreciation and amortization | 1,881 | 1,421 | thousands | 0001104659-26-020489 | 0001104659-25-108795 | yes |  |
+| NetApp, Inc. (1002047) | 2021-04-30 | depreciation and amortization | -1,000,000 | 48,000,000 | Depreciation and amortization | 207 | 159 | millions | 0001564590-21-033645 | 0001564590-21-009843 | yes |  |
+| Gamida Cell Ltd. (1600847) | 2021-12-31 | depreciation and amortization | -316,569 | 114,000 | Depreciation of property, plant and equipment | 431 | 317 | thousands | 0001213900-23-024935 | 0001213900-22-072162 | yes | Both in the 2021 column of the next year's reports. |
+| Anywhere Real Estate Inc. (1398987) | 2015-12-31 | depreciation and amortization | -69,000,000 | 48,000,000 | Depreciation and amortization | 201 | 153 | millions | 0001398987-16-000164 | 0001398987-15-000139 | yes |  |
+| Anywhere Real Estate Inc. (1398987) | 2021-12-31 | depreciation and amortization | -42,000,000 | 52,000,000 | Depreciation and amortization | 204 | 152 | millions | 0001398987-22-000022 | 0001398987-21-000191 | yes |  |
+
+What the four say about the rule:
+
+- The first two are one kind: the two largest figures are filed under two names. In the SEC's tables Galera's 3,843
+  is under one name and its 3,223 under another, and so are Planet Green's two. Of the 114 new figures of both
+  tenths, these two are the only ones so. All 74 read figures that were worked out again and match are filed under
+  one name in both reports.
+- The other two are a gap in the third correction above: an emptied cost must stay emptied through a later moment
+  that keeps what stood before.
+
 ## Good to know
 
 - Solstice's two reports print depreciation and amortization on two lines. The column reads the depreciation line
