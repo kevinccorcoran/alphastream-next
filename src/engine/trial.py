@@ -43,17 +43,19 @@ KEYS = {
     "clean.reported": ["cik", "concept", "accn", "period_start", "period_end", "public_at"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "public_at"],
+    "clean.fundamentals_trailing": ["cik", "quarter_end", "public_at"],
     "features.ratios_as_known": ["cik", "quarter_end", "public_at"],
     "features.ranks": ["cik", "decision_date"],
     "clean.pool": ["cik"],
     "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
     "clean.bars": ["ticker", "day"],
-    "clean.returns": ["ticker", "day"],
+    "clean.prices": ["ticker", "day"],
 }
 LONG = {"clean.reported", "clean.quarter_values"}  # one number a row, named in its concept column
 WIDE = "clean.fundamentals"  # one column per number
-BUILT = {"features.ratios_as_known"}  # built from clean.fundamentals: follows the numbers it reads
+# built from clean.fundamentals: each follows the numbers it reads
+BUILT = {"clean.fundamentals_trailing", "features.ratios_as_known"}
 # each company's place in the pool on a date: one company's change moves every rank that day, so a change follows
 # from any change in the ratios public by then, or in the pool, or in the subsidiaries the ranks leave out from a day on
 RANKS = "features.ranks"
@@ -309,7 +311,7 @@ def compare(
                 where not ({d}.had and {d}.has) group by all""",
             WIDE,
         )
-    for table in [t for t in BUILT if t in paired]:
+    for table in [t for t in sorted(BUILT) if t in paired]:
         d, rest = paired[table]
         near = """exists (select 1 from {t} t where t.cik = {d}.cik
                   and {d}.quarter_end between t.q_end and t.q_end + interval {days} day)"""
@@ -480,12 +482,10 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def ready(report: dict | None, sha: str, after: Path, now: datetime | None = None) -> str | None:
-    """Why a tried fix may not go to production now, in words, or None when it may. Its trial must have tried exactly
-    this code, on the staging copy still there, and changed nothing outside the tickets' columns. No deploy starts
-    inside the quiet hours, when another system's heavy jobs run on this Mac (tools/merge_deploy.sh)."""
-    from engine import pipeline  # Dagster's: only when asked
-
+def ready(report: dict | None, sha: str, after: Path) -> str | None:
+    """Why a tried fix may not go to production, in words, or None when it may. Its trial must have tried exactly
+    this code, on the staging copy still there, and changed nothing outside the tickets' columns. The hour does not
+    matter: a fix that is ready goes by day too (tools/merge_deploy.sh)."""
     if not report:
         return "it has not been tried"
     if report.get("sha") != sha:
@@ -499,8 +499,6 @@ def ready(report: dict | None, sha: str, after: Path, now: datetime | None = Non
         return "staging has changed since the try"
     if int((report.get("totals") or {}).get("outside", 0)):
         return "the try changed figures outside the tickets' columns"
-    if pipeline.in_quiet_hours(now or datetime.now(UTC)):
-        return "it is inside the quiet hours"
     return None
 
 

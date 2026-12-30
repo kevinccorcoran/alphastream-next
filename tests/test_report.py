@@ -1,4 +1,4 @@
-"""The report views, and the dollars they show at today's prices."""
+"""The report views, and the 2012 dollars they show beside each money line."""
 
 from datetime import date
 from pathlib import Path
@@ -6,6 +6,7 @@ from pathlib import Path
 import duckdb
 
 from engine import clean, price_index, report
+from engine.report import ratios_latest
 
 
 def _with_fundamentals():
@@ -62,73 +63,55 @@ def _with_a_year(con, twin=1.2):
         )
 
 
-def _with_prices(con, base=200.0, today=300.0, at="2026-11-30"):
-    """The price index at base in the twins' month and at today in today's month: prices rose by half."""
-    con.execute("create schema if not exists raw")
-    con.execute(f"create table if not exists raw.price_index ({price_index.TABLE})")
-    con.executemany(
-        "insert into raw.price_index values (?, ?, ?)",
-        [(price_index.BASE_OF, base, at), (price_index.DOLLARS_OF, today, at)],
-    )
+def _real(con, statement: str, line: str):
+    return con.execute(f"select {line}_real, real_dollars_month from report.{statement}_trailing_years").fetchone()
 
 
-def _today(con, statement: str, line: str):
-    return con.execute(
-        f"select {line}, round({line}_today, 6), todays_dollars_month from report.{statement}_trailing_years"
-    ).fetchone()
+MONTH = date.fromisoformat(price_index.BASE_OF)
 
 
-MONTH = date.fromisoformat(price_index.DOLLARS_OF)
-
-
-def test_a_year_raises_its_quarters_twins_to_today_s_prices():
+def test_a_year_adds_up_its_quarters_twins_in_2012_dollars():
     con = _with_fundamentals()
     _with_a_year(con)
-    _with_prices(con)
     report.build(con)
-    # four quarters of 120 in 2012 dollars, raised by half: 720. The year end's 1,200 of assets: 1,800
-    assert _today(con, "income_statement", "revenue") == (400, 720, MONTH)
-    assert _today(con, "balance_sheet", "total_assets") == (1000, 1800, MONTH)
-    assert _today(con, "fundamentals", "revenue") == (400, 720, MONTH)  # the year carries the same as its statements
-    columns = {c for (c,) in con.execute("select column_name from information_schema.columns").fetchall()}
-    assert "shares" in columns and "shares_today" not in columns  # a count of shares is no money
+    # four quarters of 120 in 2012 dollars: 480. The year end's 1,000 of assets: 1,200
+    assert _real(con, "income_statement", "revenue") == (480, MONTH)
+    assert _real(con, "balance_sheet", "total_assets") == (1200, MONTH)
+    assert _real(con, "fundamentals", "revenue") == (480, MONTH)  # the year carries the same as its statements
 
 
-def test_today_s_dollars_are_whole_dollars():
+def test_the_views_show_money_in_2012_dollars_only():
     con = _with_fundamentals()
-    _with_a_year(con)
-    _with_prices(con, today=301.0)  # prices rose 50.5%: each quarter's 120 is 180.6 today
+    report.build(con)
+    held = "select table_name, column_name from information_schema.columns where table_schema = 'report'"
+    shown = con.execute(held).fetchall()
+    as_filed = {*clean.MONEY, *ratios_latest.AS_FILED}
+    assert not {(view, c) for view, c in shown if c in as_filed or c.endswith("_today")}
+    columns = {view: {c for v, c in shown if v == view} for view, _ in shown}
+    for view in ("fundamentals_latest", "fundamentals_trailing_years"):
+        assert {f"{c}_real" for c in clean.MONEY} <= columns[view]
+        assert "shares" in columns[view] and "shares_real" not in columns[view]  # a count of shares is no money
+    assert {"eps_diluted", "shares_diluted_average", "public_at"} <= columns["fundamentals_latest"]
+    assert {"ttm_revenue_real", "revenue_growth_real", "gross_margin", "debt_to_equity"} <= columns["ratios_latest"]
+
+
+def test_2012_dollars_are_whole_dollars():
+    con = _with_fundamentals()
+    _with_a_year(con, twin=1.2014)  # each quarter's 100 is 120.14 in 2012 dollars
     report.build(con)
     found = con.execute(
-        "select revenue_today, typeof(revenue_today) from report.income_statement_trailing_years"
+        "select revenue_real, typeof(revenue_real) from report.income_statement_trailing_years"
     ).fetchone()
-    assert found == (722, "BIGINT")  # 722.4 for the year, rounded once
-    assert _today(con, "balance_sheet", "total_assets")[1] == 1806
+    assert found == (481, "BIGINT")  # 480.56 for the year, rounded once
+    assert _real(con, "balance_sheet", "total_assets")[0] == 1201
 
 
-def test_a_corrected_month_counts_at_its_newest_value():
+def test_a_quarter_without_its_twin_leaves_the_year_without_2012_dollars():
     con = _with_fundamentals()
     _with_a_year(con)
-    _with_prices(con, today=280.0)
-    _with_prices(con, today=300.0, at="2026-12-01")  # corrected the next day
-    report.build(con)
-    assert _today(con, "income_statement", "revenue")[1] == 720
-
-
-def test_a_quarter_without_its_twin_leaves_the_year_without_today_s_dollars():
-    con = _with_fundamentals()
-    _with_a_year(con)
-    _with_prices(con)
     con.execute("update clean.fundamentals set revenue_real = null where quarter_end = '2024-03-31'")
     report.build(con)
-    assert _today(con, "income_statement", "revenue")[:2] == (400, None)
-
-
-def test_without_the_price_index_today_s_dollars_stay_empty():
-    con = _with_fundamentals()
-    _with_a_year(con)
-    report.build(con)
-    assert _today(con, "income_statement", "revenue")[:2] == (400, None)
+    assert _real(con, "income_statement", "revenue")[0] is None
 
 
 def test_the_price_rise_view_is_gone():
