@@ -3,12 +3,11 @@ built from it, or outside, and a sample of the changed figures links each to its
 
 import json
 import os
-from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
 
-from engine import clean, trial
+from engine import clean, trailing, trial
 
 BEFORE = """
     create schema clean; create schema features;
@@ -118,6 +117,23 @@ def test_each_difference_lands_in_the_ticket_in_what_is_built_from_it_or_outside
     assert report["totals"] == {"ticket": 6, "built": 1, "tie": 4, "outside": 5}
     assert report["tables_new"] == [{"table": "clean.bad_figures", "rows": 2}]
     assert report["tables_gone"] == [] and report["columns_new"] == [] and report["columns_gone"] == []
+
+
+def test_a_twelve_month_figure_follows_the_quarters_it_adds_up(tmp_path):
+    years = """;
+        create table clean.fundamentals_trailing as select cik, quarter_end::date as quarter_end, version,
+            public_at::timestamptz as public_at, net_income::double as net_income from (values
+            (1, '2020-06-30', 1, '2020-08-01 12:00', 10e6),
+            (1, '2023-06-30', 1, '2023-08-01 12:00', 10e6)
+        ) t(cik, quarter_end, version, public_at, net_income)"""
+    moved = """;
+        update clean.fundamentals_trailing set net_income = 20e6 where quarter_end = '2020-06-30';
+        update clean.fundamentals_trailing set net_income = 11e6 where quarter_end = '2023-06-30'"""
+    before = make(tmp_path / "before.duckdb", BEFORE + years)
+    after = make(tmp_path / "after.duckdb", BEFORE + years + AFTER + moved)
+    found = {c[1:] for c in grouped(trial.compare(before, after, ["net_income"])) if c[0] == trailing.NAME}
+    # the year that adds up the quarter turned back is built from it. One three years on is out of its reach
+    assert found == {("net_income", "changed", "built", 1), ("net_income", "changed", "outside", 1)}
 
 
 def test_the_sample_is_the_tickets_figures_as_filed_each_with_its_filing(tmp_path):
@@ -341,20 +357,18 @@ def tried(tmp_path: Path) -> tuple[Path, Path]:
     return out, after
 
 
-def test_a_tried_fix_may_go_to_production_only_as_tried_and_outside_the_quiet_hours(tmp_path, monkeypatch):
-    monkeypatch.setenv("QUIET_HOURS", "4-12")
+def test_a_tried_fix_may_go_to_production_only_as_tried_whatever_the_hour(tmp_path, monkeypatch):
+    monkeypatch.setenv("QUIET_HOURS", "0-24")  # all day
     out, after = tried(tmp_path)
     report = json.loads(out.read_text())
-    evening, morning = datetime(2026, 11, 25, 19, tzinfo=UTC), datetime(2026, 11, 26, 8, tzinfo=UTC)  # 20:00, 09:00
-    assert trial.ready(report, "abc", after, evening) is None
-    assert trial.ready(None, "abc", after, evening) == "it has not been tried"
-    assert trial.ready(report, "abd", after, evening) == "its pull request has new code since the try"
-    assert trial.ready(report, "abc", after, morning) == "it is inside the quiet hours"
+    assert trial.ready(report, "abc", after) is None
+    assert trial.ready(None, "abc", after) == "it has not been tried"
+    assert trial.ready(report, "abd", after) == "its pull request has new code since the try"
     moved = {**report, "totals": {**report["totals"], "outside": 2}}
-    assert trial.ready(moved, "abc", after, evening) == "the try changed figures outside the tickets' columns"
+    assert trial.ready(moved, "abc", after) == "the try changed figures outside the tickets' columns"
     then = after.stat()
     os.utime(after, ns=(then.st_atime_ns, then.st_mtime_ns + 10**9))  # a job on staging since swapped in a copy
-    assert trial.ready(report, "abc", after, evening) == "staging has changed since the try"
+    assert trial.ready(report, "abc", after) == "staging has changed since the try"
 
 
 def test_ready_on_the_command_line_says_why_not(tmp_path, capsys):

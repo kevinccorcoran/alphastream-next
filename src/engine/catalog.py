@@ -32,8 +32,8 @@ from engine import checks, clean, defects, models_repo, pool, targets
 LAYERS = {  # what each layer holds, said on the map
     "raw": "the SEC's data, the price index, Massive's daily bars and the old system's copy of them, exactly as "
     "received",
-    "clean": "each company's quarters, every version as it went public, and each stock's bars as traded, with "
-    "its returns",
+    "clean": "each company's quarters and the twelve months ending at each, every version as it went public, and "
+    "each stock's bars as traded, with its splits and dividends",
     "features": "ratios as they could be known at each moment, and each company's place in the pool",
     "report": "views for looking only, with each quarter's newest numbers. The model never reads them",
     "defects": "each problem a fix closed, as the rows that had it before the fix, kept once and never changed",
@@ -80,15 +80,14 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "raw.old_delisted_bars": "The same for the stocks it followed that were delisted.",
     "raw.old_splits": "The splits the old system kept, a small part of Massive's list.",
     "raw.old_dividends": "The dividends the old system kept.",
-    "raw.old_tickers": "The tickers the old system followed, with each one's company (cik), exchange, type and the "
-    "days it was listed and delisted, as it last saw them.",
+    "raw.old_tickers": "The delisted tickers the old system knew, with each one's company (cik) where it had one, "
+    "exchange, type and the days it was listed and delisted, as it last saw them.",
     "clean.bars": "Each stock's open, high, low, close and volume for each session, as traded: Massive's daily bars, "
     "and before them the old system's copy put back as traded. source says which. A ticker is as the source gives "
     "it, not yet tied to a company.",
-    "clean.returns": "Each stock's return for each session it traded: its close and any dividend, over its last "
-    "close in today's shares. With the split and dividend between the two bars, the pool's member that held the "
-    "ticker that day, when the return was known, and what to look at: a split the price does not show, left out, "
-    "or a jump with no split.",
+    "clean.prices": "Each stock's close for each session it traded, with its last close before, the split and the "
+    "dividend between the two, the pool's member that held the ticker that day, when it was known, and what to look "
+    "at: a split the price does not show, left out, or a jump with no split.",
     "clean.concepts": "The numbers the warehouse keeps, such as revenue, and the SEC names each one is read from, "
     "in priority order.",
     "clean.pool": "Every company's type, and whether it is in the pool the model picks from, and why.",
@@ -106,6 +105,10 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "clean.fundamentals": "One row per company, quarter and version, with every number as known "
     "when that version became public, and each figure in dollars again in August 2012 dollars beside it, "
     "the same size in every year.",
+    "clean.fundamentals_trailing": "The twelve months ending at each quarter, with clean.fundamentals' rows and "
+    "columns: one row per company, quarter and version. A figure that adds up, such as revenue, is the last four "
+    "quarters added up, each as known when the row went public, and empty unless the four span a year. A balance is "
+    "the quarter's end's. Each figure in dollars again in August 2012 dollars beside it.",
     "clean.faulty_records": "Each faulty figure the checks on the numbers found: a company's quarter whose figure is "
     "wrong, emptied in clean.fundamentals, or blank where its reports do not explain it. With the check that found it, "
     "its ticket, what is done with it (fixable, look or remove record), the approved fix whose rule fills it, whether "
@@ -116,19 +119,18 @@ ABOUT = {  # what each table and view holds, saved as its comment
     "features.ranks": "Each company's place in the pool at each month's end, from 0 to 1 for each figure, "
     "against that day's pool and inside its size group, from the numbers public by then.",
     "report.fundamentals_latest": "Each quarter's newest version, with how many years back it is. "
-    "For looking only: the model uses the version public on its decision date.",
+    "Money in August 2012 dollars only: clean.fundamentals has it as filed. For looking only: the model uses the version public on its decision date.",
     "report.ratios_latest": "The ratios worked out from each quarter's newest numbers, corrections made later "
-    "included, with how many years back it is. For looking only: the model uses the ratios as known on its "
+    "included, with how many years back it is. Size and growth in August 2012 dollars only. For looking only: the model uses the ratios as known on its "
     "decision date.",
     "report.fundamentals_trailing_years": "One row per company and year counted back from its newest quarter: "
-    "four quarters added up, and the balance at the year's end, each money line in today's dollars beside it. "
-    "Not the fiscal year.",
+    "four quarters added up, and the balance at the year's end, money in August 2012 dollars. "
+    "Not the fiscal year. Every quarter's newest numbers, for looking: a test reads clean.fundamentals_trailing.",
     "report.income_statement_trailing_years": "The income statement's numbers per year counted back, "
-    "each in today's dollars beside it.",
-    "report.balance_sheet_trailing_years": "The balance sheet's numbers per year counted back, "
-    "each in today's dollars beside it.",
+    "in August 2012 dollars.",
+    "report.balance_sheet_trailing_years": "The balance sheet's numbers per year counted back, in August 2012 dollars.",
     "report.cash_flow_trailing_years": "The cash flow statement's numbers per year counted back, "
-    "each in today's dollars beside it.",
+    "in August 2012 dollars.",
 }
 
 # What each table is built from. An empty list says nothing in the warehouse feeds it: the raw tables hold the
@@ -143,7 +145,7 @@ BUILT_FROM = {
     "raw.sec_page_lines": [],
     "raw.sec_file_facts": [],
     "raw.sec_old_page_figures": [],
-    "raw.sec_old_page_replaced": [],
+    "raw.sec_old_page_replaced": ["raw.sec_old_page_figures"],  # its rows, as they were before a page was read again
     "raw.price_index": [],
     "raw.massive_daily": [],
     "raw.massive_splits": [],
@@ -231,6 +233,7 @@ BUILT_FROM = {
         "raw.sec_page_lines",
         "clean.pool",
     ],
+    "clean.fundamentals_trailing": ["clean.fundamentals"],
     "features.ratios_as_known": ["clean.fundamentals"],
     "features.ranks": ["features.ratios_as_known", "clean.pool", "clean.subsidiaries"],
     "clean.bars": [
@@ -240,7 +243,7 @@ BUILT_FROM = {
         "raw.old_delisted_bars",
         "raw.old_splits",
     ],
-    "clean.returns": [
+    "clean.prices": [
         "clean.bars",
         "clean.pool",
         "raw.massive_splits",
@@ -251,8 +254,8 @@ BUILT_FROM = {
     ],
 }
 
-# The columns that name one row of each table. Only clean.fundamentals and the features tables enforce theirs, with an
-# index. Every job counts the rows that repeat each of the others, and the map says so. raw.sec_facts has no key.
+# The columns that name one row of each table. Only clean.fundamentals, clean.fundamentals_trailing and the features
+# tables enforce theirs, with an index. Every job counts the rows that repeat each of the others, and the map says so. raw.sec_facts has no key.
 KEYS = {
     "raw.sec_companies": ["cik"],
     "raw.sec_filings": ["cik", "accession_number"],  # the SEC lists a few filings twice, row for row
@@ -277,7 +280,7 @@ KEYS = {
     "raw.old_tickers": ["ticker"],
     "clean.pool": ["cik"],
     "clean.bars": ["ticker", "day"],
-    "clean.returns": ["ticker", "day"],
+    "clean.prices": ["ticker", "day"],
     "clean.subsidiaries": ["cik"],
     "clean.concepts": ["concept", "priority"],
     # a period's figure again from each moment a judgement behind it changed, under the filing it came from (#120)
@@ -285,6 +288,7 @@ KEYS = {
     "clean.bad_figures": ["cik", "concept", "accn", "period_start", "period_end"],
     "clean.quarter_values": ["cik", "concept", "q_end", "public_at"],
     "clean.fundamentals": ["cik", "quarter_end", "version"],
+    "clean.fundamentals_trailing": ["cik", "quarter_end", "version"],
     "clean.faulty_records": ["cik", "quarter_end", "figure", "version", "found_by"],
     "features.ratios_as_known": ["cik", "quarter_end", "version"],
     "features.ranks": ["cik", "decision_date"],
@@ -300,6 +304,7 @@ LINKS = [
     ("raw.sec_file_facts", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("raw.sec_old_page_figures", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
     ("raw.sec_old_page_replaced", ["cik", "accession_number"], "raw.sec_filings", ["cik", "accession_number"]),
+    ("raw.old_delisted_bars", ["ticker"], "raw.old_tickers", ["ticker"]),
     ("clean.pool", ["cik"], "raw.sec_companies", ["cik"]),
     ("clean.subsidiaries", ["cik"], "clean.pool", ["cik"]),
     ("clean.subsidiaries", ["parent_cik"], "clean.pool", ["cik"]),
@@ -308,10 +313,18 @@ LINKS = [
     ("clean.reported", ["concept"], "clean.concepts", ["concept"]),
     ("clean.bad_figures", ["cik", "accn"], "raw.sec_filings", ["cik", "accession_number"]),
     ("clean.bad_figures", ["concept"], "clean.concepts", ["concept"]),
+    ("clean.quarter_values", ["cik"], "clean.pool", ["cik"]),
     ("clean.quarter_values", ["concept"], "clean.concepts", ["concept"]),
     ("clean.fundamentals", ["cik"], "clean.pool", ["cik"]),
-    ("clean.returns", ["ticker", "day"], "clean.bars", ["ticker", "day"]),
-    ("clean.returns", ["cik"], "clean.pool", ["cik"]),
+    (
+        "clean.fundamentals_trailing",
+        ["cik", "quarter_end", "version"],
+        "clean.fundamentals",
+        ["cik", "quarter_end", "version"],
+    ),
+    ("clean.fundamentals_trailing", ["cik"], "clean.pool", ["cik"]),
+    ("clean.prices", ["ticker", "day"], "clean.bars", ["ticker", "day"]),
+    ("clean.prices", ["cik"], "clean.pool", ["cik"]),
     (
         "clean.faulty_records",
         ["cik", "quarter_end", "version"],
@@ -528,7 +541,9 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
                     name=name,
                     set_in=TARGETS,
                     applies=AT_LOAD,
-                    breaks=f"select count(*) from (select distinct cik from {name}) where cik not in ({only})",
+                    # each company is looked up once, and all its rows are counted
+                    breaks=f"select coalesce(sum(n), 0)::bigint from "
+                    f"(select cik, count(*) as n from {name} group by cik) where cik not in ({only})",
                 )
             )
     if chosen != targets.POOL and chosen is not targets.ALL:  # dev's seed keeps the bars of its companies' tickers
@@ -740,7 +755,7 @@ def save(con: duckdb.DuckDBPyConnection, ran: list[str] | None = None) -> None:
         read_by[name] = sorted(s for s in (sources(con, query["query"]) if query else set()) if s in columns)
     lineage = [(name, source) for name, read in read_by.items() for source in read or [None]]
     keys = [(name, key, repeated(con, name, key)) for name, key in keys_of.items() if has(name, key)]
-    links = [link for link in LINKS if has(link[0], link[1]) and has(link[2], link[3])]
+    links = [link for link in [*LINKS, *extra["LINKS"]] if has(link[0], link[1]) and has(link[2], link[3])]
     layers = [(layer, about) for layer, about in layers_of.items() if any(n.startswith(layer + ".") for n in columns)]
     steps = _steps(con, ran or [], columns)
     try:

@@ -8,7 +8,7 @@
 # The Issues tab's Merge and deploy button asks for it, after Kevin confirms. It refuses unless the last trial tried
 # exactly this code on the staging copy still there and changed nothing outside the tickets' columns, the pull request
 # goes into main with its checks passed, the unit tests pass on main with it merged in, and production is free:
-# outside the quiet hours, no run and no job going.
+# no run and no job going. It goes as soon as it is asked for, by day too.
 # About 15 minutes, and the Mac is slower meanwhile. Its steps sit in data/deploy/status.json for the Issues tab.
 set -euo pipefail
 export PATH="/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -53,8 +53,7 @@ if [ -z "$dry" ]; then  # one trial or deploy at a time: they share the lock
 fi
 
 step="checking #$pr"; say "$step"
-# The trial: exactly this code, on the staging copy still there, nothing outside the tickets' columns; and not inside
-# the quiet hours, when the old system's heavy jobs run on this Mac
+# The trial: exactly this code, on the staging copy still there, nothing outside the tickets' columns
 reason=$(env -u VIRTUAL_ENV uv run -q --project "$code" --locked python -m engine.trial ready \
   "$main/data-staging/trial/pr-$pr.json" "$sha" "$main/data-staging/warehouse.duckdb") \
   || refuse "${reason:-its trial could not be read}"
