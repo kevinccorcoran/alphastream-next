@@ -248,6 +248,62 @@ Written on 30 December 2026 at 07:55 CET, before that tenth is built and before 
 - Readout: once. Pass means every one matches. On any miss the fix is not ready to go live, and the miss is written
   here with what its pages print. The rule is not corrected again tonight.
 
+### Read out on 30 December 2026: 29 of 29, and the one figure that became zero. Passed
+
+The build of that tenth: 693 companies. The rule gives 29 newest quarters a new figure, at 13 companies, and leaves
+912 blank. Under 40, so all 29 were read. 56 more pages were opened for them. Each new figure is the year so far less
+the months before, as the two pages print them on one line.
+
+| Company | Quarter | Figure | Before | After | The line, as the pages print it | Year so far, as printed | Months before, as printed | Printed in | Report of the first | Report of the second | Matches | Note |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| CASS INFORMATION SYSTEMS INC (708781) | 2020-12-31 | depreciation and amortization | -3,062,000 | 2,878,000 | Depreciation and amortization | 11,269 | 8,391 | thousands | 0001206774-21-000530 | 0001206774-20-003029 | yes |  |
+| Research Solutions, Inc. (1386301) | 2013-06-30 | cost of revenue | -26,968,928 | 8,952,476 | Cost of revenue | 35,948,380 | 26,995,904 | dollars | 0001144204-13-052954 | 0001144204-13-029014 | yes |  |
+| CASS INFORMATION SYSTEMS INC (708781) | 2018-12-31 | depreciation and amortization | -4,128,000 | 2,714,000 | Depreciation and amortization | 11,238 | 8,524 | thousands | 0001206774-19-000648 | 0001206774-18-003119 | yes |  |
+| CASS INFORMATION SYSTEMS INC (708781) | 2017-12-31 | depreciation and amortization | -4,309,000 | 2,980,000 | Depreciation and amortization | 11,341 | 8,361 | thousands | 0001206774-18-000614 | 0001206774-17-003114 | yes |  |
+| ADDENTAX GROUP CORP. (1650101) | 2026-03-31 | depreciation and amortization | -423,175 | 56,957 | Depreciation and amortization, worded Depreciation in the nine months | 557,860 | 500,903 | dollars | 0001493152-26-031055 | 0001493152-26-006571 | yes | The one such line of each cash flow statement. Both are far above the note's depreciation, 77,728 and 57,565, so both hold amortization. |
+| QXO BUILDING PRODUCTS, INC. (1124941) | 2011-09-30 | depreciation and amortization | -18,779,382 | 6,265,000 | Depreciation and amortization | 25,060 | 18,795 | thousands | 0001144204-11-067281 | 0001144204-11-044376 | yes |  |
+| bluebird bio, Inc. (1293971) | 2016-12-31 | depreciation and amortization | -1,232,000 | 2,516,000 | Depreciation and amortization | 9,648 | 7,132 | thousands | 0001564590-17-002015 | 0001564590-16-027024 | yes |  |
+| Capstone Holding Corp. (887151) | 2012-12-31 | research and development | -1,617,000 | 759,000 | Research and development | 2,385 | 1,626 | thousands | 0001171843-13-000993 | 0001171843-12-004015 | yes |  |
+| Algorhythm Holdings, Inc. (923601) | 2024-12-31 | depreciation and amortization | -129,000 | 33,000 | Depreciation | 192,000 | 159,000 | dollars | 0001641172-25-004792 | 0001493152-24-046807 | yes | Both print amortization of intangible assets on a line of its own, which the column does not read there. |
+| LAKELAND INDUSTRIES INC (798081) | 2025-01-31 | depreciation and amortization | -411,000 | 305,000 | Depreciation and amortization | 3,316 | 3,011 | thousands | 0001654954-25-004352 | 0001654954-24-015308 | yes |  |
+| bluebird bio, Inc. (1293971) | 2015-12-31 | depreciation and amortization | -1,681,000 | 2,038,000 | Depreciation and amortization | 7,419 | 5,381 | thousands | 0001564590-16-013381 | 0001564590-15-009649 | yes |  |
+| bluebird bio, Inc. (1293971) | 2014-12-31 | depreciation and amortization | -258,000 | 1,670,000 | Depreciation and amortization | 4,228 | 2,558 | thousands | 0001564590-15-000948 | 0001564590-14-005482 | yes |  |
+| Capstone Holding Corp. (887151) | 2018-12-31 | research and development | -1,078,000 | 243,000 | Research and development | 1,373 | 1,130 | thousands | 0001171843-19-001915 | 0001171843-18-007642 | yes |  |
+| DecisionPoint Systems, Inc. (1505611) | 2023-12-31 | depreciation and amortization | -1,228,000 | 943,000 | Depreciation and amortization | 2,971 | 2,028 | thousands | 0001213900-24-028228 | 0001213900-23-086525 | yes |  |
+| QXO BUILDING PRODUCTS, INC. (1124941) | 2010-09-30 | depreciation and amortization | -20,809,923 | 6,946,000 | Depreciation and amortization | 27,773 | 20,827 | thousands | 0001144204-11-067281 | 0001144204-11-044376 | yes | Both in the 2010 column of the next year's reports. |
+| ZOGENIX, INC. (1375151) | 2020-12-31 | research and development | -91,338,000 | 35,964,000 | Research and development | 138,002 | 102,038 | thousands | 0001375151-21-000012 | 0001375151-20-000153 | yes | Both print acquired in-process research on a line of its own. |
+| ADDENTAX GROUP CORP. (1650101) | 2025-03-31 | depreciation and amortization | -1,139,404 | 412,566 | Depreciation and amortization, worded Depreciation in the nine months | 1,671,157 | 1,258,591 | dollars | 0001641172-25-017050 | 0001493152-25-006558 | yes | As its quarter to March 2026: the note's depreciation is 119,187 and 99,181. |
+| SOC Telemed, Inc. (1791091) | 2021-12-31 | interest expense | -293,000 | 1,753,000 | Interest expense | (6,800) | (5,047) | thousands | 0001213900-22-016288 | 0001213900-21-058386 | yes | Both print interest to a related party on a line of its own. |
+| BOULDER BRANDS, INC. (1331301) | 2014-12-31 | depreciation and amortization | -8,133,000 | 5,552,000 | Depreciation and amortization of intangibles | 22,302 | 16,750 | thousands | 0001331301-15-000003 | 0001331301-14-000013 | yes |  |
+| AMERICAN VANGUARD CORP (5981) | 2025-12-31 | depreciation and amortization | -8,752,000 | 4,735,000 | Depreciation and amortization of property, plant and equipment and intangible assets | 18,742 | 14,007 | thousands | 0001193125-26-108593 | 0001193125-25-273381 | yes | The nine months word it: depreciation of property, plant and equipment and amortization of intangible assets. |
+| LAKELAND INDUSTRIES INC (798081) | 2026-01-31 | depreciation and amortization | -815,000 | 1,448,000 | Depreciation and amortization | 5,063 | 3,615 | thousands | 0001193125-26-159176 | 0001193125-25-312871 | yes |  |
+| CASS INFORMATION SYSTEMS INC (708781) | 2013-12-31 | depreciation and amortization | -2,275,000 | 2,175,000 | Depreciation and amortization | 7,346 | 5,171 | thousands | 0001206774-14-000828 | 0001206774-13-003911 | yes |  |
+| CASS INFORMATION SYSTEMS INC (708781) | 2019-12-31 | depreciation and amortization | -3,313,000 | 2,836,000 | Depreciation and amortization | 10,939 | 8,103 | thousands | 0001206774-20-000650 | 0001206774-19-003679 | yes |  |
+| CASS INFORMATION SYSTEMS INC (708781) | 2015-12-31 | depreciation and amortization | -3,060,000 | 2,383,000 | Depreciation and amortization | 8,859 | 6,476 | thousands | 0001206774-16-004815 | 0001206774-15-003372 | yes |  |
+| bluebird bio, Inc. (1293971) | 2017-12-31 | depreciation and amortization | -99,000 | 3,639,000 | Depreciation and amortization | 13,538 | 9,899 | thousands | 0001564590-18-002704 | 0001564590-17-020652 | yes |  |
+| CASS INFORMATION SYSTEMS INC (708781) | 2016-12-31 | depreciation and amortization | -3,311,000 | 2,465,000 | Depreciation and amortization | 9,429 | 6,964 | thousands | 0001206774-17-000734 | 0001206774-16-007475 | yes |  |
+| CASS INFORMATION SYSTEMS INC (708781) | 2012-12-31 | depreciation and amortization | -2,408,000 | 1,976,000 | Depreciation and amortization | 6,916 | 4,940 | thousands | 0001206774-13-000998 | 0001206774-12-004433 | yes |  |
+| CASS INFORMATION SYSTEMS INC (708781) | 2014-12-31 | depreciation and amortization | -2,940,000 | 2,145,000 | Depreciation and amortization | 8,181 | 6,036 | thousands | 0001206774-15-000808 | 0001206774-14-003192 | yes |  |
+| bluebird bio, Inc. (1293971) | 2021-12-31 | depreciation and amortization | -12,435,000 | 2,314,000 | Depreciation and amortization | 19,649 | 17,335 | thousands | 0001293971-22-000016 | 0001293971-21-000087 | yes |  |
+
+One more quarter changed to a figure: U.S. Rare Earths' interest expense for its quarter to September 2010, from 424
+dollars below zero to zero. It was not worked out again: the quarter keeps the figure its own report gives. That
+report (0000931731-10-000180) prints a dash for the three months, and the next year's (0001098881-11-000014) prints a
+dash for them again. A match. Two more pages, 242 in all.
+
+Nine of the 29 are Cass Information Systems' and five are bluebird bio's. So the reading goes on, to 40 and more
+companies.
+
+## Fourth reading, continued: a fourth tenth
+
+Written on 30 December 2026 at 08:10 CET, before that tenth is built and before any of its quarters is drawn or read.
+
+- The frame: the newest quarters the same rule gives a figure where main's code gives one below zero, in a build of
+  every company whose CIK ends in 9, from the same copy.
+- The sample: 20 quarters, in the order of the md5 of `costs-below-zero-check-4:<CIK>:<figure>:<quarter end>`, lowest
+  first. A company gives at most 3: a fourth is passed over. A frame of under 20 is read whole.
+- Read, scored and read out as the fourth reading. Any miss means the fix is not ready to go live.
+
 ## Good to know
 
 - Solstice's two reports print depreciation and amortization on two lines. The column reads the depreciation line
