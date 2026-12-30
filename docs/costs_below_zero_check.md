@@ -236,7 +236,7 @@ the rule before did not.
 
 ## Fourth reading: a third tenth
 
-Written on 30 December 2026 at 08:50 CET, before that tenth is built and before any of its quarters is drawn or read.
+Written on 30 December 2026 at 07:55 CET, before that tenth is built and before any of its quarters is drawn or read.
 
 - The frame: the newest quarters the rule, as it now stands, gives a new figure in a build of every company whose CIK
   ends in 1, from the same copy, with main's code and with the fix's.
