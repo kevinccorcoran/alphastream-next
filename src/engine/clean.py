@@ -3630,7 +3630,7 @@ def eps_own(table: str = "clean.fundamentals") -> str:
         join (
             {_eps_worked(table)}) x on x.cik = r.cik and x.quarter_end = r.quarter_end and x.figure = r.figure
                                    and x.public_at = r.public_at
-        -- rule: Only where the version its report made shows it, and it meets that version's net income over the count
+        -- rule: Only where it met the net income over the count of the version its report made
         where abs(x.val - r.val) < 0.005 and {_eps_meets("r.val", "x.worked")}"""
 
 
@@ -3665,7 +3665,7 @@ def _keep_fitting_eps(con) -> None:
         )
         select o.*, r.accn, r.form, r.period_start, r.nq, r.public_at as filed_at
         from off o
-        -- rule: Only where the EPS that stood before is the one the quarter's own report gave, which fit that report
+        -- rule: Only where the EPS that stood before is the one the quarter's own report gave
         join own w on w.cik = o.cik and w.quarter_end = o.quarter_end and w.figure = o.figure
                   and abs(w.val - o.kept) < 0.005
         -- rule: Only an EPS a report gave, never one worked out
