@@ -296,7 +296,7 @@ companies.
 
 ## Fourth reading, continued: a fourth tenth
 
-Written on 30 December 2026 at 08:10 CET, before that tenth is built and before any of its quarters is drawn or read.
+Written on 30 December 2026 at 08:05 CET, before that tenth is built and before any of its quarters is drawn or read.
 
 - The frame: the newest quarters the same rule gives a figure where main's code gives one below zero, in a build of
   every company whose CIK ends in 9, from the same copy.
