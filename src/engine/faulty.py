@@ -52,12 +52,14 @@ filings (checks.py) let through:
     emptied with it
   - EPS off scale: a filed EPS about a hundred, a thousand or a million times its quarter's net income over its average
     count, or about a hundredth of it, or the count itself. Halliburton's 10-Q for its quarter to March 2022 prints
-    $0.29 and tags it 290,000. Ultralife's report for 2020 gave the quarter to June 2019 as 14.0, in cents, where its
-    10-Q gave 0.14. An EPS is printed in cents, so one a hundred times or more too big is a whole number, and one a
-    hundred times too small is finer than a cent. One that is neither, as Interpace's -29.89 after -0.30, is an EPS
-    on the shares of after a reverse split, and stays (#86). So
-    does one whose company's newest shares outstanding show such a split. It is corrected where an earlier filing gave the figure
-    the factor leads to, else emptied. One a thousand or a million times off, or the count, whose earlier filing's EPS
+    $0.29 and tags it 290,000. Ultralife's 10-Q for June 2020 prints the quarter to June 2019 as .14 and tags only the
+    14, where its 10-Q of 2019 gave 0.14. An EPS is printed in cents, so one a hundred times or more too big is a
+    whole number, and one a hundred times too small is finer than a cent. One that is neither, as Interpace's -29.89
+    after -0.30, is an EPS on the shares of after a reverse split, and stays (#86). So does one whose company's newest
+    shares outstanding show such a split. It is corrected where an earlier filing gave the figure the factor leads to,
+    else emptied. One a quarterly report gives for an earlier quarter of its own year is only ever emptied: the report
+    prints its own quarter and the one a year before, so no page shows the figure, as Catalent's 440,000 for December
+    2022 in its 10-Q for March 2023. One a thousand or a million times off, or the count, whose earlier filing's EPS
     meets net income over the count is left as it is: that is a later report's EPS that does not fit (#297)
 
 Each blank figure of a quarter's newest version is put down to one cause, the first that fits (found_by):
@@ -498,6 +500,10 @@ EXACT = 1e-6
 # An EPS meets net income over the count within a cent and this share of it, added
 EPS_CENT = 0.01
 EPS_PART = 0.005
+# A quarterly report prints its own quarter and the same one a year before. An EPS it gives for an earlier quarter of
+# its own year may stand on no page: Catalent's 10-Q for March 2023 gave its quarter to December 2022 as 440,000 only
+# in the page's hidden data, and the reports before and after it print 0.45, not 0.44
+QUARTERLY = "10-Q"
 # Taking a company out is proposed when, for this many core figures, its quarters faulty with no fix are this share
 TICKER_SHARE = 0.5
 TICKER_FIGURES = len(CORE) // 2
@@ -786,7 +792,7 @@ def _wrong_figures() -> str:
             where v.concept = 'net_income'
         ),
         filed_eps as (   -- each quarter's EPS as each filing gave it, when it went public
-            select cik, concept, period_end as q_end, public_at, val
+            select cik, concept, period_end as q_end, public_at, val, form, years_later
             from clean.reported
             where concept in {_listed(EPS)} and nq = 1
         ),
@@ -957,10 +963,17 @@ def _wrong_figures() -> str:
                             else {_times("s.val", "r.val", big_or_small)} end) as shown,
                    -- rule: Or both it and this one corrected meet net income over the count, above a cent
                    coalesce(bool_or(abs(r.val) > {EPS_CENT} and {_meets("r.val", "s.worked")}
-                                    and {_meets("s.val / s.scale", "s.worked")}), false) as met_corrected
+                                    and {_meets("s.val / s.scale", "s.worked")}), false) as met_corrected,
+                   -- rule: Notes one a quarterly report gave for an earlier quarter of its own year
+                   q.cik is not null as unprinted
             from eps_scaled s
             left join filed_eps r on r.cik = s.cik and r.concept = s.concept and r.q_end = s.q_end
                                  and r.public_at < s.public_at
+            left join (select distinct cik, concept, q_end, public_at, val
+                       from filed_eps
+                       where form = '{QUARTERLY}' and years_later = 0) q
+                   on q.cik = s.cik and q.concept = s.concept and q.q_end = s.q_end and q.public_at = s.public_at
+                  and q.val = s.val
             where s.is_count or s.scale is not null or s.cents is not null
             group by all
         ),
@@ -968,6 +981,9 @@ def _wrong_figures() -> str:
             select cik, concept, q_end, public_at, val, 'EPS off scale' as found_by,
                    -- rule: Corrects an EPS by the factor that leads to the figure an earlier filing gave
                    case when is_count then null
+                        -- rule: But empties one a quarterly report gave for an earlier quarter of its own year: its
+                        -- page prints only its own quarter and the one a year before, so none shows the figure
+                        when unprinted then null
                         when shown is not null then 1 / shown
                         when met_corrected then 1 / scale end as factor
             from eps_shown

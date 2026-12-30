@@ -36,16 +36,29 @@ def _con(values=(), facts=(), reported=()):
         con.executemany("insert into clean.quarter_values values (?, ?, ?, ?, ?)", values)
     con.execute(
         "create table clean.reported (cik integer, concept varchar, kind varchar, period_start date, period_end date, "
-        "nq integer, val double, public_at timestamptz, years_later integer, accn varchar)"
+        "nq integer, val double, public_at timestamptz, years_later integer, accn varchar, form varchar)"
     )
     reports = set()
     for cik, concept, start, end, val, *later in reported:
         report = later[0] if later else end
         reports.add((cik, f"{cik}-{report}", report))
         nq = round((end - start).days / clean.QUARTER_DAYS)
+        # which year's report gave it, counted from its own, as the clean layer counts it
+        later_by = int(((report - end).days + 45) // 365.25)
         con.execute(
-            "insert into clean.reported values (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
-            [cik, concept, clean.CONCEPTS[concept][0], start, end, nq, val, _public(report), f"{cik}-{report}"],
+            "insert into clean.reported values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '10-Q')",
+            [
+                cik,
+                concept,
+                clean.CONCEPTS[concept][0],
+                start,
+                end,
+                nq,
+                val,
+                _public(report),
+                later_by,
+                f"{cik}-{report}",
+            ],
         )
     # the SEC's tables, empty: the checks on share counts read the names a filing gave an EPS under there
     con.execute("create schema raw")
@@ -640,11 +653,11 @@ def test_a_share_count_its_eps_shows_in_thousands_or_millions_is_corrected_by_th
     assert faulty.ticket("too small", "shares") == faulty.ticket("too small", "eps_basic") == 260
 
 
-def _off_scale(eps, income=29e6, count=100e6, shares=None):
-    """A quarter's basic EPS as each filing in turn gave it, a year apart, beside this net income and average count:
-    what the check on its scale finds, as (val, factor), and the EPS kept_values holds. shares: the company's shares
-    outstanding a year on."""
-    end, later = ENDS[0], [date(2025 + i, 3, 31) for i in range(len(eps) - 1)]
+def _off_scale(eps, income=29e6, count=100e6, shares=None, later=None):
+    """A quarter's basic EPS as each quarterly report in turn gave it, a year apart, beside this net income and average
+    count: what the check on its scale finds, as (val, factor), and the EPS kept_values holds. shares: the company's
+    shares outstanding a year on. later: the dates of the reports after the quarter's own, when not a year apart."""
+    end, later = ENDS[0], later or [date(2025 + i, 3, 31) for i in range(len(eps) - 1)]
     values = [(1, "net_income", end, _public(end), income)]
     if count is not None:
         values.append((1, "shares_basic_average", end, _public(end), count))
@@ -720,6 +733,17 @@ def test_an_eps_a_split_or_a_wrong_count_explains_stands(eps, count, shares):
 def test_an_eps_a_thousand_times_off_after_a_right_one_is_left_to_the_fix_that_lets_the_right_one_stand(later):
     # REX American's 2,890 after 2.89: a later report's EPS that does not fit, #297's
     assert _off_scale([0.29, later]) == ([], [0.29, later])
+
+
+def test_an_eps_a_quarterly_report_gives_for_an_earlier_quarter_of_its_own_year_is_emptied_never_corrected():
+    # Catalent's 10-Q for March 2023 gave its quarter to December 2022 as 440,000, in the page's hidden data alone. Its
+    # 10-Q for that quarter printed 0.45, and so did the one a year on: no page prints 0.44
+    eps = [0.45, 440_000.0]
+    assert _off_scale(eps, income=80e6, count=181e6, later=[ENDS[1]]) == ([(440_000.0, None)], [0.45, None])
+    # the same figure in the report a year on, which prints that quarter, is corrected
+    found, kept = _off_scale(eps, income=80e6, count=181e6)
+    assert found == [(440_000.0, pytest.approx(1e-6))]
+    assert kept == [0.45, pytest.approx(0.44)]
 
 
 def test_an_eps_off_scale_counts_under_its_ticket():
