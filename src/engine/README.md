@@ -19,8 +19,10 @@ A layer in a folder has one file per table or view, named after it.
 ## Clean
 - `checks.py`: finds the figures that cannot be right, `clean.bad_figures`, before the quarters are built.
 - `clean.py`: builds the clean layer: each company's figures for each quarter, every version as it became public.
-- `returns.py`: builds `clean.returns`, each stock's return for each session, with its splits and dividends, tied to
-  its company.
+- `trailing.py`: builds `clean.fundamentals_trailing`, the twelve months ending at each quarter, with the quarters'
+  rows and columns: each as it could be known when it went public.
+- `prices.py`: builds `clean.prices`, each stock's close for each session with the split and dividend since its last
+  bar, tied to its company.
 - `bars.py`: builds `clean.bars`, each stock's bars as traded: Massive's, and before them the old system's copy put
   back as traded.
 - `faulty.py`: the checks on the numbers once built: empties each wrong figure and keeps every faulty figure, with its ticket and what is done with it, in `clean.faulty_records`.
@@ -31,7 +33,7 @@ A layer in a folder has one file per table or view, named after it.
 ## Report
 - `report/`: the report views, for reading only, each in a file named after it. The models never read them.
 - `report/fundamentals_latest.py`: each quarter's newest version, with its years back.
-- `report/fundamentals_trailing_years.py`: each company's years counted back from its newest quarter, every money line also in today's dollars.
+- `report/fundamentals_trailing_years.py`: each company's years counted back from its newest quarter, money in 2012 dollars.
 - `report/income_statement_trailing_years.py`: the income statement's numbers of those years.
 - `report/balance_sheet_trailing_years.py`: the balance sheet's numbers of those years.
 - `report/cash_flow_trailing_years.py`: the cash flow statement's numbers of those years.

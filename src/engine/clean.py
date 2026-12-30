@@ -25,7 +25,8 @@ version that was public on its decision date. Rules built in:
     the year less the nine months of the third quarter's page. A page counts as no filed statement: it is read for a
     few lines only. Not read: a page filed under two companies, whose first statements are one company's, a page from
     before the company changed its name or stopped being a shell, by its first data file: its later reports may give
-    another company's history, and a figure its own page shows misread (_page_misreads)
+    another company's history, unless they repeat the figures from before the new name (NEW_NAME_REPEATS), and a figure
+    its own page shows misread (_page_misreads)
   - a report filed by a parent together with its subsidiaries is read under the company that holds the figures of
     most of the reports they file together (JOINT_USUAL): from July 2026 the SEC put several parents' figures under
     a subsidiary, so Duke Energy's quarters to June and September 2026 sat under Duke Energy Progress. A co-filer
@@ -146,11 +147,13 @@ version that was public on its decision date. Rules built in:
     flows count at its three months' average prices, a balance at its last month's. A quarter ending in a month's
     first week takes the month before as its last. A month's prices come out during the next month, and a report out
     in that next month is first used at its end, a decision date, when they are out. So a report out before its
-    quarter's last month ended has no twin, nor one whose prices are not out yet: its twin comes with them"""
+    quarter's last month ended has no twin, nor one whose prices are not out yet: its twin comes with them
+The build ends with clean.fundamentals_trailing, the twelve months ending at each quarter, with the same rows and
+columns (trailing.py)."""
 
 import duckdb
 
-from . import bars, checks, data_files, faulty, old_pages, pool, price_index, returns, sec, targets
+from . import bars, checks, data_files, faulty, old_pages, pool, price_index, prices, sec, targets, trailing
 
 
 def _gaap(*tags):
@@ -1132,8 +1135,9 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     for table in ("reported", "quarter_values", "fundamentals"):
         print(f"clean.{table}  {con.execute(f'select count(*) from clean.{table}').fetchone()[0]:,} rows", flush=True)
     faulty.build(con)
+    trailing.build(con)
     bars.build(con)
-    returns.build(con)
+    prices.build(con)
 
 
 def _prices(con) -> None:
@@ -1472,13 +1476,13 @@ def pages_held(con: duckdb.DuckDBPyConnection) -> bool:
     )
 
 
-def _page_names() -> str:
+def _page_names(every: bool = False) -> str:
     """Each figure read from an old report's page (PAGE_LINES) with the best name of the number it stands for
-    (CONCEPTS), as SQL rows: figure, taxonomy, tag and unit."""
+    (CONCEPTS), as SQL rows: figure, taxonomy, tag and unit. every: a row for each of its names, but no stand-in."""
     return ", ".join(
-        f"('{figure}', '{CONCEPTS[figure][2][0].split(':')[0]}', '{CONCEPTS[figure][2][0].split(':')[1]}', "
-        f"'{CONCEPTS[figure][1]}')"
+        f"('{figure}', '{name.split(':')[0]}', '{name.split(':')[1]}', '{CONCEPTS[figure][1]}')"
         for figure in PAGE_LINES
+        for name in CONCEPTS[figure][2][: None if every else 1]
     )
 
 
@@ -1534,11 +1538,24 @@ def name_letters(name: str) -> str:
 # The reader then takes the period from the page's own headings (old_pages.read), but the clean layer dates a page's
 # figures at its report's date, so such a page would make a quarter on the wrong day
 DATED_AT_FILING = 10
-# The companies whose pages a rename that keeps the name still bars, each with why: the reader misreads their pages
+# The companies whose pages from before a rename stay barred, whatever it changed, each with why: the reader misreads
+# their pages
 STILL_BARRED = {
     6845: "Apogee: the reader takes no title Consolidated Results of Operations for an income statement, and reads a "
     "note's statement of its discontinued businesses instead (#314)",
+    313478: "HKN, then Harken Energy: its annual report for 2005 prints its balance sheet in whole dollars, and the reader "
+    "takes them for thousands: total assets of 153 billion for 153 million",
 }
+
+
+# A new name bars no page once the reports for periods after it repeat the figures printed before it: then they are one
+# company's, as Apple Computer's and Apple's. Its report for the quarter to 2007-03-31 gives sales of 12,379 million
+# for six months and 5,264 million for the quarter, so 7,115 million for the quarter to 2006-12-30, as the page from
+# before the new name printed. At least this many figures repeat, and this share of those both sides give. After a
+# reverse merger next to none do: none of the 12 Activision's reports give again after Vivendi's games business took
+# it over in 2008. On production's copy of 2026-12-29, 215 of the 518 new names that barred pages are cleared so
+NEW_NAME_REPEATS = 2
+NEW_NAME_SHARE = 0.8
 
 
 def still_barred() -> str:
@@ -1576,18 +1593,22 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
     of a report the SEC's tables hold none of the figures of, nor its own data file, of a 10-K or 10-Q filed before
     PAGES_BEFORE, filed under one company alone. Not a page whose total assets are those another company gave for the
     same day, one it files joint reports with (joint_holders), unless it usually holds their figures: the page printed
-    that company's statements first, as Spire Missouri's report of 2010 printed its parent's. And not a page from before the company changed its name, or
-    reported it was no longer a shell, by its
-    first report with figures in the tables: after a reverse merger its later reports give the history of the company
-    that merged in, not the shell's. A rename that only changes the spelling, spacing or legal form of its name is no
-    change (renames): Kforce's former name, "KFORCE  INC" with two spaces, ended two days before its first report in
-    the tables, and barred its pages back to 2006. Such a rename still bars a page dated at its filing (DATED_AT_FILING)
-    and the pages of a company the reader misreads (STILL_BARRED). A 10-Q's cash flow statement is read only over its year so far, all it gives,
-    each of its lines (CASH_FLOW_LINES): the reader took Domino's two fiscal quarters to June 2010 for three months, and
-    that figure would stand as the quarter's own over every later report's year so far. files: whether the warehouse
-    holds the data files' figures (files_held). worked: instead, each page's total liabilities, printed or worked out from its
-    bottom line less equity, one row each: cik, accn, period_end, val and printed: whether the page printed it for a balance
-    sheet of the report's own date, give or take OWN_REPORT_DAYS. They only fill, as the clean layer's own
+    that company's statements first, as Spire Missouri's report of 2010 printed its parent's. And not a page from
+    before the company changed its name, or reported it was no longer a shell, by its first report with figures in the
+    tables: after a reverse merger its later reports give the history of the company that merged in, not the shell's.
+    A rename that only changes the spelling, spacing or legal form of its name is no change (renames): Kforce's former
+    name, "KFORCE  INC" with two spaces, ended two days before its first report in the tables, and barred its pages
+    back to 2006. Nor is a new name one once the reports for periods after it repeat the figures printed before it
+    (NEW_NAME_REPEATS), as Apple's do Apple Computer's. A page the later reports give two or more figures for, and
+    repeat none of, may still be another company's, from before a merger under the old name: it stays barred, with
+    every page before it. The end of a shell bars its pages whatever they give. Any of these renames still bars a page
+    dated at its filing (DATED_AT_FILING) and the pages of a company the reader misreads (STILL_BARRED). A 10-Q's cash
+    flow statement is read only over its year so far, all it gives, each of its lines (CASH_FLOW_LINES): the reader
+    took Domino's two fiscal quarters to June 2010 for three months, and that figure would stand as the quarter's own
+    over every later report's year so far. files: whether the warehouse holds the data files' figures (files_held).
+    worked: instead, each page's total liabilities, printed or worked out from its bottom line less equity, one row
+    each: cik, accn, period_end, val and printed: whether the page printed it for a balance sheet of the report's own
+    date, give or take OWN_REPORT_DAYS. They only fill, as the clean layer's own
     worked-out ones (_worked_liabilities): later reports seldom print the total again, so a page's would stand over
     each later balance sheet. The figure read from Abbott's page for 2007, 1.0 billion, stood over the 21.9 billion
     its later reports work out."""
@@ -1616,16 +1637,17 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
         ),
         changed as (   -- each day a company's former name ended, and whether the name stayed (renames), or it
                        -- reported it was no longer a shell (8-K 5.06)
-            select distinct cik, day, same from ({renames()})
+            select distinct cik, day, same, false as shell from ({renames()})
             union
-            select distinct cik, filing_date, false from raw.sec_filings where form like '8-K%' and items like '%5.06%'
+            select distinct cik, filing_date, false, true from raw.sec_filings
+            where form like '8-K%' and items like '%5.06%'
         ),
         assets as (   -- each company's total assets for each day, as the SEC's tables or a page gave them
             select cik, period_end, val from raw.sec_facts where tag = 'Assets' and taxonomy = 'us-gaap'
             union
             select cik, period_end, val from {PAGE_FIGURES} where figure = 'total_assets'
         ),
-        pages as (   -- each page read, with its filing
+        own_pages as (   -- each page that may be read, whatever name its company had, with its filing
             select f.*
             from (select distinct cik, accession_number from {PAGE_FIGURES} where figure is not null) p
             join filings f on f.cik = p.cik and f.accession_number = p.accession_number
@@ -1644,14 +1666,70 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
                                  and a.figure = 'total_assets'
                                  -- rule: Unless it usually holds the figures of the reports the two file together
                                  and not exists (select 1 from usual u where u.one = j.other and u.other = j.one))
-              -- rule: Reads no page from before the company changed its name or ended as a shell
-              and not exists (select 1 from changed c join first_filed m on m.cik = c.cik
-                              where c.cik = p.cik and c.day > f.report_date and c.day <= m.day
-                                -- rule: Takes no rename that keeps the name, as KFORCE  INC to KFORCE INC
-                                and (not c.same
-                                     -- rule: Unless the page is dated at its filing, or its company is still barred
-                                     or date_diff('day', f.report_date, f.filing_date) <= {DATED_AT_FILING}
-                                     or c.cik in {still_barred()}))
+        ),
+        printed as (   -- each figure those pages print for their own report's period
+            select g.cik, g.accession_number as accn, g.figure, g.days, g.val, p.report_date as day
+            from {PAGE_FIGURES} g
+            join own_pages p on p.cik = g.cik and p.accession_number = g.accession_number
+            where g.val <> 0 and abs(date_diff('day', g.period_end, p.report_date)) <= {NEAR_DAYS}
+        ),
+        given_again as (   -- each figure a page prints beside what a later report gives for the same period: the SEC's
+                           -- tables, or a later page, whose year so far less its own quarter is the quarters before
+            select p.cik, p.accn, p.figure, p.days, p.day, p.val, f.val as later, r.report_date as later_day
+            from printed p
+            join (values {_page_names(every=True)}) n (figure, taxonomy, tag, unit) on n.figure = p.figure
+            join raw.sec_facts f on f.cik = p.cik and f.taxonomy = n.taxonomy and f.tag = n.tag and f.unit = n.unit
+                                and abs(date_diff('day', f.period_end, p.day)) <= {OWN_REPORT_DAYS}
+            join (select distinct cik, accession_number, report_date from raw.sec_filings
+                  where form in {forms(amended=True)}) r on r.cik = f.cik and r.accession_number = f.accn
+            where case when p.days > 0 then abs(f.period_end - f.period_start + 1 - p.days) <= {NEAR_DAYS}
+                       else f.period_start is null end
+            union all
+            select p.cik, p.accn, p.figure, p.days, p.day, p.val, y.val - q.val, y.day
+            from printed y
+            join printed q on q.cik = y.cik and q.accn = y.accn and q.figure = y.figure
+                          and q.days between 75 and 105 and y.days - q.days between 60 and 200
+            join printed p on p.cik = y.cik and p.figure = y.figure and p.day < y.day
+                          and abs(date_diff('day', p.day, y.day) - q.days) <= {NEAR_DAYS}
+                          and abs(y.days - q.days - p.days) <= {NEAR_DAYS}
+            where y.figure in ({", ".join(f"'{c}'" for c in FLOWS)})
+        ),
+        one_company as (   -- each new name whose later reports repeat the figures printed before it
+            select cik, day
+            from (select c.cik, c.day, g.accn, g.figure, g.days,
+                         bool_or(abs(g.later - g.val) <= {OWN_QUARTER} * abs(g.val)) as repeats
+                  from changed c
+                  join given_again g on g.cik = c.cik and g.day < c.day and g.later_day >= c.day
+                  group by all)
+            group by cik, day
+            -- rule: Takes a new name for the same company when its later reports repeat the older figures
+            having count(*) filter (where repeats) >= greatest({NEW_NAME_REPEATS}, {NEW_NAME_SHARE} * count(*))
+        ),
+        none_again as (   -- each page none of whose figures a later report repeats, though it gives two or more
+            select cik, day
+            from (select cik, accn, day, figure, days,
+                         bool_or(abs(later - val) <= {OWN_QUARTER} * abs(val)) as repeats
+                  from given_again group by all)
+            group by cik, accn, day
+            having count(*) >= {NEW_NAME_REPEATS} and not bool_or(repeats)
+        ),
+        pages as (   -- each page read, with its filing
+            select f.* from own_pages f
+            -- rule: Reads no page from before the company changed its name or ended as a shell
+            where not exists (
+                select 1 from changed c join first_filed m on m.cik = c.cik
+                where c.cik = f.cik and c.day > f.report_date and c.day <= m.day
+                  and (c.shell
+                       -- rule: Takes no rename that keeps the name, as KFORCE  INC to KFORCE INC
+                       or (not c.same
+                           -- rule: Nor a new name its later reports show is one company, as Apple Computer to Apple
+                           and ((c.cik, c.day) not in (select cik, day from one_company)
+                                -- rule: Unless that page, or one up to the new name, gives figures none repeats
+                                or exists (select 1 from none_again o
+                                           where o.cik = f.cik and o.day >= f.report_date and o.day < c.day)))
+                       -- rule: Unless the page is dated at its filing, or its company is still barred
+                       or date_diff('day', f.report_date, f.filing_date) <= {DATED_AT_FILING}
+                       or c.cik in {still_barred()}))
         ),
         years as (   -- each day a company's fiscal year ended: its annual reports' dates
             select cik, report_date as day from raw.sec_filings

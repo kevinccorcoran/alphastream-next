@@ -20,6 +20,16 @@ ENGINE_IMAGE ?= alphastream-data-job:local
 RUN = run --rm $(if $(filter prod,$(ENV)),,--build)
 WAREHOUSE_VOLUME ?= engine_warehouse
 DAGSTER_VOLUME ?= engine_dagster
+# The models repo that compose mounts: .env's MODELS_DIR, or else the folder beside the main checkout. Compose alone
+# looks beside the folder it runs in. The deploy and the trial run in a worktree, where that folder is empty, so their
+# jobs built no metrics and saved the map without them
+ifndef MODELS_DIR
+MODELS_DIR := $(shell sed -n 's/^MODELS_DIR=//p' .env 2>/dev/null | tail -n 1)
+endif
+ifeq ($(strip $(MODELS_DIR)),)
+MODELS_DIR := $(abspath $(shell git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/../../alphastream-next-models)
+endif
+export MODELS_DIR
 
 help:  ## list what make can do. Add ENV=dev or ENV=staging to act on that environment
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
