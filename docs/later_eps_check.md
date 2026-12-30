@@ -107,3 +107,66 @@ Written on 30 December 2026 at 05:32 CET, before any figure of the second sample
 - Wrong: any other case, a figure the page does not print among them.
 - Win: 50 of 50. No figure is mended by hand: a wrong one's cause is fixed in the rule, and the check is read again on
   a fresh sample.
+
+### Result
+
+Read out on 30 December 2026 at 05:37 CET, on production's copy of 29 December 2026. **50 of 50 equal the quarter's own report. Pass.**
+
+- 46 are read from the quarter's 10-Q, and 4 from the table of quarters of the 10-K for a year's fourth quarter.
+- Two pages print the kept zero as a dash (12 and 49), and two print a loss without brackets on a line named loss
+  (8, and 42 of the first reading).
+- With the 44 of the first reading that the rule still changes, 94 changed figures at 76 companies were read, each
+  equal to its page.
+
+| # | Company | Quarter to | EPS | Kept | Left out | The quarter's own report | It prints | |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Rani Therapeutics Holdings, Inc. | 2022-09-30 | diluted | -0.33 | 0.33 | [0000950170-22-024442](https://www.sec.gov/Archives/edgar/data/1856725/000095017022024442/rani-20220930.htm) | (0.33) | equal |
+| 2 | ENERGIZER HOLDINGS, INC. | 2015-12-31 | diluted | 1.05 | 1,050,000 | [0001632790-16-000068](https://www.sec.gov/Archives/edgar/data/1632790/000163279016000068/enr10-q123115.htm) | 1.05 | equal |
+| 3 | Diamond Foods Inc | 2013-01-31 | diluted | 0.43 | -0.37 | [0001193125-13-101029](https://www.sec.gov/Archives/edgar/data/1320947/000119312513101029/d466156d10q.htm) | 0.43 | equal |
+| 4 | MILLERKNOLL, INC. | 2012-03-03 | basic | 0.26 | 0 | [0000066382-12-000018](https://www.sec.gov/Archives/edgar/data/66382/000006638212000018/hmi10q_03032012.htm) | 0.26 | equal |
+| 5 | ONCOSEC MEDICAL Inc | 2015-04-30 | basic | -0.48 | 0.48 | [0001104659-15-044340](https://www.sec.gov/Archives/edgar/data/1444307/000110465915044340/a15-7129_110q.htm) | (0.48) | equal |
+| 6 | Coupa Software Inc | 2020-07-31 | basic | -0.64 | 0.64 | [0001564590-20-042822](https://www.sec.gov/Archives/edgar/data/1385867/000156459020042822/coup-10q_20200731.htm) | (0.64) | equal |
+| 7 | Designer Brands Inc. | 2024-05-04 | basic | 0.01 | 10 | [0001319947-24-000035](https://www.sec.gov/Archives/edgar/data/1319947/000131994724000035/dsw-20240504.htm) | 0.01 | equal |
+| 8 | PARAMOUNT GOLD & SILVER CORP. | 2011-03-31 | basic | -0.02 | 0.02 | [0001140361-11-026010](https://www.sec.gov/Archives/edgar/data/1342854/000114036111026010/form10q.htm) | 0.02 on the line "Loss per Common share", a loss printed without brackets | equal |
+| 9 | POZEN INC /NC | 2013-12-31 | diluted | -0.07 | 0.07 | [0001140361-14-011441](https://www.sec.gov/Archives/edgar/data/1059790/000114036114011441/form10k.htm) | (0.07), 4th quarter of 2013 in the annual report's table of quarters | equal |
+| 10 | WINDSTREAM HOLDINGS, INC. | 2017-03-31 | basic | -0.89 | 4.44 | [0001282266-17-000032](https://www.sec.gov/Archives/edgar/data/1282266/000128226617000032/a2017033110q.htm) | (.89) | equal |
+| 11 | GLU MOBILE INC | 2016-03-31 | diluted | -0.07 | 0.07 | [0001558370-16-005574](https://www.sec.gov/Archives/edgar/data/1366246/000155837016005574/gluu-20160331x10q.htm) | (0.07) | equal |
+| 12 | FARMER BROTHERS CO | 2018-06-30 | basic | 0 | -1.11 | [0000034563-18-000049](https://www.sec.gov/Archives/edgar/data/34563/000003456318000049/farm-2018630x10k.htm) | a dash, the page's zero, for the quarter ended June 30, 2018 in the annual report's table of quarters, on a net income of 133 thousand | equal |
+| 13 | TALPHERA, INC. | 2014-03-31 | basic | -0.22 | -220 | [0001193125-14-190281](https://www.sec.gov/Archives/edgar/data/1427925/000119312514190281/d717969d10q.htm) | (0.22) | equal |
+| 14 | Zyla Life Sciences | 2014-06-30 | diluted | -0.73 | 0.73 | [0001104659-14-061014](https://www.sec.gov/Archives/edgar/data/1586105/000110465914061014/a14-14218_110q.htm) | (0.73) | equal |
+| 15 | CABELAS INC | 2010-04-03 | basic | 0.12 | 120 | [0001329511-10-000028](https://www.sec.gov/Archives/edgar/data/1267130/000132951110000028/form10q.htm) | 0.12 | equal |
+| 16 | REX AMERICAN RESOURCES Corp | 2017-04-30 | basic | 0.69 | 690 | [0000930413-17-002268](https://www.sec.gov/Archives/edgar/data/744187/000093041317002268/c88471_10q.htm) | 0.69 | equal |
+| 17 | Cheniere Energy, Inc. | 2018-09-30 | diluted | 0.26 | 0 | [0000003570-18-000160](https://www.sec.gov/Archives/edgar/data/3570/000000357018000160/cei2018form10q3rdqtr.htm) | 0.26 | equal |
+| 18 | NEXTIER OILFIELD SOLUTIONS INC. | 2020-06-30 | diluted | -0.53 | -530 | [0001688476-20-000086](https://www.sec.gov/Archives/edgar/data/1688476/000168847620000086/frac-20200630.htm) | (0.53) | equal |
+| 19 | TuHURA Biosciences, Inc./NV | 2013-09-30 | basic | 0.22 | -0.22 | [0001013762-13-001377](https://www.sec.gov/Archives/edgar/data/1498382/000101376213001377/form10q.htm) | 0.22 | equal |
+| 20 | Evolent Health, Inc. | 2019-09-30 | diluted | -0.3 | -300 | [0001628908-19-000072](https://www.sec.gov/Archives/edgar/data/1628908/000162890819000072/evh09301910-q.htm) | (0.30) | equal |
+| 21 | REGAL REXNORD CORP | 2014-03-29 | basic | 0.97 | 970,000 | [0000082811-14-000044](https://www.sec.gov/Archives/edgar/data/82811/000008281114000044/rbc-2014329x10q.htm) | 0.97 | equal |
+| 22 | Quotient Technology Inc. | 2017-06-30 | diluted | -0.06 | -60 | [0001564590-17-015693](https://www.sec.gov/Archives/edgar/data/1115128/000156459017015693/quot-10q_20170630.htm) | (0.06) | equal |
+| 23 | ONYX PHARMACEUTICALS INC | 2010-03-31 | basic | -0.19 | 0.19 | [0000950123-10-043584](https://www.sec.gov/Archives/edgar/data/1012140/000095012310043584/f55679e10vq.htm) | (0.19) | equal |
+| 24 | BLUEFLARE, INC. | 2015-08-31 | diluted | 0 | 10,189,610 | [0001144204-15-059065](https://www.sec.gov/Archives/edgar/data/1602409/000114420415059065/v421882_10q.htm) | (0.00) | equal |
+| 25 | ARADIGM CORP | 2017-09-30 | basic | -0.26 | 14,860 | [0001193125-17-333059](https://www.sec.gov/Archives/edgar/data/1013238/000119312517333059/d443933d10q.htm) | (0.26) | equal |
+| 26 | NEKTAR THERAPEUTICS | 2021-03-31 | diluted | -0.68 | -680 | [0000906709-21-000008](https://www.sec.gov/Archives/edgar/data/906709/000090670921000008/nktr-20210331.htm) | (0.68) | equal |
+| 27 | LadRx Corp | 2014-06-30 | basic | -0.28 | 0.28 | [0000799698-14-000014](https://www.sec.gov/Archives/edgar/data/799698/000079969814000014/form10-q.htm) | (0.28) | equal |
+| 28 | COHU INC | 2013-06-29 | diluted | -0.16 | 0.43 | [0001193125-13-324263](https://www.sec.gov/Archives/edgar/data/21535/000119312513324263/d548415d10q.htm) | (0.16) | equal |
+| 29 | Voyager Therapeutics, Inc. | 2016-06-30 | basic | -0.37 | 0.37 | [0001558370-16-007918](https://www.sec.gov/Archives/edgar/data/1640266/000155837016007918/vygr-20160630x10q.htm) | (0.37) | equal |
+| 30 | SILVER STAR PROPERTIES REIT, INC | 2019-06-30 | basic | -0.01 | -10 | [0001446687-19-000032](https://www.sec.gov/Archives/edgar/data/1446687/000144668719000032/xx2019q210-qreport.htm) | (0.01) | equal |
+| 31 | CHINA JO-JO DRUGSTORES, INC. | 2013-06-30 | basic | -0.06 | 0.06 | [0001213900-13-004378](https://www.sec.gov/Archives/edgar/data/1413263/000121390013004378/f10q0613_chinajojo.htm) | (0.06) | equal |
+| 32 | Mersana Therapeutics, Inc. | 2017-06-30 | basic | -6.33 | 6.33 | [0001558370-17-006537](https://www.sec.gov/Archives/edgar/data/1442836/000155837017006537/mer-20170630x10q.htm) | (6.33) | equal |
+| 33 | Valor Energy Inc | 2022-12-31 | basic | -0.13 | 0.13 | [0001410578-23-000121](https://www.sec.gov/Archives/edgar/data/1711012/000141057823000121/aihs-20221231x10q.htm) | (0.13) | equal |
+| 34 | Gogo Inc. | 2019-03-31 | diluted | -0.21 | -210 | [0001193125-19-142871](https://www.sec.gov/Archives/edgar/data/1537054/000119312519142871/d736492d10q.htm) | (0.21) | equal |
+| 35 | ARQULE INC | 2013-09-30 | basic | -0.1 | 0.1 | [0001188112-13-003248](https://www.sec.gov/Archives/edgar/data/1019695/000118811213003248/t77723_10q.htm) | (0.10) | equal |
+| 36 | ADVANCED MICRO DEVICES INC | 2010-06-26 | diluted | -0.06 | 0.06 | [0001193125-10-177386](https://www.sec.gov/Archives/edgar/data/2488/000119312510177386/d10q.htm) | (0.06) | equal |
+| 37 | Neurotrope, Inc. | 2018-06-30 | basic | -0.27 | 0.27 | [0001144204-18-043646](https://www.sec.gov/Archives/edgar/data/1513856/000114420418043646/tv500043_10q.htm) | (0.27) | equal |
+| 38 | GALECTIN THERAPEUTICS INC | 2018-03-31 | diluted | -0.12 | 0.12 | [0001193125-18-160824](https://www.sec.gov/Archives/edgar/data/1133416/000119312518160824/d711808d10q.htm) | (0.12) | equal |
+| 39 | KVH INDUSTRIES INC /DE/ | 2017-06-30 | diluted | -0.12 | 0 | [0001007587-17-000032](https://www.sec.gov/Archives/edgar/data/1007587/000100758717000032/kvhi630201710q.htm) | (0.12) | equal |
+| 40 | COOPER TIRE & RUBBER CO | 2020-03-31 | basic | -0.23 | -230 | [0000024491-20-000013](https://www.sec.gov/Archives/edgar/data/24491/000002449120000013/a2020033110q.htm) | (0.23) | equal |
+| 41 | DEXCOM INC | 2012-12-31 | basic | -0.12 | -120,000 | [0001193125-13-069590](https://www.sec.gov/Archives/edgar/data/1093557/000119312513069590/d449646d10k.htm) | (0.12), quarter ended December 31, 2012 in the annual report's table of quarters | equal |
+| 42 | Telomir Pharmaceuticals, Inc. | 2024-06-30 | basic | -0.05 | 0.05 | [0001493152-24-031606](https://www.sec.gov/Archives/edgar/data/1971532/000149315224031606/form10-q.htm) | (0.05) | equal |
+| 43 | ORBIT INTERNATIONAL CORP | 2013-06-30 | diluted | 0.02 | -0.02 | [0001140361-13-032437](https://www.sec.gov/Archives/edgar/data/74818/000114036113032437/form10q.htm) | .02 | equal |
+| 44 | MetaVia Inc. | 2016-12-31 | basic | -0.78 | 0.78 | [0001558370-17-001962](https://www.sec.gov/Archives/edgar/data/1638287/000155837017001962/gemp-20161231x10k.htm) | (0.78), three months ended December 31, 2016 in the annual report's table of quarters | equal |
+| 45 | Syndax Pharmaceuticals Inc | 2018-03-31 | diluted | -0.79 | 0.79 | [0001564590-18-012378](https://www.sec.gov/Archives/edgar/data/1395937/000156459018012378/sndx-10q_20180331.htm) | (0.79) | equal |
+| 46 | AUSCRETE Corp | 2021-09-30 | diluted | -0.03 | 1 | [0001477932-21-008481](https://www.sec.gov/Archives/edgar/data/1492091/000147793221008481/asck_10q.htm) | (0.03) | equal |
+| 47 | BIG SKY INDUSTRIAL INC. | 2017-06-30 | basic | 0.05 | 0 | [0001615774-17-004370](https://www.sec.gov/Archives/edgar/data/101594/000161577417004370/s107103_10q.htm) | 0.05 | equal |
+| 48 | CervoMed Inc. | 2018-06-30 | diluted | -0.05 | 3,369,770 | [0001437749-18-015223](https://www.sec.gov/Archives/edgar/data/1053691/000143774918015223/dffn20180630_10q.htm) | (0.05) | equal |
+| 49 | BioCardia, Inc. | 2011-09-30 | diluted | 0 | 0.05 | [0001136261-11-000615](https://www.sec.gov/Archives/edgar/data/925741/000113626111000615/form10q.htm) | a dash, the page's zero, on a net loss of 561 thousand over 230 million shares | equal |
+| 50 | Sanara MedTech Inc. | 2018-03-31 | basic | 0 | -0.08 | [0001654954-18-005360](https://www.sec.gov/Archives/edgar/data/714256/000165495418005360/wndm_10q.htm) | (0.00) | equal |
