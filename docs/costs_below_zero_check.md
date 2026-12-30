@@ -3,8 +3,27 @@
 The ticket's check before the fix goes live: each changed quarter in a sample of 40 matches its printed page, or the
 figure a later report gives for it.
 
-**Read out on 30 December 2026: 40 of 40 match.** The first reading failed, at 34 of 40. The rule was corrected on
-what the pages print, the sample was filled again from the corrected rule's figures, and those were read.
+**Read out on 30 December 2026: not passed. The fix is not ready to go live.** The pages were read four times, on
+four tenths of the companies, and the rule was corrected after the first and the third. Read where it had not been
+shaped, as it now stands, it still gives 2 figures of 55 that their pages do not print.
+
+| Reading | The companies | The rule | Read | Match |
+|---|---|---|---|---|
+| First | CIK ends in 3 | as first written | 40 | 34 |
+| Second | the same | after corrections 1 to 3 | 40 | 40 |
+| Third | CIK ends in 7 | the same | 40 | 36 |
+| Fourth | CIK ends in 1 | after corrections 4 and 5 | 30 | 30 |
+| Fourth, continued | CIK ends in 9 | the same | 20 drawn, 25 read | 19 of 20, 23 of 25 |
+
+- Every miss is a quarter worked out again from the largest figure each report gives, or filled by an older rule
+  after the fix emptied it. None is a quarter left blank.
+- The two that are left: WW International's fourth quarters of 2010 and 2011. Its year is the cash flow statement's
+  line and its nine months the line of the note on segments, both filed under one name. No rule on names can tell.
+- As the rule now stands it gives 163 figures in the four tenths. 130 of them were read: 128 match, and those two
+  do not. It leaves 3,682 blank, each with a faulty record.
+- What is open is a choice, and it is the owner's: leave every such quarter blank, take the few wrong ones with the
+  many right, or ask for more than the reports' own two figures before one is worked out again.
+- 286 pages were opened in all.
 
 ## The check
 
@@ -20,7 +39,8 @@ give. Every other one is left blank, with a faulty record.
 - A figure matches when both pages print the two on the same line, one less the other is the new figure to the last
   unit the page prints, and that line is the one the months before were read from.
 - The pages came from the SEC's archive on 30 December 2026: each report's main document, one at a time, with the
-  engine's own download (`sec.download`). 108 pages, for 54 quarters. No page counts as opened that was not.
+  engine's own download (`sec.download`). 108 pages for the first two readings, 286 in all. No page counts as opened
+  that was not.
 
 ## First reading: 34 of 40
 
@@ -50,7 +70,7 @@ quarters of the build were filled that way. Their pages were not opened: the SEC
 At each, the two figures that put the cost below zero put gross profit out as well, so revenue less that gross profit
 is no cost.
 
-## What the rule became
+## What the rule became after the first reading
 
 1. **Only onto the line the months before were read from.** A quarter is worked out again only where its months before
    already are the largest figure their report gives. Then the quarters before were read from that line, and only the
@@ -77,14 +97,14 @@ is no cost.
    fill a quarter whose company files no figure of its own, as before.
 
 Each is in `src/engine/clean.py`, with its test in `tests/test_clean.py`. The 17 quarters named above, the matches
-among them too, get no figure from the final rule: each is blank in the final build, with a faulty record found by
+among them too, get no figure from the rule so corrected: each is blank in its build, with a faulty record found by
 `below zero`.
 
-## Second reading: 40 of 40
+## Second reading: 40 of 40, on the tenth the rule was corrected on
 
-The final build gives 52 newest quarters a new figure, at 21 companies. The sample:
+The build with the three corrections gives 52 newest quarters a new figure, at 21 companies. The sample:
 
-- the 33 quarters of the first sample that the final rule still gives a new figure, each the same figure as before;
+- the 33 quarters of the first sample that the corrected rule still gives a new figure, each the same figure as before;
 - 7 more from the other 19, in the order of the md5 of `costs-below-zero-check:<CIK>:<figure>:<quarter end>`, lowest
   first.
 
@@ -154,7 +174,7 @@ final rule is read once more where nothing shaped it.
 
 ### Read out on 30 December 2026: 36 of 40. Not passed
 
-The build of that tenth: 710 companies. The final rule gives 62 newest quarters a new figure, at 23 companies, and
+The build of that tenth: 710 companies. The rule gives 62 newest quarters a new figure, at 23 companies, and
 leaves 952 blank. The 40 were drawn as written, and 76 more pages were opened for them, 184 in all.
 
 Four do not match:
@@ -304,6 +324,76 @@ Written on 30 December 2026 at 08:05 CET, before that tenth is built and before 
   first. A company gives at most 3: a fourth is passed over. A frame of under 20 is read whole.
 - Read, scored and read out as the fourth reading. Any miss means the fix is not ready to go live.
 
+### Read out on 30 December 2026: 19 of the 20 drawn. Not passed
+
+The build of that tenth: 665 companies. The rule gives 24 newest quarters a new figure and one a zero, at 11
+companies, and leaves 909 blank. The 20 were drawn as written: a company's fourth was passed over, which left 19, and
+the first one passed over made 20. The other 5 of the 25 were read as well. 44 more pages, 286 in all.
+
+Two do not match, one of them among the 20:
+
+- **WW International, depreciation and amortization, 2011-01-01 and 2011-12-31.** The annual report for 2011 prints
+  depreciation and amortization on its cash flow statement: 30,995 thousand for 2011 and 29,012 for 2010. Its note on
+  segments prints another, larger line of the same words: 35,820 and 33,671. The report for the nine months to October
+  2011 prints only that note's line, 26,548 and 25,362: its cash flow statement is one line long. Both reports file
+  their figure under one name. So the fix took 30,995 less 26,548, 4,447, where the note's line gives 9,272, and
+  29,012 less 25,362, 3,650, where it gives 8,309. The next year's report prints 22,818 for the nine months of 2011 on
+  the cash flow statement: on that line the quarter is 8,177.
+
+| Company | Quarter | Figure | Before | After | The line, as the pages print it | Year so far, as printed | Months before, as printed | Printed in | Report of the first | Report of the second | Drawn | Matches | Note |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Telenav, Inc. (1474439) | 2017-06-30 | depreciation and amortization | -186,000 | 761,000 | Depreciation and amortization | 2,647 | 1,886 | thousands | 0001474439-17-000036 | 0001474439-17-000016 | yes | yes |  |
+| DeFi Capital Markets, Inc. (102109) | 2010-12-31 | interest expense | -4,935 | 0 | Interest expense | a dash for the three months |  | dollars | 0001144204-11-007742 |  | yes | yes | Not worked out again: the quarter keeps the figure its own report gives, none. |
+| Telenav, Inc. (1474439) | 2019-06-30 | depreciation and amortization | -282,000 | 998,000 | Depreciation and amortization | 3,980 | 2,982 | thousands | 0001474439-19-000039 | 0001474439-19-000023 | yes | yes |  |
+| NAVIDEA BIOPHARMACEUTICALS, INC. (810509) | 2021-12-31 | depreciation and amortization | -18,869 | 21,282 | Depreciation and amortization, in the note on segments | 76,954 | 55,672 | dollars | 0001437749-22-007390 | 0001437749-21-026457 | yes | yes | The year's cash flow statement prints the same in two lines, the nine months' in one. |
+| RCI HOSPITALITY HOLDINGS, INC. (935419) | 2017-09-30 | interest expense | -6,089,000 | 2,632,000 | Interest expense | (8,764) | (6,132) | thousands | 0001493152-18-002134 | 0001493152-17-008745 | yes | yes |  |
+| NAVIDEA BIOPHARMACEUTICALS, INC. (810509) | 2022-12-31 | depreciation and amortization | -21,123 | 26,467 | Depreciation and amortization, in the note on segments | 95,819 | 69,352 | dollars | 0001437749-23-008054 | 0001437749-22-027321 | yes | yes | The year's cash flow statement prints the same in two lines, the nine months' in one. |
+| NAVIDEA BIOPHARMACEUTICALS, INC. (810509) | 2020-12-31 | depreciation and amortization | -17,572 | 18,892 | Depreciation and amortization, in the note on segments | 70,393 | 51,501 | dollars | 0001437749-21-007329 | 0001437749-20-023829 | yes | yes | The year's cash flow statement prints the same in two lines, the nine months' in one. |
+| INTELLIGENT PROTECTION MANAGEMENT CORP. (1355839) | 2025-12-31 | depreciation and amortization | -1,514,669 | 559,275 | Depreciation and amortization | 2,541,511 | 1,982,236 | dollars | 0001213900-26-029095 | 0001213900-25-109212 | yes | yes |  |
+| Envela Corp (701719) | 2020-12-31 | cost of revenue | -51,967,799 | 22,603,353 | Cost of goods sold | 90,853,052 | 68,249,699 | dollars | 0001654954-22-003269 | 0001568276-21-002015 | yes | yes | Both in the 2020 column of the next year's reports. |
+| Envela Corp (701719) | 2021-12-31 | cost of revenue | -53,628,756 | 34,391,973 | Cost of goods sold | 109,744,919 | 75,352,946 | dollars | 0001654954-22-003269 | 0001568276-21-002015 | yes | yes |  |
+| WW INTERNATIONAL, INC. (105319) | 2013-12-28 | depreciation and amortization | -12,773,000 | 11,789,000 | Depreciation and amortization | 44,904 | 33,115 | thousands | 0001193125-14-069945 | 0001193125-13-428813 | yes | yes |  |
+| Telenav, Inc. (1474439) | 2015-06-30 | depreciation and amortization | -1,254,000 | 1,185,000 | Depreciation and amortization | 5,239 | 4,054 | thousands | 0001474439-15-000068 | 0001474439-15-000034 | yes | yes |  |
+| Castellum, Inc. (1877939) | 2023-12-31 | interest expense | -45,278 | 287,725 | Interest expense, which includes amortization of discount: a sentence of the note on debt | 1,732,265 | 1,444,540 | dollars | 0001877939-24-000018 | 0001877939-23-000030 | yes | yes | The column reads that sentence at this company, in the quarter before as well. Its income statement prints interest expense, net of interest income: 3,248,914 less 2,484,263. |
+| WW INTERNATIONAL, INC. (105319) | 2011-01-01 | depreciation and amortization | -11,244,000 | 3,650,000 | Depreciation and amortization: the year on the cash flow statement, the nine months in the note on segments | 29,012 | 25,362 | thousands | 0001193125-12-082958 | 0001193125-11-306306 | yes | **no** | Two lines under one name. The nine months' cash flow statement prints no such line. The note on segments prints 33,671 for the year: on that line the quarter is 8,309, not 3,650. |
+| WW INTERNATIONAL, INC. (105319) | 2012-12-29 | depreciation and amortization | -7,837,000 | 9,959,000 | Depreciation and amortization | 36,640 | 26,681 | thousands | 0001193125-13-079926 | 0001193125-12-460476 | yes | yes |  |
+| ImageneBio, Inc. (1835579) | 2024-12-31 | depreciation and amortization | -19,000 | 18,000 | Depreciation and amortization | 1,137 | 1,119 | thousands | 0001193125-26-099434 | 0001193125-25-275932 | yes | yes | Both in the 2024 column of the next year's reports. |
+| Iridium Communications Inc. (1418819) | 2013-12-31 | interest expense | -27,617,000 | 11,400,000 | Interest incurred under the credit facility: a sentence of the note on debt | 39.6 | 28.2 | millions | 0001144204-14-013118 | 0001144204-13-057839 | yes | yes | The column reads that sentence at this company. All of it was capitalized: the income statement prints no interest expense. |
+| RCI HOSPITALITY HOLDINGS, INC. (935419) | 2016-09-30 | interest expense | -5,861,000 | 2,062,000 | Interest expense | (7,982) | (5,920) | thousands | 0001493152-18-002134 | 0001493152-17-008745 | yes | yes | Both in the 2016 column of the next year's reports. |
+| JAKKS PACIFIC INC (1009829) | 2012-12-31 | depreciation and amortization | -222,000 | 2,877,000 | Depreciation and amortization | 24,628 | 21,751 | thousands | 0001157523-13-001430 | 0001157523-12-005960 | yes | yes |  |
+| Telenav, Inc. (1474439) | 2011-06-30 | depreciation and amortization | -1,749,000 | 260,000 | Depreciation and amortization | 7,709 | 7,449 | thousands | 0001193125-12-385100 | 0001193125-12-215380 | yes | yes | Both in the 2011 column of the next year's reports. The year's own reports filed the same two. |
+| NAVIDEA BIOPHARMACEUTICALS, INC. (810509) | 2019-12-31 | depreciation and amortization | -4,629 | 36,718 | Depreciation and amortization, in the note on segments | 144,512 | 107,794 | dollars | 0001437749-20-005567 | 0001437749-19-022151 | no, read as well | yes | The year's cash flow statement prints the same in two lines, the nine months' in one. |
+| Telenav, Inc. (1474439) | 2013-06-30 | depreciation and amortization | -827,000 | 1,981,000 | Depreciation and amortization | 8,408 | 6,427 | thousands | 0001474439-13-000023 | 0001474439-13-000014 | no, read as well | yes |  |
+| Telenav, Inc. (1474439) | 2014-06-30 | depreciation and amortization | -1,119,000 | 1,640,000 | Depreciation and amortization | 6,759 | 5,119 | thousands | 0001474439-14-000082 | 0001474439-14-000038 | no, read as well | yes |  |
+| Telenav, Inc. (1474439) | 2018-06-30 | depreciation and amortization | -176,000 | 1,133,000 | Depreciation and amortization | 3,609 | 2,476 | thousands | 0001474439-18-000038 | 0001474439-18-000025 | no, read as well | yes |  |
+| WW INTERNATIONAL, INC. (105319) | 2011-12-31 | depreciation and amortization | -12,098,000 | 4,447,000 | Depreciation and amortization: the year on the cash flow statement, the nine months in the note on segments | 30,995 | 26,548 | thousands | 0001193125-12-082958 | 0001193125-11-306306 | no, read as well | **no** | As its year before. The note on segments prints 35,820 for the year: on that line the quarter is 9,272, not 4,447. |
+
+Two matches are a line of a note, not of a statement, and are scored as written: the same line on both pages, the one
+the months before were read from. Castellum's is the interest on its debt, where its income statement prints a larger
+line, net of interest income. Iridium's is the interest it incurred and capitalized, where its income statement prints
+no interest expense. The column reads those lines at the two companies in the quarters around as well. The fix does
+not change which line is read.
+
+So the fix is not ready to go live, and the rule is not corrected again tonight, as written above.
+
+## Where the rule stands
+
+Under the rule as it now stands, with all five corrections, in the four tenths:
+
+| The companies | Given a figure | Read | Match | Left blank |
+|---|---|---|---|---|
+| CIK ends in 3 | 50 | 39 | 39 | 905 |
+| CIK ends in 7 | 58 | 36 | 36 | 956 |
+| CIK ends in 1 | 30 | 30 | 30 | 912 |
+| CIK ends in 9 | 25 | 25 | 23 | 909 |
+
+- The first two tenths shaped the rule. Their figures count only as far as the rule still gives them: each one read
+  there that it still gives matches, and every miss read there is now blank, with its faulty record. One match of
+  the second reading is blank as well: Blyth's selling, general and admin for 2014, whose figures come under two
+  names added up.
+- The last two tenths were read after the rule was final: 55 read, 53 match.
+- Every blank has a faulty record found by `below zero`, in all four.
+
 ## Good to know
 
 - Solstice's two reports print depreciation and amortization on two lines. The column reads the depreciation line
@@ -312,5 +402,6 @@ Written on 30 December 2026 at 08:05 CET, before that tenth is built and before 
 - McKesson's figure is the total its note on segments prints. Its cash flow statement prints the same in two lines.
 - Three figures are read from the earlier year's column of the next year's reports: Alpha Modus, Alteryx for 2022, and
   Glucotrack's nine months.
-- By figure, the 52: depreciation and amortization 41, interest expense 4, research and development 4, cost of
-  revenue 2, selling, general and admin 1. The sample holds 29, 4, 4, 2 and 1 of them.
+- By figure, the second reading's 52: depreciation and amortization 41, interest expense 4, research and
+  development 4, cost of revenue 2, selling, general and admin 1. The sample holds 29, 4, 4, 2 and 1 of them.
+- Depreciation and amortization is most of what is worked out again: 133 of the 163 figures the rule now gives.

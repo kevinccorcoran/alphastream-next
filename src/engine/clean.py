@@ -2978,7 +2978,12 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
                   group by all)
             group by all
         ),
-        one_name as (   -- the moments a cost's two largest figures are filed under one name, each in its own report
+        one_name as (   -- the moments a cost's two largest figures are filed under one name, each in its own report.
+                        -- One name is still no proof of one line: WW International files its cash flow statement's
+                        -- depreciation and its note on segments' under one, so its fourth quarter of 2011 reads
+                        -- 30,995 less 26,548 thousand where the note's line gives 9,272. Of 55 figures so worked
+                        -- out and read on their pages after this rule, 2 were not the page's
+                        -- (docs/costs_below_zero_check.md)
             select distinct b.cik, b.concept, b.q_end, b.public_at
             from below b
             join {FACTS} y on y.cik = b.cik and y.accn = b.y_accn and y.period_start = b.s
@@ -3030,7 +3035,7 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
         left join worked_below_zero b on b.cik = f.cik and b.concept = f.concept and b.q_end = f.q_end
                                       and b.public_at = f.public_at
         where f.concept in ('operating_expenses', 'cost_of_revenue')
-          -- rule: Passes over a moment that keeps what stood before it: an emptied cost stays emptied through it
+          -- rule: Passes over a moment that keeps what stood before: an emptied cost stays emptied
           and (f.filed is null and not f.in_doubt and f.y_val < f.p_val
                and (f.p_worked or (f.y_later <> f.p_later and (f.y_restated or f.p_restated)))) is not true""")
     # DuckDB guesses from the conditions in tiled that the share count steps after it hold a few rows. So it would
