@@ -221,6 +221,7 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
         "read_candidates",  # a later pass's: each pass reads a share of the companies
         "eps_unread",
         "read_states",
+        "other_period",  # a later figure that is another period's, dated wrong, is not read (#299)
         "reported_all",
         "turned",
         "own_year_counts",

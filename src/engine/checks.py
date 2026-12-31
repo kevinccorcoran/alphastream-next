@@ -71,6 +71,9 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
     gave its first quarter's cash from operations as zero, after 49 million. The figure stands
 A version that gives the figure as first filed again is never bad: Edgewell's report for 2026 turned 2024's back.
 
+One kind is found before these checks, as the reports are read, for every flow (clean.dated_wrong), and kept in the
+same table: a later report's flow for an old period that is another period's to the dollar.
+
 Cash from operations and net income take every check. Revenue takes only the scale checks, graded on every case in
 production's figures on 2026-11-30:
   - its signs are settled in the clean layer, against the report's costs
@@ -182,6 +185,9 @@ EMPTIED = "emptied"  # it cannot be known: the figure is empty from then on
 # The kinds an old report's printed page shows misread, found before the page fills anything (clean._page_misreads)
 EPS_AS_INCOME = "page EPS as net income"
 COUNT_OFF = "page count off its EPS"
+# The kind found as the reports are read, before these checks: a later report's figure for an old period that is another
+# period's (clean.dated_wrong)
+OTHER_PERIOD = "figure of another period"
 # Each kind of bad figure and what the clean layer does with it, in the order a figure takes them when several apply
 KINDS = {
     "wrong scale": "Filed again a thousand times smaller, or above ten times the company's assets and a billion "
@@ -198,6 +204,8 @@ KINDS = {
     COUNT_OFF: "A share count an old report's printed page gives a thousand times off, either way, the page's own net "
     "income over its EPS: the reader took a count in thousands for shares, or shares for thousands. Left out: the "
     "page fills nothing with it.",
+    OTHER_PERIOD: "A later report's flow for an old period that is another period's to the dollar, and far from the "
+    "first one filed for its own: the report dates it wrong. Left out: the figure before it stands.",
 }
 
 
@@ -415,7 +423,8 @@ def find(
 ) -> None:
     """Write clean.bad_figures: one row per bad figure in source, every reported number one row per change, with the
     kind that found it, what the clean layer does with it and the figure it was tested against. Prints how many each
-    kind found. into: the table written, as SQL creates it, such as a temp table for the old report pages read alone."""
+    kind found. The later figures the clean layer left out as another period's (its temp table other_period) join
+    them. into: the table written, as SQL creates it, such as a temp table for the old report pages read alone."""
     low, high = THOUSANDTH
     least, most = THOUSANDFOLD_REPORT
     order = "[" + ", ".join(f"'{kind}'" for kind in KINDS) + "]"
@@ -554,8 +563,12 @@ def find(
             select q.cik, q.concept, q.period_start, q.period_end, q.nq, q.accn, q.form, q.public_at, q.filed as val,
                    y.val as against, 'wrong dates' as kind, '{LEFT_OUT}' as fix
             from versions q
-            join versions y on y.cik = q.cik and y.concept = q.concept and y.accn = q.accn
-                           and y.period_end = q.period_end and y.nq > 1
+            join (select cik, concept, accn, period_start, period_end, nq, val from versions
+                  union all
+                  -- rule: Also against a year so far left out as another period's: its quarter is no more right
+                  select cik, concept, accn, period_start, period_end, nq, val from other_period) y
+              on y.cik = q.cik and y.concept = q.concept and y.accn = q.accn
+             and y.period_end = q.period_end and y.nq > 1
             -- rule: Finds a quarter's figure that is the year so far its own filing gives
             where q.nq = 1 and q.val <> 0 and q.val = y.val and q.concept not in {_listed(SCALE_ONLY)}
               -- rule: Only when the months before that quarter were not zero, as known then
@@ -610,6 +623,11 @@ def find(
             select * from year_so_far
             union all by name
             select * from whole_year
+            union all by name
+            -- rule: Adds each later figure left out as another period's, with the first filed for its own
+            select cik, concept, period_start, period_end, nq, accn, form, public_at, val, first_val as against,
+                   '{OTHER_PERIOD}' as kind, '{LEFT_OUT}' as fix
+            from other_period
         )
         select cik, concept, kind, fix, period_start, period_end, nq, accn, form, public_at, val, against
         from found
@@ -619,6 +637,7 @@ def find(
                                             abs(against) desc, against) = 1""")
     con.execute("drop table own_report")
     con.execute("drop table printed")
+    con.execute("drop table other_period")
     table = into.split()[-1]
     counts = dict(con.execute(f"select kind, count(*) from {table} group by kind").fetchall())
     said = ", ".join(f"{counts.get(kind, 0):,} {kind}" for kind in KINDS)

@@ -325,3 +325,18 @@ def test_315_finds_each_version_a_like_name_fills_and_no_other(tmp_path, monkeyp
     found, changed = _like_filled(tmp_path, monkeypatch, facts)
     assert found == changed
     assert {q for q, _ in found} == {date(2024, 9, 30)}
+
+
+def test_299_finds_each_later_figure_dated_wrong_and_none_once_the_build_leaves_it_out(tmp_path, monkeypatch):
+    # a 10-Q of 2025 gives its first quarter's cash from operations as the whole year 2024's too
+    monkeypatch.setattr(test_clean, "FILINGS", test_clean.FILINGS + test_clean.NEXT_YEAR)
+    year = ("2024-01-01", "2024-12-31")
+    rows = [("A4", *year, 70_070.0), ("G1", "2025-01-01", "2025-03-31", 12_345.0), ("G1", *year, 12_345.0)]
+    facts = _us_gaap(NetCashProvidedByUsedInOperatingActivities=rows)
+    found = f"select accn, period_end, val from clean.reported where {defects.PROBLEMS[299].where}"
+    with monkeypatch.context() as before:
+        before.setattr(clean, "OTHER_DIGITS", 99)  # the build before the fix leaves none out
+        con = _warehouse(tmp_path, facts)
+    assert con.execute(found).fetchall() == [("G1", date(2024, 12, 31), 12_345.0)]
+    clean.build(con)
+    assert con.execute(found).fetchall() == []

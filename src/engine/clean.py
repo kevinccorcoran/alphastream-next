@@ -109,6 +109,11 @@ version that was public on its decision date. Rules built in:
     report's figure for that quarter, but match one for the same quarter a year later or a year before, the report's
     single quarters are not read, by every number. A report that dates them a year early still gives its own last
     quarter rightly, so that one is read
+  - a later report can date a figure to the wrong period: Tesco's 10-Q for March 2014 gave its first quarter's net
+    income of 2013 also as the nine months to September 2012, which put its fourth quarter of 2012 at 41 million
+    where its reports of the time give 13. Such a flow is left out, and the period keeps the figure before it, where
+    the figures public by then show it: it is far from the first one filed for the period, and to the dollar the
+    figure of another period (dated_wrong). No balance is judged so: one can stay the same from one date to the next
   - a figure that cannot be right is dealt with before the quarters are built (src/engine/checks.py): one whose
     own report's cash totals add up only with its sign turned, one filed again with its sign turned or a thousand
     times off, one far above the company's assets, a quarter that is the year so far, or a zero over a figure. Each
@@ -779,6 +784,23 @@ PART_SHARE = 0.2
 OWN_QUARTER = 0.005
 OTHER_YEAR = 0.001
 MISDATED = 2
+# A later report's flow for an old period is another period's, dated wrong, when it is that period's figure to the
+# dollar, has at least OTHER_DIGITS digits before its closing zeros, and is further than OTHER_FAR from the first
+# figure filed for its own period (#299). Only three kinds of later flow are judged: a 10-Q's twelve months, a 10-Q's
+# flow that ended more than OLD_FLOW days before the report's own date, and any flow filed more than OLD_FIGURE days
+# after its period ended. With fewer digits, or nearer the first figure, chance and rounding make up too many.
+# Tested 2026-12-29 on production's copy: where a later report gave one of their periods again, the next one went back
+# to the first figure 470 times and kept the later one 35 times. Of the flows judged that are no other period's figure,
+# it kept the later one 1,471 times and went back 174 times: most are true restatements, so they stand. On the copy of
+# 2026-12-31 the rule leaves out 1,621 flows at 582 companies. 66 of them, drawn at random, were read against the
+# printed reports, and each is another period's there (docs/figures_dated_wrong_check.md).
+# No balance is judged so. A balance can stay the same from one date to the next, so the same figure at two dates is no
+# sign of a wrong date: Global Power's 10-K for 2015 restated its goodwill to 87,913 thousand at the start of 2014 and
+# at its end, and both are right. Of 14 balances read against the printed reports, 2 were no wrong date
+OTHER_DIGITS = 4
+OTHER_FAR = 0.05
+OLD_FLOW = 400
+OLD_FIGURE = 3 * 365 + 1
 # The figures in dollars, each with a twin beside it at one month's prices (<figure>_real). Shares and per share
 # figures stay as they are
 MONEY = [c for c, (_, unit, _) in CONCEPTS.items() if unit == "USD"] + ["free_cash_flow"]
@@ -865,6 +887,49 @@ def report_dates(facts: str = "raw.sec_facts") -> str:
                                            and x.report_date = i.last_day and x.accession_number <> i.accession_number)
                     then i.last_day else i.report_date end as report_date
         from indexed i"""
+
+
+def dated_wrong(figures: str) -> str:
+    """Each later report's flow for an old period that is another period's, dated wrong, as SQL: the rows of figures,
+    with first_val, the first figure filed for the period. figures, SQL: each report's figure for each period, with the
+    report's own date (report_date). Judged only by what was public when the figure went public (#120). No average is
+    judged, as EPS has too few digits, and no balance, which can stay the same from one date to the next."""
+    return f"""
+        with figures as (
+            select * from ({figures})
+            -- rule: Judges flows only: a balance can stay the same from one date to the next
+            where kind = 'flow' and val is not null
+        ),
+        firsts as (
+            select f.*, date_diff('day', f.period_end, f.report_date) as age,
+                   date_diff('day', f.period_end, timezone('{ZONE}', f.public_at)::date) as filed_after,
+                   first_value(f.val) over w as first_val, first_value(f.public_at) over w as first_at
+            from figures f
+            window w as (partition by f.cik, f.concept, f.period_start, f.period_end order by f.public_at, f.accn)
+        ),
+        late as (
+            select * from firsts
+            -- rule: Judges a 10-Q's twelve months, its flows over a year old, and any flow three years late
+            where ((form like '10-Q%' and (nq = 4 or age > {OLD_FLOW})) or filed_after > {OLD_FIGURE})
+              -- rule: Only one far from the first figure filed for its period, not that one with its sign turned
+              and public_at > first_at and abs(val - first_val) > {OTHER_FAR} * abs(first_val)
+              and abs(val + first_val) > {OWN_QUARTER} * abs(first_val)
+              -- rule: Only one with enough digits that no other period has it by chance
+              and length(rtrim(printf('%.0f', abs(val)), '0')) >= {OTHER_DIGITS}
+        )
+        select l.* exclude (age, filed_after, first_at)
+        from late l
+        -- rule: Finds a figure that is, to the dollar, another period's in its own report or one before it
+        where exists (select 1 from figures o
+                      where o.cik = l.cik and o.concept = l.concept and o.val = l.val and o.public_at <= l.public_at
+                        and (abs(date_diff('day', o.period_end, l.period_end)) > {NEAR_DAYS}
+                             or o.nq is distinct from l.nq))
+          -- rule: Keeps a 10-Q's twelve months that a 10-K public by then gives too
+          and not (l.nq is not distinct from 4 and l.form like '10-Q%'
+                   and exists (select 1 from figures k
+                               where k.cik = l.cik and k.concept = l.concept and k.period_start = l.period_start
+                                 and k.period_end = l.period_end and k.form like '10-K%' and k.public_at <= l.public_at
+                                 and abs(k.val - l.val) <= {CONFIRMED_WITHIN} * abs(k.val)))"""
 
 
 def _best_name_stays() -> str:
@@ -1878,7 +1943,9 @@ def _filling(t: str) -> str:
 
 def _reported(con) -> None:
     """Every reported number we use, before the checks: the temp table reported_all, each filing's figure for each
-    period as it was read when the filing went public, one row per change. And the temp table turned: for each period
+    period as it was read when the filing went public, one row per change. A later figure that is another
+    period's, dated wrong, is left out of it, and is in the temp table other_period instead (dated_wrong). And the temp
+    table turned: for each period
     whose reading changed after a filing, each filing's figure at each moment its reading changed. A rule that judges
     a figure by the company's other figures counts only those public by then (#120), so a later report that changes
     the judgement changes the period from that moment on, and the versions before it stay as they were.
@@ -2478,13 +2545,26 @@ def _reported(con) -> None:
         qualify row(read, val, largest) is distinct from lag(row(read, val, largest))
                     over (partition by cik, concept, period_start, period_end, accn order by moment)""")
         head = "create or replace temp table {} as" if share == 0 else "insert into {}"
+        found = dated_wrong("""
+                select s.cik, s.concept, s.kind, s.period_start, s.period_end, s.nq, s.accn, s.form, s.public_at,
+                       s.val, d.report_date
+                from read_states s
+                join report_dates d on d.cik = s.cik and d.accession_number = s.accn
+                where s.read and s.moment = s.public_at""")
+        con.execute(f"""
+        {head.format("other_period")}   -- each later figure that is another period's, dated wrong
+        {found}""")
         con.execute(f"""
         {head.format("reported_all")}
         select cik, concept, kind, period_start, period_end, val, accn, form, public_at, nq, years_later, largest,
                business_sold
-        from read_states
+        from read_states s
         -- rule: Reads each filing's figures as they could be read when it went public
         where read and moment = public_at
+          -- rule: Leaves out a later figure that is another period's, dated wrong: the one before it stands
+          and not exists (select 1 from other_period o
+                          where o.cik = s.cik and o.concept = s.concept and o.accn = s.accn
+                            and o.period_start is not distinct from s.period_start and o.period_end = s.period_end)
         -- rule: Keeps a number only when it changed
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
         con.execute(f"""
