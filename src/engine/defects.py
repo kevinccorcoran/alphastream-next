@@ -20,6 +20,7 @@ from .clean import (
     CURRENT_DEBT,
     DATED_AT_FILING,
     FILE_FACTS,
+    LATER_FIGURES,
     LIKE_AGREED,
     LIKE_NAMES,
     NEAR_DAYS,
@@ -188,6 +189,10 @@ _LIKE_FIGURE = "case g.figure " + " ".join(f"when '{c}' then f.{c}" for c in LIK
 _LIKE_FACTS = f"""(select * from raw.sec_facts where period_start is null
           and (tag in (select tag from clean.concepts where concept in {_LIKE_NUMBERS})
                or tag in ({", ".join(f"'{n.split(':')[1]}'" for names in LIKE_NAMES.values() for n in names)})))"""
+
+
+# the sums that give a quarter its row though no report is dated on it (clean._later_quarters), as SQL
+_LATER = ", ".join(f"'{c}'" for c in LATER_FIGURES)
 
 
 # One entry per ticket, added with its fix and never removed, so its kept rows keep their problem
@@ -1144,6 +1149,32 @@ PROBLEMS = {
                               where o.cik = f.cik and o.period_end = f.quarter_end and o.figure is not null)
             group by all)""",
         reads=("raw.sec_filings", "raw.sec_old_page_figures", "raw.sec_facts"),
+    ),
+    77: Problem(
+        "A quarter that other reports give the net income, revenue, pretax income or cash from operations of, with no "
+        "row of its own between two the company has, because no 10-K or 10-Q is dated on it: Super Micro's 10-K of "
+        "December 2019 gives all four quarters of its fiscal 2018, and none had a row.",
+        "clean.quarter_values",
+        ("cik", "concept", "q_end", "public_at"),
+        f"""concept in ({_LATER}) and val is not null and (cik, q_end) in (
+            with gaps as (   -- each two of a company's quarters in a row that end more than a quarter apart
+                select cik, quarter_end as before,
+                       lead(quarter_end) over (partition by cik order by quarter_end) as after
+                from (select distinct cik, quarter_end from clean.fundamentals)
+                qualify date_diff('day', before, after) > 1.5 * {QUARTER_DAYS}
+            )
+            select v.cik, v.q_end
+            from gaps g
+            join clean.quarter_values v on v.cik = g.cik and v.q_end > g.before and v.q_end < g.after
+            where v.concept in ({_LATER}) and v.val is not null
+              -- whole quarters from both: a period that ends the day a company was bought is no quarter
+              and round(date_diff('day', g.before, v.q_end) / {QUARTER_DAYS}) >= 1
+              and round(date_diff('day', v.q_end, g.after) / {QUARTER_DAYS}) >= 1
+              and abs(date_diff('day', g.before, v.q_end)
+                      - round(date_diff('day', g.before, v.q_end) / {QUARTER_DAYS}) * {QUARTER_DAYS}) <= {NEAR_DAYS}
+              and abs(date_diff('day', v.q_end, g.after)
+                      - round(date_diff('day', v.q_end, g.after) / {QUARTER_DAYS}) * {QUARTER_DAYS}) <= {NEAR_DAYS})""",
+        reads=("clean.fundamentals",),
     ),
 }
 

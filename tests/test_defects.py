@@ -341,6 +341,23 @@ def test_323_finds_a_version_with_no_eps_whose_report_gives_it_from_continuing_o
     assert con.execute(found).fetchall() == [(date(2024, 3, 31),)]
 
 
+def test_77_finds_a_quarter_only_other_reports_give_until_it_has_its_row(tmp_path, monkeypatch):
+    # no report is dated on the second quarter, and the one of a year later gives its net income. The build gives it a
+    # row now, so the problem finds its figure only once that row is taken out by hand, as it was before the fix
+    test_clean._no_second_quarter(monkeypatch)
+    income = [
+        ("A1", "2024-01-01", "2024-03-31", 10),
+        ("A3", "2024-07-01", "2024-09-30", 30),
+        ("B2", "2024-04-01", "2024-06-30", 20),
+        ("B2", "2024-05-20", "2024-08-19", 7),  # a period that ends off the company's quarters: never the problem's
+    ]
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=income))
+    found = f"select distinct concept, q_end from clean.quarter_values where {defects.PROBLEMS[77].where}"
+    assert con.execute(found).fetchall() == []
+    con.execute("delete from clean.fundamentals where quarter_end = '2024-06-30'")
+    assert con.execute(found).fetchall() == [("net_income", date(2024, 6, 30))]
+
+
 def _like_filled(tmp_path, monkeypatch, facts):
     """#315's rows before the rebuild, and the versions the rebuild changes or takes away, once the clean layer reads
     the like names (clean.LIKE_NAMES): before, it read none of them."""
