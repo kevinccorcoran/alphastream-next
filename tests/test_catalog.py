@@ -355,7 +355,11 @@ def test_the_map_says_each_filter_as_a_where_on_its_table_with_the_value_behind_
         ("where number in our list", "CONCEPTS"),
         ("where form = 10-K, 10-Q, 10-K/A or 10-Q/A", "REPORT_FORMS"),
     ]
-    assert said["clean.fundamentals"][0][:3] == ("where form = 10-K or 10-Q", "REPORT_FORMS", '("10-K", "10-Q")')
+    assert said["clean.fundamentals"][0][:3] == (
+        "where form = 10-K or 10-Q, or between two such quarters",
+        "REPORT_FORMS",
+        '("10-K", "10-Q")',
+    )
     applies = dict(con.execute("select variable, applies from main.filters").fetchall())
     assert "history is loaded again" in applies["POOL_TYPES"] and "next daily run" in applies["REPORT_FORMS"]
 
@@ -445,7 +449,7 @@ def test_the_code_that_applies_a_filter_reads_its_value_from_targets(con, monkey
     said = _filters(con)
     assert said["clean.pool"][0][:3] == ("where type = ordinary or reit", "POOL_TYPES", '("ordinary", "reit")')
     assert said["clean.reported"][1][0] == "where form = 10-K or 10-K/A"
-    assert said["clean.fundamentals"][0][0] == "where form = 10-K"
+    assert said["clean.fundamentals"][0][0] == "where form = 10-K, or between two such quarters"
 
 
 def test_every_job_counts_the_rows_that_break_each_filter_and_says_so(con, capsys, monkeypatch):

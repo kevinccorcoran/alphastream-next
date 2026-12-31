@@ -2622,6 +2622,131 @@ def test_a_fourth_quarter_is_the_year_less_its_three_quarters_when_no_nine_month
     ]  # fmt: skip
 
 
+# Acme's next year, whose reports give the year before beside it: the second quarter of 2024 a second time
+LAST_YEAR_BESIDE = [
+    ("B1", "10-Q", "2025-03-31", "2025-05-01T20:00:00.000Z", "Q1"),
+    ("B2", "10-Q", "2025-06-30", "2025-08-01T20:00:00.000Z", "Q2"),
+]
+
+
+def _no_second_quarter(monkeypatch, *others):
+    """Acme with no report for its second quarter of 2024, as Hertz filed none for its first three of 2014."""
+    monkeypatch.setitem(
+        globals(), "FILINGS", [f for f in FILINGS if f[2] != "2024-06-30"] + [*LAST_YEAR_BESIDE, *others]
+    )
+
+
+def test_a_quarter_no_report_is_dated_on_is_read_from_the_later_report_that_gives_it(tmp_path, monkeypatch):
+    _no_second_quarter(monkeypatch)
+    income = [
+        ("A1", "2024-01-01", "2024-03-31", 10),
+        ("A3", "2024-07-01", "2024-09-30", 30),
+        ("B2", "2024-04-01", "2024-06-30", 20),
+        ("B2", "2025-04-01", "2025-06-30", 50),
+    ]
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=income))
+    rows = _quarters(con, "fiscal_year, fiscal_quarter, net_income, strftime(public_at, '%Y-%m-%d')")
+    # public when the report of a year later was, never when the quarter's own would have been
+    assert [r for r in rows if r[0] == date(2024, 6, 30)] == [(date(2024, 6, 30), 1, 2024, "Q2", 20, "2025-08-01")]
+    assert [r[0] for r in rows] == [date(2024, 3, 31), date(2024, 6, 30), date(2024, 9, 30), date(2025, 6, 30)]
+
+
+def test_a_quarter_no_report_is_dated_on_is_worked_out_from_totals_once_the_last_is_public(tmp_path, monkeypatch):
+    # the six months of 2024 come a year later, and less the first quarter give the second
+    _no_second_quarter(monkeypatch)
+    income = [
+        ("A1", "2024-01-01", "2024-03-31", 10),
+        ("A3", "2024-07-01", "2024-09-30", 30),
+        ("B2", "2024-01-01", "2024-06-30", 32),
+    ]
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=income))
+    rows = _quarters(con, "net_income, strftime(public_at, '%Y-%m-%d')")
+    assert [r for r in rows if r[0] == date(2024, 6, 30)] == [(date(2024, 6, 30), 1, 22, "2025-08-01")]
+
+
+@pytest.mark.parametrize("six_months, stands", [(30, True), (30.2, True), (45, False)])
+def test_a_quarter_no_report_is_dated_on_stays_blank_where_its_reports_disagree(
+    tmp_path, monkeypatch, six_months, stands
+):
+    # the later report gives the quarter as 20 million. Its six months less the first quarter's 10 gives it too, or not
+    _no_second_quarter(monkeypatch)
+    m = 1_000_000
+    income = [
+        ("A1", "2024-01-01", "2024-03-31", 10 * m),
+        ("A3", "2024-07-01", "2024-09-30", 30 * m),
+        ("B2", "2024-04-01", "2024-06-30", 20 * m),
+        ("B2", "2024-01-01", "2024-06-30", six_months * m),
+    ]
+    revenue = [(accn, start, end, 500 * m) for accn, start, end, _ in income[:3]]
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=income, Revenues=revenue))
+    rows = [r[2:] for r in _quarters(con, "revenue, net_income") if r[0] == date(2024, 6, 30)]
+    assert rows == [(500 * m, 20 * m if stands else None)]
+    why = "select found_by from clean.faulty_records where figure = 'net_income' and quarter_end = '2024-06-30'"
+    assert con.execute(why).fetchall() == ([] if stands else [("reports disagree",)])
+
+
+def test_one_unit_of_rounding_is_no_disagreement(tmp_path, monkeypatch):
+    # Herc's second quarter of 2014: 72 million, and 71 from two figures each rounded to the million
+    _no_second_quarter(monkeypatch)
+    m = 1_000_000
+    income = [
+        ("A1", "2024-01-01", "2024-03-31", -67 * m),
+        ("A3", "2024-07-01", "2024-09-30", 30 * m),
+        ("B2", "2024-04-01", "2024-06-30", 72 * m),
+        ("B2", "2024-01-01", "2024-06-30", 4 * m),
+    ]
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=income))
+    assert [r[2] for r in _quarters(con, "net_income") if r[0] == date(2024, 6, 30)] == [72 * m]
+
+
+def test_a_quarter_with_its_own_report_keeps_its_figure_whatever_the_totals_give(tmp_path):
+    # the rule for disagreeing reports judges only a quarter no report is dated on
+    rows = [("A1", "2024-01-01", "2024-03-31", 100), ("A2", "2024-04-01", "2024-06-30", 110)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[*rows, ("A2", "2024-01-01", "2024-06-30", 300)]))
+    assert (date(2024, 6, 30), 1, 110) in _quarters(con, "revenue")
+
+
+@pytest.mark.parametrize(
+    "start, end",
+    [
+        ("2023-10-01", "2023-12-31"),  # before the first report: a history no report of its own opens
+        ("2024-05-20", "2024-08-19"),  # the day the company was bought, as Immucor's on 2011-08-19: off the quarters
+    ],
+)
+def test_no_row_for_a_period_outside_the_reports_or_off_their_quarters(tmp_path, monkeypatch, start, end):
+    _no_second_quarter(monkeypatch)
+    income = [
+        ("A1", "2024-01-01", "2024-03-31", 10),
+        ("A3", "2024-07-01", "2024-09-30", 30),
+        ("B2", start, end, 20),
+        ("B2", "2025-04-01", "2025-06-30", 50),
+    ]
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=income))
+    assert [r[0] for r in _quarters(con, "net_income")] == [date(2024, 3, 31), date(2024, 9, 30), date(2025, 6, 30)]
+
+
+def test_a_balance_alone_makes_no_row(tmp_path, monkeypatch):
+    _no_second_quarter(monkeypatch)
+    income = [("A1", "2024-01-01", "2024-03-31", 10), ("A3", "2024-07-01", "2024-09-30", 30)]
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=income, Assets=[("B2", None, "2024-06-30", 900)]))
+    assert date(2024, 6, 30) not in [r[0] for r in _quarters(con, "total_assets")]
+
+
+def test_one_day_is_taken_for_a_quarter_given_on_two(tmp_path, monkeypatch):
+    # Forestar's third quarter of 2018: one report ended it on 29 September, another, with more figures, on the 30th
+    _no_second_quarter(monkeypatch)
+    income = [
+        ("A1", "2024-01-01", "2024-03-31", 10),
+        ("A3", "2024-07-01", "2024-09-30", 30),
+        ("B1", "2024-04-01", "2024-06-29", 19),
+        ("B2", "2024-04-01", "2024-06-30", 20),
+    ]
+    revenue = [("B2", "2024-04-01", "2024-06-30", 200)]
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=income, Revenues=revenue))
+    between = [r[::2] for r in _quarters(con, "net_income") if date(2024, 3, 31) < r[0] < date(2024, 9, 30)]
+    assert between == [(date(2024, 6, 30), 20)]
+
+
 def test_a_corrected_quarter_changes_the_fourth_quarter_from_the_moment_it_went_public(tmp_path):
     # the amended second quarter of 2025-03-01 gives 105: the fourth quarter becomes 460 less 325
     rows = THREE_QUARTERS + [("A5", "2024-04-01", "2024-06-30", 105)]
