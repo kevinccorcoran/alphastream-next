@@ -3643,7 +3643,7 @@ def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
             where form in {forms()} and report_date is not null
             group by all
             union all
-            -- rule: And each quarter between them that only other reports give (_later_quarters), left unnamed here
+            -- rule: And each quarter between them that only other reports give (_later_quarters)
             select cik, q_end, null as accn from later_quarters
         )
         -- rule: Names each quarter by its fiscal year and quarter, from its first filing
@@ -3662,7 +3662,7 @@ def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
             semi join clean.quarter_values v on v.cik = q.cik and v.q_end = q.q_end
             window w as (partition by q.cik order by q.q_end)
         ) n
-        -- rule: Leaves a quarter only other reports give unnamed where its name does not fit between its neighbors'
+        -- rule: Leaves such a quarter unnamed where its name does not fit between its neighbors'
         where n.cik = quarter_ends.cik and n.q_end = quarter_ends.q_end
           and (n.cik, n.q_end) in (select cik, q_end from later_quarters)
           and (n.place <= n.place_before or n.place >= n.place_after)""")
