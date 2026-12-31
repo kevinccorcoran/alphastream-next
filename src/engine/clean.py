@@ -1746,6 +1746,9 @@ def page_facts(files: bool = True, worked: bool = False) -> str:
                   where form in {forms(amended=True)}) r on r.cik = f.cik and r.accession_number = f.accn
             where case when p.days > 0 then abs(f.period_end - f.period_start + 1 - p.days) <= {NEAR_DAYS}
                        else f.period_start is null end
+              -- no figure for a day after the last page's can be for a page's period: said once here, so the later
+              -- years, most of the SEC's figures, are set aside before each is held against its company's pages
+              and f.period_end <= (select max(day) from printed) + {OWN_REPORT_DAYS}
             union all
             select p.cik, p.accn, p.figure, p.days, p.day, p.val, y.val - q.val, y.day
             from printed y
