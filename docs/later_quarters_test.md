@@ -47,3 +47,28 @@ That list is written to a file and its sha256 noted before any figure of the rul
 
 - Once, when all 30 are checked: pass or fail, the count, and every miss with its report, both numbers and its cause.
 - If it fails, the rows do not go live. The rule is changed or narrowed, and a new 30 are drawn for a second test.
+
+## Result, 31 December 2026: pass
+
+All 30 are equal. None has the wrong sign, none is a thousand times off.
+
+- 23 are printed for the quarter itself. 7 are worked out from the year so far less the months before.
+- 28 are equal to the first net income line. 2 are the share of the company's holders: Gene Biotherapeutics and alpha-En.
+- The sample was drawn at 12:19. The printed figures were written down at 12:23 (`printed.tsv`, its sha256 in
+  `printed_sha256.txt`) and committed before any figure of the rule was looked at. No report was missing, so no spare
+  was used.
+
+The day each figure is shown needs one remark. The mark says "the day the last report was filed" and does not say which
+day that is for a report sent in the evening. The SEC accepted Eloxx's report on Friday 13 November 2026 at 18:27 New York
+time and Vivakor's on Friday 19 August 2022 at 18:17, and gives both the next Monday as their filing day. The rows show
+the figure from the moment of acceptance, as this warehouse does for every figure (`public_at`). By that moment none of
+the 30 is early. By the SEC's filing day these two would be.
+
+Two things a reader should know:
+- The figures of five of the 30 had been seen in a listing of the rule's rows before the draw: R1 RCM, Par
+  Pharmaceutical, Super Micro, Aemetis and ThermoGenesis. The draw does not depend on them, and what their reports print was
+  read again from the reports.
+- For Hydromer, International Game Technology and Assured Pharmacy, the report the SEC's tables name is an amendment that
+  prints no statement. The line was read in the report it amends.
+
+`sample.tsv` has the draw, `printed.tsv` the figures and the reports they were read in.
