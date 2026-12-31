@@ -4,7 +4,8 @@ tools/try_fix.sh copies production into staging, keeps that copy as the before, 
 request's code and calls this on the two copies. Both start from the same raw files, so every difference comes from
 the fix, or from a tie. Each difference lands in one of four groups:
   ticket   a number in the columns the fix's tickets name, or a version of a quarter that held only such numbers,
-           or any version of a quarter the fix added or removed whole with such numbers, or a version that goes,
+           or any version of a quarter the fix added or removed whole with such numbers, or of one it added from
+           figures that already stood in clean.quarter_values when a ticket names quarter_end, or a version that goes,
            in a quarter such numbers changed, because the version before it now holds what it brought: at its moment
            the after copy keeps every cell it had and fills only such numbers. Or one of the SEC's names
            the build reads for such a number. Or, when a ticket names quarter_end, a rank whose quarter the fix moved
@@ -272,6 +273,16 @@ def compare(
                 union all
                 (select distinct cik, quarter_end from b.{WIDE} except select distinct cik, quarter_end from a.{WIDE})"""
         )
+
+        # a quarter the fix adds is the ticket's when it names quarter_end, though no number under it changed: its
+        # figures stood in clean.quarter_values with no row to show them. A quarter that goes that way stays outside
+        if "quarter_end" in columns:
+            con.execute(
+                f"""insert into touched
+                    select distinct cik, quarter_end from a.{WIDE}
+                    except select distinct cik, quarter_end from b.{WIDE}
+                    except select cik, q_end from touched"""
+            )
 
         # the versions that go while the after copy, at their moment, keeps every cell they had and fills only the
         # ticket's numbers: the version before each now holds what it brought, as when the fix fills that earlier

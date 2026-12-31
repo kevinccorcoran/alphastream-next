@@ -267,6 +267,40 @@ def test_each_version_of_a_quarter_the_fix_adds_whole_comes_with_it(tmp_path):
     }
 
 
+def test_a_quarter_the_fix_adds_from_figures_already_there_is_the_ticket_s_when_it_names_quarter_end(tmp_path):
+    # the reports' figures for a quarter with no row stood in clean.quarter_values all along: only the row is new
+    sql = """create schema clean; create schema features;
+        create table clean.quarter_values as select * from (values
+            (1, 'net_income', date '2017-09-30', timestamptz '2019-12-19 12:00', 6e6),
+            (1, 'net_income', date '2018-09-30', timestamptz '2019-12-19 12:00', 20e6)) t(cik, concept, q_end, public_at, val);
+        create table clean.fundamentals as select * from (values
+            (1, date '2018-09-30', 1, timestamptz '2019-12-19 12:00', 20e6)) t(cik, quarter_end, version, public_at, net_income);
+        create table features.ratios_as_known as select * from (values
+            (1, date '2018-09-30', 1, timestamptz '2019-12-19 12:00', null::double)) t(cik, quarter_end, version, public_at, ttm_net_income)"""
+    before = make(tmp_path / "before.duckdb", sql)
+    after = make(
+        tmp_path / "after.duckdb",
+        sql
+        + """;
+        insert into clean.fundamentals values (1, '2017-09-30', 1, '2019-12-19 12:00', 6e6);
+        insert into features.ratios_as_known values (1, '2017-09-30', 1, '2019-12-19 12:00', null);
+        update features.ratios_as_known set ttm_net_income = 46e6 where quarter_end = '2018-09-30'""",
+    )
+    assert grouped(trial.compare(before, after, ["net_income", "quarter_end"])) == {
+        ("clean.fundamentals", "(whole version)", "added", "ticket", 1),
+        ("features.ratios_as_known", "(whole row)", "added", "built", 1),
+        ("features.ratios_as_known", "ttm_net_income", "changed", "built", 1),
+    }
+    # a ticket that names only the figure adds no quarter
+    assert ("clean.fundamentals", "(whole version)", "added", "outside", 1) in grouped(
+        trial.compare(before, after, ["net_income"])
+    )
+    # and a quarter that goes while its figures stay is a loss, whatever the ticket names
+    assert ("clean.fundamentals", "(whole version)", "removed", "outside", 1) in grouped(
+        trial.compare(after, before, ["net_income", "quarter_end"])
+    )
+
+
 def test_a_version_whose_figures_the_fix_gives_the_one_before_it_goes_with_the_fix(tmp_path):
     # The quarter to 2008-06-30 of three companies: each first version, of a 10-Q of 2008, had no net income, and the
     # version of 2009 came with a later report's. The fix reads each 10-Q's own net income from 2008:
