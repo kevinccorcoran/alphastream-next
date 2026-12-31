@@ -516,7 +516,8 @@ def _sql(values) -> str:
 def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     """The filters that decide which rows each table holds, in the order they apply: the table, the filter as a
     where in words, the value behind it and where it is set, when a new value takes effect, and a query that counts
-    the rows breaking it. Each is one value in the code, read here, so the map says what the code would do."""
+    the rows breaking it, after the statements that make what it reads, if any. Each is one value in the code, read
+    here, so the map says what the code would do."""
     found = []
     chosen = targets.tickers()
     if chosen == targets.POOL:
@@ -574,12 +575,23 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     other_currency = list(targets.POOL_OTHER_CURRENCY)
     # the numbers as the clean build reads them, the data files' and old pages' figures too once the warehouse holds them
     outside = clean.left_out(con)  # the companies the pool leaves out: none of their figures is read
+    paged = clean.pages_held(con)
     read = clean.read_facts(
-        "joint_moved",
+        "map_joint",
         f"({clean.file_facts()})" if clean.files_held(con) else None,
         outside=outside,
-        pages=f"({clean.page_facts(clean.files_held(con))})" if clean.pages_held(con) else None,
+        pages="map_pages" if paged else None,
     )
+    # the joint reports and the old pages' figures, each made once before the count reads them, as a table of the
+    # session, as the build makes its own. Worked out inside the count, DuckDB took the few joint reports for more
+    # rows than raw.sec_facts has, and held all of raw.sec_facts in memory to meet them
+    made = f"create or replace temp table map_joint as {clean.joint_reports(outside)}\n; "
+    if paged:
+        made += (
+            f"create or replace temp table map_pages as select * from ({clean.page_facts(clean.files_held(con))})\n; "
+        )
+    # all a report's date asks of its figures: each period one ends, once
+    periods = f"select distinct cik, accn, taxonomy, period_start, period_end from ({read})"
     found += [
         {
             "name": "clean.pool",
@@ -639,9 +651,8 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "applies": AT_BUILD,
             # each report dated as the clean layer dates it: by the day its own figures end, read where the build
             # reads them, each joint report's under its owner. The joint reports are worked out once, as in the build
-            "breaks": f"with joint_moved as materialized ({clean.joint_reports(outside)}) "
-            "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
-            f"where not exists (select 1 from ({clean.report_dates('(' + read + ')')}) s "
+            "breaks": f"{made}select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
+            f"where not exists (select 1 from ({clean.report_dates('(' + periods + ')')}) s "
             f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(targets.REPORT_FORMS)})",
         },
         {
