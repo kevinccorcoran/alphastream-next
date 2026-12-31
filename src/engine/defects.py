@@ -970,11 +970,11 @@ PROBLEMS = {
             "raw.sec_old_page_replaced",
         ),
     ),
-    # The later figures shown to be another period's. The ticket's others, a 10-Q's twelve months no 10-K bears out and a
-    # figure that is the only one held for its period, wait for a decision. The rows left after its fix are
-    # those only an old report's printed page shows: the pages fill blanks and never judge a filing's figure
+    # The later flows shown to be another period's. The ticket's others, a balance dated wrong, a 10-Q's twelve months no
+    # 10-K bears out and a figure that is the only one held for its period, wait for a decision. The rows left after
+    # its fix are those only an old report's printed page shows: the pages fill blanks and never judge a filing's figure
     299: Problem(
-        "A later report's figure for an old period that is another period's, dated wrong, read in place of the one its "
+        "A later report's flow for an old period that is another period's, dated wrong, read in place of the one its "
         "reports of the time gave, as Tesco's first quarter of 2013 for its nine months to September 2012.",
         "clean.reported",
         ("cik", "concept", "accn", "period_start", "period_end", "public_at"),

@@ -111,9 +111,9 @@ version that was public on its decision date. Rules built in:
     quarter rightly, so that one is read
   - a later report can date a figure to the wrong period: Tesco's 10-Q for March 2014 gave its first quarter's net
     income of 2013 also as the nine months to September 2012, which put its fourth quarter of 2012 at 41 million
-    where its reports of the time give 13. Such a figure is left out, and the period keeps the figure before it, where
+    where its reports of the time give 13. Such a flow is left out, and the period keeps the figure before it, where
     the figures public by then show it: it is far from the first one filed for the period, and to the dollar the
-    figure of another period (dated_wrong)
+    figure of another period (dated_wrong). No balance is judged so: one can stay the same from one date to the next
   - a figure that cannot be right is dealt with before the quarters are built (src/engine/checks.py): one whose
     own report's cash totals add up only with its sign turned, one filed again with its sign turned or a thousand
     times off, one far above the company's assets, a quarter that is the year so far, or a zero over a figure. Each
@@ -784,30 +784,23 @@ PART_SHARE = 0.2
 OWN_QUARTER = 0.005
 OTHER_YEAR = 0.001
 MISDATED = 2
-# A later report's figure for an old period is another period's, dated wrong, when it is that period's figure to the
+# A later report's flow for an old period is another period's, dated wrong, when it is that period's figure to the
 # dollar, has at least OTHER_DIGITS digits before its closing zeros, and is further than OTHER_FAR from the first
-# figure filed for its own period (#299). Only three kinds of later figure are judged: a 10-Q's twelve months, a 10-Q's
-# flow that ended more than OLD_FLOW days before the report's own date, and any figure filed more than OLD_FIGURE days
-# after its period ended. Tested 2026-12-29 on production's copy: 2,085 such figures at 798 companies. Where a later
-# report gave one of the flows' periods again, the next one went back to the first figure 470 times and kept the later
-# one 35 times. Of the flows judged that are no other period's figure, it kept the later one 1,471 times and went back
-# 174 times: most are true restatements, so they stand. A balance is seldom given again, and then most often by a report
-# with the same wrong dates. With fewer digits, or nearer the first figure, chance and rounding make up too many
+# figure filed for its own period (#299). Only three kinds of later flow are judged: a 10-Q's twelve months, a 10-Q's
+# flow that ended more than OLD_FLOW days before the report's own date, and any flow filed more than OLD_FIGURE days
+# after its period ended. With fewer digits, or nearer the first figure, chance and rounding make up too many.
+# Tested 2026-12-29 on production's copy: where a later report gave one of their periods again, the next one went back
+# to the first figure 470 times and kept the later one 35 times. Of the flows judged that are no other period's figure,
+# it kept the later one 1,471 times and went back 174 times: most are true restatements, so they stand. On the copy of
+# 2026-12-31 the rule leaves out 1,621 flows at 582 companies. 66 of them, drawn at random, were read against the
+# printed reports, and each is another period's there (docs/figures_dated_wrong_check.md).
+# No balance is judged so. A balance can stay the same from one date to the next, so the same figure at two dates is no
+# sign of a wrong date: Global Power's 10-K for 2015 restated its goodwill to 87,913 thousand at the start of 2014 and
+# at its end, and both are right. Of 14 balances read against the printed reports, 2 were no wrong date
 OTHER_DIGITS = 4
 OTHER_FAR = 0.05
 OLD_FLOW = 400
 OLD_FIGURE = 3 * 365 + 1
-# The balances not judged so: a share count often stays the same from one date to the next, and #299 measured none of
-# the other lines
-NOT_JUDGED = (
-    "shares",
-    "short_term_investments",
-    "inventory",
-    "current_assets",
-    "accounts_payable",
-    "current_debt",
-    "current_liabilities",
-)
 # The figures in dollars, each with a twin beside it at one month's prices (<figure>_real). Shares and per share
 # figures stay as they are
 MONEY = [c for c, (_, unit, _) in CONCEPTS.items() if unit == "USD"] + ["free_cash_flow"]
@@ -896,20 +889,16 @@ def report_dates(facts: str = "raw.sec_facts") -> str:
         from indexed i"""
 
 
-def _not_judged() -> str:
-    """The balances not judged as another date's, as SQL reads a list."""
-    return "(" + ", ".join(f"'{c}'" for c in NOT_JUDGED) + ")"
-
-
 def dated_wrong(figures: str) -> str:
-    """Each later report's figure for an old period that is another period's, dated wrong, as SQL: the rows of figures,
+    """Each later report's flow for an old period that is another period's, dated wrong, as SQL: the rows of figures,
     with first_val, the first figure filed for the period. figures, SQL: each report's figure for each period, with the
     report's own date (report_date). Judged only by what was public when the figure went public (#120). No average is
-    judged, as EPS has too few digits, and no balance in NOT_JUDGED."""
+    judged, as EPS has too few digits, and no balance, which can stay the same from one date to the next."""
     return f"""
         with figures as (
             select * from ({figures})
-            where kind in ('flow', 'stock') and concept not in {_not_judged()} and val is not null
+            -- rule: Judges flows only: a balance can stay the same from one date to the next
+            where kind = 'flow' and val is not null
         ),
         firsts as (
             select f.*, date_diff('day', f.period_end, f.report_date) as age,
@@ -920,9 +909,8 @@ def dated_wrong(figures: str) -> str:
         ),
         late as (
             select * from firsts
-            -- rule: Judges a 10-Q's twelve months, its flows over a year old, and any figure over three
-            where ((kind = 'flow' and form like '10-Q%' and (nq = 4 or age > {OLD_FLOW}))
-                   or filed_after > {OLD_FIGURE})
+            -- rule: Judges a 10-Q's twelve months, its flows over a year old, and any flow three years late
+            where ((form like '10-Q%' and (nq = 4 or age > {OLD_FLOW})) or filed_after > {OLD_FIGURE})
               -- rule: Only one far from the first figure filed for its period, not that one with its sign turned
               and public_at > first_at and abs(val - first_val) > {OTHER_FAR} * abs(first_val)
               and abs(val + first_val) > {OWN_QUARTER} * abs(first_val)

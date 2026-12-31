@@ -71,8 +71,8 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
     gave its first quarter's cash from operations as zero, after 49 million. The figure stands
 A version that gives the figure as first filed again is never bad: Edgewell's report for 2026 turned 2024's back.
 
-One kind is found before these checks, as the reports are read, for every flow and balance (clean.dated_wrong), and
-kept in the same table: a later report's figure for an old period that is another period's to the dollar.
+One kind is found before these checks, as the reports are read, for every flow (clean.dated_wrong), and kept in the
+same table: a later report's flow for an old period that is another period's to the dollar.
 
 Cash from operations and net income take every check. Revenue takes only the scale checks, graded on every case in
 production's figures on 2026-11-30:
@@ -204,7 +204,7 @@ KINDS = {
     COUNT_OFF: "A share count an old report's printed page gives a thousand times off, either way, the page's own net "
     "income over its EPS: the reader took a count in thousands for shares, or shares for thousands. Left out: the "
     "page fills nothing with it.",
-    OTHER_PERIOD: "A later report's figure for an old period that is another period's to the dollar, and far from the "
+    OTHER_PERIOD: "A later report's flow for an old period that is another period's to the dollar, and far from the "
     "first one filed for its own: the report dates it wrong. Left out: the figure before it stands.",
 }
 
@@ -563,8 +563,12 @@ def find(
             select q.cik, q.concept, q.period_start, q.period_end, q.nq, q.accn, q.form, q.public_at, q.filed as val,
                    y.val as against, 'wrong dates' as kind, '{LEFT_OUT}' as fix
             from versions q
-            join versions y on y.cik = q.cik and y.concept = q.concept and y.accn = q.accn
-                           and y.period_end = q.period_end and y.nq > 1
+            join (select cik, concept, accn, period_start, period_end, nq, val from versions
+                  union all
+                  -- rule: Also against a year so far left out as another period's: its quarter is no more right
+                  select cik, concept, accn, period_start, period_end, nq, val from other_period) y
+              on y.cik = q.cik and y.concept = q.concept and y.accn = q.accn
+             and y.period_end = q.period_end and y.nq > 1
             -- rule: Finds a quarter's figure that is the year so far its own filing gives
             where q.nq = 1 and q.val <> 0 and q.val = y.val and q.concept not in {_listed(SCALE_ONLY)}
               -- rule: Only when the months before that quarter were not zero, as known then

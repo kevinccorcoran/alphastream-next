@@ -2268,6 +2268,21 @@ def test_a_later_figure_that_is_another_period_s_is_left_out(tmp_path, monkeypat
     assert _bad(con) == [(checks.OTHER_PERIOD, "left out", "H1", 12_345, 45 * 1001)]
 
 
+def test_a_quarter_s_figure_that_is_a_left_out_year_so_far_is_left_out_too(tmp_path, monkeypatch):
+    # Aircastle's 10-Q of May 2020 gave 34,810 thousand as its net income for the nine months to September 2018 and
+    # for that quarter. The nine months are left out as another period's, and the quarter, near its own first
+    # figure, still as the year so far
+    quarter = ("2024-07-01", "2024-09-30")
+    monkeypatch.setitem(globals(), "NEXT_YEAR", [*NEXT_YEAR, H1])
+    later = [OWN_QUARTER, ("H1", *Q1_2025, 12_345), ("H1", *NINE_MONTHS, 19_512), ("H1", *quarter, 19_512)]
+    con, cash = _cash_flow(tmp_path, monkeypatch, later, rows=PLAIN)
+    assert [value for value, _ in cash[date(2024, 9, 30)]] == [20 * 1001]
+    assert _bad(con) == [
+        (checks.OTHER_PERIOD, "left out", "H1", 19_512, 45 * 1001),
+        ("wrong dates", "left out", "H1", 19_512, 19_512),
+    ]
+
+
 def test_a_10_q_s_twelve_months_that_are_its_own_quarter_are_left_out(tmp_path, monkeypatch):
     con, cash = _cash_flow(tmp_path, monkeypatch, [OWN_QUARTER, ("G1", *YEAR_2024, 12_345)], rows=PLAIN)
     assert [value for value, _ in cash[date(2024, 12, 31)]] == [25 * 1001]
@@ -2296,16 +2311,24 @@ def test_a_figure_later_borne_out_is_read_from_the_report_that_does(tmp_path, mo
     assert [accn for _, _, accn, *_ in _bad(con)] == ["G1"]
 
 
-def test_an_old_balance_that_is_another_date_s_is_left_out_and_a_share_count_never_is(tmp_path, monkeypatch):
-    # an annual report four years on dates its cash of 2025 at the end of 2024
+def test_an_annual_report_s_flow_over_three_years_on_that_is_another_year_s_is_left_out(tmp_path, monkeypatch):
+    # H&R Block's 10-K for 2026 gave its income tax of the year to June 2024 as that of the year to April 2021 too
+    monkeypatch.setitem(globals(), "NEXT_YEAR", [*NEXT_YEAR, H4])
+    later = [("G4", "2025-01-01", "2025-12-31", 54_321), ("H4", *YEAR_2024, 54_321)]
+    con, cash = _cash_flow(tmp_path, monkeypatch, later, rows=PLAIN)
+    assert [value for value, _ in cash[date(2024, 12, 31)]] == [25 * 1001]
+    assert _bad(con) == [(checks.OTHER_PERIOD, "left out", "H4", 54_321, 70 * 1001)]
+
+
+def test_an_old_balance_that_is_another_date_s_stands(tmp_path, monkeypatch):
+    # an annual report four years on gives the end of 2024 the cash of the end of 2025. No balance is judged: one can
+    # stay the same from one date to the next, as Global Power's restated goodwill did from the start of 2014 to its end
     monkeypatch.setitem(globals(), "FILINGS", [*FILINGS, *NEXT_YEAR, H4])
     rows = [("A4", None, "2024-12-31", 98_765), ("G4", None, "2025-12-31", 54_321), ("H4", None, "2024-12-31", 54_321)]
-    facts = _us_gaap(CashAndCashEquivalentsAtCarryingValue=rows)
-    facts["facts"]["us-gaap"]["CommonStockSharesOutstanding"] = {"units": {"shares": _entries(rows)}}
-    con = _warehouse(tmp_path, facts)
-    held = "select concept, val from clean.reported where period_end = '2024-12-31' order by concept, public_at"
-    assert con.execute(held).fetchall() == [("cash", 98_765), ("shares", 98_765), ("shares", 54_321)]
-    assert _bad(con) == [(checks.OTHER_PERIOD, "left out", "H4", 54_321, 98_765)]
+    con = _warehouse(tmp_path, _us_gaap(CashAndCashEquivalentsAtCarryingValue=rows))
+    held = "select val from clean.reported where concept = 'cash' and period_end = '2024-12-31' order by public_at"
+    assert con.execute(held).fetchall() == [(98_765,), (54_321,)]
+    assert _bad(con) == []
 
 
 def test_a_later_copy_its_own_report_bears_out_is_the_correction(tmp_path, monkeypatch):
