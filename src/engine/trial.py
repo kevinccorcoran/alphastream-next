@@ -7,7 +7,9 @@ the fix, or from a tie. Each difference lands in one of four groups:
            or any version of a quarter the fix added or removed whole with such numbers, or of one it added from
            figures that already stood in clean.quarter_values when a ticket names quarter_end, or a version that goes,
            in a quarter such numbers changed, because the version before it now holds what it brought: at its moment
-           the after copy keeps every cell it had and fills only such numbers. Or one of the SEC's names
+           the after copy keeps every cell it had and fills only such numbers. The quarter's fiscal name may move with
+           it when a ticket names it: every version of a quarter shares its name. Or a version that comes in such a
+           quarter with every cell of the one before it, which changes nothing anyone reads. Or one of the SEC's names
            the build reads for such a number. Or, when a ticket names quarter_end, a rank whose quarter the fix moved
            or emptied, with all it read from that quarter. Or a row the fix adds, drops or changes in a list its
            tickets name, such as clean.subsidiaries, the members never ranked from a day on
@@ -62,6 +64,7 @@ BUILT = {"clean.fundamentals_trailing", "features.ratios_as_known"}
 RANKS = "features.ranks"
 SUBSIDIARIES = "clean.subsidiaries"  # each one never ranked from its day on (since)
 NUMBERED = {"version"}  # each version's number in turn: one taken away renumbers the rest, so it is not compared
+QUARTER_NAME = {"fiscal_year", "fiscal_quarter"}  # a quarter's own name, the same at each of its versions
 FOUND = {"clean.bad_figures", "clean.faulty_records"}  # what the checks found: listed, never outside
 # the SEC's names the build reads for each number: a name for one of the ticket's numbers is the ticket's own change
 NAMES = "clean.concepts"
@@ -286,23 +289,34 @@ def compare(
 
         # the versions that go while the after copy, at their moment, keeps every cell they had and fills only the
         # ticket's numbers: the version before each now holds what it brought, as when the fix fills that earlier
-        # version from an earlier report. A version that changes no cell is dropped, so it goes
+        # version from an earlier report. A version that changes no cell is dropped, so it goes. The quarter's name is
+        # no cell of the version's: when a ticket names it, it moves at every version at once
+        def same(c: str, side: str) -> str:
+            return "not " + _differs(c, common[WIDE][c], b=f"{d}.{_q(c + side)}", a=f"av.{_q(c)}")
+
         def kept(c: str) -> str:
-            b, a = f"{d}.{_q(c + '__b')}", f"av.{_q(c)}"
-            same = "not " + _differs(c, common[WIDE][c], b=b, a=a)
+            if c in QUARTER_NAME and c in columns:
+                return "true"
             figure = _figure(c, rest)
             fills = figure in columns or bool(set(DERIVED.get(figure, [])) & set(columns))
-            return f"({b} is null or {same})" if fills else same
+            return f"({d}.{_q(c + '__b')} is null or {same(c, '__b')})" if fills else same(c, "__b")
 
+        # and the versions that come with every cell of the version before them, as when the build keeps the moment a
+        # wrong figure was filed and leaves the figure out
         con.execute(
             f"""create temp table repeats as select {d}.cik, {d}.quarter_end, {d}.public_at from {d}
                 asof join a.{WIDE} av on {d}.cik = av.cik and {d}.quarter_end = av.quarter_end
                     and {d}.public_at >= av.public_at
-                where {d}.had and not {d}.has and {" and ".join(kept(c) for c in rest) or "true"}"""
+                where {d}.had and not {d}.has and {" and ".join(kept(c) for c in rest) or "true"}
+                union all
+                select {d}.cik, {d}.quarter_end, {d}.public_at from {d}
+                asof join a.{WIDE} av on {d}.cik = av.cik and {d}.quarter_end = av.quarter_end
+                    and {d}.public_at > av.public_at
+                where {d}.has and not {d}.had and {" and ".join(same(c, "__a") for c in rest) or "true"}"""
         )
         # a version that comes or goes: in the ticket when only the ticket's numbers changed at that moment, or when
         # its whole quarter came or went with the ticket's numbers, a later report's version of it too. Or when it
-        # goes as a repeat of the version before it, in a quarter the ticket's numbers touched
+        # goes or comes as a repeat of the version before it, in a quarter the ticket's numbers touched
         changes += _rows(
             con,
             f"""with qv as (select cik, q_end, public_at, bool_and(concept in (select c from ticket)) as only_ticket
