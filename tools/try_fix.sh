@@ -38,7 +38,7 @@ find "$work" -maxdepth 1 -name lock -mmin +120 -exec rm -rf {} +  # left by a tr
 mkdir "$work/lock" 2>/dev/null || { echo "A trial is already running." >&2; exit 3; }
 step="starting"
 trap 'ended=$?; rm -rf "$work/lock"; [ $ended -eq 0 ] || say "stopped while $step" true' EXIT
-if [ -n "$(docker ps -q --filter label=com.docker.compose.project=engine-staging)" ]; then
+if [ -n "$(docker ps -q --filter label=com.docker.compose.project=alphastream-data-job-staging)" ]; then
   step="waiting for staging"; echo "Staging is in use: its containers are running." >&2; exit 4
 fi
 

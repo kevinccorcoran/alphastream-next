@@ -333,7 +333,7 @@ def latest_bulk() -> Path:
         if all((p / f"{name}.zip.json").exists() for name in BULK)
     ]
     if not pulls:
-        raise RuntimeError("No complete SEC bulk pull yet. Run: docker compose run --rm engine sec-fetch-history")
+        raise RuntimeError("No complete SEC bulk pull yet. Run: docker compose run --rm job sec-fetch-history")
     return pulls[-1]
 
 

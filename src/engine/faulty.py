@@ -746,13 +746,36 @@ def _wrong_figures() -> str:
             from clean.reported
             where concept in {_listed(EPS)} and nq = 1
         ),
+        tagged_eps as (   -- each of those, with whether its filing gave it only under the names read with checks
+            select r.cik, r.concept, r.period_end as q_end, r.public_at, r.val, s.accn is not null as stood_in
+            from clean.reported r
+            -- rule: Notes each EPS a filing gave only under the names read with their checks (eps_stood_in)
+            left join ({clean.eps_stood_in()}) s on s.accn = r.accn and s.concept = r.concept
+                                                and s.period_start = r.period_start and s.period_end = r.period_end
+            where r.concept in {_listed(EPS)} and r.nq = 1
+        ),
+        confirmed as (   -- such a stand-in the quarter took, from when one of the number's own names gave it too
+            select g.cik, g.concept, g.q_end, g.public_at, g.val
+            from ({clean.eps_own_given()}) g
+            -- rule: Reads the quarter's EPS as known when one of its own names gave a figure for it
+            asof join clean.quarter_values v on v.cik = g.cik and v.concept = g.concept and v.q_end = g.q_end
+                                            and v.public_at <= g.public_at
+            -- rule: Takes a stand-in read with checks from then, where its own names gave the same
+            semi join tagged_eps t on t.cik = v.cik and t.concept = v.concept and t.q_end = v.q_end
+                                  and t.public_at = v.public_at and t.val = v.val and t.stood_in
+            where v.val = g.val
+        ),
         own_eps as (
             select v.cik, v.concept, v.q_end, v.public_at, v.val
             from clean.quarter_values v
             -- rule: Reads a quarter's EPS only as a filing gave it, never one worked out
-            semi join filed_eps r on r.cik = v.cik and r.concept = v.concept and r.q_end = v.q_end
-                                 and r.public_at = v.public_at and r.val is not distinct from v.val
+            semi join tagged_eps r on r.cik = v.cik and r.concept = v.concept and r.q_end = v.q_end
+                                  and r.public_at = v.public_at and r.val is not distinct from v.val
+                                  -- rule: Nor one a filing gave only under the names read with checks
+                                  and not r.stood_in
             where v.concept in {_listed(EPS)}
+            union all
+            select * from confirmed
         ),
         witnessed as (
             select c.*, n.val / e.val / c.val as ratio
