@@ -71,6 +71,10 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
     gave its first quarter's cash from operations as zero, after 49 million. The figure stands
 A version that gives the figure as first filed again is never bad: Edgewell's report for 2026 turned 2024's back.
 
+One kind is found later, in the finished numbers (clean._keep_fitting_eps), and kept in the same table: a later
+report's EPS that misses its quarter's net income over its average share count, where the quarter's own report's meets
+it.
+
 Cash from operations and net income take every check. Revenue takes only the scale checks, graded on every case in
 production's figures on 2026-11-30:
   - its signs are settled in the clean layer, against the report's costs
@@ -182,6 +186,9 @@ EMPTIED = "emptied"  # it cannot be known: the figure is empty from then on
 # The kinds an old report's printed page shows misread, found before the page fills anything (clean._page_misreads)
 EPS_AS_INCOME = "page EPS as net income"
 COUNT_OFF = "page count off its EPS"
+# The kind found once the quarters are built: a later report's EPS that misses the quarter's own net income over its
+# count (clean._keep_fitting_eps)
+EPS_OFF = "EPS off its net income"
 # Each kind of bad figure and what the clean layer does with it, in the order a figure takes them when several apply
 KINDS = {
     "wrong scale": "Filed again a thousand times smaller, or above ten times the company's assets and a billion "
@@ -198,6 +205,9 @@ KINDS = {
     COUNT_OFF: "A share count an old report's printed page gives a thousand times off, either way, the page's own net "
     "income over its EPS: the reader took a count in thousands for shares, or shares for thousands. Left out: the "
     "page fills nothing with it.",
+    EPS_OFF: "A quarter's EPS from a later report that misses its net income over its average share count, where the "
+    "quarter's own report's meets it, as it met that report's own: its sign turned, zero, a thousand or a million "
+    "times off, or the count itself, so no share split explains it. Left out: the own report's stands.",
 }
 
 

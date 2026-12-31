@@ -341,6 +341,24 @@ def test_323_finds_a_version_with_no_eps_whose_report_gives_it_from_continuing_o
     assert con.execute(found).fetchall() == [(date(2024, 3, 31),)]
 
 
+def test_297_finds_a_later_eps_that_misses_net_income_where_the_first_met_it(tmp_path):
+    # the build leaves out the later EPS no split can give, so the problem finds one only as it was before the fix:
+    # here put back by hand. One a split may give stays, and the problem still finds it
+    found = f"select version from clean.fundamentals where {defects.PROBLEMS[297].where}"
+    con = test_clean._later_eps(tmp_path, -2.11, 0.18, -211_000)
+    assert con.execute(found).fetchall() == []
+    con.execute("update clean.fundamentals set eps_basic = 0.18 where version = 2")
+    assert con.execute(found).fetchall() == [(2,)]
+    con.execute("update clean.fundamentals set net_income = 18000 where version = 2")  # its own net income meets it
+    assert con.execute(found).fetchall() == []
+
+
+def test_297_still_finds_the_later_eps_a_split_may_give(tmp_path):
+    con = test_clean._later_eps(tmp_path, 0.90, 0.45, 90_000)
+    found = f"select version from clean.fundamentals where {defects.PROBLEMS[297].where}"
+    assert con.execute(found).fetchall() == [(2,)]
+
+
 def _like_filled(tmp_path, monkeypatch, facts):
     """#315's rows before the rebuild, and the versions the rebuild changes or takes away, once the clean layer reads
     the like names (clean.LIKE_NAMES): before, it read none of them."""

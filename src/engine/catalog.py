@@ -171,6 +171,9 @@ BUILT_FROM = {
         "raw.sec_page_lines",
         "clean.concepts",
         "clean.pool",
+        # and each later EPS that misses its quarter's net income over its count, found in the finished numbers (#297)
+        "clean.fundamentals",
+        "clean.reported",
     ],
     # and the old report pages' numbers, after the checks the pages take on their own, which read the printed sign
     "clean.reported": [

@@ -38,6 +38,7 @@ from .clean import (
     eps_agrees,
     eps_basis,
     eps_dated,
+    eps_off,
     file_facts,
     forms,
     joint_reports,
@@ -1120,6 +1121,17 @@ PROBLEMS = {
               and s.report_date = f.quarter_end and s.acceptance_datetime::timestamptz <= f.public_at
               and g.accession_number in (select accn from clean.reported))""",
         reads=("clean.reported", "raw.sec_filings", "raw.sec_old_page_figures"),
+    ),
+    # Every later EPS the ticket is about, the ones its first fix leaves for a decision too: a listed problem is never
+    # kept again. So the count after that fix is what is left
+    297: Problem(
+        "A quarter's EPS from a later report that misses the quarter's net income over its average share count, where "
+        "an earlier version's EPS met it, as Sempra's 0.18 for June 2018 after -2.11.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            select cik, quarter_end, version from ({eps_off()}
+            ))""",
     ),
 }
 

@@ -3649,6 +3649,124 @@ def test_a_filing_s_copy_of_a_page_s_figure_stays_read(tmp_path, pages_of_2024):
     assert con.execute(read).fetchall() == [("A1",), ("A1A",)]
 
 
+def _later_eps(tmp_path, first, later, income, count=100_000):
+    """The build of a quarter to March 2024 whose own report gives this EPS, net income and count, and whose annual
+    report gives only another EPS for it."""
+    q1 = ("2024-01-01", "2024-03-31")
+    return _warehouse(
+        tmp_path,
+        {
+            "cik": 1,
+            "facts": {
+                "us-gaap": {
+                    tag: {"units": {unit: _entries(rows)}}
+                    for tag, unit, rows in (
+                        ("NetIncomeLoss", "USD", [("A1", *q1, income)]),
+                        ("WeightedAverageNumberOfSharesOutstandingBasic", "shares", [("A1", *q1, count)]),
+                        ("EarningsPerShareBasic", "USD/shares", [("A1", *q1, first), ("A4", *q1, later)]),
+                    )
+                }
+            },
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    "first, later, income",
+    [
+        (-2.11, 0.18, -211_000),  # Sempra's quarter to June 2018: its discontinued operations' EPS
+        (-0.33, 0.33, -33_000),  # the sign turned
+        (0.22, 0.0, 22_000),  # a zero
+        (0.49, 490.0, 49_000),  # a thousand times too big
+        (0.49, 490_000.0, 49_000),  # a million times
+        (-4.0, -0.004, -400_000),  # a thousandth
+        (0.43, 100_000.0, 43_000),  # the share count itself
+        (0.0, -0.05, 200),  # a loss per share beside a profit
+    ],
+)
+def test_a_later_eps_no_split_can_give_is_left_out_where_the_first_meets_net_income(tmp_path, first, later, income):
+    con = _later_eps(tmp_path, first, later, income)
+    found = con.execute("select eps_basic from clean.fundamentals where quarter_end = '2024-03-31' order by version")
+    assert found.fetchall() == [(first,), (first,)]
+    bad = "select concept, kind, fix, accn, period_start, period_end, nq, val, against from clean.bad_figures"
+    assert con.execute(bad).fetchall() == [
+        ("eps_basic", checks.EPS_OFF, checks.LEFT_OUT, "A4", date(2024, 1, 1), date(2024, 3, 31), 1, later, first)
+    ]
+
+
+@pytest.mark.parametrize(
+    "first, later, income",
+    [
+        (0.90, 0.45, 90_000),  # IDEXX's 2-for-1 split: whether EPS follows a split is Kevin's call (#297)
+        (0.89, 0.48, 89_000),  # another size, which a split may give
+        (0.90, 0.88, 90_000),  # two cents off: it may be a true restatement
+        (0.01, -0.01, 1_000),  # and so near zero the sign says little
+        (0.60, -0.33, -33_000),  # the later one meets net income
+        (0.60, 0.0, 90_000),  # neither does
+    ],
+)
+def test_a_later_eps_a_split_may_give_or_near_the_first_or_after_one_that_missed_stands(tmp_path, first, later, income):
+    con = _later_eps(tmp_path, first, later, income)
+    found = con.execute("select eps_basic from clean.fundamentals where quarter_end = '2024-03-31' order by version")
+    assert found.fetchall() == [(first,), (later,)]
+    assert con.execute("select count(*) from clean.bad_figures").fetchone() == (0,)
+
+
+def _eps_reports(tmp_path, eps, income, count):
+    """The build of a quarter to March 2024 from what each report gives for it: each a list of a report and its
+    figure. A1 is the quarter's own report, A2 the next quarter's and A4 the annual report."""
+    q1 = ("2024-01-01", "2024-03-31")
+    names = (
+        ("NetIncomeLoss", "USD", income),
+        ("WeightedAverageNumberOfSharesOutstandingBasic", "shares", count),
+        ("EarningsPerShareBasic", "USD/shares", eps),
+    )
+    facts = {tag: {"units": {unit: _entries([(accn, *q1, val) for accn, val in rows])}} for tag, unit, rows in names}
+    con = _warehouse(tmp_path, {"cik": 1, "facts": {"us-gaap": facts}})
+    versions = "select eps_basic, shares_basic_average from clean.fundamentals where quarter_end = '2024-03-31'"
+    return con, con.execute(versions + " order by version").fetchall()
+
+
+def test_a_later_eps_stands_where_the_first_met_nothing_in_its_own_report(tmp_path):
+    # Zion Oil's 10-Q for March 2023 gave -4 for the -0.004 it printed, over 531 million shares. Its next year's report
+    # gave 0.00 and the count a thousand times too small, which alone made -4 fit: 0.00 stays
+    con, versions = _eps_reports(
+        tmp_path,
+        eps=[("A1", -4.0), ("A4", 0.0)],
+        income=[("A1", -400_000)],
+        count=[("A1", 100_000_000), ("A4", 100_000)],
+    )
+    assert versions == [(-4.0, 100_000_000), (0.0, 100_000)]
+    assert con.execute("select count(*) from clean.bad_figures").fetchone() == (0,)
+
+
+def test_a_later_eps_stands_where_the_one_that_fits_is_not_the_own_report_s(tmp_path):
+    # Livent's 10-Q for September 2021 gave its quarter to September 2020 anew, -0.07 on a smaller loss after -0.08,
+    # and its annual report then gave -70,000. The EPS that fits is the later 10-Q's, so the annual report's stays:
+    # whether a later report's EPS that fits stands over it is Kevin's call (#297)
+    con, versions = _eps_reports(
+        tmp_path,
+        eps=[("A1", -0.08), ("A2", -0.07), ("A4", -70_000.0)],
+        income=[("A1", -8_000), ("A2", -7_000)],
+        count=[("A1", 100_000)],
+    )
+    assert [eps for eps, _ in versions] == [-0.08, -0.07, -70_000.0]
+    assert con.execute("select count(*) from clean.bad_figures").fetchone() == (0,)
+
+
+def test_a_later_eps_stands_where_the_own_report_gave_no_count(tmp_path):
+    # GenVec's 10-Q for June 2013 gave -0.24 and no count, and its next year's gave the count and 0.24: the first met
+    # nothing its own report gave, so nothing shows it was right then
+    con, versions = _eps_reports(
+        tmp_path,
+        eps=[("A1", -0.24), ("A4", 0.24)],
+        income=[("A1", -24_000)],
+        count=[("A4", 100_000)],
+    )
+    assert versions == [(-0.24, None), (0.24, 100_000)]
+    assert con.execute("select count(*) from clean.bad_figures").fetchone() == (0,)
+
+
 def test_a_page_s_misread_figures_are_left_out_as_bad_figures(tmp_path, pages_of_2024):
     # Brightpoint's pages of 2008 gave its EPS times a thousand as its net income: the reader took the EPS line. And a
     # count read in thousands as shares is a thousand times off the page's own net income over its EPS
