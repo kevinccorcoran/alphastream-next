@@ -2174,6 +2174,12 @@ def test_a_report_keeps_its_index_date_when_the_company_s_other_figures_end_that
     assert _share_count_row(tmp_path, monkeypatch, "2024-09-30", "2024-10-15", elsewhere) == [date(2024, 9, 30)]
 
 
+def test_a_report_moves_off_an_index_date_only_a_month_s_figure_ends_on(tmp_path, monkeypatch):
+    # Tech Data's 10-Q for its quarter to 2012-07-31 is indexed 2012-05-31. Its reports give a buyback plan for that May
+    elsewhere = [("A4", "2024-08-01", "2024-08-31", 40)]
+    assert _share_count_row(tmp_path, monkeypatch, "2024-08-31", "2024-09-30", elsewhere) == [date(2024, 9, 30)]
+
+
 INVESTING = "NetCashProvidedByUsedInInvestingActivities"
 FINANCING = "NetCashProvidedByUsedInFinancingActivities"
 CHANGE = (
