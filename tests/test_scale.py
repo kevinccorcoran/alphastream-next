@@ -45,6 +45,58 @@ def test_a_figure_that_rounds_the_earlier_filing_s_gives_way_to_it():
     assert _off(judged, "k") == {"revenue": first}
 
 
+def test_a_figure_printed_coarser_than_its_step_gives_way_to_the_earlier_filing_s_it_rounds():
+    # Hologic's annual report for 2018 gave a quarter's revenue as 800,000, for the 806.1 million its own report gave
+    own = _own(revenue=806.1e6, total_assets=8e9)
+    first = own[0][1][_key("revenue", Q[0])][0]
+    judged = scale.judge([*own, ("k", {_key("revenue", Q[0]): (800_000.0, 1)})], {})
+    assert _off(judged, "k") == {"revenue": first}
+
+
+def test_a_figure_cut_short_instead_of_rounded_gives_way_to_the_earlier_filing_s_too():
+    # Palatin's annual report gave a quarter's loss as 3,564 in thousands, for the 3,564,662 its own report had given
+    own = _own(net_income=-3_564_662.0, total_assets=2e8)
+    first = own[0][1][_key("net_income", Q[0])][0]
+    judged = scale.judge([*own, ("k", {_key("net_income", Q[0]): (-3_564.0, 1)})], {})
+    assert _off(judged, "k") == {"net_income": first}
+
+
+def test_a_figure_a_whole_unit_from_the_earlier_filing_s_keeps_its_own():
+    # Flexion's later report gave a quarter's loss as 12,437 in thousands, where its own report had given 12,436,000
+    own = _own(net_income=-12_436_000.0, total_assets=2e8)
+    judged = scale.judge([*own, ("k", {_key("net_income", Q[0]): (-12_437.0, 1)})], {})
+    assert _off(judged, "k") == {"net_income": -12_437_000.0}
+
+
+def test_a_figure_printed_to_its_step_that_does_not_round_the_earlier_one_keeps_its_own():
+    # a later table gives 549,150 in thousands where the company's own report gave 554,150,000: no rounding makes one the other
+    own = _own(revenue=554_150e3, total_assets=4e9)
+    judged = scale.judge([*own, ("k", {_key("revenue", Q[0]): (549_150.0, 1)})], {})
+    assert _off(judged, "k") == {"revenue": 549_150e3}
+
+
+def test_a_figure_too_big_that_rounds_the_earlier_filing_s_gives_way_to_it_too():
+    # Uni-Pixel's report for March 2014 gave the depreciation of a year before as 219 billion: its note says $219,000,
+    # and its cash flow statement 218,871, as the report before had
+    own = _own(depreciation_amortization=218_871.0, total_assets=80e6)
+    first = own[0][1][_key("depreciation_amortization", Q[0])][0]
+    k = {_key("depreciation_amortization", Q[0]): (219e9, 1), _key("total_assets", Q[4]): (80e6, 1)}
+    assert _off(scale.judge([*own, ("k", k)], {}), "k") == {"depreciation_amortization": first}
+
+
+def test_a_figure_too_big_printed_finer_than_the_earlier_one_s_difference_keeps_its_own():
+    # Tyme's report for June 2018 gave the stock compensation of a year before as $1,296,000 in a table in thousands:
+    # the report before had given 1,297,000, which no rounding to the thousand makes 1,296,000
+    own = _own(stock_compensation=1_297_000.0, total_assets=30e6)
+    k = {_key("stock_compensation", Q[0]): (1_296e6, 1), _key("total_assets", Q[4]): (30e6, 1)}
+    assert _off(scale.judge([*own, ("k", k)], {}), "k") == {"stock_compensation": 1_296_000.0}
+
+
+@pytest.mark.parametrize("val, unit", [(300_000.0, 100_000), (301_756.0, 1), (219_000.0, 1_000), (0.5, 1), (0.0, 1)])
+def test_a_figure_is_printed_to_the_zeros_it_ends_in(val, unit):
+    assert scale._printed_to(val) == unit
+
+
 @pytest.mark.parametrize("times", [1.02, 0.5, 100, 1 / 100, 1 / 970, 1 / 3000])
 def test_a_restated_figure_no_exact_step_away_stands(times):
     own = _own()

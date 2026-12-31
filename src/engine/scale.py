@@ -21,8 +21,9 @@ the figures put right so far. So a wrong figure never becomes the yardstick for 
 Printed statements round to thousands, which tells two more: a figure that ends in 000 is in dollars already, and one
 only ends in 000,000 when it was multiplied twice. So a figure alone is too big only above what the company's assets
 allow, or where it ends so.
-A figure found off is multiplied by the exact step. Where that only rounds what the earlier filing gave, the earlier
-filing's figure is taken. A figure nothing settles stays as filed.
+A figure found off is multiplied by the exact step. Where that only rounds what the earlier filing gave, up or down
+to the unit it is printed to, the earlier filing's figure is taken, for a figure too small or too big: the exact figure
+stands, and no new version comes of it. A figure nothing settles stays as filed.
 
 Each figure put right is kept in clean.bad_figures as "off scale", with the figure as filed.
 The old report pages count among a company's earlier figures, but none is put right here: their units are the reader's
@@ -260,10 +261,23 @@ def _filing(company: _Company, accn: str, figures: dict, fits: dict, sold: set) 
     return found
 
 
+def _printed_to(val: float) -> float:
+    """The unit a figure is printed to, by the zeros it ends in: 100,000 for 300,000, one dollar for 301,756."""
+    whole, unit = round(abs(val)), 1
+    while whole and whole == abs(val) and whole % (unit * 10) == 0:
+        unit *= 10
+    return unit
+
+
 def _put_right(val: float, step: float, earlier: float, source: str | None) -> float:
-    """The figure at its printed scale: the earlier filing's where the figure only rounds it."""
+    """The figure at its printed scale: the earlier filing's where the figure only rounds it, up or down, to the unit
+    it is printed to. One too small is printed to its step or coarser: Hologic's annual report for 2018 gave a
+    quarter's revenue as 800,000, for the 806.1 million its own report had given, and Palatin's annual report gave a
+    quarter's loss as 3,564 for 3,564,662. One too big is printed to the zeros it ends in: Uni-Pixel's report for March 2014
+    gave the depreciation of a year before as 219 billion, from a note that says $219,000, where its cash flow
+    statement prints 218,871, as the report before had. A whole unit apart is another figure, and stands."""
     now = round(val * step if step > 1 else val / round(1 / step), 2)
-    return earlier if source and step > 1 and abs(now - earlier) <= step / 2 else now
+    return earlier if source and abs(now - earlier) < max(step, _printed_to(now)) else now
 
 
 def judge(filings: list, fits: dict, sold: dict | None = None) -> dict:
