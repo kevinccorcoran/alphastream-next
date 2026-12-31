@@ -1936,7 +1936,8 @@ def test_every_number_belongs_to_exactly_one_statement():
 
 def test_the_report_layer_shows_each_quarter_s_newest_version(con):
     report.build(con)
-    newest = "select quarter_end, version, revenue from report.fundamentals_latest order by 1"
+    con.execute("update clean.fundamentals set revenue_real = revenue")
+    newest = "select quarter_end, version, revenue_real from report.fundamentals_latest order by 1"
     assert con.execute(newest).fetchall()[:2] == [(date(2024, 3, 31), 1, 100), (date(2024, 6, 30), 2, 105)]
     assert con.execute("select distinct years_ago from report.fundamentals_latest").fetchall() == [(0,)]  # one year
 
@@ -3362,6 +3363,111 @@ def test_a_printed_page_from_before_a_rename_that_keeps_the_name_is_read(tmp_pat
     revenue = {q: v for q, version, v in _quarters(con, "revenue") if version == 1}
     assert date(2024, 3, 31) not in revenue  # its page is from before the new name
     assert revenue[date(2024, 6, 30)] == 110  # this one only from before ACME INC became Acme
+
+
+# Figures of one quarter and the name the SEC's tables give each: a page prints them, and a later report gives them again
+PRINTED = {"revenue": 100, "cost_of_revenue": 60, "gross_profit": 40, "operating_income": 30, "pretax_income": 25,
+           "income_tax": 5, "net_income": 20}  # fmt: skip
+
+
+def _given_new_name(tmp_path, day, again, by="A3"):
+    """Acme, called Shell up to day. again: for each earlier report, the share of its quarter's figures (PRINTED) that
+    the later report by gives them at: 1 repeats them, and 0.5 gives another company's. The tables hold by's and A4's."""
+    facts = {"Revenues": [r for r in REVENUE if r[0] in ("A3", "A4")]}
+    for figure, val in PRINTED.items():
+        facts.setdefault(clean.CONCEPTS[figure][2][0].split(":")[1], []).extend(
+            (by, *QUARTER[accn], val * share)
+            for accn, shares in again.items()
+            for f, share in shares.items()
+            if f == figure
+        )
+    con = _warehouse(tmp_path, _us_gaap(**facts))
+    con.execute(f"""update raw.sec_companies set header = json_merge_patch(header, '{{"formerNames": [{{"name": "Shell",
+                    "from": "2019-01-01T00:00:00.000Z", "to": "{day}T00:00:00.000Z"}}]}}')""")
+    return con
+
+
+def _pages_read(con):
+    """The reports whose printed page the clean layer reads."""
+    return sorted(
+        r[0] for r in con.execute(f"select distinct accn from ({clean.page_facts(clean.files_held(con))})").fetchall()
+    )
+
+
+def _prints(con, accn, figures=PRINTED):
+    _page_figures(con, accn, [(f, QUARTER[accn][1], 91, PRINTED[f]) for f in figures])
+
+
+@pytest.mark.parametrize(
+    "shares, read",
+    [
+        ({"revenue": 1, "net_income": 1}, True),  # as Apple's reports repeat Apple Computer's
+        ({"revenue": 1.004, "net_income": 1}, True),  # rounded another way
+        ({"revenue": 1}, False),  # one alone could be chance
+        ({"revenue": 0.5, "net_income": 0.5}, False),  # as Vivendi's games business over Activision's
+        ({"revenue": 1, "net_income": 1, "income_tax": 0.5}, False),  # two of three
+        ({**dict.fromkeys(PRINTED, 1), "income_tax": 0.5}, True),  # six of seven: one restated
+    ],
+)
+def test_a_page_from_before_a_new_name_is_read_once_later_reports_repeat_its_figures(
+    tmp_path, pages_of_2024, shares, read
+):
+    con = _given_new_name(tmp_path, "2024-05-15", {"A1": shares})
+    _prints(con, "A1")
+    assert _pages_read(con) == (["A1"] if read else [])
+
+
+def test_a_quarter_from_before_a_new_name_stands_as_its_page_gave_it_the_day_it_was_filed(tmp_path, pages_of_2024):
+    # Apple's quarters from December 2005 to December 2006 were missing: its pages say Apple Computer
+    con = _given_new_name(tmp_path, "2024-05-15", {"A1": {"revenue": 1, "net_income": 1}})
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("net_income", "2024-03-31", 91, 20),
+                              ("total_assets", "2024-03-31", 0, 1000)])  # fmt: skip
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "revenue, total_assets, strftime(public_at, '%Y-%m')")}
+    assert rows[(date(2024, 3, 31), 1)] == [100, 1000, "2024-05"]
+
+
+def test_later_pages_show_a_new_name_is_one_company_by_their_year_so_far(tmp_path, pages_of_2024):
+    # the six months to June less its own three are the quarter before the new name
+    con = _given_new_name(tmp_path, "2024-05-15", {})
+    _prints(con, "A1")
+    half = [("revenue", 91, 110), ("revenue", 182, 210), ("net_income", 91, 22), ("net_income", 182, 42)]
+    _page_figures(con, "A2", [(figure, "2024-06-30", days, val) for figure, days, val in half])
+    assert _pages_read(con) == ["A1", "A2"]
+    con.execute("update raw.sec_old_page_figures set val = val * 2 where days = 182")
+    assert _pages_read(con) == ["A2"]
+
+
+def test_a_report_for_a_time_before_the_new_name_does_not_show_it_is_one_company(tmp_path, pages_of_2024):
+    # Neonode was taken over in 2007: a report filed after that, but for a quarter before it, still gave the old
+    # company's figures. Here A2, for the quarter to June, is filed in December, after the new name of July
+    con = _given_new_name(tmp_path, "2024-07-15", {"A1": dict.fromkeys(PRINTED, 1)}, by="A2")
+    con.execute("""update raw.sec_filings set filing_date = '2024-12-02', acceptance_datetime = '2024-12-02T16:00:00Z'
+                   where accession_number = 'A2'""")
+    _prints(con, "A1")
+    assert _pages_read(con) == []
+
+
+def test_the_end_of_a_shell_bars_its_pages_whatever_later_reports_repeat(tmp_path, pages_of_2024):
+    con = _given_new_name(tmp_path, "2024-05-15", {"A1": dict.fromkeys(PRINTED, 1)})
+    con.execute("""insert into raw.sec_filings (cik, accession_number, filing_date, form, items)
+                   values (1, 'B1', '2024-05-15', '8-K', '2.01,5.06,9.01')""")
+    _prints(con, "A1")
+    assert _pages_read(con) == []
+
+
+@pytest.mark.parametrize("other, read", [("A1", ["A2"]), ("A2", [])])
+def test_a_page_later_reports_repeat_none_of_stays_barred_with_those_before_it(
+    tmp_path, pages_of_2024, monkeypatch, other, read
+):
+    # another company's page, from before a merger under the old name: the new name is one company's all the same
+    monkeypatch.setattr(clean, "NEW_NAME_SHARE", 0.7)
+    own = "A2" if other == "A1" else "A1"
+    again = {own: dict.fromkeys(PRINTED, 1), other: {"revenue": 0.5, "net_income": 0.5}}
+    con = _given_new_name(tmp_path, "2024-08-15", again)
+    _prints(con, "A1")
+    _prints(con, "A2")
+    assert _pages_read(con) == read
 
 
 def _renamed_from_acme_inc(tmp_path):
