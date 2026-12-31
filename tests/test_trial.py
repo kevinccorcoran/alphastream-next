@@ -267,6 +267,40 @@ def test_each_version_of_a_quarter_the_fix_adds_whole_comes_with_it(tmp_path):
     }
 
 
+def test_a_quarter_the_fix_adds_from_figures_already_there_is_the_ticket_s_when_it_names_quarter_end(tmp_path):
+    # the reports' figures for a quarter with no row stood in clean.quarter_values all along: only the row is new
+    sql = """create schema clean; create schema features;
+        create table clean.quarter_values as select * from (values
+            (1, 'net_income', date '2017-09-30', timestamptz '2019-12-19 12:00', 6e6),
+            (1, 'net_income', date '2018-09-30', timestamptz '2019-12-19 12:00', 20e6)) t(cik, concept, q_end, public_at, val);
+        create table clean.fundamentals as select * from (values
+            (1, date '2018-09-30', 1, timestamptz '2019-12-19 12:00', 20e6)) t(cik, quarter_end, version, public_at, net_income);
+        create table features.ratios_as_known as select * from (values
+            (1, date '2018-09-30', 1, timestamptz '2019-12-19 12:00', null::double)) t(cik, quarter_end, version, public_at, ttm_net_income)"""
+    before = make(tmp_path / "before.duckdb", sql)
+    after = make(
+        tmp_path / "after.duckdb",
+        sql
+        + """;
+        insert into clean.fundamentals values (1, '2017-09-30', 1, '2019-12-19 12:00', 6e6);
+        insert into features.ratios_as_known values (1, '2017-09-30', 1, '2019-12-19 12:00', null);
+        update features.ratios_as_known set ttm_net_income = 46e6 where quarter_end = '2018-09-30'""",
+    )
+    assert grouped(trial.compare(before, after, ["net_income", "quarter_end"])) == {
+        ("clean.fundamentals", "(whole version)", "added", "ticket", 1),
+        ("features.ratios_as_known", "(whole row)", "added", "built", 1),
+        ("features.ratios_as_known", "ttm_net_income", "changed", "built", 1),
+    }
+    # a ticket that names only the figure adds no quarter
+    assert ("clean.fundamentals", "(whole version)", "added", "outside", 1) in grouped(
+        trial.compare(before, after, ["net_income"])
+    )
+    # and a quarter that goes while its figures stay is a loss, whatever the ticket names
+    assert ("clean.fundamentals", "(whole version)", "removed", "outside", 1) in grouped(
+        trial.compare(after, before, ["net_income", "quarter_end"])
+    )
+
+
 def test_a_version_whose_figures_the_fix_gives_the_one_before_it_goes_with_the_fix(tmp_path):
     # The quarter to 2008-06-30 of three companies: each first version, of a 10-Q of 2008, had no net income, and the
     # version of 2009 came with a later report's. The fix reads each 10-Q's own net income from 2008:
@@ -316,6 +350,54 @@ def test_a_version_whose_figures_the_fix_gives_the_one_before_it_goes_with_the_f
     assert ("clean.fundamentals", "(whole version)", "removed", "outside", 2) in found
     # in quarters the tickets' numbers never touched, no fix of theirs did that
     assert ("clean.fundamentals", "(whole version)", "removed", "outside", 3) in grouped(
+        trial.compare(before, after, ["revenue"])
+    )
+
+
+def test_a_version_that_repeats_the_one_before_it_is_the_ticket_s_and_its_quarter_s_name_may_move_with_it(tmp_path):
+    # Two quarters a later report gave first. The fix reads each one's own report, filed before it:
+    # - Moved Co's own report gives the same net income, so the later version repeats it and goes. It also closes the
+    #   company's year, so the quarter's name moves from Q3 to Q4, at every version it has
+    # - Repeat Co's comes with two versions more. One repeats the version before it: a wrong share count was filed then,
+    #   and the build leaves it out. The other changes revenue, a figure no ticket names
+    tables = """
+        create schema clean;
+        create table clean.quarter_values as select * from (values
+            (1, 'net_income', date '2010-12-31', 5e6, timestamptz '2011-08-09 12:00'),
+            (2, 'net_income', date '2017-03-31', 2e6, timestamptz '2017-08-09 12:00')) t(cik, concept, q_end, val, public_at);
+        create table clean.fundamentals as select cik, quarter_end, version, public_at, fiscal_quarter,
+            revenue::double as revenue, net_income::double as net_income from (values
+            (1, date '2010-12-31', 1, timestamptz '2011-08-09 12:00', 'Q3', 9e6, 5e6),
+            (2, date '2017-03-31', 1, timestamptz '2017-08-09 12:00', 'Q4', 3e6, 2e6)
+        ) t(cik, quarter_end, version, public_at, fiscal_quarter, revenue, net_income)"""
+    fixed = """;
+        insert into clean.quarter_values values
+            (1, 'net_income', date '2010-12-31', 5e6, timestamptz '2011-03-03 12:00'),
+            (2, 'net_income', date '2017-03-31', 1e6, timestamptz '2017-05-09 12:00');
+        update clean.fundamentals set public_at = timestamptz '2011-03-03 12:00', fiscal_quarter = 'Q4' where cik = 1;
+        update clean.fundamentals set version = 2 where cik = 2;
+        insert into clean.fundamentals values
+            (2, date '2017-03-31', 1, timestamptz '2017-05-09 12:00', 'Q4', 3e6, 1e6),
+            (2, date '2017-03-31', 3, timestamptz '2019-12-10 12:00', 'Q4', 3e6, 2e6),
+            (2, date '2017-03-31', 4, timestamptz '2020-12-10 12:00', 'Q4', 4e6, 2e6)"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + fixed)
+    figures = ("clean.quarter_values", "net_income", "added", "ticket", 2)
+    assert grouped(trial.compare(before, after, ["net_income", "fiscal_quarter"])) == {
+        figures,
+        ("clean.fundamentals", "(whole version)", "added", "ticket", 3),  # each own report's, and the repeat
+        ("clean.fundamentals", "(whole version)", "added", "outside", 1),  # the one that changes revenue
+        ("clean.fundamentals", "(whole version)", "removed", "ticket", 1),  # Moved Co's, its name moved
+    }
+    # a name no ticket names is no part of the fix, so the version that goes with it is not either
+    assert grouped(trial.compare(before, after, ["net_income"])) == {
+        figures,
+        ("clean.fundamentals", "(whole version)", "added", "ticket", 3),
+        ("clean.fundamentals", "(whole version)", "added", "outside", 1),
+        ("clean.fundamentals", "(whole version)", "removed", "outside", 1),
+    }
+    # and a repeat in a quarter the tickets' numbers never touched stays outside
+    assert ("clean.fundamentals", "(whole version)", "added", "outside", 4) in grouped(
         trial.compare(before, after, ["revenue"])
     )
 

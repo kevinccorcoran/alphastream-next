@@ -230,6 +230,7 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
         "flow_events",
         "flow_pairs",
         "revenue_below_zero",
+        "disagreed",  # each quarter between two reports' own that later reports give two figures for, left blank
         "clean.quarter_values",
         # then the old report pages fill its blanks: read alone, with their own checks, their counts beside the
         # filings', the quarters worked out again with them, and the versions taken from them
@@ -356,7 +357,11 @@ def test_the_map_says_each_filter_as_a_where_on_its_table_with_the_value_behind_
         ("where form = 10-K, 10-Q, 10-K/A or 10-Q/A", "REPORT_FORMS"),
         ("or form = 10-KT, 10-QT, 10-KT/A or 10-QT/A", "TRANSITION_FORMS"),
     ]
-    assert said["clean.fundamentals"][0][:3] == ("where form = 10-K or 10-Q", "REPORT_FORMS", '("10-K", "10-Q")')
+    assert said["clean.fundamentals"][0][:3] == (
+        "where form = 10-K or 10-Q, or between two such quarters",
+        "REPORT_FORMS",
+        '("10-K", "10-Q")',
+    )
     applies = dict(con.execute("select variable, applies from main.filters").fetchall())
     assert "history is loaded again" in applies["POOL_TYPES"] and "next daily run" in applies["REPORT_FORMS"]
 
@@ -449,7 +454,7 @@ def test_the_code_that_applies_a_filter_reads_its_value_from_targets(con, monkey
     assert said["clean.pool"][0][:3] == ("where type = ordinary or reit", "POOL_TYPES", '("ordinary", "reit")')
     assert said["clean.reported"][1][0] == "where form = 10-K or 10-K/A"
     assert said["clean.reported"][2][0] == "or form = 10-KT or 10-KT/A"
-    assert said["clean.fundamentals"][0][0] == "where form = 10-K"
+    assert said["clean.fundamentals"][0][0] == "where form = 10-K, or between two such quarters"
     assert said["clean.fundamentals"][1][0] == "or form = 10-KT"
 
 

@@ -52,6 +52,8 @@ filings (checks.py) let through:
     emptied with it
 
 Each blank figure of a quarter's newest version is put down to one cause, the first that fits (found_by):
+  - reports disagree: a sum of a quarter no report is dated on, which other reports give two ways more than 1% apart:
+    its own figure, and the year so far less the months before (clean.disagreed)
   - emptied: a figure the checks on the filings emptied, a sign nothing settles
   - per unit: a partnership's EPS or average units, which it files per unit
   - transition period: a sum or average of the quarter a transition report ends on, which the report gives only over
@@ -508,6 +510,9 @@ CHECKS = {
         "A share count a thousand or a million times too small, a count in thousands or millions read as shares.",
         ("shares_basic_average", "shares_diluted_average", "shares"),
         wrong=True,
+    ),
+    "reports disagree": Check(
+        "A sum of a quarter no report is dated on, which other reports give two ways that disagree.", SUMS
     ),
     "emptied": Check(
         "A figure the checks on the filings emptied: a sign nothing settles.", ("net_income", "operating_cash_flow")
@@ -1249,6 +1254,13 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         from clean.quarter_values
         -- rule: Finds a figure the checks on the filings emptied, as it stands
         qualify row_number() over (partition by cik, concept, q_end order by public_at desc) = 1 and val is null""")
+    con.execute("""
+        create or replace temp table told_two_ways as
+        select d.cik, d.concept as figure, d.q_end as quarter_end
+        from (select cik, concept, q_end, max(public_at) as public_at from disagreed group by all) d
+        -- rule: Finds a figure whose reports disagree, while no later report changed it
+        anti join clean.quarter_values v on v.cik = d.cik and v.concept = d.concept and v.q_end = d.q_end
+                                        and v.public_at > d.public_at""")
     _fourth_quarters(con)
     _worked_out(con)
     con.execute(f"""
@@ -1313,6 +1325,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         with causes as (
             select p.*,
                    case
+                       -- rule: A sum other reports give two ways that disagree, for a quarter no report is dated on
+                       when t2.cik is not null then 'reports disagree'
                        -- rule: A figure the checks on the filings emptied
                        when e.cik is not null then 'emptied'
                        -- rule: A partnership's EPS or average units, filed per unit
@@ -1351,6 +1365,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                    end as found_by
             from figure_places p
             left join emptied e on e.cik = p.cik and e.quarter_end = p.quarter_end and e.figure = p.figure
+            left join told_two_ways t2 on t2.cik = p.cik and t2.quarter_end = p.quarter_end and t2.figure = p.figure
             left join filed_lengths l on l.cik = p.cik and l.period_end = p.quarter_end and l.figure = p.figure
             left join other_names o on o.cik = p.cik and o.period_end = p.quarter_end and o.figure = p.figure
             left join transition_periods t on t.cik = p.cik and t.period_end = p.quarter_end and t.figure = p.figure

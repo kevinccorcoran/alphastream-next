@@ -578,11 +578,9 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
     other_currency = list(targets.POOL_OTHER_CURRENCY)
     # the numbers as the clean build reads them, the data files' and old pages' figures too once the warehouse holds them
     outside = clean.left_out(con)  # the companies the pool leaves out: none of their figures is read
+    pages = f"({clean.page_facts(clean.files_held(con))})" if clean.pages_held(con) else None
     read = clean.read_facts(
-        "joint_moved",
-        f"({clean.file_facts()})" if clean.files_held(con) else None,
-        outside=outside,
-        pages=f"({clean.page_facts(clean.files_held(con))})" if clean.pages_held(con) else None,
+        "joint_moved", f"({clean.file_facts()})" if clean.files_held(con) else None, outside=outside, pages=pages
     )
     found += [
         {
@@ -645,17 +643,20 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
         },
         {
             "name": "clean.fundamentals",
-            "condition": f"where form = {_said(targets.REPORT_FORMS)}",
+            "condition": f"where form = {_said(targets.REPORT_FORMS)}, or between two such quarters",
             "variable": "REPORT_FORMS",
             "value": _written(targets.REPORT_FORMS),
             "set_in": TARGETS,
             "applies": AT_BUILD,
             # each report dated as the clean layer dates it: by the day its own figures end, read where the build
-            # reads them, each joint report's under its owner. The joint reports are worked out once, as in the build
-            "breaks": f"with joint_moved as materialized ({clean.joint_reports(outside)}) "
+            # reads them, each joint report's under its owner. The joint reports are worked out once, as in the build.
+            # A quarter no report is dated on has its row only between two that are (clean._later_quarters)
+            "breaks": f"with joint_moved as materialized ({clean.joint_reports(outside)}), "
+            f"dated as materialized (select distinct s.cik, s.report_date as day "
+            f"from ({clean.report_dates('(' + read + ')', pages)}) s where s.form in {_sql(reports)}) "
             "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
-            f"where not exists (select 1 from ({clean.report_dates('(' + read + ')')}) s "
-            f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(reports)})",
+            "left join (select cik, min(day) as first_day, max(day) as last_day from dated group by cik) d "
+            "on d.cik = f.cik where not coalesce(f.quarter_end between d.first_day and d.last_day, false)",
         },
         {
             "name": "clean.fundamentals",
@@ -665,10 +666,12 @@ def filters(con: duckdb.DuckDBPyConnection) -> list[dict]:
             "set_in": TARGETS,
             "applies": AT_BUILD,
             # the same quarters as the row before: a quarter's report is one of either list
-            "breaks": f"with joint_moved as materialized ({clean.joint_reports(outside)}) "
+            "breaks": f"with joint_moved as materialized ({clean.joint_reports(outside)}), "
+            f"dated as materialized (select distinct s.cik, s.report_date as day "
+            f"from ({clean.report_dates('(' + read + ')', pages)}) s where s.form in {_sql(reports)}) "
             "select count(*) from (select distinct cik, quarter_end from clean.fundamentals) f "
-            f"where not exists (select 1 from ({clean.report_dates('(' + read + ')')}) s "
-            f"where s.cik = f.cik and s.report_date = f.quarter_end and s.form in {_sql(reports)})",
+            "left join (select cik, min(day) as first_day, max(day) as last_day from dated group by cik) d "
+            "on d.cik = f.cik where not coalesce(f.quarter_end between d.first_day and d.last_day, false)",
         },
         {
             "name": "features.ranks",

@@ -59,6 +59,9 @@ def _con(values=(), facts=(), reported=()):
     con.execute(
         "create temp table report_dates (cik integer, accession_number varchar, report_date date, form varchar default '10-Q')"
     )
+    con.execute(
+        "create temp table disagreed (cik integer, concept varchar, q_end date, public_at timestamp with time zone)"
+    )
     if reports:
         con.executemany(
             "insert into report_dates (cik, accession_number, report_date) values (?, ?, ?)", sorted(reports)
