@@ -14,8 +14,9 @@ from dataclasses import dataclass
 
 import duckdb
 
-from . import faulty, pool
+from . import faulty, pool, scale
 from .clean import (
+    CONCEPTS,
     CONTINUING,
     CURRENT_DEBT,
     DATED_AT_FILING,
@@ -87,6 +88,15 @@ _OUTSIDE = "select cik from clean.pool where not in_pool"
 
 # The EPS names #323 reads, CONTINUING's and PER_UNIT_OTHER's, as SQL
 _EPS_NAMES = ", ".join(sorted({f"'{n}'" for names in (*CONTINUING.values(), *PER_UNIT_OTHER.values()) for n in names}))
+
+
+# The money figures #307's problem is about, and two of them an exact step apart, either way, as SQL
+_MONEY = ", ".join(concept for concept, (_, unit, _) in CONCEPTS.items() if unit == "USD")
+_STEP_APART = " or ".join(
+    f"abs({x}.val / {y}.val) between {(1 - scale.EXACT) * step} and {(1 + scale.EXACT) * step}"
+    for step in scale.STEPS
+    for x, y in (("a", "b"), ("b", "a"))
+)
 
 
 def _own_statements(ciks: str, anchor: str = CASH_FLOW_ANCHOR) -> str:
@@ -970,6 +980,41 @@ PROBLEMS = {
             "raw.sec_old_page_figures",
             "raw.sec_old_page_replaced",
         ),
+    ),
+    307: Problem(
+        "A money figure a thousand or a million times off the same quarter's in another version, and off the company's "
+        "own size the same way: a table printed in thousands or millions, read as dollars, as Hill-Rom's revenue of "
+        "669.7 for December 2017.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with figures as materialized (   -- each version's money figures, one row each
+                unpivot (select cik, quarter_end, version, {_MONEY} from clean.fundamentals)
+                on {_MONEY} into name figure value val
+            ),
+            wide as materialized (   -- each quarter's figure two versions give a thousand times apart or more
+                select cik, quarter_end, figure from figures
+                where val <> 0
+                group by all
+                having max(abs(val)) >= {scale.STEPS[0] * (1 - scale.EXACT)} * min(abs(val))
+            ),
+            pairs as (   -- each such figure beside one of another version an exact step from it, with its sign
+                select distinct a.cik, a.quarter_end, a.figure, a.version, abs(a.val) as val, abs(b.val) as other
+                from wide w
+                join figures a on a.cik = w.cik and a.quarter_end = w.quarter_end and a.figure = w.figure
+                join figures b on b.cik = w.cik and b.quarter_end = w.quarter_end and b.figure = w.figure
+                where a.val * b.val > 0 and ({_STEP_APART})
+            ),
+            sized as (   -- with the company's own size of it, over the quarters around that one
+                select p.cik, p.quarter_end, p.figure, p.version, p.val, p.other, median(abs(o.val)) as usual
+                from pairs p
+                join figures o on o.cik = p.cik and o.figure = p.figure and o.val <> 0 and o.quarter_end <> p.quarter_end
+                              and abs(date_diff('day', o.quarter_end, p.quarter_end)) <= {scale.USUAL_DAYS}
+                group by all
+            )
+            select cik, quarter_end, version from sized
+            where greatest(val / usual, usual / val) > {scale.NEAR}
+              and greatest(other / usual, usual / other) <= {scale.NEAR})""",
     ),
     315: Problem(
         "A quarter blank though a name like the figure's gives it, at a company where that name agreed with its own "

@@ -398,3 +398,23 @@ def test_315_finds_each_version_a_like_name_fills_and_no_other(tmp_path, monkeyp
     found, changed = _like_filled(tmp_path, monkeypatch, facts)
     assert found == changed
     assert {q for q, _ in found} == {date(2024, 9, 30)}
+
+
+def test_a_money_figure_a_step_off_another_version_s_and_the_company_s_size_is_the_problem():
+    # Hill-Rom's quarter to December 2017: revenue of 669.7 million, then 669.7 from its annual report for 2019
+    con = duckdb.connect()
+    money = [concept for concept, (_, unit, _) in clean.CONCEPTS.items() if unit == "USD"]
+    con.execute("create schema clean")
+    columns = ", ".join(f"{concept} double" for concept in money)
+    con.execute(f"create table clean.fundamentals (cik integer, quarter_end date, version integer, {columns})")
+    rows = [
+        (date(2017, 9, 30), 1, 640e6),
+        (date(2017, 12, 31), 1, 669.7e6),
+        (date(2017, 12, 31), 2, 669.7),
+        (date(2018, 3, 31), 1, 700e6),
+        (date(2018, 3, 31), 2, 70e6),  # restated to another size: no step
+    ]
+    for row in rows:
+        con.execute("insert into clean.fundamentals (cik, quarter_end, version, revenue) values (1, ?, ?, ?)", row)
+    found = f"select quarter_end, version from clean.fundamentals where {defects.PROBLEMS[307].where}"
+    assert con.execute(found).fetchall() == [(date(2017, 12, 31), 2)]

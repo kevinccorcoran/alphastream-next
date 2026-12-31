@@ -114,6 +114,8 @@ version that was public on its decision date. Rules built in:
     report's figure for that quarter, but match one for the same quarter a year later or a year before, the report's
     single quarters are not read, by every number. A report that dates them a year early still gives its own last
     quarter rightly, so that one is read
+  - a money figure a thousand or a million times off its printed report is put right first (src/engine/scale.py), as
+    Hill-Rom's quarter to December 2017, which its annual report for 2019 gave in millions: 669.7 for 669,700,000
   - a figure that cannot be right is dealt with before the quarters are built (src/engine/checks.py): one whose
     own report's cash totals add up only with its sign turned, one filed again with its sign turned or a thousand
     times off, one far above the company's assets, a quarter that is the year so far, or a zero over a figure. Each
@@ -152,7 +154,7 @@ columns (trailing.py)."""
 
 import duckdb
 
-from . import bars, checks, data_files, faulty, old_pages, pool, price_index, prices, sec, targets, trailing
+from . import bars, checks, data_files, faulty, old_pages, pool, price_index, prices, scale, sec, targets, trailing
 
 
 def _gaap(*tags):
@@ -1137,7 +1139,9 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         {report_dates(FACTS)}""")
     _accepted(con)
     _reported(con)
-    checks.find(con, facts=FACTS)
+    scale.put_right(con, [c for c, (_, unit, _) in CONCEPTS.items() if unit == "USD"], FACTS, pages=pages_held(con))
+    checks.find(con, facts=FACTS, judged="scale_judged")
+    scale.keep(con)
     _leave_out(con)
     _quarter_values(con)
     _worked_liabilities(con)
@@ -3444,9 +3448,13 @@ def _worked_liabilities(con, pages: bool = False) -> None:
         ),
         figures as (
             -- rule: Works out total liabilities: the bottom line less the first full set of equity lines given
-            select cik, accn, period_end, Liabilities as filed,
-                   coalesce({sets}) as val, false as printed
-            from sheet{pages}
+            select s.cik, s.accn, s.period_end,
+                   -- rule: Puts both right with a balance sheet a thousand or a million times off
+                   coalesce(round(Liabilities * j.now / j.filed, 2), Liabilities) as filed,
+                   coalesce(round(coalesce({sets}) * j.now / j.filed, 2), coalesce({sets})) as val, false as printed
+            from sheet s
+            left join scale_judged j on j.cik = s.cik and j.accn = s.accn and j.period_end = s.period_end
+                                     and j.concept = 'total_assets' and j.verdict = '{scale.OFF}'{pages}
         ),
         trust as (   -- how often each company's worked-out total agreed with the total it filed beside it
             select cik, count(filed) as beside,

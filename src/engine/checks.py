@@ -69,6 +69,9 @@ it. A figure first filed wrong was used until a later one replaced it, as it was
     production's numbers on 2026-12-02: 42 left out, each at least 7% from its quarters, and 15 stand
   - zero over a figure: a zero filed over a figure that was not zero. Dentsply Sirona's amended annual report for 2021
     gave its first quarter's cash from operations as zero, after 49 million. The figure stands
+Before these checks run, each money figure's scale is judged on its own (src/engine/scale.py): one a thousand or a
+million times off is put right by the exact step, and kept here as off scale. The scale checks above then see only
+what that left.
 A version that gives the figure as first filed again is never bad: Edgewell's report for 2026 turned 2024's back.
 
 Cash from operations and net income take every check. Revenue takes only the scale checks, graded on every case in
@@ -179,11 +182,16 @@ DOUBTED = pa.schema(
 TURNED_BACK = "turned back"  # its sign is turned back
 LEFT_OUT = "left out"  # it is not read: an earlier version stands, or the quarter is worked out from the year so far
 EMPTIED = "emptied"  # it cannot be known: the figure is empty from then on
+PUT_RIGHT = "put right"  # it is read at the scale the company's own figures show
 # The kinds an old report's printed page shows misread, found before the page fills anything (clean._page_misreads)
 EPS_AS_INCOME = "page EPS as net income"
 COUNT_OFF = "page count off its EPS"
+OFF_SCALE = "off scale"  # found before the other checks run (src/engine/scale.py)
 # Each kind of bad figure and what the clean layer does with it, in the order a figure takes them when several apply
 KINDS = {
+    OFF_SCALE: "A money figure a thousand or a million times off: a table printed in thousands or millions, read as "
+    "dollars. An earlier filing's figure for the same period, the filing's other figures or its EPS show the exact "
+    "step. Put right by it.",
     "wrong scale": "Filed again a thousand times smaller, or above ten times the company's assets and a billion "
     "dollars, and for revenue a hundred times the company's own the year before. An earlier version stands.",
     "wrong sign": "Its own report's cash totals add up only with the sign turned, or its printed page shows the other "
@@ -412,12 +420,25 @@ def find(
     source: str = "reported_all",
     facts: str = "raw.sec_facts",
     into: str = "table clean.bad_figures",
+    judged: str | None = None,
 ) -> None:
     """Write clean.bad_figures: one row per bad figure in source, every reported number one row per change, with the
     kind that found it, what the clean layer does with it and the figure it was tested against. Prints how many each
-    kind found. into: the table written, as SQL creates it, such as a temp table for the old report pages read alone."""
+    kind found. into: the table written, as SQL creates it, such as a temp table for the old report pages read alone.
+    judged: the figures whose scale was judged before (scale.put_right), none by default."""
     low, high = THOUSANDTH
     least, most = THOUSANDFOLD_REPORT
+    right = (
+        ""
+        if judged is None
+        else f"""
+              -- rule: Nor one a thousandth of an earlier one that was a thousand times too big itself
+              and not (abs(before / nullif(val, 0)) between {low} and {high}
+                       and exists (select 1 from {judged} s
+                                    where s.verdict = 'right' and s.cik = again.cik and s.concept = again.concept
+                                      and s.accn = again.accn and s.period_start is not distinct from again.period_start
+                                      and s.period_end = again.period_end))"""
+    )
     order = "[" + ", ".join(f"'{kind}'" for kind in KINDS) + "]"
     fixes = f"['{LEFT_OUT}', '{TURNED_BACK}', '{EMPTIED}']"
     _own_report(con, source, facts)
@@ -548,7 +569,7 @@ def find(
                         then '{EMPTIED}' else '{LEFT_OUT}' end as fix
             from again
             -- rule: Never finds bad a version that gives the figure as first filed again
-            where not as_first_filed
+            where not as_first_filed{right}
         ),
         year_so_far as (
             select q.cik, q.concept, q.period_start, q.period_end, q.nq, q.accn, q.form, q.public_at, q.filed as val,

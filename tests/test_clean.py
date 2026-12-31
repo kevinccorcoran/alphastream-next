@@ -2363,12 +2363,35 @@ def test_a_later_copy_is_not_held_against_one_that_only_rounds_a_figure(tmp_path
     assert _bad(con) == [("wrong sign", "left out", "G1", -10, 10.25)]
 
 
-def test_a_figure_filed_again_a_thousand_times_smaller_is_left_out(tmp_path, monkeypatch):
+def test_a_figure_filed_again_a_thousand_times_smaller_is_put_right(tmp_path, monkeypatch):
     # Magnachip's reports for 2026 gave its cash from operations for the first quarter of 2025 as a thousandth
     con, cash = _cash_flow(tmp_path, monkeypatch, [("G1", "2024-01-01", "2024-03-31", 0.01)])
     assert cash[date(2024, 3, 31)] == [(10, "2024-05-01")]
     assert cash[date(2024, 6, 30)] == [(15, "2024-08-01")]  # the half year still less the first quarter as filed
-    assert _bad(con) == [("wrong scale", "left out", "G1", 0.01, 10)]
+    assert _bad(con) == [("off scale", "put right", "G1", 0.01, 10)]
+
+
+def test_a_balance_sheet_in_thousands_is_put_right_with_the_liabilities_worked_out_from_it(tmp_path, monkeypatch):
+    # Atrion's annual report for 2023 gave its balance sheets in thousands, though its net income rightly
+    dates = ["2023-12-31", "2024-03-31", "2024-06-30", "2024-09-30", "2024-12-31"]
+    sheets = list(zip(("F4", "A1", "A2", "A3", "A4"), dates, strict=True))
+
+    def line(size):
+        own = [(accn, None, day, size + i * 1000) for i, (accn, day) in enumerate(sheets)]
+        return own, [("G1", None, dates[-1], (size + 4000) / 1000), ("G1", None, "2025-03-31", (size + 9000) / 1000)]
+
+    lines = {name: line(size) for name, size in (("Assets", 240_111_000), ("StockholdersEquity", 200_111_000),
+                                                 ("InventoryNet", 60_111_000), ("Goodwill", 9_111_000))}  # fmt: skip
+    own = {name: first + later for name, (first, later) in lines.items()}
+    own["LiabilitiesAndStockholdersEquity"] = own["Assets"]
+    con, _ = _cash_flow(tmp_path, monkeypatch, [], earlier=True, assets=own.pop("Assets"), **own)
+    newest = (
+        "from clean.fundamentals where quarter_end = '2025-03-31' or quarter_end = '2024-12-31' order by 1, public_at"
+    )
+    found = con.execute(f"select quarter_end, total_assets, equity, total_liabilities {newest}").fetchall()
+    assert {row[1:] for row in found if row[0].year == 2024} == {(240_115_000, 200_115_000, 40_000_000)}
+    assert {row[1:] for row in found if row[0].year == 2025} == {(240_120_000, 200_120_000, 40_000_000)}
+    assert {(kind, fix, accn) for kind, fix, accn, *_ in _bad(con)} == {("off scale", "put right", "G1")}
 
 
 def test_a_figure_filed_again_a_thousand_times_larger_is_the_correction(tmp_path, monkeypatch):
@@ -2451,11 +2474,11 @@ def test_revenue_s_sign_is_left_to_the_clean_layer(tmp_path, monkeypatch):
     assert _bad(con) == []
 
 
-def test_revenue_filed_again_a_thousand_times_smaller_is_left_out(tmp_path, monkeypatch):
+def test_revenue_filed_again_a_thousand_times_smaller_is_put_right(tmp_path, monkeypatch):
     # Plexus's reports for 2025 gave its quarters of 2024 as about a thousandth of the 1 billion each first filed
     con, revenue = _cash_flow(tmp_path, monkeypatch, [("G1", "2024-01-01", "2024-03-31", 0.1)], "Revenues", REVENUE)
     assert revenue[date(2024, 3, 31)] == [(100, "2024-05-01")]
-    assert _bad(con) == [("wrong scale", "left out", "G1", 0.1, 100)]
+    assert _bad(con) == [("off scale", "put right", "G1", 0.1, 100)]
 
 
 # A seller with revenue of about 2 billion a quarter and assets of 100 million, as fuel, grocery and gold sellers have
