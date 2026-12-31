@@ -2732,6 +2732,23 @@ def test_a_balance_alone_makes_no_row(tmp_path, monkeypatch):
     assert date(2024, 6, 30) not in [r[0] for r in _quarters(con, "total_assets")]
 
 
+def test_a_quarter_no_report_is_dated_on_has_no_name_where_it_does_not_fit_its_neighbors(tmp_path, monkeypatch):
+    # the first quarter's own report calls itself the second: the quarter after it would take that name again
+    _no_second_quarter(monkeypatch)
+    monkeypatch.setitem(globals(), "FILINGS", [(*f[:4], "Q2") if f[0] == "A1" else f for f in FILINGS])
+    income = [
+        ("A1", "2024-01-01", "2024-03-31", 10),
+        ("A3", "2024-07-01", "2024-09-30", 30),
+        ("B2", "2024-04-01", "2024-06-30", 20),
+    ]
+    con = _warehouse(tmp_path, _us_gaap(NetIncomeLoss=income))
+    assert [(r[0], *r[2:]) for r in _quarters(con, "fiscal_year, fiscal_quarter, net_income")] == [
+        (date(2024, 3, 31), 2024, "Q2", 10),
+        (date(2024, 6, 30), None, None, 20),
+        (date(2024, 9, 30), 2024, "Q3", 30),
+    ]
+
+
 def test_one_day_is_taken_for_a_quarter_given_on_two(tmp_path, monkeypatch):
     # Forestar's third quarter of 2018: one report ended it on 29 September, another, with more figures, on the 30th
     _no_second_quarter(monkeypatch)
