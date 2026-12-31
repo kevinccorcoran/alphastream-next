@@ -38,6 +38,11 @@ version that was public on its decision date. Rules built in:
     day they were signed or a slip: Kadant's third quarter report of 2011 is indexed 2011-10-26, while its figures
     end 2011-10-01. A report dated on a day no figure of the company ends takes the last day of the period it covers,
     at most a quarter back and never a day another report holds: a few reports carry only the quarter before's figures
+  - a quarter no report is dated on still gets its row where it lies whole quarters from the company's rows before and
+    after it, and reports give one of its LATER_FIGURES or the totals it is worked out from (_later_quarters): Super
+    Micro filed no reports for its fiscal 2018, and its reports of December 2019 give all four quarters. Each figure
+    is public when the last report behind it was, often more than a year late. Where those reports give one two ways
+    that disagree, the quarter's own figure and the year so far less the months before, it stays blank (disagreed)
   - a flow is kept when it spans one to four whole quarters, within 20 days. A nine months of 36 weeks counts as
     three: PepsiCo's and Costco's years are three 12 week quarters and one of 16, 23 days short of whole quarters
   - each number uses the highest priority name its filing reported (CONCEPTS). A name joined by +
@@ -762,6 +767,9 @@ ANCHORS = {"operating_cash_flow": ("dividends_paid", "buybacks"), "net_income": 
 # million. Without this, 943 of the newest quarters filled from the quarters before rested on such a quarter in the
 # copy of 2026-12-23: 673 of buybacks and 270 of dividends
 OWN_REPORT_DAYS = 7
+# A quarter no report is dated on gets a row once reports give one of these for it: a sum of one quarter, never a
+# balance alone, which a report gives for many days
+LATER_FIGURES = ("revenue", "pretax_income", "net_income", "operating_cash_flow")
 # A revenue quarter worked out below zero is real only when the company's own figures confirm it: the months before
 # it add up from their own quarters within this share, and the quarter takes back at most this share of them.
 # More is a mismatch, as when the year's figure is only a part of the total
@@ -1136,6 +1144,10 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(f"create or replace temp table worked_cost as {cost_agrees()}")
     _prices(con)
     faulty.leave_out_wrong(con)
+    # with old report pages the quarters between are found once they fill: a page may give the row beside a gap
+    con.execute("create or replace temp table later_quarters (cik integer, q_end date)")
+    if not pages_held(con):
+        _later_quarters(con)
     _fundamentals(con)
     if pages_held(con):
         _fill_from_pages(con)
@@ -3016,6 +3028,24 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
                     then b.y_largest - b.p_largest end as full_quarter
         from below b
         left join own_quarters o on o.cik = b.cik and o.q_end = b.q_end and o.public_at = b.public_at""")
+    con.execute(f"""
+        create or replace temp table disagreed as   -- each moment the reports give two figures for a quarter no report
+                                                    -- is dated on: its own, and the year so far less the months before
+        with both_ways as (
+            select f.cik, f.concept, f.q_end, f.public_at, f.filed, f.y_val - f.p_val as worked,
+                   -- rule: Counts one unit the figures are rounded to as no difference
+                   case when f.filed % 1e6 = 0 and f.y_val % 1e6 = 0 and f.p_val % 1e6 = 0 then 1e6
+                        when f.filed % 1e5 = 0 and f.y_val % 1e5 = 0 and f.p_val % 1e5 = 0 then 1e5
+                        when f.filed % 1e3 = 0 and f.y_val % 1e3 = 0 and f.p_val % 1e3 = 0 then 1e3 else 1 end as unit
+            from flow_pairs f
+            -- rule: Judges only a quarter no report of its own is dated on
+            anti join (select cik, report_date from report_dates where form in {forms()}) r
+                 on r.cik = f.cik and r.report_date = f.q_end
+            where f.filed is not null and f.y_val is not null and f.p_val is not null
+        )
+        select cik, concept, q_end, public_at from both_ways
+        -- rule: Finds two figures more than 1% apart
+        where abs(filed - worked) > greatest({STAND_IN_TOLERANCE} * greatest(abs(filed), abs(worked)), unit)""")
     never_negative = _never_negative()
     # DuckDB guesses from the conditions in tiled that the share count steps after it hold a few rows. So it would
     # match each of their moments to the figure read then by trying every pair of rows, a nested loop: 48 minutes on
@@ -3026,6 +3056,8 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
         create or replace {into} as
         with flows as (
             select f.cik, f.concept, f.q_end, f.public_at,
+                   -- rule: Leaves a quarter no report is dated on blank while its reports disagree
+                   case when d.cik is null then
                    -- rule: Takes each quarter as filed, or works it out from the year so far
                    coalesce(
                             -- rule: Takes the year so far over a filed revenue quarter below zero that mirrors it
@@ -3047,9 +3079,11 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
                                  -- rule: A restated figure paired with one as first filed never turns a cost negative
                                  when f.concept in {never_negative} and f.y_val < f.p_val
                                       and f.y_later <> f.p_later and (f.y_restated or f.p_restated) then null
-                                 else f.y_val - f.p_val end) as val,
-                   f.in_doubt
+                                 else f.y_val - f.p_val end) end as val,
+                   f.in_doubt or d.cik is not null as in_doubt
             from flow_pairs f
+            left join disagreed d on d.cik = f.cik and d.concept = f.concept and d.q_end = f.q_end
+                                 and d.public_at = f.public_at
             left join revenue_below_zero b on b.cik = f.cik and b.concept = f.concept and b.q_end = f.q_end
                                           and b.public_at = f.public_at
         ),
@@ -3557,6 +3591,46 @@ def _name_from_year_ends(con) -> None:
         from worked""")
 
 
+def _later_quarters(con) -> None:
+    """The temp table later_quarters: each quarter no report of the company is dated on, between two that have a row,
+    whose figures other reports give (LATER_FIGURES), or the totals it is worked out from. It lies whole quarters from
+    both, within NEAR_DAYS: a period that ends on the day a company was bought, as Immucor's on 2011-08-19, is no
+    quarter. Its figures are clean.quarter_values' own, each public when the last report behind it was, so nothing here
+    dates or works out a figure. Reads report_dates."""
+    con.execute(f"""
+        create or replace temp table later_quarters as
+        with dated as (   -- each quarter a report is dated on that has a figure: one with a row
+            select distinct v.cik, v.q_end
+            from clean.quarter_values v
+            semi join (select cik, report_date from report_dates where form in {forms()}) r
+                 on r.cik = v.cik and r.report_date = v.q_end
+        ),
+        gaps as (   -- each two in a row, the quarters between them missing
+            select cik, q_end as before, lead(q_end) over (partition by cik order by q_end) as after
+            from dated
+            qualify date_diff('day', before, after) > 1.5 * {QUARTER_DAYS}
+        ),
+        given as (   -- each quarter the reports give one of LATER_FIGURES for, and how many
+            select cik, q_end, count(distinct concept) as figures, min(public_at) as first_at
+            from clean.quarter_values
+            where concept in ({", ".join(f"'{c}'" for c in LATER_FIGURES)}) and val is not null
+            group by all
+        ),
+        placed as (
+            select g.*, b.before, round(date_diff('day', b.before, g.q_end) / {QUARTER_DAYS}) as place,
+                   round(date_diff('day', g.q_end, b.after) / {QUARTER_DAYS}) as to_come
+            from gaps b
+            -- rule: Finds the quarters reports give between two a report is dated on
+            join given g on g.cik = b.cik and g.q_end > b.before and g.q_end < b.after
+            -- rule: Takes one whole quarters from both, within NEAR_DAYS
+            where place >= 1 and abs(date_diff('day', b.before, g.q_end) - place * {QUARTER_DAYS}) <= {NEAR_DAYS}
+              and to_come >= 1 and abs(date_diff('day', g.q_end, b.after) - to_come * {QUARTER_DAYS}) <= {NEAR_DAYS}
+        )
+        select cik, q_end from placed
+        -- rule: Takes one day for each quarter: the one most figures are given for, then the first given
+        qualify row_number() over (partition by cik, before, place order by figures desc, first_at, q_end) = 1""")
+
+
 def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
     """One row per company, per quarter, per version, with every number as known at that version's public_at. into: the
     table written, as SQL creates it."""
@@ -3568,6 +3642,9 @@ def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
             -- rule: Lists the quarters each company reported in a 10-K or 10-Q
             where form in {forms()} and report_date is not null
             group by all
+            union all
+            -- rule: And each quarter between them that only other reports give (_later_quarters)
+            select cik, q_end, null as accn from later_quarters
         )
         -- rule: Names each quarter by its fiscal year and quarter, from its first filing
         select q.cik, q.q_end, max(f.fy) as fiscal_year,
@@ -3576,6 +3653,19 @@ def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
         left join {FACTS} f on f.cik = q.cik and f.accn = q.accn
         group by all""")
     _name_from_year_ends(con)
+    con.execute("""
+        update quarter_ends set fiscal_year = null, fiscal_quarter = null
+        from (   -- each quarter with a row, its place in its company's fiscal years, and its neighbors'
+            select q.cik, q.q_end, q.fiscal_year * 4 + try_cast(q.fiscal_quarter[2:] as integer) as place,
+                   lag(place) over w as place_before, lead(place) over w as place_after
+            from quarter_ends q
+            semi join clean.quarter_values v on v.cik = q.cik and v.q_end = q.q_end
+            window w as (partition by q.cik order by q.q_end)
+        ) n
+        -- rule: Leaves such a quarter unnamed where its name does not fit between its neighbors'
+        where n.cik = quarter_ends.cik and n.q_end = quarter_ends.q_end
+          and (n.cik, n.q_end) in (select cik, q_end from later_quarters)
+          and (n.place <= n.place_before or n.place >= n.place_after)""")
     joins = "\n        ".join(
         [
             f"asof left join (select * from kept_values where concept = '{c}') {c} "
@@ -3780,6 +3870,7 @@ def _fill_from_pages(con) -> None:
     # revenue and gross profit for one quarter, as MIPS Technologies', is decided by its pages. They take none away: a
     # page's cost beside a gross profit restated a year on disagrees only by the mix. The filings' build keeps its own
     con.execute(f"insert into worked_cost select cik from ({cost_agrees()}) except select cik from worked_cost")
+    _later_quarters(con)
     _fundamentals(con, into="temp table page_fundamentals")
     _fill_fundamentals(con)
     for table in (
