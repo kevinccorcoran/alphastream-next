@@ -354,6 +354,54 @@ def test_a_version_whose_figures_the_fix_gives_the_one_before_it_goes_with_the_f
     )
 
 
+def test_a_version_that_repeats_the_one_before_it_is_the_ticket_s_and_its_quarter_s_name_may_move_with_it(tmp_path):
+    # Two quarters a later report gave first. The fix reads each one's own report, filed before it:
+    # - Moved Co's own report gives the same net income, so the later version repeats it and goes. It also closes the
+    #   company's year, so the quarter's name moves from Q3 to Q4, at every version it has
+    # - Repeat Co's comes with two versions more. One repeats the version before it: a wrong share count was filed then,
+    #   and the build leaves it out. The other changes revenue, a figure no ticket names
+    tables = """
+        create schema clean;
+        create table clean.quarter_values as select * from (values
+            (1, 'net_income', date '2010-12-31', 5e6, timestamptz '2011-08-09 12:00'),
+            (2, 'net_income', date '2017-03-31', 2e6, timestamptz '2017-08-09 12:00')) t(cik, concept, q_end, val, public_at);
+        create table clean.fundamentals as select cik, quarter_end, version, public_at, fiscal_quarter,
+            revenue::double as revenue, net_income::double as net_income from (values
+            (1, date '2010-12-31', 1, timestamptz '2011-08-09 12:00', 'Q3', 9e6, 5e6),
+            (2, date '2017-03-31', 1, timestamptz '2017-08-09 12:00', 'Q4', 3e6, 2e6)
+        ) t(cik, quarter_end, version, public_at, fiscal_quarter, revenue, net_income)"""
+    fixed = """;
+        insert into clean.quarter_values values
+            (1, 'net_income', date '2010-12-31', 5e6, timestamptz '2011-03-03 12:00'),
+            (2, 'net_income', date '2017-03-31', 1e6, timestamptz '2017-05-09 12:00');
+        update clean.fundamentals set public_at = timestamptz '2011-03-03 12:00', fiscal_quarter = 'Q4' where cik = 1;
+        update clean.fundamentals set version = 2 where cik = 2;
+        insert into clean.fundamentals values
+            (2, date '2017-03-31', 1, timestamptz '2017-05-09 12:00', 'Q4', 3e6, 1e6),
+            (2, date '2017-03-31', 3, timestamptz '2019-12-10 12:00', 'Q4', 3e6, 2e6),
+            (2, date '2017-03-31', 4, timestamptz '2020-12-10 12:00', 'Q4', 4e6, 2e6)"""
+    before = make(tmp_path / "before.duckdb", tables)
+    after = make(tmp_path / "after.duckdb", tables + fixed)
+    figures = ("clean.quarter_values", "net_income", "added", "ticket", 2)
+    assert grouped(trial.compare(before, after, ["net_income", "fiscal_quarter"])) == {
+        figures,
+        ("clean.fundamentals", "(whole version)", "added", "ticket", 3),  # each own report's, and the repeat
+        ("clean.fundamentals", "(whole version)", "added", "outside", 1),  # the one that changes revenue
+        ("clean.fundamentals", "(whole version)", "removed", "ticket", 1),  # Moved Co's, its name moved
+    }
+    # a name no ticket names is no part of the fix, so the version that goes with it is not either
+    assert grouped(trial.compare(before, after, ["net_income"])) == {
+        figures,
+        ("clean.fundamentals", "(whole version)", "added", "ticket", 3),
+        ("clean.fundamentals", "(whole version)", "added", "outside", 1),
+        ("clean.fundamentals", "(whole version)", "removed", "outside", 1),
+    }
+    # and a repeat in a quarter the tickets' numbers never touched stays outside
+    assert ("clean.fundamentals", "(whole version)", "added", "outside", 4) in grouped(
+        trial.compare(before, after, ["revenue"])
+    )
+
+
 def test_every_number_the_clean_step_works_out_names_its_inputs_here():
     assert set(clean.DERIVED) | {"free_cash_flow"} <= set(trial.DERIVED)
 
