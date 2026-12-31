@@ -3269,6 +3269,33 @@ def test_an_old_report_s_printed_page_fills_its_quarter_from_when_it_was_filed(t
     assert rows[(date(2024, 12, 31), 1)] == [130, None, "2025-02-15"]  # the year less the page's nine months
 
 
+def test_a_page_the_sec_s_index_dates_the_day_it_was_filed_stands_on_the_period_it_gives(tmp_path, pages_of_2024):
+    # The SEC's index dates Pool Corp's 10-Q for its quarter to 30 September 2007 on 30 October, a day before it was
+    # filed. Its page gives the quarter to 30 September: its figures stand there, named by the company's year end, and
+    # no quarter stands on the day it was filed (#335)
+    facts = _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")])
+    con = _warehouse(tmp_path, facts)
+    con.execute("update raw.sec_filings set report_date = filing_date - 1 where accession_number = 'A1'")
+    _page_figures(con, "A1", [("revenue", "2024-03-31", 91, 100), ("total_assets", "2024-03-31", 0, 1000)])
+    clean.build(con)
+    rows = {(q, v): rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter, revenue, total_assets")}
+    assert rows[(date(2024, 3, 31), 1)] == [2024, "Q1", 100, 1000]
+    assert date(2024, 4, 30) not in {q for q, _ in rows}
+
+
+def test_a_10_q_page_s_cash_flow_counts_its_year_from_an_annual_page_s_own_period(tmp_path, pages_of_2024):
+    # The annual report for 2023 is indexed on the day it was filed, and its page gives the year to 31 December. The
+    # quarterly page's three months of cash from operations to March 2024 are its year so far from that year end, so
+    # they are read (clean.CASH_FLOW_LINES). Counted from the day it was filed, they would not be
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in REVENUE if r[0] in ("A4", "A5")]))
+    con.execute("""insert into raw.sec_filings select * replace ('A0' as accession_number, date '2024-02-15' as
+                   report_date, date '2024-02-15' as filing_date) from raw.sec_filings where accession_number = 'A4'""")
+    _page_figures(con, "A0", [("revenue", "2023-12-31", 365, 400)])
+    _page_figures(con, "A1", [("operating_cash_flow", "2024-03-31", 91, 10)])
+    clean.build(con)
+    assert [v for q, _, v in _quarters(con, "operating_cash_flow") if q == date(2024, 3, 31)] == [10]
+
+
 def test_a_page_s_retained_earnings_by_a_name_learned_later_fills_as_one_by_a_name_known_first(tmp_path, pages_of_2024):
     # Microsoft's "Retained deficit, including accumulated other comprehensive income": read by a name the reader
     # learned later, it fills its quarter as one read by a name known first, since its reading test passed
@@ -3663,8 +3690,8 @@ def test_a_page_dated_at_its_filing_stays_barred_by_a_rename_that_keeps_the_name
     tmp_path, pages_of_2024, report_date, read
 ):
     # TheStreet's 10-Q for its quarter to 2010-09-30 is dated 2010-11-03 in the SEC's list, two days before it was
-    # filed. The clean layer dates a page's figures at its report's date, so that page would make a quarter on the
-    # wrong day. Here A2 is filed on 2024-08-01
+    # filed. The bar is judged by the date the SEC's list gives, though the page is now dated by its own period
+    # (#335). Here A2 is filed on 2024-08-01
     con = _renamed_from_acme_inc(tmp_path)
     con.execute(f"update raw.sec_filings set report_date = '{report_date}' where accession_number = 'A2'")
     clean.build(con)

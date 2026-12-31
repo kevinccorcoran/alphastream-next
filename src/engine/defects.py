@@ -1127,6 +1127,29 @@ PROBLEMS = {
               and g.accession_number in (select accn from clean.reported))""",
         reads=("clean.reported", "raw.sec_filings", "raw.sec_old_page_figures"),
     ),
+    335: Problem(
+        "A quarter on the day the SEC's index gives an old report's page, the day it was filed, not on the period the "
+        "page gives: Pool Corp's revenue for its quarter to 2007-09-30 sits on 2007-10-30.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            select f.cik, f.quarter_end, max(f.version)
+            from clean.fundamentals f
+            join raw.sec_filings s on s.cik = f.cik and s.report_date = f.quarter_end
+            join (select cik, accession_number, max(period_end) as day from raw.sec_old_page_figures
+                  where figure is not null group by all) g
+              on g.cik = s.cik and g.accession_number = s.accession_number
+            -- a quarter's newest version on the index date of a page the SEC's tables hold none of, the day it was
+            -- filed, off the day the page's figures end
+            where s.form in {forms()} and abs(date_diff('day', s.report_date, s.filing_date)) <= {NEAR_DAYS}
+              and g.day <> s.report_date and s.accession_number not in (select accn from raw.sec_facts)
+              -- and no page of the company gives a period that ends that day: then the quarter is that page's own,
+              -- as a 10-K filed on the last day of the next quarter
+              and not exists (select 1 from raw.sec_old_page_figures o
+                              where o.cik = f.cik and o.period_end = f.quarter_end and o.figure is not null)
+            group by all)""",
+        reads=("raw.sec_filings", "raw.sec_old_page_figures", "raw.sec_facts"),
+    ),
     77: Problem(
         "A quarter that other reports give the net income, revenue, pretax income or cash from operations of, with no "
         "row of its own between two the company has, because no 10-K or 10-Q is dated on it: Super Micro's 10-K of "
