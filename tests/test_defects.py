@@ -285,6 +285,27 @@ def test_323_finds_a_version_with_no_eps_whose_report_gives_it_from_continuing_o
     assert con.execute(found).fetchall() == [(date(2024, 3, 31),)]
 
 
+def test_294_finds_the_versions_that_read_only_the_definite_lived_line(tmp_path, monkeypatch):
+    # before the fix the build added up no intangible lines. The first quarter's report gives both lines, the second's
+    # only one, and the third's one line under two names
+    ends = [("A1", "2024-03-31"), ("A2", "2024-06-30"), ("A3", "2024-09-30")]
+    facts = _us_gaap(
+        Assets=[(accn, None, end, 9000.0) for accn, end in ends],
+        FiniteLivedIntangibleAssetsNet=[(accn, None, end, 828.0) for accn, end in ends],
+        IndefiniteLivedIntangibleAssetsExcludingGoodwill=[
+            ("A1", None, "2024-03-31", 95.0),
+            ("A3", None, "2024-09-30", 828.0),
+        ],
+    )
+    found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[294].where}"
+    with monkeypatch.context() as before:
+        before.setattr(clean, "STAND_INS", {**clean.STAND_INS, "intangibles": clean._gaap("OtherIntangibleAssetsNet")})
+        con = _warehouse(tmp_path, facts)
+    assert con.execute(found).fetchall() == [(date(2024, 3, 31),)]
+    clean.build(con)
+    assert con.execute(found).fetchall() == []
+
+
 def _like_filled(tmp_path, monkeypatch, facts):
     """#315's rows before the rebuild, and the versions the rebuild changes or takes away, once the clean layer reads
     the like names (clean.LIKE_NAMES): before, it read none of them."""

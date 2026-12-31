@@ -560,6 +560,78 @@ def test_a_stand_in_counts_only_for_a_company_whose_total_it_agrees_with(tmp_pat
     assert q2_revenue(goods_in_q1=60) is None  # it was only part of the total, so it is never used
 
 
+def _intangibles(tmp_path, **lines):
+    """Each quarter's newest intangible assets, from the lines its reports give."""
+    ends = {"A1": "2024-03-31", "A2": "2024-06-30"}
+    facts = {tag: [(accn, None, ends[accn], val) for accn, val in vals.items()] for tag, vals in lines.items()}
+    con = _warehouse(tmp_path, _us_gaap(Assets=[(accn, None, end, 9000) for accn, end in ends.items()], **facts))
+    return [value for _, _, value in _quarters(con, "intangibles")]
+
+
+def test_intangibles_are_the_definite_and_the_indefinite_lived_lines_together_when_no_total_is_given(tmp_path):
+    # Equifax's balance sheet for December 2015 gives the two lines and no total (#294)
+    definite, all_kinds = "FiniteLivedIntangibleAssetsNet", "IndefiniteLivedIntangibleAssetsExcludingGoodwill"
+    licenses, names = "IndefiniteLivedLicenseAgreements", "IndefiniteLivedTradeNames"
+    assert _intangibles(tmp_path, **{definite: {"A1": 828, "A2": 800}, all_kinds: {"A1": 95}}) == [923, 800]
+    # with no line for all of them, each kind the report gives counts
+    assert _intangibles(
+        tmp_path, **{definite: {"A1": 50, "A2": 40}, licenses: {"A1": 7, "A2": 7}, names: {"A1": 3}}
+    ) == [
+        60,
+        47,
+    ]
+    # the line for all of them holds the kinds already
+    assert _intangibles(tmp_path, **{definite: {"A1": 50}, all_kinds: {"A1": 10}, licenses: {"A1": 7}})[0] == 60
+    # one line filed under two names counts once
+    assert _intangibles(tmp_path, **{definite: {"A1": 50}, all_kinds: {"A1": 50}})[0] == 50
+    # nor are lines added that come to more than the total assets, 9,000
+    assert _intangibles(tmp_path, **{definite: {"A1": 50}, licenses: {"A1": 8960}})[0] == 50
+    # and the company's own total always comes first
+    total = "IntangibleAssetsNetExcludingGoodwill"
+    assert _intangibles(tmp_path, **{total: {"A1": 70}, definite: {"A1": 50}, all_kinds: {"A1": 10}})[0] == 70
+
+
+def test_the_two_intangible_lines_are_not_added_at_a_company_whose_own_total_shows_otherwise(tmp_path):
+    def q2(total_in_q1):
+        return _intangibles(
+            tmp_path,
+            IntangibleAssetsNetExcludingGoodwill={"A1": total_in_q1},
+            FiniteLivedIntangibleAssetsNet={"A1": 50, "A2": 40},
+            IndefiniteLivedIntangibleAssetsExcludingGoodwill={"A1": 10, "A2": 10},
+        )[1]
+
+    assert q2(total_in_q1=60) == 50  # its total held both lines, so they are added where it gives none
+    assert q2(total_in_q1=50) == 40  # its total was the definite-lived line alone
+
+
+def test_a_later_report_that_repeats_only_the_definite_lived_line_does_not_replace_the_two_together(tmp_path):
+    # Equifax's report for the quarter after repeats the year end's definite-lived line and leaves out the other (#294)
+    q4, q1, q2 = "2023-12-31", "2024-03-31", "2024-06-30"
+
+    def q1_versions(indefinite_in_a2, total=None):
+        totals, definite = [], [("A1", None, q1, 828), ("A2", None, q1, 820), ("A2", None, q2, 800)]
+        indefinite = [("A1", None, q1, 95)]
+        if indefinite_in_a2:
+            indefinite.append(("A2", None, q1, indefinite_in_a2))
+        if total:  # its own total for the year end before, beside the two lines
+            totals.append(("A1", None, q4, total))
+            definite.append(("A1", None, q4, total))
+            indefinite.append(("A1", None, q4, 95))
+        facts = _us_gaap(
+            Assets=[("A1", None, q1, 9000), ("A2", None, q2, 9000)],
+            IntangibleAssetsNetExcludingGoodwill=totals,
+            FiniteLivedIntangibleAssetsNet=definite,
+            IndefiniteLivedIntangibleAssetsExcludingGoodwill=indefinite,
+        )
+        found = _quarters(_warehouse(tmp_path, facts), "intangibles")
+        return [value for q, _, value in found if q == Q1_END]
+
+    assert q1_versions(indefinite_in_a2=None) == [923]
+    assert q1_versions(indefinite_in_a2=90) == [923, 910]  # one that gives both lines again does
+    # where the company's own total showed the definite-lived line is the whole, a later figure for it stands
+    assert q1_versions(indefinite_in_a2=None, total=500) == [828, 820]
+
+
 def test_an_industry_s_revenue_name_fills_a_quarter_only_at_a_company_that_has_shown_it_agrees(tmp_path):
     # a contractor's contracts revenue is all its revenue at one company, and a part at most others
     def q2_revenue(contracts_in_q1):
@@ -1883,6 +1955,14 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     assert set(clean.STAND_INS) <= set(clean.CONCEPTS)
     cost = [name for name, _ in clean.names("cost_of_revenue")]
     assert cost.index("us-gaap:CostOfGoodsSold+CostOfServices") < cost.index("us-gaap:CostOfGoodsSold")
+    lives = [name for name, _ in clean.names("intangibles")]
+    assert lives[:2] == [
+        "us-gaap:IntangibleAssetsNetExcludingGoodwill",
+        "us-gaap:FiniteLivedIntangibleAssetsNet+IndefiniteLivedIntangibleAssetsExcludingGoodwill",
+    ]
+    assert lives[-2:] == ["us-gaap:FiniteLivedIntangibleAssetsNet", "us-gaap:OtherIntangibleAssetsNet"]
+    kinds = [name.count("+") for name in lives[2:-2]]
+    assert kinds == sorted(kinds, reverse=True)  # the most kinds first
     assert [stand_in for _, stand_in in clean.names("revenue")][-3:] == [True, True, True]
     assert clean.names("short_term_investments")[-1] == ("us-gaap:AvailableForSaleSecuritiesCurrent", True)
     assert clean.names("total_assets")[-1] == ("us-gaap:LiabilitiesAndStockholdersEquity", True)
