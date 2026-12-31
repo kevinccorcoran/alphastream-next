@@ -46,6 +46,16 @@ def _con(values=(), facts=(), reported=()):
             "insert into clean.reported values (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
             [cik, concept, clean.CONCEPTS[concept][0], start, end, nq, val, _public(report), f"{cik}-{report}"],
         )
+    # the SEC's tables, empty: the checks on share counts read the names a filing gave an EPS under there
+    con.execute("create schema raw")
+    con.execute(
+        "create table raw.sec_facts (cik integer, taxonomy varchar, tag varchar, unit varchar, period_start date, "
+        "period_end date, val double, accn varchar)"
+    )
+    con.execute(
+        "create table raw.sec_filings (cik integer, accession_number varchar, acceptance_datetime varchar, "
+        "form varchar)"
+    )
     con.execute(
         "create temp table report_dates (cik integer, accession_number varchar, report_date date, form varchar default '10-Q')"
     )
@@ -273,6 +283,43 @@ def test_a_like_name_looked_at_and_found_to_be_another_line_leaves_its_blank_to_
     assert rows[(2, "revenue", 2)] == ["left out", 189, "remove record", None, None, False]
     ifrs = "ifrs-full:ProfitLossAttributableToOrdinaryEquityHoldersOfParentEntity"
     assert rows[(3, "net_income", 2)] == ["missing between", 77, "look", None, ifrs, False]
+
+
+def test_a_like_name_dropped_over_all_companies_is_looked_at_where_it_agreed_with_the_company_s_own(monkeypatch):
+    # NiSource's 10-Q for the quarter to 2011-09-30 gives net property, plant and equipment of 11,548.7 million only
+    # under a utility's name for it. Over all companies that name agreed with the figure beside it on 264 of 1,289
+    # dates, so it is dropped as another line; at NiSource it agreed on 17 of 18, so there it is the company's own
+    monkeypatch.setattr(faulty, "SIMILAR_PAIRS", 3)
+    q1, q2, q3, q4 = ENDS
+    ppe, name = "property_plant_equipment", "us-gaap:PublicUtilitiesPropertyPlantAndEquipmentNet"
+    facts = [
+        (1, name, "USD", None, q1, 11_200e6),
+        (1, name, "USD", None, q2, 11_300e6),
+        (1, name, "USD", None, q3, 11_548.7e6),
+        # another company files it as a part of its equipment
+        *[(2, name, "USD", None, end, 4e6) for end in ENDS],
+    ]
+    rows = _blanks({1: {(ppe, 1): 11_200e6, (ppe, 2): 11_300e6}, 2: {(ppe, n): 9e6 for n in (1, 2, 3)}}, facts)
+    assert rows[(1, ppe, 3)] == ["left out", 217, "look", None, name, False]
+    # where it disagreed, the blank is expected, as a line the company leaves out beyond the core figures
+    assert (2, ppe, 4) not in rows
+
+
+def test_a_sum_only_the_annual_report_gives_is_looked_at_where_a_quarterly_report_gives_a_like_name():
+    # 3M's 10-Qs for 2015 give its interest as interest and debt expense, 31, 35 and 38 million, and its annual report
+    # gives the year's interest expense. Kept as only yearly, the three quarters went unlooked at
+    q1, q2, q3, q4 = ENDS
+    start = q1.replace(month=1, day=1)
+    quarters = [(end - timedelta(days=days - 1), end) for end, days in zip(ENDS[:3], (91, 91, 92), strict=True)]
+    name = "us-gaap:InterestAndDebtExpense"
+    facts = [
+        *[(1, name, "USD", s, e, v) for (s, e), v in zip(quarters, (31e6, 35e6, 38e6), strict=True)],
+        (1, "us-gaap:InterestExpense", "USD", start, q4, 140e6),
+    ]
+    rows = _blanks({1: {}}, facts, [(1, "interest_expense", start, q4, 140e6)])
+    looked = ["only yearly", 196, "look", None, name, False]
+    assert [rows[(1, "interest_expense", n)] for n in (1, 2, 3)] == [looked] * 3
+    assert (1, "interest_expense", 4) not in rows  # no like name for the fourth: still expected
 
 
 def test_an_airline_s_inventory_line_fills_where_the_company_gives_no_inventory_of_its_own(tmp_path):
@@ -529,13 +576,21 @@ def test_a_share_count_at_or_below_zero_is_emptied():
     assert faulty.ticket("not above zero", "shares_diluted_average") == 251
 
 
-def _too_small(values, eps=()):
+def _too_small(values, eps=(), facts=(), filings=()):
     """The too small rows of wrong_figures (cik, figure, quarter end, public_at, factor), and the share counts and EPS
     kept_values holds, from these clean.quarter_values rows and these EPS a filing gives for their quarter (cik,
-    figure, quarter end, val), each filed in its quarter's own report."""
+    figure, quarter end, val), each filed in its quarter's own report. And these rows of the SEC's tables: facts
+    (cik, taxonomy:tag, start, end, val, accn) and filings (cik, accn, public_at, form)."""
     values = [*values, *((cik, figure, end, _public(end), val) for cik, figure, end, val in eps)]
     reported = [(cik, figure, end - timedelta(days=90), end, val) for cik, figure, end, val in eps]
     con = _con(values, reported=reported)
+    for cik, name, start, end, val, accn in facts:
+        con.execute(
+            "insert into raw.sec_facts values (?, ?, ?, 'USD/shares', ?, ?, ?, ?)",
+            [cik, *name.split(":"), start, end, val, accn],
+        )
+    for cik, accn, at, form in filings:
+        con.execute("insert into raw.sec_filings values (?, ?, ?, ?)", [cik, accn, at.isoformat(), form])
     faulty.leave_out_wrong(con)
     wrong = con.execute(
         "select cik, concept, q_end, public_at::date, factor from wrong_figures where found_by = 'too small' "
@@ -586,6 +641,35 @@ def test_a_share_count_its_eps_shows_in_thousands_or_millions_is_corrected_by_th
         (3, "shares_diluted_average", q4, 427.0),
     ]
     assert faulty.ticket("too small", "shares") == faulty.ticket("too small", "eps_basic") == 260
+
+
+def test_an_eps_a_filing_gave_only_from_continuing_operations_judges_a_share_count_once_its_own_names_give_it():
+    # #323 fills a quarter's EPS from continuing operations, and changes no share count: the count judged beside it
+    # is judged as before. A company whose own report gave its EPS only so, beside a count in thousands, keeps that
+    # count. Another's count in thousands in its next year's report is corrected there, where that report gave the
+    # same EPS under its own name: before #323 it was the first EPS of the quarter
+    q4 = ENDS[3]
+    at, later = _public(q4), _public(q4) + timedelta(days=365)
+    start = q4 - timedelta(days=90)
+    continuing = "us-gaap:IncomeLossFromContinuingOperationsPerBasicShare"
+    values = [
+        (1, "net_income", q4, at, 12.617e6),
+        (1, "shares_basic_average", q4, at, 37_118.0),
+        (2, "net_income", q4, at, -2_826_000.0),
+        (2, "shares_basic_average", q4, at, 143_685_000.0),
+        (2, "shares_basic_average", q4, later, 143_685.0),
+    ]
+    facts = [
+        (1, continuing, start, q4, 0.34, f"1-{q4}"),
+        (2, continuing, start, q4, -0.02, f"2-{q4}"),
+        (2, "us-gaap:EarningsPerShareBasic", start, q4, -0.02, "2-later"),
+    ]
+    wrong, kept = _too_small(
+        values, [(1, "eps_basic", q4, 0.34), (2, "eps_basic", q4, -0.02)], facts, [(2, "2-later", later, "10-Q")]
+    )
+    assert wrong == [(2, "shares_basic_average", q4, later.date(), 1e3)]
+    counts = [(cik, day, val) for cik, figure, end, day, val in kept if figure == "shares_basic_average"]
+    assert counts == [(1, at.date(), 37_118.0), (2, at.date(), 143_685_000.0), (2, later.date(), 143_685_000.0)]
 
 
 def test_a_share_count_with_no_eps_far_below_its_quarter_before_is_emptied_with_the_eps_worked_out_over_it():

@@ -23,9 +23,9 @@ CHECKSUM = ROOT / "docs" / "pictures" / "system_architecture.sha256"
 
 # rule: Each container compose starts, and its box. None means it is left out of the picture, and why
 SERVICES = {
-    "daemon": "mac.docker.daemon",  # keeps the schedule and runs every job of the daily run
-    "engine": "mac.docker.daemon",  # a job run by hand or by a fix: the same jobs, in a container that lasts minutes
-    "webserver": "mac.see.page",
+    "scheduler": "mac.docker.daemon",  # keeps the schedule and runs every job of the daily run
+    "job": "mac.docker.daemon",  # a job run by hand or by a fix: the same jobs, in a container that lasts minutes
+    "run-history": "mac.see.page",
     "status-page": "mac.see.status",  # Next's own small page. The front end Kevin uses is the dash app, in ELSEWHERE
     "seed": None,  # fills dev and staging only. The picture shows production
 }
@@ -387,9 +387,9 @@ def test_the_daily_run_line_says_its_time_and_time_zone():
     zone = pipeline.daily_schedule.execution_timezone
     assert zone == pipeline.AMSTERDAM.key, "the schedule and the catch-up count their hours in one time zone"
     city = zone.split("/")[-1].replace("_", " ")
-    said = {words for start, end, words in lines(PICTURE.read_text()) if end == SERVICES["daemon"]}
-    assert said == {f"Fetch daily {pipeline.RUN_AT}:00 {city}"}, (
-        f"the daily run starts at {pipeline.RUN_AT}:00, {city} time: the line into the scheduler says so"
+    said = {words for start, end, words in lines(PICTURE.read_text()) if end == SERVICES["scheduler"]}
+    assert said == {f"Fetch daily {pipeline.RUN_AT:%H:%M} {city}"}, (
+        f"the daily run starts at {pipeline.RUN_AT:%H:%M}, {city} time: the line into the scheduler says so"
     )
 
 

@@ -39,11 +39,11 @@ from datetime import date, timedelta
 
 import duckdb
 
-from engine import clean, price_index, targets
+from engine import clean, price_index, targets, trailing
 
 TWELVE_MONTHS = ["revenue", "gross_profit", "operating_income", "net_income", "free_cash_flow", "interest_expense"]
 TWELVE_MONTHS_REAL = ["revenue", "net_income"]  # the twelve month figures also kept in 2012 dollars
-FOUR_QUARTERS = "date_diff('day', p3.quarter_end, v.quarter_end) between 250 and 290"  # the last four span a year
+FOUR_QUARTERS = trailing.FOUR_QUARTERS  # the last four span a year, as in clean.fundamentals_trailing
 YEAR_AGO = "date_diff('day', p4.quarter_end, v.quarter_end) between 340 and 390"  # the quarter a year back
 # the four quarters before the last four: they end a year back and span a year themselves
 YEAR_BEFORE = f"{YEAR_AGO} and date_diff('day', p7.quarter_end, p4.quarter_end) between 250 and 290"

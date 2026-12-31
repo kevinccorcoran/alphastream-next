@@ -16,22 +16,36 @@ import duckdb
 
 from . import faulty, pool
 from .clean import (
+    CONTINUING,
     CURRENT_DEBT,
     DATED_AT_FILING,
     FILE_FACTS,
+    LIKE_AGREED,
+    LIKE_NAMES,
     NEVER_NEGATIVE,
     NONCURRENT_DEBT,
     OWN_REPORT_DAYS,
+    PAGE_BALANCES,
     PAGE_FIGURES,
     PAGES_BEFORE,
+    PER_UNIT_OTHER,
     QUARTER_DAYS,
     SHOWN,
+    STAND_IN_AGREEMENT,
+    STAND_IN_TOLERANCE,
     ZONE,
     cost_agrees,
+    eps_agrees,
+    eps_basis,
+    eps_dated,
     file_facts,
     forms,
     joint_reports,
     own_retained,
+    own_shares,
+    page_facts,
+    page_names,
+    paged_dates,
     read_facts,
     renames,
     report_dates,
@@ -55,6 +69,8 @@ class Problem:
     reads: tuple[str, ...] = ()  # any other table the where reads, listed with the problem when it is kept
 
 
+# The name a basic count under a company's own name is read as (clean.own_shares), its diluted one the other: #286
+BASIC_AVERAGE = "WeightedAverageNumberOfSharesOutstandingBasic"
 # The payments #181's and #235's problems are about, with their statement's anchor: the lines clean.ANCHORS held when
 # they were kept, so their rows stay the problem as it was
 PAYMENTS = ("dividends_paid", "buybacks")
@@ -65,6 +81,10 @@ _LINES = ", ".join(f"('{line}', '{CASH_FLOW_ANCHOR}')" for line in PAYMENTS)
 _HELD = " or ".join(f"(w.concept = '{line}' and f.{line} is not null)" for line in PAYMENTS)
 # the companies the pool leaves out, as the clean build leaves them out (clean.left_out): none of their figures is read
 _OUTSIDE = "select cik from clean.pool where not in_pool"
+
+
+# The EPS names #323 reads, CONTINUING's and PER_UNIT_OTHER's, as SQL
+_EPS_NAMES = ", ".join(sorted({f"'{n}'" for names in (*CONTINUING.values(), *PER_UNIT_OTHER.values()) for n in names}))
 
 
 def _own_statements(ciks: str, anchor: str = CASH_FLOW_ANCHOR) -> str:
@@ -146,12 +166,27 @@ def _left_blank(lines: tuple[str, ...], anchor: str) -> str:
                                     + coalesce(max(p.val) filter (where p.period_start <> m.s), 0)))"""
 
 
-# the numbers with a name in SHOWN, and those names, as clean.concepts holds them (concept:taxonomy:tag)
-_SHOWN_NUMBERS = ", ".join(f"'{c}'" for c in SHOWN)
-_SHOWN_NAMES = ", ".join(f"'{c}:{name}'" for c, names in SHOWN.items() for name in names)
+# the numbers with a name in SHOWN when #120 was kept, before the like names joined them, and those names, as
+# clean.concepts holds them (concept:taxonomy:tag)
+_SHOWN_120 = {concept: names for concept, names in SHOWN.items() if concept not in LIKE_NAMES}
+_SHOWN_NUMBERS = ", ".join(f"'{c}'" for c in _SHOWN_120)
+_SHOWN_NAMES = ", ".join(f"'{c}:{name}'" for c, names in _SHOWN_120.items() for name in names)
 # their figures in raw.sec_facts, under any of their names
 _SHOWN_FACTS = f"""(select * from raw.sec_facts
           where tag in (select tag from clean.concepts where concept in ({_SHOWN_NUMBERS})))"""
+
+
+# the like names a company reads once it has shown they agree (clean.LIKE_NAMES), as SQL rows: figure, taxonomy, tag
+_LIKE = ", ".join(
+    f"('{c}', '{n.split(':')[0]}', '{n.split(':')[1]}')" for c, names in LIKE_NAMES.items() for n in names
+)
+_LIKE_NUMBERS = "(" + ", ".join(f"'{c}'" for c in LIKE_NAMES) + ")"
+# SQL for the figure of the like name g names in the version f
+_LIKE_FIGURE = "case g.figure " + " ".join(f"when '{c}' then f.{c}" for c in LIKE_NAMES) + " end"
+# the balances in raw.sec_facts under a like name, or any name of the figures they are like
+_LIKE_FACTS = f"""(select * from raw.sec_facts where period_start is null
+          and (tag in (select tag from clean.concepts where concept in {_LIKE_NUMBERS})
+               or tag in ({", ".join(f"'{n.split(':')[1]}'" for names in LIKE_NAMES.values() for n in names)})))"""
 
 
 # One entry per ticket, added with its fix and never removed, so its kept rows keep their problem
@@ -707,6 +742,25 @@ PROBLEMS = {
             where f.retained_earnings is null and s.acceptance_datetime::timestamptz <= f.public_at)""",
         reads=("raw.sec_file_facts", "raw.sec_filings", "raw.sec_facts"),
     ),
+    286: Problem(
+        "A quarter with no weighted average share count, basic or diluted, though its own report's data file gives "
+        "the quarter's count under a name of the company's own, as Hudson Pacific's quarter to June 2013 does.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join ({own_shares()}) o on o.cik = f.cik and o.period_end = f.quarter_end
+            join raw.sec_filings s on s.cik = o.cik and s.accession_number = o.accn
+            -- the report's own count for the quarter, in a report public by the row's version, on a basis the row
+            -- gives none for. A count for the year so far is not the quarter's: one is worked out from it only
+            -- where the months before are known
+            where s.acceptance_datetime::timestamptz <= f.public_at
+              and round(date_diff('day', o.period_start, o.period_end) / {QUARTER_DAYS}) = 1
+              and case o.tag when '{BASIC_AVERAGE}' then f.shares_basic_average
+                             else f.shares_diluted_average end is null)""",
+        reads=("raw.sec_file_facts", "raw.sec_filings", "raw.sec_facts"),
+    ),
     320: Problem(
         "A quarter whose own old report's printed page the clean layer holds but does not read, so its figures stay "
         "blank and their faulty records say the company filed nothing: a rename that only changes the spelling, "
@@ -911,6 +965,162 @@ PROBLEMS = {
             "raw.sec_old_page_replaced",
         ),
     ),
+    315: Problem(
+        "A quarter blank though a name like the figure's gives it, at a company where that name agreed with its own "
+        "figure: NiSource's net equipment for September 2011, filed only under a utility's name for it.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with joint_moved as materialized ({joint_reports(_OUTSIDE)}),
+            names(figure, taxonomy, tag) as (values {_LIKE}),
+            figures as materialized (   -- each balance under a like name or the figure's own names, as the clean
+                                        -- build reads the SEC's numbers, with when its filing went public
+                select f.cik, coalesce(n.figure, c.concept) as figure, f.taxonomy, f.tag, n.tag is not null as alike,
+                       c.stand_in, c.priority, f.accn, f.period_end, f.val, min(s.acceptance_datetime::timestamptz) as since
+                from ({read_facts("joint_moved", f"({file_facts()})", _LIKE_FACTS, _OUTSIDE)}) f
+                join raw.sec_filings s on s.accession_number = f.accn and s.acceptance_datetime is not null
+                left join names n on n.taxonomy = f.taxonomy and n.tag = f.tag and f.unit = 'USD'
+                left join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
+                                          and c.concept in {_LIKE_NUMBERS}
+                where n.tag is not null or c.tag is not null
+                group by all
+            ),
+            pairs as (   -- each like name's figure beside the company's own for its date, in its filing from then
+                         -- and in any other from when both were public
+                select s.cik, s.figure, s.taxonomy, s.tag, s.accn, s.period_end, s.val, m.priority, m.val as total,
+                       case when m.accn = s.accn then s.since else greatest(s.since, m.since) end as known
+                from figures s
+                join figures m on m.cik = s.cik and m.figure = s.figure and m.period_end = s.period_end
+                              and not m.alike and not m.stand_in
+                where s.alike
+            ),
+            beside as (   -- each like figure at each such moment, against the own figure ranked first and newest then
+                select m.cik, m.figure, m.taxonomy, m.tag, m.accn, m.period_end, m.val, m.known as moment,
+                       first(p.total order by p.priority, p.known desc, p.total) as total
+                from (select distinct cik, figure, taxonomy, tag, accn, period_end, val, known from pairs) m
+                join pairs p on p.cik = m.cik and p.figure = m.figure and p.tag = m.tag and p.accn = m.accn
+                            and p.period_end = m.period_end and p.val = m.val and p.known <= m.known
+                group by all
+            ),
+            moves as (   -- how each changed its name's counts: a total above zero, and within 1% of it
+                select cik, figure, taxonomy, tag, moment,
+                       counts::integer - coalesce(lag(counts::integer) over r, 0) as beside,
+                       agrees::integer - coalesce(lag(agrees::integer) over r, 0) as agreed
+                from (select *, total > 0 as counts,
+                             total > 0 and abs(val - total) <= {STAND_IN_TOLERANCE} * abs(total) as agrees
+                      from beside)
+                window r as (partition by cik, figure, taxonomy, tag, accn, period_end, val order by moment)
+            ),
+            trust as (   -- how often each like name agreed by each moment
+                select cik, figure, taxonomy, tag, moment, sum(beside) over w as beside, sum(agreed) over w as agreed
+                from (select cik, figure, taxonomy, tag, moment, sum(beside) as beside, sum(agreed) as agreed
+                      from moves group by all)
+                window w as (partition by cik, figure, taxonomy, tag order by moment)
+            ),
+            lines as (   -- each filing's date where two of a figure's stand-ins give different figures: two parts
+                select cik, figure, accn, period_end
+                from figures
+                where alike or stand_in
+                group by all
+                having max(val) - min(val) > {STAND_IN_TOLERANCE} * max(abs(val))
+            ),
+            read as (   -- each like figure the clean build reads: above zero, in a report it reads, for a day by
+                        -- then, alone in its filing, before another of the figure's names gave that day, and for a
+                        -- day no old report's page gives
+                select g.*
+                from figures g
+                join raw.sec_filings s on s.cik = g.cik and s.accession_number = g.accn
+                where g.alike and g.val > 0 and s.form in {forms(amended=True)}
+                  and g.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date
+                  and not exists (select 1 from lines l where l.cik = g.cik and l.figure = g.figure and l.accn = g.accn
+                                    and l.period_end = g.period_end)
+                  and not exists (select 1 from figures o join raw.sec_filings t on t.cik = o.cik
+                                                                    and t.accession_number = o.accn
+                                  where o.cik = g.cik and o.figure = g.figure and o.period_end = g.period_end
+                                    and not o.alike and t.form in {forms(amended=True)}
+                                    and o.period_end <= timezone('{ZONE}', t.acceptance_datetime::timestamptz)::date
+                                    and t.acceptance_datetime::timestamptz <= s.acceptance_datetime::timestamptz)
+                  and not exists (select 1 from ({paged_dates()}) p
+                                  where p.cik = g.cik and p.concept = g.figure and p.period_end = g.period_end)
+            )
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            -- the like name gives the quarter's last day, in a report public by the version, and the version holds
+            -- no figure for it
+            join read g on g.cik = f.cik and g.period_end = f.quarter_end and g.since <= f.public_at
+            asof join trust t on t.cik = g.cik and t.figure = g.figure and t.taxonomy = g.taxonomy and t.tag = g.tag
+                             and t.moment <= f.public_at
+            -- by then the name had agreed with the company's own figure nearly always, and at least twice
+            where ({_LIKE_FIGURE}) is null
+              and t.agreed >= {STAND_IN_AGREEMENT} * t.beside and t.agreed >= {LIKE_AGREED})""",
+        reads=(
+            "clean.concepts",
+            "clean.pool",
+            "raw.sec_facts",
+            "raw.sec_file_facts",
+            "raw.sec_filings",
+            "raw.sec_old_page_figures",
+        ),
+    ),
+    323: Problem(
+        "A quarter's basic or diluted EPS left blank while its report gives it from continuing operations, with no "
+        "business sold, or under a partnership's other names per unit.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with basis as ({eps_basis("raw.sec_facts", f"select accn from raw.sec_facts where tag in ({_EPS_NAMES})")}),
+            sold as (   -- the periods each filing shows a business sold, closed or up for sale in
+                select distinct cik, accn, period_end from raw.sec_facts
+                where tag ilike '%DiscontinuedOperation%' and val <> 0
+            ),
+            read as (   -- each quarter's EPS under one of those names as the build reads them, and when first public:
+                        -- for a date its report prints, where its net income over its count agrees (clean.eps_dated,
+                        -- clean.eps_agrees), and from continuing operations only where it shows no business sold
+                select f.cik, f.tag, f.period_end, min(s.acceptance_datetime::timestamptz) as public_at
+                from raw.sec_facts f
+                join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+                join basis b on b.cik = f.cik and b.accn = f.accn and b.period_start = f.period_start
+                            and b.period_end = f.period_end
+                where f.taxonomy = 'us-gaap' and f.unit = 'USD/shares' and f.tag in ({_EPS_NAMES})
+                  and abs(date_diff('day', f.period_start, f.period_end) - {QUARTER_DAYS}) <= 20
+                  and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+                  and {eps_dated("f.period_end", "s.report_date")} and {eps_agrees("b", "f")}
+                  and not (f.tag in ({", ".join(sorted({f"'{n}'" for ns in CONTINUING.values() for n in ns}))})
+                           and exists (select 1 from sold d where d.cik = f.cik and d.accn = f.accn
+                                         and d.period_end = f.period_end))
+                group by all
+            )
+            -- the quarter's own EPS under one of those names for a figure left blank, in a report public by the row's
+            -- version
+            select x.cik, x.quarter_end, x.version
+            from clean.fundamentals x
+            join read r on r.cik = x.cik and r.period_end = x.quarter_end and r.public_at <= x.public_at
+            where (x.eps_basic is null
+                   and r.tag in ({", ".join(f"'{n}'" for n in (*PER_UNIT_OTHER["eps_basic"], *CONTINUING["eps_basic"]))}))
+               or (x.eps_diluted is null
+                   and r.tag in ({", ".join(f"'{n}'" for n in (*PER_UNIT_OTHER["eps_diluted"], *CONTINUING["eps_diluted"]))}))
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
+    ),
+    325: Problem(
+        "A quarter with no total liabilities, though its own old report page, which the clean layer reads, prints the "
+        "total: the test meant for worked-out totals dropped it with them, as Emmis's for August 2010.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join raw.sec_old_page_figures g on g.cik = f.cik
+            join raw.sec_filings s on s.cik = g.cik and s.accession_number = g.accession_number
+            -- the total the quarter's own page prints, not one worked out from its bottom line, for a balance sheet of
+            -- the report's own date, of a page the clean layer reads, public by the row's version
+            where f.total_liabilities is null
+              and g.figure = 'total_liabilities' and g.days = 0 and g.how is distinct from 'worked out' and g.val > 0
+              and abs(date_diff('day', g.period_end, s.report_date)) <= {OWN_REPORT_DAYS}
+              and s.report_date = f.quarter_end and s.acceptance_datetime::timestamptz <= f.public_at
+              and g.accession_number in (select accn from clean.reported))""",
+        reads=("clean.reported", "raw.sec_filings", "raw.sec_old_page_figures"),
+    ),
     329: Problem(
         "A 10-KT or 10-QT, the report a company files when it moves its year end, whose figures the SEC's tables hold, "
         "with no quarter of the company ending near its date: the clean layer read only 10-Ks and 10-Qs.",
@@ -928,9 +1138,44 @@ PROBLEMS = {
     ),
 }
 
+# What a ticket's later fix closes, where an earlier one's rows are kept already: its rows join them, each version once,
+# and its words and its where join the ticket's in the list. The rows kept first stay as they were
+LATER = {
+    283: Problem(
+        "And one whose balance sheet, from a page that names no unit the reader finds, is a thousand or a million times "
+        "off the company's own before it and after it: lululemon's total assets of 155 billion dollars for February "
+        "2008, printed 155,092,142.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with sheets as (   -- each page whose balance sheet the clean layer reads in another unit than the reader
+                select distinct p.cik, p.accn, p.period_end
+                from ({page_facts()}) p
+                join (values {page_names()}) n(figure, taxonomy, tag, unit)
+                     on n.taxonomy = p.taxonomy and n.tag = p.tag and n.unit = p.unit
+                join {PAGE_FIGURES} g on g.cik = p.cik and g.accession_number = p.accn and g.figure = n.figure
+                where g.days = 0 and p.period_start is null and g.val <> p.val
+            )
+            -- each version of the quarter that holds a figure of that balance sheet as the reader read it
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join sheets s on s.cik = f.cik and abs(date_diff('day', s.period_end, f.quarter_end)) <= {OWN_REPORT_DAYS}
+            join {PAGE_FIGURES} g on g.cik = s.cik and g.accession_number = s.accn and g.days = 0 and g.val <> 0
+            where {" or ".join(f"(g.figure = '{c}' and f.{c} = g.val)" for c in PAGE_BALANCES)})""",
+        reads=(
+            "raw.sec_companies",
+            "raw.sec_facts",
+            "raw.sec_file_facts",
+            "raw.sec_filings",
+            "raw.sec_old_page_figures",
+        ),
+    ),
+}
+
 
 def save(con: duckdb.DuckDBPyConnection) -> list[int]:
     """Keep the rows of each problem not listed yet, as they are now, and list it. Returns the tickets it kept.
+    A listed ticket's later problem (LATER) adds its rows once.
     A table a fix kept its rows in before the rows shared one moves in first, unchanged, and goes."""
     con.execute(f"create schema if not exists {SCHEMA}")
     con.execute(f"""
@@ -977,6 +1222,16 @@ def save(con: duckdb.DuckDBPyConnection) -> list[int]:
         )
         print(f"{BEFORE}  {n:,} rows: #{ticket}'s problem as it is before its fix", flush=True)
         saved.append(ticket)
+    for ticket, problem in LATER.items():
+        listed = con.execute(f"select about, where_sql from {KEPT} where ticket = ?", [ticket]).fetchone()
+        # Joined already when the list holds its words, or its where: the where is built from the clean layer's own
+        # code, so it reads otherwise after any change there, and its words must then say it is in
+        if listed is None or problem.about in listed[0] or problem.where in listed[1]:
+            continue  # nothing to join, or joined already: a later run must never add to it
+        n = _keep_later(con, ticket)
+        print(f"{BEFORE}  {n:,} rows joined #{ticket}'s: what its later fix closes, as it is before it", flush=True)
+        if ticket not in saved:
+            saved.append(ticket)
     return saved
 
 
@@ -1027,21 +1282,62 @@ def _keep(con: duckdb.DuckDBPyConnection, ticket: int, rows: str, old: str | Non
     return n
 
 
+def _keep_later(con: duckdb.DuckDBPyConnection, ticket: int) -> int:
+    """All at once or not at all: a listed ticket's later rows into the kept rows' table beside its first, but none it
+    kept already, and its words, its where and its count in the list. Returns how many rows it added."""
+    problem = LATER[ticket]
+    same = " and ".join(f"b.{column} is not distinct from {problem.table}.{column}" for column in problem.key)
+    count = f"select count(*) from {BEFORE} where ticket = ?"
+    con.execute("begin")
+    try:
+        _fit(con, problem.table)
+        had = con.execute(count, [ticket]).fetchone()[0]
+        con.execute(f"""insert into {BEFORE} by name
+            select {ticket} as ticket, *
+            from {problem.table}
+            -- rule: Keeps the rows that show what ticket #{ticket}'s later fix closes, as they were before it
+            where ({problem.where})
+              -- rule: Adds no row its first fix kept
+              and not exists (select 1 from {BEFORE} b where b.ticket = {ticket} and {same})""")
+        n = con.execute(count, [ticket]).fetchone()[0]
+        about, where, reads = _whole(ticket)
+        con.execute(
+            f"update {KEPT}\n-- rule: Lists a ticket's later problem with its first, and every row kept for both\n"
+            "set about = ?, where_sql = ?, reads = ?, rows_kept = ? where ticket = ?",
+            [about, where, reads, n, ticket],
+        )
+        con.execute("commit")
+    except BaseException:
+        con.execute("rollback")
+        raise
+    return n - had
+
+
+def _whole(ticket: int) -> tuple[str, str, list[str]]:
+    """A ticket's problem in words, its where and the tables that reads, with its later one's (LATER) if it has one."""
+    first, later = PROBLEMS[ticket], LATER.get(ticket)
+    if later is None:
+        return first.about, first.where, list(first.reads)
+    reads = sorted({*first.reads, *later.reads})
+    return f"{first.about} {later.about}", f"({first.where}) or ({later.where})", reads
+
+
 def report(con: duckdb.DuckDBPyConnection, ticket: int) -> str | None:
     """The ticket's before and after, in Markdown for a comment on it: how many rows had the problem before its fix and
     how many have it now, and the queries that show both. None while its problem is not listed."""
     problem = PROBLEMS[ticket]
+    about, where, _ = _whole(ticket)
     try:
         if not con.execute(f"select count(*) from {KEPT} where ticket = ?", [ticket]).fetchone()[0]:
             return None
     except duckdb.CatalogException:
         return None
     before = con.execute(f"select count(*) from {BEFORE} where ticket = ?", [ticket]).fetchone()[0]
-    now = con.execute(f"select count(*) from {problem.table} where {problem.where}").fetchone()[0]
+    now = con.execute(f"select count(*) from {problem.table} where {where}").fetchone()[0]
     same = " and ".join(f"b.{column} is not distinct from n.{column}" for column in problem.key)  # a balance: no start
     return f"""## Before and after
 
-**The problem:** {problem.about}
+**The problem:** {about}
 
 Before the fix went live, {before:,} rows of `{problem.table}` had it. They are kept in the warehouse in `{BEFORE}`, \
 marked with ticket {ticket}, never changed. Now {now:,} rows have it. Each query below runs on the copy, in DBeaver too.
@@ -1060,6 +1356,6 @@ where exists (select 1 from {BEFORE} b where b.ticket = {ticket} and {same});
 
 The problem now. Once the fix holds it reads no rows:
 ```sql
-select * from {problem.table} where {problem.where};
+select * from {problem.table} where {where};
 ```
 """

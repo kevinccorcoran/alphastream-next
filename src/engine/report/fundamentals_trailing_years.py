@@ -1,13 +1,16 @@
 """report.fundamentals_trailing_years: one row per company and year back from its newest quarter.
 
 A year here is any twelve months counted back, so it can end in another month than the company's fiscal year. Each
-money line comes twice: as filed, and in today's dollars beside it, from each quarter's twin, in whole dollars. Each
-statement's view splits it by statement, with split below."""
+money line is in August 2012 dollars (revenue_real), from each quarter's twin in clean.fundamentals, in whole dollars.
+The figures as filed are in the clean layer. Each statement's view splits it by statement, with split below.
+
+These years are every quarter's newest numbers, for looking. A test reads clean.fundamentals_trailing, where each
+quarter's twelve months are as they could be known when it went public (trailing.py)."""
 
 import duckdb
 
 from ..clean import CONCEPTS, FLOWS, MONEY
-from ..price_index import BASE_OF, DOLLARS_OF
+from ..price_index import BASE_OF
 
 # Trailing years: a year is complete when it has four quarters spanning a year. A flow adds up the four, and stays
 # empty unless all four have it. A balance sheet number is the year end's. Earnings per share and average share counts
@@ -16,42 +19,22 @@ STOCKS = [c for c, (kind, _, _) in CONCEPTS.items() if kind == "stock"]
 FULL_YEAR = "count(*) = 4 and date_diff('day', min(quarter_end), max(quarter_end)) between 250 and 290"
 
 
-def build(con: duckdb.DuckDBPyConnection, prices: bool = False) -> None:
-    """prices: whether the warehouse holds the price index. Without it today's dollars stay empty."""
-    rise = (
-        f"""(select max(value) filter (where month = date '{DOLLARS_OF}')
-                    / max(value) filter (where month = date '{BASE_OF}')
-             from (select month, arg_max(value, fetched_at) as value from raw.price_index group by month))"""
-        if prices
-        else "null::double"
+def shown(figure: str) -> str:
+    """The column a figure has in the report views: its 2012 dollars, or the figure itself when it is no money."""
+    return f"{figure}_real" if figure in MONEY else figure
+
+
+def build(con: duckdb.DuckDBPyConnection) -> None:
+    flows = ",\n                   ".join(
+        f"case when {FULL_YEAR} and count({c}) = 4 then sum({c}) end as {c}" for c in map(shown, FLOWS)
     )
-    today = ",\n                   ".join(f"l.{c}_real * p.rise as {c}_today" for c in MONEY)
-    flows = ",\n               ".join(
-        f"case when {FULL_YEAR} and count({c}) = 4 then sum({c}) end as {c}"
-        + (
-            f",\n               case when {FULL_YEAR} and count({c}_today) = 4 then sum({c}_today) end as {c}_today"
-            if c in MONEY
-            else ""
-        )
-        for c in FLOWS
-    )
-    stocks = ",\n               ".join(
-        f"max({c}) filter (where is_year_end) as {c}"
-        + (f", max({c}_today) filter (where is_year_end) as {c}_today" if c in MONEY else "")
-        for c in STOCKS
-    )
-    whole = ", ".join(f"round({c}_today)::bigint as {c}_today" for c in MONEY)
+    stocks = ",\n                   ".join(f"max({c}) filter (where is_year_end) as {c}" for c in map(shown, STOCKS))
+    whole = ", ".join(f"round({c}_real)::bigint as {c}_real" for c in MONEY)
     con.execute(f"""
         create or replace view report.fundamentals_trailing_years as
-        with prices as (
-            -- rule: Takes how much prices rose from the twins' month, BASE_OF, to today's, DOLLARS_OF
-            select {rise} as rise
-        ),
-        q as (
-            select l.*, l.quarter_end = max(l.quarter_end) over (partition by l.cik, l.years_ago) as is_year_end,
-                   -- rule: Turns each quarter's 2012 dollars into today's
-                   {today}
-            from report.fundamentals_latest l, prices p
+        with q as (
+            select l.*, l.quarter_end = max(l.quarter_end) over (partition by l.cik, l.years_ago) as is_year_end
+            from report.fundamentals_latest l
         ),
         years as (
             select cik, any_value(name) as name, any_value(ticker) as ticker, any_value(type) as type,
@@ -63,24 +46,23 @@ def build(con: duckdb.DuckDBPyConnection, prices: bool = False) -> None:
                    {flows},
                    -- rule: Takes balance sheet numbers from the year's last quarter
                    {stocks},
-                   -- rule: Names the month whose prices today's dollars are at
-                   date '{DOLLARS_OF}' as todays_dollars_month
+                   -- rule: Names the month whose prices the 2012 dollars are at
+                   date '{BASE_OF}' as real_dollars_month
             from q
             -- rule: Makes one row per company and year, counted back from its newest quarter
             group by cik, years_ago
         )
-        -- rule: Rounds today's dollars to whole dollars: the price change leaves fractions of a cent
+        -- rule: Rounds 2012 dollars to whole dollars: the price change leaves fractions of a cent
         select * replace ({whole})
         from years""")
 
 
 def split(con: duckdb.DuckDBPyConnection, statement: str, numbers: list[str]) -> None:
-    """One statement's view of these years: its numbers, each money line with today's dollars beside it."""
+    """One statement's view of these years: its numbers, each money line in 2012 dollars."""
     keys = ["cik", "name", "ticker", "type", "industry", "years_ago", "year_end", "fiscal_year", "fiscal_quarter"]
-    kept = [n for n in numbers if n in FLOWS or n in STOCKS]
-    lines = ", ".join(f"y.{n}, y.{n}_today" if n in MONEY else f"y.{n}" for n in kept)
+    lines = ", ".join(f"y.{shown(n)}" for n in numbers if n in FLOWS or n in STOCKS)
     con.execute(f"""
             create or replace view report.{statement}_trailing_years as
-            -- rule: Keeps the {statement.replace("_", " ")} numbers, each in today's dollars beside it
-            select {", ".join(f"y.{k}" for k in [*keys, "complete"])}, {lines}, y.todays_dollars_month
+            -- rule: Keeps the {statement.replace("_", " ")} numbers, money in 2012 dollars
+            select {", ".join(f"y.{k}" for k in [*keys, "complete"])}, {lines}, y.real_dollars_month
             from report.fundamentals_trailing_years y""")

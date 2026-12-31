@@ -7,7 +7,7 @@ from pathlib import Path
 import duckdb
 import pytest
 import test_clean
-from test_clean import _page_figures, _us_gaap, _warehouse, _year_before
+from test_clean import _page_figures, _sheet, _us_gaap, _warehouse, _year_before
 
 from engine import catalog, clean, config, defects, features, jobs, sec
 
@@ -50,6 +50,28 @@ def test_a_problem_no_row_had_is_listed_so_later_rows_are_never_taken_for_its_be
     toy.execute("insert into clean.figures values (4, -1)")  # a row that shows it after the fix
     assert defects.save(toy) == []
     assert kept(toy, 7) == []
+
+
+def test_a_ticket_s_later_fix_adds_its_rows_once_beside_those_kept_first(toy, monkeypatch):
+    defects.save(toy)
+    toy.execute("update clean.figures set val = 9 where cik = 2")  # the first fix leaves 3 as it was
+    later = defects.Problem("And one above four.", "clean.figures", ("cik",), "val > 4 or cik = 3", ("clean.more",))
+    monkeypatch.setattr(defects, "LATER", {7: later})
+    assert defects.save(toy) == [7]
+    assert kept(toy, 7) == [(1, 5), (2, -3), (3, -8)]  # the rows kept first stay as they were
+    listed = "select about, where_sql, reads, rows_kept from defects.problems"
+    where = "(val < 0) or (val > 4 or cik = 3)"
+    assert toy.execute(listed).fetchall() == [("A figure below zero. And one above four.", where, ["clean.more"], 3)]
+    toy.execute("insert into clean.figures values (4, 12)")
+    assert defects.save(toy) == []  # joined already
+    # and still joined once the code its where is built from changes: a later deploy must add no row
+    again = defects.Problem(later.about, later.table, later.key, "val > 3 or cik = 3", later.reads)
+    monkeypatch.setattr(defects, "LATER", {7: again})
+    assert defects.save(toy) == []
+    assert kept(toy, 7) == [(1, 5), (2, -3), (3, -8)]
+    monkeypatch.setattr(defects, "LATER", {7: later})
+    assert "3 rows of `clean.figures` had it" in defects.report(toy, 7)
+    assert "Now 4 rows have it" in defects.report(toy, 7)
 
 
 def test_every_problem_s_rows_share_one_table_so_a_fix_adds_rows_and_never_a_table(toy, monkeypatch):
@@ -128,6 +150,13 @@ def test_every_problem_reads_today_s_tables_and_names_its_rows_by_the_map_s_key(
             con.execute(query)  # each query the ticket gets runs
 
 
+def test_a_ticket_s_later_problem_is_found_in_the_table_its_first_was():
+    for ticket, later in defects.LATER.items():
+        first = defects.PROBLEMS[ticket]
+        assert (later.table, later.key) == (first.table, first.key)
+        assert later.about[:1].isupper() and later.about.endswith(".")
+
+
 def test_each_problem_is_written_the_way_the_merge_and_deploy_looks_for_it():
     source = Path(defects.__file__).read_text()
     for ticket in defects.PROBLEMS:
@@ -163,6 +192,25 @@ def test_a_printed_page_files_no_statement_for_a_problem_either(tmp_path, pages_
     ]
     found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[198].where}"
     assert con.execute(found).fetchall() == []
+
+
+def test_325_finds_a_version_with_no_total_liabilities_whose_own_page_printed_it(tmp_path, pages_of_2024):
+    # the build now fills each total a page printed, so the problem finds a version only while the total is blank, as
+    # the build left it before the fix: here emptied by hand. A total worked out from a page's bottom line is no problem
+    con = _warehouse(tmp_path, _us_gaap(Revenues=[r for r in test_clean.REVENUE if r[0] in ("A4", "A5")]))
+    _page_figures(con, "A1", [("total_assets", "2024-03-31", 0, 1000), ("total_liabilities", "2024-03-31", 0, 600)])
+    _page_figures(
+        con,
+        "A2",
+        [("total_assets", "2024-06-30", 0, 1100), ("total_liabilities", "2024-06-30", 0, 650, "worked out")],
+    )
+    # nor one printed for a balance sheet a month and a half before the date its report is filed under (#335)
+    _page_figures(con, "A3", [("total_assets", "2024-08-15", 0, 1150), ("total_liabilities", "2024-08-15", 0, 640)])
+    clean.build(con)
+    found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[325].where}"
+    assert con.execute(found).fetchall() == []
+    con.execute("update clean.fundamentals set total_liabilities = null")
+    assert con.execute(found).fetchall() == [(date(2024, 3, 31),)]
 
 
 def _read_again(con, accn, factor):
@@ -244,3 +292,92 @@ def test_283_takes_a_page_s_figure_until_a_later_report_gives_its_period_again(t
     ]
     a6_versions = con.execute("select count(*) from clean.fundamentals where public_at::date = '2025-11-03'").fetchone()
     assert a6_versions == (1,)  # A6's version stands, unfound
+
+
+def test_283_s_later_problem_finds_each_version_a_balance_sheet_put_right_changes_and_no_other(
+    tmp_path, pages_of_2024, monkeypatch
+):
+    # Acme's balance sheet for its second quarter was read a thousand times too big. A5 gives its total assets again:
+    # that version still holds the page's cash and equity
+    k = 1000
+    con = _warehouse(tmp_path, _us_gaap(Assets=[("A5", None, "2024-06-30", 1050)]))
+    con.execute(f"create table raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")  # no data file read
+    _sheet(con, "A1", "2024-03-31")
+    _sheet(con, "A2", "2024-06-30", k)
+    _sheet(con, "A3", "2024-09-30")
+    rows = "select quarter_end, version, columns(* exclude (cik, quarter_end, version)) from clean.fundamentals"
+    # the problem's where is written once, for pages filed before 2012, so the test's year goes in here
+    where = defects.LATER[283].where.replace("2012-01-01", clean.PAGES_BEFORE)
+    found = f"select quarter_end, version from clean.fundamentals where {where}"
+    with monkeypatch.context() as before:
+        before.setattr(clean, "SHEET_LINES", 100)  # as before the fix: no balance sheet is put right
+        clean.build(con)
+    was = {(q, v): rest for q, v, *rest in con.execute(rows).fetchall()}
+    shown = set(con.execute(found).fetchall())
+    clean.build(con)
+    now = {(q, v): rest for q, v, *rest in con.execute(rows).fetchall()}
+    assert shown == {key for key, rest in was.items() if now.get(key) != rest}
+    assert shown == {(date(2024, 6, 30), 1), (date(2024, 6, 30), 2)}
+    assert con.execute(found).fetchall() == []  # once put right, none
+
+
+def test_323_finds_a_version_with_no_eps_whose_report_gives_it_from_continuing_operations(tmp_path):
+    # the build now reads EPS from continuing operations where no business was sold, so the problem finds a version
+    # only while EPS is blank, as the build left it before the fix: here emptied by hand. A report that shows a business
+    # sold is no problem
+    q1, q2 = ("2024-01-01", "2024-03-31"), ("2024-04-01", "2024-06-30")
+    names = {
+        "Revenues": ("USD", [("A1", *q1, 100), ("A2", *q2, 110)]),
+        "IncomeLossFromContinuingOperationsPerBasicShare": ("USD/shares", [("A1", *q1, 1.32), ("A2", *q2, 0.50)]),
+        "IncomeLossFromDiscontinuedOperationsNetOfTaxPerBasicShare": ("USD/shares", [("A2", *q2, 0.10)]),
+        "NetIncomeLoss": ("USD", [("A1", *q1, 132)]),  # its income over its count agrees
+        "WeightedAverageNumberOfSharesOutstandingBasic": ("shares", [("A1", *q1, 100)]),
+    }
+    facts = {"us-gaap": {tag: {"units": {unit: test_clean._entries(rows)}} for tag, (unit, rows) in names.items()}}
+    con = _warehouse(tmp_path, {"cik": 1, "facts": facts})
+    found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[323].where}"
+    assert con.execute(found).fetchall() == []
+    con.execute("update clean.fundamentals set eps_basic = null")
+    assert con.execute(found).fetchall() == [(date(2024, 3, 31),)]
+
+
+def _like_filled(tmp_path, monkeypatch, facts):
+    """#315's rows before the rebuild, and the versions the rebuild changes or takes away, once the clean layer reads
+    the like names (clean.LIKE_NAMES): before, it read none of them."""
+    like = {name for names in clean.LIKE_NAMES.values() for name in names}
+    rows = "select quarter_end, public_at, columns(* exclude (cik, quarter_end, version, public_at))"
+    with monkeypatch.context() as before:
+        before.setattr(
+            clean, "STAND_INS", {c: [n for n in names if n not in like] for c, names in clean.STAND_INS.items()}
+        )
+        before.setattr(clean, "SHOWN", {c: names for c, names in clean.SHOWN.items() if c not in clean.LIKE_NAMES})
+        con = _warehouse(tmp_path, facts)
+    was = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
+    con.execute("create table clean.pool as select 1 as cik, true as in_pool")  # the company is in the pool
+    con.execute(f"create table raw.sec_file_facts ({sec.TABLES['sec_file_facts']})")  # and no data file read
+    con.execute(f"create table raw.sec_old_page_figures ({sec.TABLES['sec_old_page_figures']})")  # nor any page
+    found = f"select quarter_end, public_at from clean.fundamentals where {defects.PROBLEMS[315].where}"
+    found = set(con.execute(found).fetchall())
+    for table in ("clean.pool", "raw.sec_file_facts", "raw.sec_old_page_figures"):
+        con.execute(f"drop table {table}")
+    clean.build(con)
+    now = {(q, at): rest for q, at, *rest in con.execute(f"{rows} from clean.fundamentals").fetchall()}
+    return found, {key for key, rest in was.items() if now.get(key) != rest}
+
+
+def test_315_finds_each_version_a_like_name_fills_and_no_other(tmp_path, monkeypatch):
+    # NiSource gives its net equipment only under a utility's name for it in its 10-Q for September 2011. Before the
+    # rebuild, #315 finds the versions that name fills once it has agreed twice with the company's own figure: the
+    # third quarter's. Interest and debt expense beside it, a flow's like name, fills nothing
+    ends = [("A1", "2024-03-31"), ("A2", "2024-06-30"), ("A3", "2024-09-30")]
+    beside = [(accn, None, end, 11_200.0) for accn, end in ends[:2]]
+    facts = _us_gaap(
+        Assets=[(accn, None, end, 20_000.0) for accn, end in ends],
+        PropertyPlantAndEquipmentNet=beside,
+        PublicUtilitiesPropertyPlantAndEquipmentNet=[*beside, ("A3", None, "2024-09-30", 11_548.7)],
+        InterestExpense=[("A1", "2024-01-01", "2024-03-31", 30.0)],
+        InterestAndDebtExpense=[("A1", "2024-01-01", "2024-03-31", 30.0), ("A3", "2024-07-01", "2024-09-30", 38.0)],
+    )
+    found, changed = _like_filled(tmp_path, monkeypatch, facts)
+    assert found == changed
+    assert {q for q, _ in found} == {date(2024, 9, 30)}

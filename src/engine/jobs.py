@@ -1,4 +1,4 @@
-"""The engine's jobs. Each one is a single command: docker compose run --rm engine <job>"""
+"""The engine's jobs. Each one is a single command: docker compose run --rm job <job>"""
 
 import shutil
 from datetime import UTC, datetime
@@ -15,6 +15,7 @@ from engine import (
     map_versions,
     massive,
     models_repo,
+    old_prices,
     pool,
     price_index,
     report,
@@ -130,8 +131,10 @@ def sec_fetch_pages() -> None:
 def sec_fetch_files() -> None:
     """Fetch the data file of each report whose figures the SEC's tables hold none of, and keep its figures. And of each
     report whose balance sheet there gives equity and no retained earnings, at a company that gives it by the standard
-    name before and after, for its retained earnings under the company's own name. Each daily run fetches the new ones;
-    this fetches all of them, the first time: about 300 reports filed since 2012, and 3,138 for retained earnings."""
+    name before and after, for its retained earnings under the company's own name. And of each report whose statements
+    there give an EPS and no average share count, for its average share counts under the company's own names. Each
+    daily run fetches the new ones; this fetches all of them, the first time: about 300 reports filed since 2012, 3,138
+    for retained earnings and 7,730 for average share counts, eight at once."""
     sec_allowed()
     run(sec.pull_files)
 
@@ -231,7 +234,7 @@ def massive_allowed() -> None:
         env = config.environment()
         raise RuntimeError(
             f"{env} does not fetch from Massive unless asked: production does. To fetch here once, "
-            f"while production is not fetching: make job ENV={env} JOB=massive-fetch ALLOW_MASSIVE=1"
+            f"while production is not fetching: make job ENV={env} JOB=<job> ALLOW_MASSIVE=1"
         )
 
 
@@ -240,6 +243,18 @@ def massive_fetch() -> None:
     splits and dividends of the last 60 days, and add what is new. The first run reaches about 2 years back."""
     massive_allowed()
     run(massive.daily)
+
+
+def massive_fetch_history() -> None:
+    """Fetch every split Massive lists since 2003, once: the old system's bars are put back as traded with them."""
+    massive_allowed()
+    run(massive.history)
+
+
+def old_prices_load() -> None:
+    """Load the newest export of the old system's prices, made on the Mac by tools/export_old_prices.py, into the raw
+    tables, in place of the last one. The next clean build puts its bars back as traded."""
+    run(old_prices.load, compact=True)
 
 
 def compact() -> None:
@@ -284,6 +299,8 @@ JOBS = {
     "defects-report": defects_report,
     "price-index-fetch": price_index_fetch,
     "massive-fetch": massive_fetch,
+    "massive-fetch-history": massive_fetch_history,
+    "old-prices-load": old_prices_load,
     "backup": backup_raw,
     "backup-init": backup_init,
     "seed": seed_env,
