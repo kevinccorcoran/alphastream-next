@@ -56,6 +56,9 @@ Each blank figure of a quarter's newest version is put down to one cause, the fi
     its own figure, and the year so far less the months before (clean.disagreed)
   - emptied: a figure the checks on the filings emptied, a sign nothing settles
   - per unit: a partnership's EPS or average units, which it files per unit
+  - transition period: a sum or average of the quarter a transition report ends on, which the report gives only over
+    its months from the old year end to the new, not a quarter, and no filing gives the months to work the quarter out
+    from: Mosaic's 10-KT gives its seven months to 2013-12-31 (#329)
   - per share: EPS or average shares whose year or year so far is filed and not the quarter: a rate or an average
     cannot be subtracted
   - liabilities and equity: total assets blank beside a balance sheet
@@ -515,6 +518,11 @@ CHECKS = {
         "A figure the checks on the filings emptied: a sign nothing settles.", ("net_income", "operating_cash_flow")
     ),
     "per unit": Check("A partnership's EPS or average units, filed per unit.", PER_UNIT),
+    "transition period": Check(
+        "A sum or average a transition report gives only over its months from the old year end to the new, not a "
+        "quarter, with no filing that gives the months to work the quarter out from.",
+        SUMS + AVERAGES,
+    ),
     "per share": Check("EPS or average shares whose year or year so far is filed, not the quarter.", AVERAGES),
     "liabilities and equity": Check("Total assets blank beside a balance sheet.", ("total_assets",)),
     "gross profit equals revenue": Check(
@@ -564,6 +572,7 @@ TICKETS: dict[str | tuple[str, str], int] = {
     ("missing between", "net_income"): 77,
     ("missing between", "operating_cash_flow"): 72,
     "fourth quarter": 111,
+    "transition period": 329,
     "not above zero": 251,
     "too small": 260,
     "gross profit equals revenue": 174,
@@ -1079,7 +1088,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     """After clean.fundamentals: finds each faulty figure and keeps it in clean.faulty_records."""
     from . import clean  # clean runs this step, so it is read once it is loaded
 
-    facts, forms = clean.FACTS, clean.forms(amended=True)
+    facts, forms, transition = clean.FACTS, clean.forms(amended=True), clean.transition_forms()
     con.execute("""
         create or replace temp table newest as
         select * from clean.fundamentals
@@ -1127,6 +1136,19 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         {quarters}
         where f.form in {forms} and f.period_start is not null
         group by all""")
+    con.execute(f"""
+        create or replace temp table transition_periods as
+        with own_days as (   -- each transition report's own date, by the form the SEC's index gives the report: the
+                             -- SEC's tables give a few such reports' figures under the form 10-K or 10-Q
+            select distinct cik, report_date as period_end from report_dates
+            where form in {transition} and report_date is not null
+        )
+        select distinct f.cik, f.period_end, c.concept as figure
+        from {facts} f
+        join own_days d on d.cik = f.cik and d.period_end = f.period_end
+        join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit and c.kind <> 'stock'
+        -- rule: Finds a sum or average over months that are no quarter, to a transition report's date
+        where f.form in {forms} and f.period_start is not null and not {_days(QUARTER)}""")
     con.execute(f"""
         create or replace temp table other_names as
         select distinct f.cik, f.period_end, n.figure
@@ -1309,6 +1331,8 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
                        when e.cik is not null then 'emptied'
                        -- rule: A partnership's EPS or average units, filed per unit
                        when p.figure in {_listed(PER_UNIT)} and o.figure is not null then 'per unit'
+                       -- rule: A sum or average a transition report gives only over months that are no quarter
+                       when t.cik is not null and not coalesce(l.quarter, false) then 'transition period'
                        -- rule: EPS or average shares whose year or year so far is filed, not its quarter
                        when p.figure in {_listed(AVERAGES)} and p.given and (l.year or l.year_to_date)
                             and not l.quarter then 'per share'
@@ -1344,6 +1368,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
             left join told_two_ways t2 on t2.cik = p.cik and t2.quarter_end = p.quarter_end and t2.figure = p.figure
             left join filed_lengths l on l.cik = p.cik and l.period_end = p.quarter_end and l.figure = p.figure
             left join other_names o on o.cik = p.cik and o.period_end = p.quarter_end and o.figure = p.figure
+            left join transition_periods t on t.cik = p.cik and t.period_end = p.quarter_end and t.figure = p.figure
             left join stand_ins_filed s on s.cik = p.cik and s.period_end = p.quarter_end and s.figure = p.figure
             left join only_yearly y on y.cik = p.cik and y.fiscal_year = p.fiscal_year and y.figure = p.figure
             left join (select distinct cik, quarter_end, figure from year_so_far) ys

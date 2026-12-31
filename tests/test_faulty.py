@@ -12,7 +12,7 @@ def _con(values=(), facts=(), reported=()):
     """clean's tables, empty but for clean.concepts, these clean.quarter_values rows (cik, concept, quarter end,
     public_at, val), these facts (cik, taxonomy:tag, unit, start, end, val), each filed in a 10-Q, and these
     clean.reported numbers (cik, concept, start, end, val), each from its own year's report: the one for the period it
-    ends, dated that day (report_dates), unless a sixth value gives the end of the later report it came from."""
+    ends, a 10-Q dated that day (report_dates), unless a sixth value gives the end of the later report it came from."""
     con = duckdb.connect()
     con.execute("set timezone = 'UTC'")
     con.execute("create schema clean")
@@ -56,12 +56,16 @@ def _con(values=(), facts=(), reported=()):
         "create table raw.sec_filings (cik integer, accession_number varchar, acceptance_datetime varchar, "
         "form varchar)"
     )
-    con.execute("create temp table report_dates (cik integer, accession_number varchar, report_date date)")
+    con.execute(
+        "create temp table report_dates (cik integer, accession_number varchar, report_date date, form varchar default '10-Q')"
+    )
     con.execute(
         "create temp table disagreed (cik integer, concept varchar, q_end date, public_at timestamp with time zone)"
     )
     if reports:
-        con.executemany("insert into report_dates values (?, ?, ?)", sorted(reports))
+        con.executemany(
+            "insert into report_dates (cik, accession_number, report_date) values (?, ?, ?)", sorted(reports)
+        )
     con.execute(
         "create temp table facts (cik integer, taxonomy varchar, tag varchar, unit varchar, period_start date, "
         "period_end date, val double, form varchar)"

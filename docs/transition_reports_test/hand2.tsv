@@ -1,0 +1,31 @@
+accession_number	cik	company	form	date	total_assets	net_income	how the quarter's net income is found
+0001567892-17-000010	1567892	Keenova Therapeutics	10-QT	2016-12-30	15206300000	-153200000	the three months it gives
+0001628280-25-053146	43920	Greif	10-KT	2025-09-30	5766800000		two months and eleven months: no quarter
+0001104659-15-028748	1504167	Trex Wind-Down	10-KT	2015-01-31	2173000		one month (January 2015) only: no quarter
+0000866121-16-000064	866121	Northrop Grumman Innovation Systems	10-KT	2015-12-31	5353556000	54237000	the three months it gives, under its only net income name for them (available to common)
+0001525221-23-000010	1525221	Bristow Group	10-KT	2022-12-31	1812001000	-6977000	nine months less the 10-Q's six: 13,528,000 - 20,505,000
+0001227654-21-000309	1227654	Compass Minerals	10-KT	2021-09-30	1630900000	-56000000	nine months less the 10-Q's six: -213,300,000 - -157,300,000
+0001193125-12-117369	868725	Rentech	10-KT	2011-12-31	360528000	-8531000	the three months it gives
+0001185185-19-001010	1471727	SRX Global	10-KT	2018-12-31	2564506		four months less the 10-Q's three leaves one: no quarter
+0001185185-26-000941	1326205	IGC Pharma	10-KT	2025-12-31	9712000	-726000	nine months less the 10-Q's six: -4,146,000 - -3,420,000
+0001193125-16-505383	318833	Team	10-KT	2015-12-31	798991000		seven months: no quarter
+0000921895-15-000623	93859	OBH	10-KT	2014-12-31	not given	91050000	no total assets under a name the clean layer reads; the three months it gives
+0001140361-13-012373	1070698	Horizon Pharmaceutical	10-KT	2012-12-31	68123000		four months less the 10-Q's three leaves one: no quarter
+0001144204-17-007119	1615063	Inspired Entertainment	10-QT	2016-12-31	209554000	-22383000	the three months it gives (98 days)
+0001213900-14-006474	1553643	Relmada Therapeutics	10-KT	2014-06-30	25764450		six months, whose first three are only in an 8-K, which the clean layer does not read: no quarter
+0001062993-13-001431	1172136	US Geothermal	10-KT	2012-12-31	240496096	382127	nine months less the 10-Q's six: -1,314,844 - -1,696,971
+0001144204-14-041793	1083446	Astrana Health	10-QT	2014-03-31	9483377		two months: no quarter
+0000883902-19-000009	883902	Cornerstone Building Brands	10-QT	2018-12-31	5141187000		two months (64 days): no quarter
+0001715768-21-000088	1715768	Transphorm	10-KT	2021-03-31	18144000	-6579000	the three months it gives
+0001144204-12-050732	1433607	InspireMD	10-KT	2012-06-30	16014000	-3941000	six months less the 10-Q's three: -7,081,000 - -3,140,000
+0001795250-25-000011	1795250	Sphere Entertainment	10-KT	2024-12-31	4515300000	-125950000	the three months it gives
+0001558370-25-011807	875355	Bloomia Holdings	10-KT	2025-06-30	96102000	1047000	six months less the 10-Q's three: 1,496,000 - 449,000
+0001439288-21-000016	1439288	Zurn Elkay Water Solutions	10-KT	2020-12-31	3401100000	37200000	the three months it gives
+0001079974-16-001044	890821	Enveric Biosciences	10-KT	2015-12-31	13834934		nine months with no six months to subtract: no quarter
+0001213900-15-007370	1527728	Lunai Bioworks	10-KT	2015-06-30	2072877	-1420103	six months less the 10-Q's three: -2,673,448 - -1,253,345
+0001493152-24-033600	1774170	Powerfleet	10-KT	2024-03-31	308680000	-8515000	the three months it gives
+0001078207-21-000097	1078207	Bowflex	10-QT	2021-03-31	354230000	30404000	the three months it gives
+0001477932-14-007353	1506251	Citius Pharmaceuticals	10-KT	2014-09-30	1557461		nine months with no six months to subtract: no quarter
+0001144204-16-087869	724742	Trinity Place Holdings	10-KT	2015-12-31	86956000		one month and ten months: no quarter
+0001193125-10-257767	1339947	Viacom	10-KT	2010-09-30	22096000000	189000000	the three months it gives
+0000046640-14-000006	46640	Kraft Heinz Foods	10-KT	2013-12-29	not given	not given	no total assets or net income under a name the clean layer reads

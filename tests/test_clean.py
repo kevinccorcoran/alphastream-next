@@ -3991,3 +3991,131 @@ def test_a_share_count_in_thousands_is_corrected_and_one_with_no_eps_beside_it_e
         ("eps_basic", date(2024, 12, 31), 260),
         ("shares_basic_average", date(2024, 12, 31), 260),
     ]
+
+
+def test_a_10_kt_s_quarter_has_a_row_with_its_balance_sheet_and_the_months_its_10_q_leaves(tmp_path, monkeypatch):
+    # the company moves its year end from June to December: a 10-Q for July to September, then a 10-KT for the six
+    # months to December, which give the quarter to December less the 10-Q's three months
+    monkeypatch.setitem(
+        globals(),
+        "FILINGS",
+        [
+            ("B1", "10-K", "2024-06-30", "2024-08-20T20:00:00.000Z", "FY"),
+            ("B2", "10-Q", "2024-09-30", "2024-11-01T20:00:00.000Z", "Q1"),
+            ("B3", "10-KT", "2024-12-31", "2025-03-01T20:00:00.000Z", "FY"),
+        ],
+    )
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[
+                ("B1", "2023-07-01", "2024-06-30", 400),
+                ("B2", "2024-07-01", "2024-09-30", 100),
+                ("B3", "2024-07-01", "2024-12-31", 230),
+            ],
+            Assets=[
+                ("B1", None, "2024-06-30", 1000),
+                ("B2", None, "2024-09-30", 1100),
+                ("B3", None, "2024-12-31", 1200),
+            ],
+        ),
+    )
+    rows = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter, revenue, total_assets") if v == 1}
+    assert rows[date(2024, 12, 31)] == [2024, "Q4", 130, 1200]
+    assert rows[date(2024, 9, 30)] == [2024, "Q1", 100, 1100]
+
+
+def test_a_quarter_a_transition_report_names_by_its_own_period_is_named_from_the_company_s_year_ends(
+    tmp_path, monkeypatch
+):
+    # Genie Energy's 10-QT for the quarter to 31 December 2011 names it T1, where a 10-Q names Q1 to Q4. The quarter is
+    # named as the company's year ends place it: here one quarter after the year end of its 10-K, in fiscal 2025
+    monkeypatch.setitem(
+        globals(),
+        "FILINGS",
+        [
+            ("D1", "10-K", "2024-09-30", "2024-11-20T20:00:00.000Z", "FY"),
+            ("D2", "10-QT", "2024-12-31", "2025-02-10T20:00:00.000Z", "T1"),
+        ],
+    )
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[("D1", "2023-10-01", "2024-09-30", 400), ("D2", "2024-10-01", "2024-12-31", 110)],
+            Assets=[("D1", None, "2024-09-30", 1000), ("D2", None, "2024-12-31", 1100)],
+        ),
+    )
+    rows = {q: rest for q, v, *rest in _quarters(con, "fiscal_year, fiscal_quarter, revenue, total_assets") if v == 1}
+    assert rows[date(2024, 12, 31)] == [2025, "Q1", 110, 1100]
+    assert rows[date(2024, 9, 30)][:2] == [2024, "Q4"]
+
+
+def test_a_transition_report_dated_a_day_from_a_10_q_adds_no_quarter_of_its_own(tmp_path, monkeypatch):
+    # Pilgrim's Pride filed a 10-Q to 26 December 2009 and a 10-QT to the 27th on the same day, with the same figures:
+    # one quarter, not two
+    monkeypatch.setitem(
+        globals(),
+        "FILINGS",
+        [
+            ("P1", "10-K", "2024-09-28", "2024-11-20T20:00:00.000Z", "FY"),
+            ("P2", "10-Q", "2024-12-28", "2025-02-04T20:00:00.000Z", "Q1"),
+            ("P3", "10-QT", "2024-12-29", "2025-02-04T20:00:00.000Z", "Q1"),
+        ],
+    )
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            Revenues=[
+                ("P1", "2023-10-01", "2024-09-28", 400),
+                ("P2", "2024-09-29", "2024-12-28", 110),
+                ("P3", "2024-09-29", "2024-12-29", 110),
+            ],
+            Assets=[
+                ("P1", None, "2024-09-28", 1000),
+                ("P2", None, "2024-12-28", 1100),
+                ("P3", None, "2024-12-29", 1100),
+            ],
+        ),
+    )
+    rows = {q: rest for q, v, *rest in _quarters(con, "revenue, total_assets") if v == 1}
+    assert rows == {date(2024, 9, 28): [None, 1000], date(2024, 12, 28): [110, 1100]}
+
+
+# The SEC's tables give a few transition reports' figures under the form 10-K, as Mama's Creations' 10-KT to January 2014
+@pytest.mark.parametrize("tagged", ["10-KT", "10-K"])
+def test_a_transition_report_s_months_that_are_no_quarter_leave_its_flow_blank_for_a_cause_of_its_own(
+    tmp_path, monkeypatch, tagged
+):
+    # Mosaic moved its year end from May to December: its 10-KT gives seven months, which less its 10-Q's three months
+    # to August leave four, no quarter
+    monkeypatch.setitem(
+        globals(),
+        "FILINGS",
+        [
+            ("C1", "10-K", "2024-05-31", "2024-07-20T20:00:00.000Z", "FY"),
+            ("C2", "10-Q", "2024-08-31", "2024-10-01T20:00:00.000Z", "Q1"),
+            ("C3", "10-KT", "2024-12-31", "2025-02-20T20:00:00.000Z", "FY"),
+        ],
+    )
+    facts = _us_gaap(
+        NetIncomeLoss=[
+            ("C1", "2023-06-01", "2024-05-31", 400),
+            ("C2", "2024-06-01", "2024-08-31", 100),
+            ("C3", "2024-06-01", "2024-12-31", 240),
+        ],
+        Assets=[
+            ("C1", None, "2024-05-31", 1000),
+            ("C2", None, "2024-08-31", 1100),
+            ("C3", None, "2024-12-31", 1200),
+        ],
+    )
+    for tag in facts["facts"]["us-gaap"].values():
+        for entry in tag["units"]["USD"]:
+            entry["form"] = tagged if entry["accn"] == "C3" else entry["form"]
+    con = _warehouse(tmp_path, facts)
+    rows = {q: rest for q, v, *rest in _quarters(con, "net_income, total_assets") if v == 1}
+    assert rows[date(2024, 12, 31)] == [None, 1200]
+    found = con.execute(
+        "select found_by, ticket from clean.faulty_records where quarter_end = '2024-12-31' and figure = 'net_income'"
+    ).fetchall()
+    assert found == [("transition period", 329)]

@@ -669,6 +669,12 @@ OFF_QUARTER = 25
 # of them deciding: Microsoft names the year to 30 June 2010 its fiscal 2010, Home Depot the one to 31 January 2010 its
 # fiscal 2009, and some companies change how they number it
 NAMED_NEAREST = 8
+# The names a transition report may give its own period, where a 10-K or 10-Q gives FY or Q1 to Q4: Genie Energy's 10-QT
+# for the quarter to 31 December 2011 names it T1. Such a quarter is left unnamed, so its company's year ends name it
+TRANSITION_PERIODS = ("T1", "T2", "T3", "T4", "CY")
+# A transition report dated this many days or fewer from a 10-K or 10-Q of the same company reports that one's quarter:
+# Pilgrim's Pride filed a 10-Q to 26 December 2009 and a 10-QT to the 27th on the same day, with the same figures
+SAME_QUARTER = 10
 # A year of three 12 week quarters and one of 16, as PepsiCo's and Costco's, gives a nine months of 36 weeks: 251 days
 # from its first day to its last, 23 short of three quarters. It counts as three
 NINE_MONTHS_OF_WEEKS = 36 * 7 - 1
@@ -852,8 +858,16 @@ SHEET_LINE_SPAN = 30
 
 
 def forms(amended: bool = False) -> str:
-    """The reports numbers are read from (targets.REPORT_FORMS), as SQL reads a list. amended: their amendments too."""
-    chosen = [*targets.REPORT_FORMS, *(f"{form}/A" for form in targets.REPORT_FORMS if amended)]
+    """The reports numbers are read from (targets.REPORT_FORMS), and the transition reports a company files when it
+    moves its year end (targets.TRANSITION_FORMS), as SQL reads a list. amended: their amendments too."""
+    read = [*targets.REPORT_FORMS, *targets.TRANSITION_FORMS]
+    chosen = [*read, *(f"{form}/A" for form in read if amended)]
+    return "(" + ", ".join(f"'{form}'" for form in chosen) + ")"
+
+
+def transition_forms() -> str:
+    """The transition reports and their amendments (targets.TRANSITION_FORMS), as SQL reads a list."""
+    chosen = [*targets.TRANSITION_FORMS, *(f"{form}/A" for form in targets.TRANSITION_FORMS)]
     return "(" + ", ".join(f"'{form}'" for form in chosen) + ")"
 
 
@@ -913,6 +927,11 @@ def _best_name_stays() -> str:
 def _never_negative() -> str:
     """NEVER_NEGATIVE as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in NEVER_NEGATIVE) + ")"
+
+
+def _transition_periods() -> str:
+    """TRANSITION_PERIODS as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in TRANSITION_PERIODS) + ")"
 
 
 def _cash_flow_lines() -> str:
@@ -3538,15 +3557,17 @@ def cost_agrees() -> str:
 def _name_from_year_ends(con) -> None:
     """Names each quarter its first report leaves unnamed (#277), as one filed before the company's first data file:
     Microsoft's to 30 September 2006 is the first quarter of its fiscal 2007. Its place is counted in whole quarters
-    back from the end of the fiscal year it falls in, an annual report's own date (OFF_QUARTER), or on from the year
-    before where no annual report ends its year. Its year is numbered as the company numbers its nearest named quarters
-    (NAMED_NEAREST), or at a company with none, as most do whose year ends in that month. A quarter no fiscal year end
-    places stays unnamed. Rewrites the temp table quarter_ends, and reads report_dates."""
+    back from the end of the fiscal year it falls in, an annual report's own date or a 10-KT's, the new year end a
+    change of year end brings (OFF_QUARTER), or on from the year before where no annual report ends its year. Its year
+    is numbered as the company numbers its nearest named quarters (NAMED_NEAREST), or at a company with none, as most
+    do whose year ends in that month. A quarter no fiscal year end places stays unnamed. Rewrites the temp table
+    quarter_ends, and reads report_dates."""
     con.execute(f"""
         create or replace temp table quarter_ends as
         with year_ends as (
-            -- rule: Takes each annual report's own date as the end of a fiscal year
-            select distinct cik, report_date as year_end from report_dates where form = '10-K' and report_date is not null
+            -- rule: Takes each annual report's own date as the end of a fiscal year, a 10-KT's too
+            select distinct cik, report_date as year_end from report_dates
+            where form in ('10-K', '10-KT') and report_date is not null
         ),
         after as (
             select q.*, e.year_end as next_end
@@ -3666,17 +3687,25 @@ def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
         create or replace temp table quarter_ends as   -- the quarters each company reports, with their fiscal names
         with firsts as (
             select cik, report_date as q_end, arg_min(accession_number, acceptance_datetime || accession_number) as accn
-            from report_dates
-            -- rule: Lists the quarters each company reported in a 10-K or 10-Q
+            from report_dates r
+            -- rule: Lists the quarters each company reported in a 10-K or 10-Q, or a transition report
             where form in {forms()} and report_date is not null
+                -- rule: Lists no transition report's date within SAME_QUARTER days of a 10-K's or 10-Q's
+                and not (form in {transition_forms()} and exists (
+                    select 1 from report_dates o where o.cik = r.cik and o.form in ('10-K', '10-Q')
+                    and o.report_date <> r.report_date
+                    and abs(date_diff('day', o.report_date, r.report_date)) <= {SAME_QUARTER}))
             group by all
             union all
             -- rule: And each quarter between them that only other reports give (_later_quarters)
             select cik, q_end, null as accn from later_quarters
         )
         -- rule: Names each quarter by its fiscal year and quarter, from its first filing
-        select q.cik, q.q_end, max(f.fy) as fiscal_year,
-               case max(f.fp) when 'FY' then 'Q4' else max(f.fp) end as fiscal_quarter
+        select q.cik, q.q_end,
+               -- rule: Leaves a quarter unnamed whose first filing names a transition report's own period
+               case when max(f.fp) in {_transition_periods()} then null else max(f.fy) end as fiscal_year,
+               case when max(f.fp) = 'FY' then 'Q4' when max(f.fp) in {_transition_periods()} then null else max(f.fp)
+               end as fiscal_quarter
         from firsts q
         left join {FACTS} f on f.cik = q.cik and f.accn = q.accn
         group by all""")

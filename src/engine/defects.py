@@ -1127,6 +1127,21 @@ PROBLEMS = {
               and g.accession_number in (select accn from clean.reported))""",
         reads=("clean.reported", "raw.sec_filings", "raw.sec_old_page_figures"),
     ),
+    329: Problem(
+        "A 10-KT or 10-QT, the report a company files when it moves its year end, whose figures the SEC's tables hold, "
+        "with no quarter of the company ending near its date: the clean layer read only 10-Ks and 10-Qs.",
+        "raw.sec_filings",
+        ("cik", "accession_number"),
+        """form in ('10-KT', '10-QT')
+            -- the SEC's tables hold its figures
+            and accession_number in (select accn from raw.sec_facts)
+            -- of a company in the pool
+            and cik in (select cik from clean.pool where in_pool)
+            -- and no quarter of the company ends within 10 days of its date
+            and not exists (select 1 from clean.fundamentals f where f.cik = sec_filings.cik
+                            and abs(date_diff('day', f.quarter_end, sec_filings.report_date)) <= 10)""",
+        reads=("clean.fundamentals", "clean.pool", "raw.sec_facts"),
+    ),
     335: Problem(
         "A quarter on the day the SEC's index gives an old report's page, the day it was filed, not on the period the "
         "page gives: Pool Corp's revenue for its quarter to 2007-09-30 sits on 2007-10-30.",

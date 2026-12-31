@@ -60,6 +60,10 @@ POOL_OTHER_CURRENCY = {
 }
 # The reports the numbers are read from. Their amendments count too. Applies at the next build of the clean layer
 REPORT_FORMS = ("10-K", "10-Q")
+# The reports a company files when it moves its year end, for the months from its old year end to its new one: Mosaic's
+# 10-KT for the seven months to 2013-12-31 (#329). The clean layer reads them as it reads REPORT_FORMS, their
+# amendments too. The SEC load already fetches a company that files one. Applies at the next build of the clean layer
+TRANSITION_FORMS = ("10-KT", "10-QT")
 # The first month end the ranks take. Before it most of the pool had no numbers yet: the SEC's own tables began with
 # the biggest companies in 2009 and reached the rest in 2011, so an earlier rank compares big companies only.
 # Move it back once older numbers fill the pool. Applies at the next build of the features layer
