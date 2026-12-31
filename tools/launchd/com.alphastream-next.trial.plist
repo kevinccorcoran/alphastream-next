@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Runs the trials and deploys the Issues tab asks for (tools/trial_runner.sh) whenever a request lands in
-     .trials/requests, and every ten minutes, so a request made in the quiet hours starts once they end.
+     .trials/requests, and every ten minutes, so a request that had to wait starts once it can.
      On this Mac: cp tools/launchd/com.alphastream-next.trial.plist ~/Library/LaunchAgents/ and then
      launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.alphastream-next.trial.plist -->
 <plist version="1.0">
