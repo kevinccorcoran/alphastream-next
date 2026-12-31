@@ -694,6 +694,9 @@ MOVED_BACK_AT_MOST = 92
 # A flow over this many days or more is a quarter's or longer. A shorter one, as a month's buybacks, ends on any day, so
 # it does not show that a report covers the period to it
 PERIOD_AT_LEAST = 60
+# A company whose quarters end on a Saturday may date its statements by the month's end, days from the day the SEC's index
+# gives. FEW_DAYS is how far apart the two may be and still be one quarter's day (#335)
+FEW_DAYS = 7
 # Numbers that are never below zero: revenue, costs and payments. A quarter of one worked out below zero from a
 # restated figure and one as first filed is a mismatch, not a number. And a filing that gives one of them as zero
 # under one name and as a figure under another means the figure: Dow's annual reports file Revenues as 0
@@ -857,9 +860,11 @@ def forms(amended: bool = False) -> str:
 def report_dates(facts: str = "raw.sec_facts", pages: str | None = None) -> str:
     """Each report the numbers are read from, with its own date (report_date), as SQL: the date the SEC's index gives
     it, unless no figure of the company ends that day. Then the last day of the period the report covers: the last day,
-    up to the day it was filed, that both a flow and a balance of the report end. Nor where only odd figures of the company
-    end that day, no balance and nothing over a quarter or longer (PERIOD_AT_LEAST), and most of the report's own figures
-    end more than NEAR_DAYS from it: then the day they end (#335). facts: where the figures are read.
+    up to the day it was filed, that both a flow and a balance of the report end. Nor where only odd figures of the
+    company end that day, no balance and nothing over a quarter or longer (PERIOD_AT_LEAST), and most of the report's own
+    figures end more than NEAR_DAYS from it: then the day they end (#335). Nor where no report gives the company's total
+    assets or profit for that day, and most of the report's own figures end up to FEW_DAYS from it: then the day they
+    end. Synaptics' 10-Q indexed 2015-09-26 dates its statements 2015-09-30. facts: where the figures are read.
     pages: the old report pages' figures as the clean layer reads them (page_facts), a table or a query in brackets, or
     None while the warehouse holds none. A page is dated by the day its figures end, as page_facts dates them: the
     period the page gives where the SEC's index gives the day it was filed (#335). Pool Corp's 10-Q for its quarter to
@@ -879,6 +884,8 @@ def report_dates(facts: str = "raw.sec_facts", pages: str | None = None) -> str:
             select f.cik, f.accn, f.period_end as day, count(*) as figures,
                    -- a balance, or a flow over about a quarter or longer: what a report gives to its period's last day
                    bool_or(f.period_start is null or f.period_end - f.period_start >= {PERIOD_AT_LEAST}) as whole,
+                   -- its total assets or its profit: what every report's statements give for its own day
+                   bool_or(f.tag in ('Assets', 'NetIncomeLoss', 'ProfitLoss')) as statement,
                    bool_or(f.period_start is not null) and bool_or(f.period_start is null) as both
             from {facts} f
             join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
@@ -909,6 +916,14 @@ def report_dates(facts: str = "raw.sec_facts", pages: str | None = None) -> str:
                          and not exists (select 1 from ends e where e.cik = i.cik and e.day = i.report_date and e.whole)
                          -- rule: More than NEAR_DAYS away, a quarter at most, and never a day another report holds
                          and abs(date_diff('day', i.main_day, i.report_date)) between {NEAR_DAYS + 1} and {MOVED_BACK_AT_MOST}
+                         and not exists (select 1 from indexed x where x.cik = i.cik and x.form in {forms()}
+                                           and x.report_date = i.main_day and x.accession_number <> i.accession_number)
+                    then i.main_day
+                    -- rule: Or by that day, FEW_DAYS off at most, when no total assets or profit end on its date
+                    when i.main_day is not null
+                         and not exists (select 1 from ends e where e.cik = i.cik and e.day = i.report_date and e.statement)
+                         and abs(date_diff('day', i.main_day, i.report_date)) between 1 and {FEW_DAYS}
+                         -- rule: Never onto a day another report holds
                          and not exists (select 1 from indexed x where x.cik = i.cik and x.form in {forms()}
                                            and x.report_date = i.main_day and x.accession_number <> i.accession_number)
                     then i.main_day else i.report_date end as report_date

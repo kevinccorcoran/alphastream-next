@@ -2134,16 +2134,17 @@ def test_a_year_of_12_week_quarters_and_one_of_16_gets_its_fourth_quarter_and_th
     ]
 
 
-def _share_count_row(tmp_path, monkeypatch, indexed, figures_end, elsewhere=()):
+def _share_count_row(tmp_path, monkeypatch, indexed, figures_end, elsewhere=(), **lines):
     """The quarter end of the row that holds Q3's report's cover page share count, when the SEC's index dates that
-    report at indexed and its balance sheet and quarter's revenue end on figures_end. elsewhere: more revenue rows."""
+    report at indexed and its balance sheet and quarter's revenue end on figures_end. elsewhere: more revenue rows.
+    lines: other lines, by their SEC names."""
     filings = [(accn, form, indexed if accn == "A3" else day, at, fp) for accn, form, day, at, fp in FILINGS]
     monkeypatch.setitem(globals(), "FILINGS", filings)
     end = date.fromisoformat(figures_end)
     start = date(end.year, end.month - 2, 1).isoformat()
     facts = _us_gaap(
         Revenues=[row for row in REVENUE if row[0] != "A3"] + [("A3", start, figures_end, 120), *elsewhere],
-        Assets=[("A3", None, figures_end, 1100)],
+        **{"Assets": [("A3", None, figures_end, 1100)], **lines},
     )
     facts["facts"]["dei"] = {
         "EntityCommonStockSharesOutstanding": {"units": {"shares": _entries([("A3", None, "2024-10-25", 48)])}}
@@ -2178,6 +2179,27 @@ def test_a_report_moves_off_an_index_date_only_a_month_s_figure_ends_on(tmp_path
     # Tech Data's 10-Q for its quarter to 2012-07-31 is indexed 2012-05-31. Its reports give a buyback plan for that May
     elsewhere = [("A4", "2024-08-01", "2024-08-31", 40)]
     assert _share_count_row(tmp_path, monkeypatch, "2024-08-31", "2024-09-30", elsewhere) == [date(2024, 9, 30)]
+
+
+def test_a_report_moves_a_few_days_to_its_statements_day_when_only_odd_figures_end_on_its_index_date(
+    tmp_path, monkeypatch
+):
+    # Synaptics' 10-Q for its quarter to September 2015 is indexed 2015-09-26, a Saturday, and dates its statements
+    # 2015-09-30. Only a later report's restructuring charge for that quarter ends on the 26th
+    charge = [("A4", "2024-06-30", "2024-09-28", 2)]
+    row = _share_count_row(tmp_path, monkeypatch, "2024-09-28", "2024-09-30", RestructuringCharges=charge)
+    assert row == [date(2024, 9, 30)]
+
+
+@pytest.mark.parametrize(
+    "line, start", [("NetIncomeLoss", "2024-06-30"), ("ProfitLoss", "2024-06-30"), ("Assets", None)]
+)
+def test_a_report_keeps_its_index_date_when_a_report_gives_a_statement_for_that_day(tmp_path, monkeypatch, line, start):
+    # Carrols' 10-Q indexed 2011-07-03 dates its statements 2011-06-30, but its next year's report gives the 3rd
+    given = {line: [("A4", start, "2024-09-28", 9)]}
+    if line == "Assets":
+        given = {"Assets": [("A3", None, "2024-09-30", 1100), *given["Assets"]]}
+    assert _share_count_row(tmp_path, monkeypatch, "2024-09-28", "2024-09-30", **given) == [date(2024, 9, 28)]
 
 
 INVESTING = "NetCashProvidedByUsedInInvestingActivities"
