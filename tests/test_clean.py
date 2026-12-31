@@ -1641,6 +1641,208 @@ def test_a_worked_out_total_never_replaces_one_the_company_filed_for_its_date(tm
     assert later[Q1_END] == [700, 700]  # the later report's equity makes a second version, without its 750
 
 
+def _equity(tmp_path, **names):
+    """Equity and total liabilities in each version of each quarter, for a company filing these names."""
+    con = _warehouse(tmp_path, _us_gaap(**names))
+    found = {}
+    for quarter, _, equity, owed in _quarters(con, "equity, total_liabilities"):
+        found.setdefault(quarter, []).append((equity, owed))
+    return found
+
+
+def test_a_partnership_s_partners_capital_is_its_equity_and_works_out_its_total_liabilities(tmp_path):
+    # Enterprise Products Partners gives its equity only as partners' capital from mid 2009, with its minority holders'
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)],
+        PartnersCapital=[("A1", None, "2024-03-31", 300), ("A2", None, "2024-06-30", -50)],
+        PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest=[
+            ("A1", None, "2024-03-31", 320),
+            ("A2", None, "2024-06-30", -40),
+        ],
+    )
+    assert found[Q1_END] == [(300, 680)]  # minority holders' capital is no liability either
+    assert found[Q2_END] == [(-50, 1140)]  # a partners' deficit fills its quarter too
+
+
+def test_partners_capital_alone_works_out_no_total_liabilities(tmp_path):
+    # Targa Resources Partners' 10-Q/A to March 2011 gives partners' capital and no line for its minority holders: the
+    # bottom line less the owners' share would count them as owed
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000)],
+        PartnersCapital=[("A1", None, "2024-03-31", 300)],
+    )
+    assert found[Q1_END] == [(300, None)]
+
+
+def test_partners_capital_beside_minority_interests_and_no_twin_fills_neither(tmp_path):
+    # Natural Resource Partners' 10-Q to March 2014 gives partners' capital of 614.6 million with its minority holders'
+    # (0.65 million) in it, and those apart too: the owners' share cannot be told from the whole, and the bottom line
+    # less the two would count the minority holders twice
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000)],
+        PartnersCapital=[("A1", None, "2024-03-31", 300)],
+        MinorityInterest=[("A1", None, "2024-03-31", 20)],
+    )
+    assert found[Q1_END] == [(None, None)]
+
+
+def test_partners_capital_beside_minority_interests_is_read_where_its_twin_is_the_two_added_up(tmp_path):
+    # EnLink Midstream Partners' 10-Q to June 2015 gives its partners' capital as much as its twin, beside minority
+    # interests, and NGL Energy Partners' 10-K to March 2018 leaves its other comprehensive loss out of partners'
+    # capital: the twin is read instead. The total less the twin and redeemable minority interests counts neither
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[
+            (a, None, end, 1000) for a, end in (("A1", "2024-03-31"), ("A2", "2024-06-30"))
+        ]
+        + [("A3", None, "2024-09-30", 1000)],
+        PartnersCapital=[
+            ("A1", None, "2024-03-31", 280),
+            ("A2", None, "2024-06-30", 300),
+            ("A3", None, "2024-09-30", 280),
+        ],
+        MinorityInterest=[
+            ("A1", None, "2024-03-31", 20),
+            ("A2", None, "2024-06-30", 20),
+            ("A3", None, "2024-09-30", 20),
+        ],
+        PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest=[
+            ("A1", None, "2024-03-31", 300),
+            ("A2", None, "2024-06-30", 300),
+            ("A3", None, "2024-09-30", 305),
+        ],
+        RedeemableNoncontrollingInterestEquityCarryingAmount=[("A2", None, "2024-06-30", 10)],
+    )
+    assert found[Q1_END] == [(280, 700)]  # the owners' share and the minority holders' add up to the twin
+    assert found[Q2_END] == [(300, 690)]  # the whole under the owners' name: the twin is read, of the same number
+    assert found[Q3_END] == [(305, 695)]  # 280 and 20 are not 305: the twin is read
+
+
+def test_a_line_between_that_may_hold_redeemable_minority_interests_works_out_no_total_liabilities(tmp_path):
+    # NGL Energy Partners' 10-K to March 2018 gives its preferred units under the line between that holds minority
+    # holders', beside redeemable minority interests its balance sheet prints apart. A line between for the parent
+    # leaves them out: the total less both
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1000)],
+        PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest=[
+            ("A1", None, "2024-03-31", 300),
+            ("A2", None, "2024-06-30", 300),
+        ],
+        TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests=[
+            ("A1", None, "2024-03-31", 50)
+        ],
+        TemporaryEquityCarryingAmountAttributableToParent=[("A2", None, "2024-06-30", 50)],
+        RedeemableNoncontrollingInterestEquityCarryingAmount=[
+            ("A1", None, "2024-03-31", 10),
+            ("A2", None, "2024-06-30", 10),
+        ],
+    )
+    assert found[Q1_END] == [(300, None)]
+    assert found[Q2_END] == [(300, 640)]
+
+
+def test_partners_capital_with_its_minority_holders_is_read_only_where_the_owners_share_is_not(tmp_path):
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)],
+        PartnersCapital=[("A1", None, "2024-03-31", 280)],
+        PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest=[
+            ("A1", None, "2024-03-31", 300),
+            ("A2", None, "2024-06-30", 320),
+        ],
+    )
+    assert found[Q1_END] == [(280, 700)]  # minority holders' capital is no liability either
+    assert found[Q2_END] == [(320, 780)]
+
+
+def test_an_llc_s_members_equity_is_its_equity(tmp_path):
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000)],
+        MembersEquity=[("A1", None, "2024-03-31", 400)],
+        LimitedLiabilityCompanyLlcMembersEquityIncludingPortionAttributableToNoncontrollingInterest=[
+            ("A1", None, "2024-03-31", 450)
+        ],
+    )
+    assert found[Q1_END] == [(400, 550)]
+
+
+def test_the_older_name_for_a_partnership_s_or_an_llc_s_equity_is_its_equity_too(tmp_path):
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000)],
+        LimitedLiabilityCompanyLlcOrLimitedPartnershipLpMembersOrPartnersEquity=[("A1", None, "2024-03-31", 400)],
+    )
+    assert found[Q1_END] == [(400, None)]
+
+
+def test_a_partnership_s_names_are_read_only_for_a_date_their_filing_gives_a_balance_sheet_for(tmp_path):
+    # Penn Virginia Resource Partners' 10-Q to June 2011 gives partners' capital for December 2009, its minority
+    # holders' in it, and no balance sheet for that date: nothing shows whether it holds them
+    found = _equity(
+        tmp_path,
+        CashAndCashEquivalentsAtCarryingValue=[("A1", None, "2024-03-31", 50)],  # so Q1 has a row
+        LiabilitiesAndStockholdersEquity=[("A2", None, "2024-06-30", 1000)],
+        PartnersCapital=[("A2", None, "2024-06-30", 300), ("A2", None, "2024-03-31", 500)],
+    )
+    assert found[Q1_END] == [(None, None)]
+    assert found[Q2_END] == [(300, None)]
+
+
+def test_a_later_filing_s_twin_for_a_date_it_gives_no_balance_sheet_for_replaces_no_owners_share(tmp_path):
+    # Enterprise Products Partners' 10-Q to September 2025 gives its twin alone for September 2024, in its statement
+    # of changes: its balance sheet of September 2024 gave partners' capital, which stands
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)],
+        PartnersCapital=[("A1", None, "2024-03-31", 280), ("A2", None, "2024-06-30", 290)],
+        PartnersCapitalAttributableToNoncontrollingInterest=[
+            ("A1", None, "2024-03-31", 20),
+            ("A2", None, "2024-06-30", 20),
+        ],
+        PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest=[
+            ("A1", None, "2024-03-31", 300),
+            ("A2", None, "2024-06-30", 310),
+            ("A2", None, "2024-03-31", 300),
+        ],
+    )
+    assert found[Q1_END] == [(280, 700)]
+    assert found[Q2_END] == [(290, 790)]
+
+
+def test_preferred_units_between_liabilities_and_equity_are_not_owed(tmp_path):
+    # Enterprise Products Partners' 10-Q to June 2022 gives its preferred units of 49 million, printed between
+    # liabilities and equity, as redeemable minority interests' preferred
+    found = _equity(
+        tmp_path,
+        LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000)],
+        PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest=[("A1", None, "2024-03-31", 300)],
+        RedeemableNoncontrollingInterestEquityPreferredCarryingAmount=[("A1", None, "2024-03-31", 10)],
+    )
+    assert found[Q1_END] == [(300, 690)]
+
+
+def test_a_company_s_own_equity_stands_and_partners_capital_beside_it_fills_only_where_they_agreed(tmp_path):
+    def equity(capital_in_q1):
+        return _equity(
+            tmp_path,
+            LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000), ("A2", None, "2024-06-30", 1100)],
+            StockholdersEquity=[("A1", None, "2024-03-31", 300)],
+            PartnersCapital=[("A1", None, "2024-03-31", capital_in_q1), ("A2", None, "2024-06-30", 350)],
+        )
+
+    agreed = equity(capital_in_q1=301)
+    assert agreed[Q1_END] == [(300, 700)]
+    assert agreed[Q2_END] == [(350, None)]
+    disagreed = equity(capital_in_q1=200)  # a parent's equity beside its operating company's capital
+    assert disagreed[Q1_END] == [(300, 700)]
+    assert disagreed[Q2_END] == [(None, None)]
+
+
 def _cost(tmp_path, cost_in_q1=None, gross_in_q2=80):
     """Cost of revenue by quarter, for a company giving revenue and gross profit for Q1 and Q2, and a cost for Q1."""
     q1, q2 = ("2024-01-01", "2024-03-31"), ("2024-04-01", "2024-06-30")
@@ -1890,6 +2092,7 @@ def test_every_stand_in_belongs_to_a_concept_and_a_sum_ranks_above_its_parts():
     # EPS's first stand-in is #179's per unit name, then its other names per unit, then from continuing operations
     assert all(clean.names(c)[2] == (f"us-gaap:{clean.PER_UNIT[c]}", True) for c in clean.CONTINUING)
     assert all(clean.names(c)[-1] == (f"us-gaap:{clean.CONTINUING[c][-1]}", True) for c in clean.CONTINUING)
+    assert [stand_in for _, stand_in in clean.names("equity")] == [False, False, True, True, True, True, True]
     assert set(clean.FILLS_BELOW_ZERO) <= set(clean.FILLS_ONLY_NAMES)
     assert all(clean.CONCEPTS[c][0] == "stock" and c in clean.STAND_INS for c in clean.FILLS_ONLY)
     assert all(name in clean.STAND_INS[c] for c, names in clean.FILLS_ONLY_NAMES.items() for name in names)

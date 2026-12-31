@@ -50,7 +50,7 @@ version that was public on its decision date. Rules built in:
     the number from the moment it went public, so a figure the judgement drops is emptied then, and one it takes in
     is read from then. A version before it stays as it was. A stand-in of a number in FILLS_ONLY, or one named in
     FILLS_ONLY_NAMES, only fills a date its own names
-    have not given, and only above zero, or below for a per share figure, which a loss puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
+    have not given, and only above zero, or below for a per share figure or equity, which a loss or a deficit puts there. So does a revenue stand-in a company's total dropped, when it came within 2%
     of that total nearly always (NEAR_TOLERANCE): Quidel and Tredegar gave some quarters' sales only under it. Such a
     stand-in also fills a quarter where it agreed with the total within 1% on every date giving both within a year of
     it (NEARBY_DAYS), and there is one, unless the year's four quarters, each filed on its own, miss the company's own
@@ -326,6 +326,75 @@ EQUITY_LINES = [
     ["StockholdersEquity", "TemporaryEquityCarryingAmountAttributableToParent"],
     ["StockholdersEquity"],
 ]
+# A partnership's and an LLC's names for equity: partners' capital and members' equity, the owners' share, each with
+# its twin that holds the minority holders' too (#322). Enterprise Products Partners gives its equity only so from
+# mid 2009
+PARTNERS_EQUITY = {
+    "PartnersCapital": "PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest",
+    "MembersEquity": "LimitedLiabilityCompanyLlcMembersEquityIncludingPortionAttributableToNoncontrollingInterest",
+}
+# An older name for either's equity, which has no such twin
+PARTNERS_EQUITY_OLD = "LimitedLiabilityCompanyLlcOrLimitedPartnershipLpMembersOrPartnersEquity"
+# All of them, in the order they rank: the owners' share, the older name, then the twins
+PARTNERS_NAMES = (*PARTNERS_EQUITY, PARTNERS_EQUITY_OLD, *PARTNERS_EQUITY.values())
+# The owners' share is read only where its filing shows it leaves the minority holders out: it gives, for its date,
+# no minority holders' share, or a twin equal to it and the minority holders' share, within this share of the
+# twin. EnLink Midstream Partners' 10-Q to June 2015 gives partners' capital of 6,074.6 million, its twin as much,
+# beside 7.2 million of minority interests: the twin is read. Westmoreland Resource Partners' 10-Q to March 2013 gives
+# 5,307 thousand beside 4,014 thousand of minority interests and no twin: none is read. NGL Energy Partners' 10-K to
+# March 2018 leaves its other comprehensive loss of 1.8 million out of partners' capital: the twin is read.
+# Each of these names is read only for a date its filing gives a balance sheet for, its bottom line: elsewhere no line
+# shows the minority holders. Penn Virginia Resource Partners' 10-Q to June 2011 gives partners' capital of 485.6
+# million for December 2009, its minority holders' 235.9 million in it, and no balance sheet for that date. Enterprise
+# Products Partners' 10-Q to September 2025 gives its twin alone for September 2024, which would replace the partners'
+# capital its balance sheet gave. On production's copy of 28 December 2026, of 3,309 owners' shares a filing gave for
+# a date it gave no balance sheet for, beside one that date's own balance sheet gave, 2,994 agreed within 1%, and 8
+# were that balance sheet's twin
+PARTNERS_SAME = 1e-4
+# the filing's lines for the minority holders' share, the first it gives counting, and for the twin
+MINORITY_LINES = (
+    "MinorityInterest",
+    "PartnersCapitalAttributableToNoncontrollingInterest",
+    "MembersEquityAttributableToNoncontrollingInterest",
+    "MinorityInterestInLimitedPartnerships",
+    "MinorityInterestInOperatingPartnerships",
+    "MinorityInterestInJointVentures",
+)
+WHOLE_LINES = (*PARTNERS_EQUITY.values(), "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
+# Total liabilities worked out for a partnership or an LLC, after equity's own sets of lines: the bottom line less the
+# twin, which holds the minority holders' share, and the lines between liabilities and equity. Never less the owners'
+# share: a partnership may give no line for its minority holders, so they would count as owed, as Targa Resources
+# Partners' 10-Q/A to March 2011 gives partners' capital of 1,157.2 million and no line for its minority holders'
+# 134.3 million, which its page prints. Nor less the owners' share and minority interests apart: Natural Resource
+# Partners' 10-Q to March 2014 gives partners' capital of 614.6 million with its minority holders' (0.65 million) in
+# it. A line between for the parent leaves the redeemable minority interests out: tested 2026-12-28 on production's
+# copy, on the 20 dates a partnership filed both beside its own total liabilities, the total less both agreed on 20.
+# Enterprise Products Partners' 10-Q to June 2022 gives its preferred units of 49 million, printed between the two, as
+# redeemable minority interests' preferred: on 6 dates at 2 partnerships, the total less the twin and that agreed
+PARTNERS_LINES = [
+    lines
+    for whole in PARTNERS_EQUITY.values()
+    for lines in (
+        [
+            whole,
+            "TemporaryEquityCarryingAmountAttributableToParent",
+            "RedeemableNoncontrollingInterestEquityCarryingAmount",
+        ],
+        [whole, "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests"],
+        [whole, "TemporaryEquityCarryingAmountAttributableToParent"],
+        [whole, "RedeemableNoncontrollingInterestEquityCarryingAmount"],
+        [whole, "RedeemableNoncontrollingInterestEquityPreferredCarryingAmount"],
+        [whole],
+    )
+]
+# but none where a filing gives a line between that holds the minority holders' beside redeemable minority interests:
+# the first may hold the second or not. NGL Energy Partners' 10-K to March 2018 gives its preferred units of 82.6
+# million so, beside 9.9 million of redeemable minority interests its balance sheet prints apart. On the 35 dates a
+# partnership filed both beside its own total liabilities, the total less the first agreed on 3, less both on none
+PARTNERS_UNCLEAR = (
+    "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests",
+    "RedeemableNoncontrollingInterestEquityCarryingAmount",
+)
 # A partnership's names for its per share figures, per unit
 PER_UNIT = {
     "eps_basic": "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax",
@@ -525,6 +594,10 @@ STAND_INS = {
     # The balance sheet's bottom line, which always equals total assets: CPS Technologies and Fonar file only it.
     # Tested 2026-12-22 on the copy: it agreed within 1% with total assets on 235,876 of the 237,061 dates giving both
     "total_assets": _gaap(LIABILITIES_AND_EQUITY),
+    # A partnership's partners' capital and an LLC's members' equity, the owners' share, then the older name for
+    # either, then each with its minority holders', as equity's own names rank (#322). Each only fills a date
+    # (FILLS_ONLY_NAMES), below zero too
+    "equity": _gaap(*PARTNERS_NAMES),
     # debt's other names, read only where a company has shown they agree (SHOWN)
     "current_debt": _gaap(*CURRENT_DEBT),
     "long_term_debt": _gaap(*NONCURRENT_DEBT),
@@ -578,6 +651,7 @@ FILLS_ONLY_NAMES = {
     **{concept: STAND_INS[concept] for concept in CONTINUING},
     "dividends_paid": _gaap("PaymentsOfOrdinaryDividends"),
     "inventory": _gaap("AirlineRelatedInventoryNet"),
+    "equity": _gaap(*PARTNERS_NAMES),
 }
 # Stand-ins a company reads only once it has shown they agree: it gave one beside its own figure for the same period,
 # that figure above zero, and they agreed (STAND_IN_AGREEMENT). A company that never gave the two together reads none.
@@ -608,8 +682,9 @@ EVERYWHERE = {
     "shares_basic_average": _gaap(BASIC_AND_DILUTED),
     "shares_diluted_average": _gaap(BASIC_AND_DILUTED),
 }
-# Per share figures, which a loss puts below zero: such a stand-in of one fills a date below zero too
-FILLS_BELOW_ZERO = ("eps_basic", "eps_diluted")
+# Per share figures, which a loss puts below zero, and equity, which a deficit does: such a stand-in of one fills a
+# date below zero too
+FILLS_BELOW_ZERO = ("eps_basic", "eps_diluted", "equity")
 # Per share figures, whose stand-in that only fills a date gives way only to the number's own names for a period as
 # long. A year's earnings per share gives no quarter's, since a rate cannot be subtracted: Mammoth Energy's annual
 # reports give each fourth quarter per unit beside the year per share, and its fourth quarters read none
@@ -2279,6 +2354,34 @@ def _reported(con) -> None:
                sum(wrong) over w > 0 as apart
         from (select cik, taxonomy, name, accn, public_at, sum(wrong) as wrong from moves group by all)
         window w as (partition by cik, taxonomy, name, accn order by public_at)""")
+        owners = ", ".join(f"'{name}'" for name in (*PARTNERS_EQUITY, PARTNERS_EQUITY_OLD))
+        con.execute(f"""
+        create or replace temp table partners_unread as   -- each partnership's or LLC's equity its filing does not
+                                                         -- show leaves the minority holders out, or holds them
+        with partners as (
+            select cik, concept, accn, taxonomy, name, period_end, val
+            from read_candidates
+            where concept = 'equity' and taxonomy = 'us-gaap' and name in ({", ".join(f"'{n}'" for n in PARTNERS_NAMES)})
+        ),
+        beside as (   -- the filing's bottom line, minority holders' share and twin, for each date
+            select accn, period_end,
+                   max(val) filter (where tag = '{LIABILITIES_AND_EQUITY}') as bottom,
+                   coalesce({", ".join(f"max(val) filter (where tag = '{t}')" for t in MINORITY_LINES)}) as minority,
+                   coalesce({", ".join(f"max(val) filter (where tag = '{t}')" for t in WHOLE_LINES)}) as whole
+            from {facts}
+            where taxonomy = 'us-gaap' and unit = 'USD' and period_start is null
+              and tag in ({", ".join(f"'{t}'" for t in (LIABILITIES_AND_EQUITY, *MINORITY_LINES, *WHOLE_LINES))})
+              and accn in (select accn from partners)
+            group by all
+        )
+        select p.*
+        from partners p
+        left join beside b on b.accn = p.accn and b.period_end = p.period_end
+        -- rule: Finds one of a date its filing shows no balance sheet for, and so no minority holders
+        where b.bottom is null
+           -- rule: Or an owners' share beside minority holders, unless its twin is the two added up
+           or (p.name in ({owners}) and coalesce(b.minority, 0) <> 0
+               and not coalesce(abs(b.whole - p.val - b.minority) <= {PARTNERS_SAME} * abs(b.whole), false))""")
         con.execute(f"""
         create or replace temp table eps_unread as   -- each EPS under CONTINUING's or PER_UNIT_OTHER's names that their
                                                     -- checks keep out: made apart, so the build stays in its memory
@@ -2389,7 +2492,7 @@ def _reported(con) -> None:
                                              and p.cik is null))
                    -- rule: Reads such a stand-in only above zero, never for a day after it went public
                    and (n.val > 0
-                        -- rule: Reads one of a per share figure below zero too, as a loss gives it
+                        -- rule: Reads one of a per share figure or equity below zero too, as a loss or deficit gives it
                         or n.concept in {_fills_below_zero()})
                    and n.period_end <= timezone('{ZONE}', s.acceptance_datetime::timestamptz)::date as fills_ok
             from read_candidates n
@@ -2398,11 +2501,15 @@ def _reported(con) -> None:
                              and g.quarters is not distinct from {_length("n")}
             left join given_other o on o.cik = n.cik and o.concept = n.concept and o.period_end = n.period_end
             left join paged p on p.cik = n.cik and p.concept = n.concept and p.period_end = n.period_end
-            left join eps_unread u on u.cik = n.cik and u.accn = n.accn and u.concept = n.concept
-                                  and u.taxonomy = n.taxonomy and u.name = n.name and u.period_start = n.period_start
-                                  and u.period_end = n.period_end and u.val = n.val
+            left join partners_unread u on u.cik = n.cik and u.concept = n.concept and u.accn = n.accn
+                                       and u.taxonomy = n.taxonomy and u.name = n.name and u.period_end = n.period_end
+            left join eps_unread e on e.cik = n.cik and e.accn = n.accn and e.concept = n.concept
+                                  and e.taxonomy = n.taxonomy and e.name = n.name and e.period_start = n.period_start
+                                  and e.period_end = n.period_end and e.val = n.val
             where s.form in {forms(amended=True)} and (n.kind = 'stock' or n.period_start is not null)
               -- rule: Reads no continuing or per unit EPS its checks keep out (eps_unread)
+              and e.cik is null
+              -- rule: Reads none of a partnership's names its filing does not show the minority holders by
               and u.cik is null
               -- rule: Reads a SHOWN stand-in only where no other in its filing gives another figure: two parts
               and not ({_shown("n")} and exists (select 1 from lines l where l.cik = n.cik and l.concept = n.concept
@@ -3387,9 +3494,14 @@ def _worked_liabilities(con, pages: bool = False) -> None:
     filed ones in 58 of 70 quarters, and the test dropped the totals its pages printed with them (#325). Only where the
     page's balance sheet is of its report's own date: a 10-Q the SEC's filing list dates the day it was signed, a
     month after its quarter, would put its total on a quarter that does not exist (#335)."""
-    tags = sorted({"Liabilities", LIABILITIES_AND_EQUITY, *(t for lines in EQUITY_LINES for t in lines)})
+    every = (*EQUITY_LINES, *PARTNERS_LINES)
+    tags = sorted({"Liabilities", LIABILITIES_AND_EQUITY, *(t for lines in every for t in lines)})
     lines = ",\n                   ".join(f"min(val) filter (where tag = '{t}') as {t}" for t in tags)
     sets = ",\n                            ".join(" - ".join([LIABILITIES_AND_EQUITY, *ls]) for ls in EQUITY_LINES)
+    partners = ",\n                                          ".join(
+        " - ".join([LIABILITIES_AND_EQUITY, *ls]) for ls in PARTNERS_LINES
+    )
+    unclear = " and ".join(f"coalesce({t}, 0) <> 0" for t in PARTNERS_UNCLEAR)
     pages = (
         """
             union all
@@ -3411,7 +3523,12 @@ def _worked_liabilities(con, pages: bool = False) -> None:
         figures as (
             -- rule: Works out total liabilities: the bottom line less the first full set of equity lines given
             select cik, accn, period_end, Liabilities as filed,
-                   coalesce({sets}) as val, false as printed
+                   coalesce({sets},
+                            -- rule: Or a partnership's twin with minority holders, less the lines between
+                            case
+                                 -- rule: But none where a line between may or may not hold redeemable ones too
+                                 when not ({unclear}) then coalesce({partners}) end) as val,
+                   false as printed
             from sheet{pages}
         ),
         trust as (   -- how often each company's worked-out total agreed with the total it filed beside it

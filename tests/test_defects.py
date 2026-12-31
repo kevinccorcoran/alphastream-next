@@ -381,3 +381,21 @@ def test_315_finds_each_version_a_like_name_fills_and_no_other(tmp_path, monkeyp
     found, changed = _like_filled(tmp_path, monkeypatch, facts)
     assert found == changed
     assert {q for q, _ in found} == {date(2024, 9, 30)}
+
+
+def test_322_finds_a_version_with_no_equity_whose_filing_gives_partners_capital(tmp_path):
+    # the build now reads partners' capital as equity, so the problem finds a version only while equity is blank, as
+    # the build left it before the fix: here emptied by hand. A quarter whose filing gives no such name is no problem
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            LiabilitiesAndStockholdersEquity=[("A1", None, "2024-03-31", 1000)],
+            PartnersCapital=[("A1", None, "2024-03-31", 300)],
+            PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest=[("A1", None, "2024-03-31", 320)],
+            StockholdersEquity=[("A2", None, "2024-06-30", 320)],
+        ),
+    )
+    found = f"select distinct quarter_end from clean.fundamentals where {defects.PROBLEMS[322].where}"
+    assert con.execute(found).fetchall() == []
+    con.execute("update clean.fundamentals set equity = null")
+    assert con.execute(found).fetchall() == [(date(2024, 3, 31),)]

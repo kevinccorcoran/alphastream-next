@@ -1,0 +1,51 @@
+n	column	company	quarter_end	figure	read_as	accession	result	page
+1	equity	Alon USA Partners, LP	2014-09-30	210028000.0	PartnersCapital	0001556766-14-000021	equal	line 210028000
+2	total_liabilities	WILLIAMS PARTNERS L.P.	2014-06-30	4150870000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001564590-14-002989	equal	worked from the page 4150870000
+3	equity	STAR GROUP, L.P.	2010-09-30	279911000.0	PartnersCapital	0001193125-11-208175	equal	line 279911000
+4	equity	EAGLE ROCK ENERGY PARTNERS L P	2014-03-31	534847000.0	PartnersCapital	0001364541-14-000056	equal	line 534847000
+5	equity	STONEMOR PARTNERS LP	2019-09-30	-104025000.0	PartnersCapital	0001564590-19-042314	equal	line -104025000
+6	equity	POPE RESOURCES LTD PARTNERSHIP	2014-09-30	218028000.0	PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001157523-14-004359	equal	line 218028000
+7	equity	Alon USA Partners, LP	2013-09-30	131946000.0	PartnersCapital	0001556766-13-000030	equal	line 131946000
+8	equity	SUBURBAN PROPANE PARTNERS LP	2026-09-26	651183000.0	PartnersCapital	0001193125-26-477609	equal	line 651183000
+9	equity	STAR GROUP, L.P.	2024-03-31	331135000.0	PartnersCapital	0000950170-24-051273	equal	line 331135000
+10	equity	Tallgrass Energy Partners, LP	2015-06-30	1275644000.0	PartnersCapital	0001569134-15-000029	equal	line 1275644000
+11	equity	Delek Logistics Partners, LP	2015-06-30	-15802000.0	PartnersCapital	0001552797-15-000062	equal	line -15802000
+12	total_liabilities	Crestwood Equity Partners LP	2017-12-31	2104400000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001136352-18-000004	equal	worked from the page 2104400000
+13	equity	NEW ENGLAND REALTY ASSOCIATES LIMITED PARTNERSHIP	2018-06-30	-35622256.0	PartnersCapital	0001558370-18-006728	equal	line -35622256
+14	equity	Titan Energy, LLC	2013-03-31	810873000.0	PartnersCapital	0001193125-13-210765	equal	line 810873000
+15	equity	Boardwalk Pipeline Partners, LP	2020-09-30	5238000000.0	PartnersCapital	0001336047-20-000025	equal	line 5238000000
+16	equity	ENTERPRISE PRODUCTS PARTNERS L.P.	2026-03-31	29526000000.0	PartnersCapital	0001061219-26-000014	equal	line 29526000000
+17	equity	TERRA NITROGEN CO L P /DE	2016-03-31	334500000.0	PartnersCapital	0000879575-17-000011	equal	line 334500000
+18	equity	NuStar Energy L.P.	2020-06-30	1462964000.0	PartnersCapital	0001110805-20-000061	equal	line 1462964000
+19	equity	STEEL PARTNERS HOLDINGS L.P.	2019-03-31	526593000.0	PartnersCapital	0001452857-19-000011	equal	line 526593000
+20	equity	PVR PARTNERS, L. P.	2009-12-31	485603000.0	PartnersCapital	0001193125-11-202249	MISS	line None
+21	equity	PEREGRINE SEMICONDUCTOR CORP	2012-09-29	112135000.0	MembersEquity	0001193125-12-454667	equal	line 112135000
+22	equity	Dominion Energy Midstream Partners, LP	2015-12-31	1502600000.0	PartnersCapital	0001193125-16-480864	equal	line 1502600000
+23	equity	Extended Stay America, Inc.	2013-09-30	831612000.0	MembersEquity	0001193125-13-477865	equal	line 831612000
+24	equity	GENESIS ENERGY LP	2024-12-31	702194000.0	PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001022321-25-000023	equal	line 702194000
+25	equity	WILLIAMS PARTNERS L.P.	2012-06-30	2457533000.0	PartnersCapital	0001193125-12-344373	equal	line 2457533000
+26	equity	Berry Petroleum Company, LLC	2016-03-31	661340000.0	MembersEquity	0000778438-16-000024	equal	line 661340000
+27	equity	Rhino Resource Partners LP	2018-12-31	136435000.0	PartnersCapital	0001493152-19-003854	equal	line 136435000
+28	equity	Antero Midstream Partners LP	2017-09-30	1534386000.0	PartnersCapital	0001558370-17-007916	equal	line 1534386000
+29	total_liabilities	CVR PARTNERS, LP	2017-03-31	713859000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001425292-17-000039	equal	worked from the page 713859000
+30	equity	STONEMOR PARTNERS LP	2015-12-31	183678000.0	PartnersCapital	0001193125-16-484599	equal	line 183678000
+31	equity	TC PIPELINES LP	2015-09-30	1327000000.0	PartnersCapital,PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001104659-15-076630	equal	line 1327000000
+32	equity	USD Partners LP	2020-12-31	8719000.0	PartnersCapital	0001610682-23-000025	equal	line 8719000
+33	equity	Andeavor Midstream Partners LP	2015-03-31	402000000.0	PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001576044-15-000031	equal	line 402000000
+34	equity	Southcross Energy Partners LLC	2015-03-31	596271000.0	PartnersCapital	0001547638-15-000013	equal	line 596271000
+35	equity	EQM Midstream Partners, LP	2016-06-30	1888330000.0	PartnersCapital	0001540947-16-000028	equal	line 1888330000
+36	equity	ENTERPRISE PRODUCTS PARTNERS L.P.	2018-12-31	23853500000.0	PartnersCapital	0001061219-19-000007	equal	line 23853500000
+37	equity	Western Midstream Partners, LP	2016-09-30	1071185000.0	PartnersCapital	0001423902-16-000072	equal	line 1071185000
+38	equity	Magellan Midstream Partners, L.P.	2021-09-30	1913953000.0	PartnersCapital	0001126975-21-000133	equal	line 1913953000
+39	total_liabilities	PVR PARTNERS, L. P.	2013-12-31	1914134000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001193125-14-074786	equal	worked from the page 1914134000
+40	equity	DORCHESTER MINERALS, L.P.	2022-03-31	163327000.0	PartnersCapital	0001437749-22-011071	equal	line 163327000
+41	equity	Western Midstream Partners, LP	2026-06-30	4402150000.0	PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001423902-26-000115	equal	line 4402150000
+42	equity	BUCKEYE PARTNERS, L.P.	2017-06-30	4380181000.0	PartnersCapital	0000805022-17-000017	equal	line 4380181000
+43	equity	ENBRIDGE ENERGY PARTNERS LP	2016-12-31	7822500000.0	PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001144204-17-009660	equal	line 7822500000
+44	equity	Cheniere Energy Partners, L.P.	2020-06-30	888000000.0	PartnersCapital	0001383650-20-000024	equal	line 888000000
+45	total_liabilities	ENTERPRISE PRODUCTS PARTNERS L.P.	2022-06-30	43373000000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001061219-22-000020	MISS	worked from the page 43324000000
+46	equity	Southcross Energy Partners LLC	2013-09-30	284631000.0	PartnersCapital	0001445305-13-003004	equal	line 284631000
+47	equity	CONSOL Coal Resources LP	2016-06-30	163766000.0	PartnersCapital	0001637558-16-000061	equal	line 163766000
+48	equity	Magellan Midstream Partners, L.P.	2021-06-30	2285789000.0	PartnersCapital	0001126975-21-000104	equal	line 2285789000
+49	equity	TC PIPELINES LP	2011-12-31	1333000000.0	PartnersCapital	0001047469-12-001708	equal	line 1333000000
+50	total_liabilities	Enable Midstream Partners, LP	2014-06-30	2927000000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001591763-14-000031	equal	worked from the page 2927000000

@@ -28,6 +28,7 @@ from .clean import (
     PAGE_BALANCES,
     PAGE_FIGURES,
     PAGES_BEFORE,
+    PARTNERS_NAMES,
     PER_UNIT_OTHER,
     QUARTER_DAYS,
     SHOWN,
@@ -1061,6 +1062,24 @@ PROBLEMS = {
             "raw.sec_filings",
             "raw.sec_old_page_figures",
         ),
+    ),
+    322: Problem(
+        "A quarter's equity or total liabilities left blank while its company files its equity as partners' capital "
+        "or members' equity, as a partnership or an LLC does.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(equity is null or total_liabilities is null) and exists (
+            select 1
+            from raw.sec_facts f
+            join raw.sec_filings s on s.cik = f.cik and s.accession_number = f.accn
+            -- the quarter's own date under one of those names, in a report public by the row's version
+            where f.cik = fundamentals.cik and f.period_end = fundamentals.quarter_end and f.period_start is null
+              and f.taxonomy = 'us-gaap' and f.unit = 'USD'
+              and f.tag in ({", ".join(f"'{name}'" for name in PARTNERS_NAMES)})
+              and s.form in ('10-K', '10-Q', '10-K/A', '10-Q/A')
+              and s.acceptance_datetime::timestamptz <= fundamentals.public_at
+        )""",
+        reads=("raw.sec_facts", "raw.sec_filings"),
     ),
     323: Problem(
         "A quarter's basic or diluted EPS left blank while its report gives it from continuing operations, with no "

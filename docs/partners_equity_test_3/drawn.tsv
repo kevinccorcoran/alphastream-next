@@ -1,0 +1,51 @@
+n	column	company	quarter_end	figure	read_as	accession	result	page
+1	equity	OCI Partners LP	2016-06-30	182303000.0	PartnersCapital	0001578932-16-000019	equal	line 182303000
+2	equity	Williams Partners L.P.	2014-06-30	10614000000.0	PartnersCapital	0001324518-14-000012	equal	line 10614000000
+3	equity	Foresight Energy LP	2018-06-30	616328000.0	PartnersCapital	0001564590-18-019158	equal	line 616328000
+4	total_liabilities	ENTERPRISE PRODUCTS PARTNERS L.P.	2025-06-30	47473000000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest and RedeemableNoncontrollingInterestEquityPreferredCarryingAmount	0001061219-25-000025	equal	worked from the page 47473000000
+5	equity	LRR Energy, L.P.	2011-09-30	432692000.0	PartnersCapital	0001104659-11-070351	equal	line 432692000
+6	equity	TC PIPELINES LP	2020-06-30	685000000.0	PartnersCapital	0001628280-20-011746	equal	line 685000000
+7	equity	FERRELLGAS PARTNERS L P	2017-01-31	-693196000.0	PartnersCapital	0000922358-17-000002	equal	line -693196000
+8	equity	NATURAL RESOURCE PARTNERS LP	2022-06-30	354364000.0	PartnersCapital,PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001171486-22-000033	equal	line 354364000
+9	equity	Hi-Crush Inc.	2014-03-31	146914000.0	PartnersCapital	0001549848-14-000032	equal	line 146914000
+10	equity	TC PIPELINES LP	2014-06-30	1339000000.0	PartnersCapital	0001104659-14-053524	equal	line 1339000000
+11	equity	MARTIN MIDSTREAM PARTNERS L.P.	2012-09-30	410250000.0	PartnersCapital	0001176334-12-000047	equal	line 410250000
+12	equity	STEEL PARTNERS HOLDINGS L.P.	2017-03-31	588956000.0	PartnersCapital	0001452857-17-000012	equal	line 588956000
+13	total_liabilities	Tallgrass Energy Partners, LP	2016-09-30	1519664000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001569134-16-000093	equal	worked from the page 1519664000
+14	equity	TERRA NITROGEN CO L P /DE	2015-12-31	387000000.0	PartnersCapital	0000879575-16-000018	equal	line 387000000
+15	total_liabilities	Enable Midstream Partners, LP	2015-06-30	3445000000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001591763-15-000069	equal	worked from the page 3445000000
+16	equity	VNOM Sub, Inc.	2019-12-31	2185420000.0	PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001602065-20-000009	equal	line 2185420000
+17	equity	CEDAR FAIR L P	2015-06-28	-3531000.0	PartnersCapital	0000811532-15-000122	equal	line -3531000
+18	equity	Delek Logistics Partners, LP	2019-12-31	-151119000.0	PartnersCapital	0001552797-20-000009	equal	line -151119000
+19	equity	DORCHESTER MINERALS, L.P.	2016-09-30	68064000.0	PartnersCapital	0001437749-16-040966	equal	line 68064000
+20	equity	Oasis Midstream Partners LP	2017-12-31	560020000.0	PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001652133-18-000009	equal	line 560020000
+21	equity	CNX Midstream Partners LP	2015-09-30	304122000.0	PartnersCapital	0001610418-15-000029	equal	line 304122000
+22	equity	EQM Midstream Partners, LP	2012-09-30	460926000.0	PartnersCapital	0001104659-12-071184	equal	line 460926000
+23	equity	EQM Midstream Partners, LP	2013-12-31	726517000.0	PartnersCapital	0001104659-14-053273	equal	line 726517000
+24	total_liabilities	NGL Energy Partners LP	2018-06-30	4260987000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest and TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests	0001504461-18-000044	equal	worked from the page 4260987000
+25	total_liabilities	FERRELLGAS PARTNERS L P	2022-01-31	1970721000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest and TemporaryEquityCarryingAmountAttributableToParent	0001558370-22-003365	equal	worked from the page 1970721000
+26	total_liabilities	Rose Rock Midstream, L.P.	2011-12-31	140640000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001193125-12-088519	equal	worked from the page 140640000
+27	equity	Spectra Energy Partners, LP	2011-12-31	1697700000.0	PartnersCapital	0001193125-12-085825	equal	line 1697700000
+28	equity	Crestwood Equity Partners LP	2021-06-30	1172100000.0	PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001136352-21-000010	equal	line 1172100000
+29	equity	ENTERPRISE PRODUCTS PARTNERS L.P.	2016-09-30	21819200000.0	PartnersCapital	0001061219-16-000088	equal	line 21819200000
+30	equity	Westlake Chemical Partners LP	2021-06-30	284607000.0	PartnersCapital	0001604665-21-000043	equal	line 284607000
+31	equity	ALLIANCE RESOURCE PARTNERS LP	2013-03-31	738627000.0	PartnersCapital	0001104659-13-039345	equal	line 738627000
+32	equity	Emerge Energy Services LP	2014-12-31	155189000.0	PartnersCapital	0001628280-15-001343	equal	line 155189000
+33	equity	NEW ENGLAND REALTY ASSOCIATES LIMITED PARTNERSHIP	2021-12-31	-49292607.0	PartnersCapital	0001558370-22-003450	equal	line -49292607
+34	total_liabilities	Targa Pipeline Partners LP	2012-06-30	841851000.0	LiabilitiesAndStockholdersEquity less PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001193125-12-340100	equal	worked from the page 841851000
+35	equity	Nexeo Solutions, Inc.	2016-12-31	725200000.0	MembersEquity	0001628280-17-001071	equal	line 725200000
+36	equity	VALERO ENERGY PARTNERS LP	2015-03-31	321280000.0	PartnersCapital	0001583103-15-000019	equal	line 321280000
+37	equity	TXO Partners, L.P.	2026-06-30	648053000.0	PartnersCapital	0001559432-26-000014	equal	line 648053000
+38	equity	Kimbell Royalty Partners, LP	2024-12-31	464222000.0	PartnersCapital	0001558370-25-010756	equal	line 464222000
+39	equity	Summit Midstream Partners, LP	2014-03-31	1085876000.0	PartnersCapital	0001549922-14-000043	equal	line 1085876000
+40	equity	TC PIPELINES LP	2012-12-31	2422000000.0	PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001104659-13-078611	equal	line 2422000000
+41	equity	ICAHN ENTERPRISES L.P.	2022-06-30	4027000000.0	PartnersCapital	0001558370-22-012452	equal	line 4027000000
+42	equity	PAA NATURAL GAS STORAGE LP	2012-06-30	1253186000.0	PartnersCapital	0001104659-12-055360	equal	line 1253186000
+43	equity	Patheon N.V.	2016-07-31	-362700000.0	MembersEquity	0001643848-16-000005	equal	line -362700000
+44	equity	Third Coast Midstream, LLC	2016-12-31	585157000.0	PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001513965-17-000096	equal	line 585157000
+45	equity	PVR PARTNERS, L. P.	2013-06-30	1180765000.0	PartnersCapital,PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest	0001193125-13-306490	equal	line 1180765000
+46	equity	Western Midstream Partners, LP	2025-06-30	3188962000.0	PartnersCapital	0001423902-25-000067	equal	line 3188962000
+47	equity	PLAINS ALL AMERICAN PIPELINE LP	2016-12-31	8759000000.0	PartnersCapital	0001070423-17-000003	equal	line 8759000000
+48	equity	GENESIS ENERGY LP	2013-06-30	886448000.0	PartnersCapital	0001022321-13-000110	equal	line 886448000
+49	equity	CVR PARTNERS, LP	2014-03-31	430269000.0	PartnersCapital	0001425292-14-000029	equal	line 430269000
+50	equity	Southcross Energy Partners LLC	2016-09-30	583946000.0	PartnersCapital	0001547638-16-000083	equal	line 583946000
