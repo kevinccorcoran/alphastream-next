@@ -370,6 +370,218 @@ def test_revenue_below_zero_from_a_part_is_worked_out_again_from_the_full_figure
     assert _revenue_q4(tmp_path, 10, RevenueFromContractWithCustomerExcludingAssessedTax=full) == [(130, "2025-02-15")]
 
 
+def _costs_q4(tmp_path, column, **tags):
+    """Q4 2024's versions of a cost, when the reports give it under these names, and why its blank is faulty."""
+    con = _warehouse(tmp_path, _us_gaap(Revenues=REVENUE, **tags))
+    values = [v for q, _, v in _quarters(con, column) if q == date(2024, 12, 31)]
+    why = con.execute(
+        "select found_by, ticket from clean.faulty_records where figure = ? and quarter_end = '2024-12-31'", [column]
+    ).fetchall()
+    return values, why
+
+
+def test_a_cost_below_zero_from_a_part_is_worked_out_again_from_the_full_figure(tmp_path):
+    # Johnson & Johnson's annual report for 2025 gives 109 million of research and development under the first name,
+    # and the full 14,665 million under the name its nine months' 10,413 million came under
+    part = [("A4", "2024-01-01", "2024-12-31", 109)]
+    full = [("A3", "2024-01-01", "2024-09-30", 10413), ("A4", "2024-01-01", "2024-12-31", 14665)]
+    values, why = _costs_q4(
+        tmp_path,
+        "research_and_development",
+        ResearchAndDevelopmentExpense=part,
+        ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost=full,
+    )
+    assert values and set(values) == {4252} and why == []
+
+
+def test_a_cost_below_zero_is_never_worked_out_again_across_two_years_reports(tmp_path, monkeypatch):
+    # Beam's year of 2010 as first filed held businesses its nine months, first given a year later, left out
+    later = [("B3", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3")]
+    monkeypatch.setattr(sys.modules[__name__], "FILINGS", FILINGS + later)
+    values, why = _costs_q4(
+        tmp_path,
+        "research_and_development",
+        ResearchAndDevelopmentExpense=[("A4", "2024-01-01", "2024-12-31", 865)],
+        ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost=[
+            ("A4", "2024-01-01", "2024-12-31", 3688),
+            ("B3", "2024-01-01", "2024-09-30", 2193),
+        ],
+    )
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+
+
+def test_a_cost_below_zero_is_never_worked_out_again_as_nothing(tmp_path):
+    # W&T's larger name holds only the properties it bought early in 2024: it stood still, its spending did not
+    values, why = _costs_q4(
+        tmp_path,
+        "research_and_development",
+        ResearchAndDevelopmentExpense=[("A4", "2024-01-01", "2024-12-31", 37)],
+        ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost=[
+            ("A3", "2024-01-01", "2024-09-30", 80),
+            ("A4", "2024-01-01", "2024-12-31", 80),
+        ],
+    )
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+
+
+def test_a_cost_below_zero_is_never_worked_out_again_onto_another_line(tmp_path):
+    # the months before were read from one line and the year from the same: 35 after nine months, 33 for the year. A
+    # larger line beside each, 216 and 270, is another line: the quarters before were not read from it, so the 54
+    # between the two is no figure of this one. So Ranpak's converter equipment stood beside its other property
+    read = [("A3", "2024-01-01", "2024-09-30", 35), ("A4", "2024-01-01", "2024-12-31", 33)]
+    beside = [("A3", "2024-01-01", "2024-09-30", 216), ("A4", "2024-01-01", "2024-12-31", 270)]
+    values, why = _costs_q4(tmp_path, "interest_expense", InterestExpense=read, InterestExpenseNonoperating=beside)
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+
+
+def test_a_cost_below_zero_is_never_worked_out_again_from_figures_under_two_names(tmp_path):
+    # Galera's report for 2024 files 3,843 thousand of acquired research under one name, beside 3,151 of research and
+    # development under the name its nine months' 3,223 came under. The months before are the largest figure of their
+    # report, but the year's largest is another line: 3,843 less 3,223 is no quarter of either
+    values, why = _costs_q4(
+        tmp_path,
+        "research_and_development",
+        ResearchAndDevelopmentExpense=[
+            ("A3", "2024-01-01", "2024-09-30", 3223),
+            ("A4", "2024-01-01", "2024-12-31", 3151),
+        ],
+        ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost=[("A4", "2024-01-01", "2024-12-31", 3843)],
+    )
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+
+
+def test_what_a_cash_flow_statement_prints_in_several_lines_is_never_worked_out_again(tmp_path):
+    # InfuSystem's nine months of 2018 print 4,962 thousand of medical equipment and property in one line. Its year
+    # prints 8,022 of medical equipment beside 281 of property, the name read first. The quarter is 3,341, not the
+    # 3,060 between the two largest: a cash flow statement's lines are split and joined from one report to the next
+    values, why = _costs_q4(
+        tmp_path,
+        "capex",
+        PaymentsToAcquirePropertyPlantAndEquipment=[("A4", "2024-01-01", "2024-12-31", 281)],
+        PaymentsToAcquireMachineryAndEquipment=[
+            ("A3", "2024-01-01", "2024-09-30", 4962),
+            ("A4", "2024-01-01", "2024-12-31", 8022),
+        ],
+    )
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+    # NuZee's six months print 1,326,055 of stock-based compensation, its nine months 1,480,480 of stock options
+    # beside 7,500 of warrants, the name read first
+    (tmp_path / "stock").mkdir()
+    values, why = _costs_q4(
+        tmp_path / "stock",
+        "stock_compensation",
+        ShareBasedCompensation=[("A4", "2024-01-01", "2024-12-31", 7500)],
+        AllocatedShareBasedCompensationExpense=[
+            ("A3", "2024-01-01", "2024-09-30", 1326055),
+            ("A4", "2024-01-01", "2024-12-31", 1480480),
+        ],
+    )
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+
+
+def test_a_cost_of_revenue_emptied_as_below_zero_is_not_worked_out_from_revenue_less_gross_profit(tmp_path):
+    # Comfort Systems' cost works out below zero from two figures that do not belong together, and so does its gross
+    # profit: revenue less that gross profit gave a cost of 3,764 million for a quarter that cost 1,971 million
+    last = ("2024-10-01", "2024-12-31")
+    filed = [("A3", "2024-01-01", "2024-09-30", 4934), ("A4", "2024-01-01", "2024-12-31", 1428)]
+    values, why = _costs_q4(tmp_path, "cost_of_revenue", CostOfRevenue=filed, GrossProfit=[("A4", *last, 30)])
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+    # with no cost of its own filed, the same quarter is worked out as before: revenue of 130 less 30
+    (tmp_path / "none").mkdir()
+    values, why = _costs_q4(tmp_path / "none", "cost_of_revenue", GrossProfit=[("A4", *last, 30)])
+    assert values == [100] and why == []
+
+
+def test_a_cost_below_zero_nothing_confirms_is_blank_with_a_faulty_record(tmp_path):
+    # a year of capital spending under its nine months, and no quarters of its own that add up to them
+    spent = [("A3", "2024-01-01", "2024-09-30", 966), ("A4", "2024-01-01", "2024-12-31", 678)]
+    values, why = _costs_q4(tmp_path, "capex", PaymentsToAcquirePropertyPlantAndEquipment=spent)
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+
+
+def test_operating_expenses_that_gross_profit_less_operating_income_puts_below_zero_are_blank(tmp_path):
+    def worked_out(income):
+        last = ("2024-10-01", "2024-12-31")
+        gross, earned = [("A4", *last, 50)], [("A4", *last, income)]
+        return _costs_q4(tmp_path, "operating_expenses", GrossProfit=gross, OperatingIncomeLoss=earned)
+
+    assert worked_out(20) == ([30], [])
+    assert worked_out(60) == ([None], [("below zero", 293)])
+
+
+def test_operating_expenses_emptied_as_below_zero_are_not_worked_out_from_gross_profit(tmp_path):
+    # Drive Shack's nine months of 2019 give its total operating costs, 247 million, and its year one line of them,
+    # 229 million. Its annual report prints 92 million of total operating costs for the fourth quarter. Gross profit
+    # less operating income, 67 and a loss of 20, would give 87: without the cost of sales the filed figure counts
+    last = ("2024-10-01", "2024-12-31")
+    filed = [("A3", "2024-01-01", "2024-09-30", 247), ("A4", "2024-01-01", "2024-12-31", 229)]
+    values, why = _costs_q4(
+        tmp_path,
+        "operating_expenses",
+        OperatingExpenses=filed,
+        GrossProfit=[("A4", *last, 67)],
+        OperatingIncomeLoss=[("A4", *last, -20)],
+    )
+    assert values and set(values) == {None} and why == [("below zero", 293)]
+    # with no operating expenses of its own filed, the same quarter is worked out as before
+    (tmp_path / "none").mkdir()
+    values, why = _costs_q4(
+        tmp_path / "none",
+        "operating_expenses",
+        GrossProfit=[("A4", *last, 67)],
+        OperatingIncomeLoss=[("A4", *last, -20)],
+    )
+    assert values == [87] and why == []
+
+
+def test_operating_expenses_emptied_as_below_zero_stay_blank_when_a_later_report_restates_the_year(
+    tmp_path, monkeypatch
+):
+    # Progress Software's operating expenses for its quarter to November 2011 were emptied when its report for 2012
+    # came. Its report for 2013 restated the year again, a moment that keeps what stood before. Read as no longer
+    # emptied there, they were filled with gross profit less operating income
+    later = [("B4", "10-K", "2025-12-31", "2026-02-15T20:00:00.000Z", "FY")]
+    monkeypatch.setattr(sys.modules[__name__], "FILINGS", FILINGS + later)
+    last = ("2024-10-01", "2024-12-31")
+    filed = [
+        ("A3", "2024-01-01", "2024-09-30", 247),
+        ("A4", "2024-01-01", "2024-12-31", 229),
+        ("B4", "2024-01-01", "2024-12-31", 188),
+    ]
+    values, why = _costs_q4(
+        tmp_path,
+        "operating_expenses",
+        OperatingExpenses=filed,
+        GrossProfit=[("A4", *last, 67), ("B4", *last, 60)],
+        OperatingIncomeLoss=[("A4", *last, -20), ("B4", *last, -15)],
+    )
+    assert len(values) > 1 and set(values) == {None} and why == [("below zero", 293)]
+
+
+def test_a_cost_whose_signs_a_later_report_turned_is_emptied_never_left_at_a_mix_of_both(tmp_path, monkeypatch):
+    later = [
+        ("B1", "10-Q/A", "2024-09-30", "2025-04-01T20:00:00.000Z", "Q3"),
+        ("B2", "10-K/A", "2024-12-31", "2025-05-01T20:00:00.000Z", "FY"),
+    ]
+    monkeypatch.setattr(sys.modules[__name__], "FILINGS", FILINGS + later)
+    # Williams' buybacks: filed as 359 and 474 million, then again below zero, the shorter period first
+    spent = [
+        ("A3", "2024-01-01", "2024-09-30", 359),
+        ("A4", "2024-01-01", "2024-12-31", 474),
+        ("B1", "2024-01-01", "2024-09-30", -359),
+        ("B2", "2024-01-01", "2024-12-31", -474),
+    ]
+    values, why = _costs_q4(tmp_path, "buybacks", PaymentsForRepurchaseOfCommonStock=spent)
+    assert values[0] == 115 and values[-1] is None and why == [("below zero", 293)]
+
+
+def test_a_cost_below_zero_stays_when_the_company_s_own_figures_confirm_it(tmp_path):
+    # the nine months add up from their own quarters and the year takes back under half: REVENUE's own shape
+    cost = [row for row in REVENUE if row[0] != "A4"] + [("A4", "2024-01-01", "2024-12-31", 300)]
+    values, why = _costs_q4(tmp_path, "selling_general_admin", SellingGeneralAndAdministrativeExpense=cost)
+    assert values == [-30] and why == []
+
+
 Q1 = ("2024-01-01", "2024-03-31")
 Q2 = ("2024-04-01", "2024-06-30")
 

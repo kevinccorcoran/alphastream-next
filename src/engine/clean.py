@@ -90,10 +90,27 @@ version that was public on its decision date. Rules built in:
     The one that starts the day after the company's previous quarter ended, as known then, is read. Else the one
     nearest a quarter long. Two filings that went public at the same moment give the higher accession number's
     figure. So every rebuild of the same data reads the same figures
-  - revenue worked out below zero stays only when the company's own figures confirm it, as Arvinas's put its
-    fourth quarter of 2023 at -43.1 million. Otherwise it is worked out again from the largest figure each
-    report gives: BNSF's annual reports file Revenues as about 100 million beside the full 23 billion under
-    another name. Otherwise the quarter keeps the value it had, as HP's does
+  - revenue, a cost or a payment (NEVER_NEGATIVE) worked out below zero stays only when the company's own figures
+    confirm it, as Arvinas's put its fourth quarter of 2023 at -43.1 million. Otherwise it is worked out again from
+    the largest figure each report gives: BNSF's annual reports file Revenues as about 100 million beside the full 23
+    billion under another name, and Johnson & Johnson's file one part of its research and development, 109 million in
+    2025, beside the full 14,665 million. A cost or payment only where both come from one year's reports: Beam's year
+    of 2010 as first filed still held the businesses its nine months, restated a year later, left out. And only where
+    its months before already are the largest figure their report gives, so the year is brought onto the line the
+    quarters before were read from. Where both would give way it is another line: Ranpak's capital spending is read
+    from its other property, 3.3 million for 2025 after 3.5 million in nine months, beside 27.0 and 21.6 million of
+    converter equipment, and the 5.4 million between those two is not the line of the quarters around it. And never
+    capital spending, stock compensation, dividends or buybacks (PRINTED_IN_LINES): a cash flow statement prints them
+    in several lines, and the largest is one of them. And only where both reports file the two figures under one
+    name: Galera's report for 2024 files 3,843 thousand of acquired research under one name beside 3,151 of research
+    and development under the name its nine months' 3,223 came under, and 3,843 less 3,223 is no quarter of either.
+    Otherwise revenue keeps the value it had, as HP's does.
+    A cost or payment is emptied, and the checks on the numbers keep it
+    (faulty.py, below zero), since the value it had often mixes two years' reports: Williams' six months of 2008 were
+    filed again as -359 million of buybacks before its nine months were, so its third quarter read 474 less -359, 833
+    million. Operating expenses so emptied are not worked out from gross profit less operating income either, nor a
+    cost of revenue from revenue less gross profit. One that only a restated figure beside one as first filed puts
+    below zero keeps its value, as above
   - revenue below zero beside the same figure above zero is a slipped sign, as in ARKO's 2023 reports. Revenue below
     zero under a name that is only a part for the company, as Mohawk's Revenues beside its sales of goods, gives way
     to the largest figure the report gives. And a filed quarter below zero that mirrors what the year so far gives
@@ -637,8 +654,14 @@ GROSS_PROFIT = "coalesce(gross_profit.val, revenue.val - cost_of_revenue.val)"
 DERIVED = {
     "gross_profit": (GROSS_PROFIT, "Works out gross profit when not filed: revenue minus cost of revenue"),
     "operating_expenses": (
-        f"coalesce(operating_expenses.val, {GROSS_PROFIT} - operating_income.val)",
-        "Works out operating expenses when not filed: gross profit minus operating income",
+        # an operating income above gross profit holds other income, or one of the two is wrong: no cost is left (#293).
+        # And never where the company's own operating expenses stand emptied because they work out below zero
+        # (emptied_below_zero): it files the figure, and this one leaves out what the filed one counts. Drive Shack's
+        # annual report for 2019 prints 91,936 thousand of total operating costs for its fourth quarter, the line its
+        # other quarters are read from, where gross profit less operating income gave 87,177 thousand
+        f"coalesce(operating_expenses.val, case when {GROSS_PROFIT} >= operating_income.val "
+        f"and opex_below_zero.emptied is not true then {GROSS_PROFIT} - operating_income.val end)",
+        "Works out operating expenses where none stand emptied: gross profit less operating income",
     ),
     # a total the company gave, as known at the version, always comes first: the worked-out one only fills
     "total_liabilities": (
@@ -648,10 +671,16 @@ DERIVED = {
     # only for a company in worked_cost (cost_agrees). Tested 2026-12-22: where all three were given, revenue less
     # gross profit agreed within 1% with the cost filed beside them in 94% of 125,674 quarters. It gives 5,554 latest
     # quarters at 449 companies their cost, as Microsoft's four quarters to June 2008: its 2009 annual report gives
-    # them only revenue, gross profit and net income. 163 companies' own cost disagreed, so they keep the blank
+    # them only revenue, gross profit and net income. 163 companies' own cost disagreed, so they keep the blank.
+    # And never where the company's own cost stands emptied because it works out below zero (emptied_below_zero,
+    # #293): the figures that do not belong together there often put its gross profit out too. Comfort Systems'
+    # fourth quarter of 2025 cost 1,971 million, its year of 6,906 less nine months of 4,934. A later report gives a
+    # quarter's figures dated as that year, so its gross profit read 403 less 1,521 million, and revenue less that
+    # gave a cost of 3,764 million. Of four such quarters, one equalled its printed page and three were wrong by the
+    # figures their own reports file (docs/costs_below_zero_check.md)
     "cost_of_revenue": (
         "coalesce(cost_of_revenue.val, case when worked_cost.cik is not null and revenue.val > gross_profit.val "
-        "then revenue.val - gross_profit.val end)",
+        "and cost_below_zero.emptied is not true then revenue.val - gross_profit.val end)",
         "Works out cost of revenue when not filed: revenue minus gross profit, only above zero",
     ),
 }
@@ -762,11 +791,32 @@ ANCHORS = {"operating_cash_flow": ("dividends_paid", "buybacks"), "net_income": 
 # million. Without this, 943 of the newest quarters filled from the quarters before rested on such a quarter in the
 # copy of 2026-12-23: 673 of buybacks and 270 of dividends
 OWN_REPORT_DAYS = 7
-# A revenue quarter worked out below zero is real only when the company's own figures confirm it: the months before
-# it add up from their own quarters within this share, and the quarter takes back at most this share of them.
-# More is a mismatch, as when the year's figure is only a part of the total
+# A quarter of revenue, a cost or a payment worked out below zero is real only when the company's own figures confirm
+# it: the months before it add up from their own quarters within this share, and the quarter takes back at most this
+# share of them. More is a mismatch, as when the year's figure is only a part of the total
 QUARTERS_AGREE = 0.01
 MOST_TAKEN_BACK = 0.5
+# What a cash flow statement prints in several lines, each under its own name: capital spending by what was bought,
+# stock compensation by options, warrants and units, dividends by class, buybacks by purpose. The largest figure a
+# report gives is then one line of several, and the next report may split or join them another way. So one that works
+# out below zero is never worked out again from the largest figures (#293). Checked on the printed pages on
+# 2026-12-30. Of nine quarters of capital spending so worked out, seven were not the page's figure: InfuSystem's
+# nine months of 2018 print 4,962 thousand of medical equipment and property in one line, and its year 8,022 of
+# medical equipment beside 281 of property, so the quarter is 3,341, not the 3,060 between the two largest. Of three
+# of stock compensation, one was not: NuZee's six months to March 2014 print 1,326,055 of stock-based compensation,
+# and its nine months 1,480,480 of stock options beside 7,500 of warrants. No page was read for the other two
+PRINTED_IN_LINES = ("capex", "stock_compensation", "dividends_paid", "buybacks")
+# A cost or payment whose quarter stands emptied at a moment because it works out below zero, neither confirmed nor
+# worked out again (f: flow_pairs, b: worked_below_zero). A later moment that only keeps what stood before, as a
+# restated year beside months as first filed, leaves it emptied: Progress Software's operating expenses for its
+# quarter to November 2011 were emptied when its report for 2012 came, and its report for 2013 restated the year
+# again. Read as no longer emptied there, they were filled with gross profit less operating income, 54,114 thousand,
+# where the year's own report prints 90,957 for the quarter
+EMPTIED_BELOW_ZERO = (
+    "(f.concept <> 'revenue' and f.filed is null and not f.p_worked "
+    "and not (f.y_later <> f.p_later and (f.y_restated or f.p_restated)) "
+    "and not b.confirmed and b.full_quarter is null) is true"
+)
 # Two revenue figures of one quarter this close in size but opposite in sign are one figure with a slipped sign
 SIGN_SLIP = 0.005
 # A company's revenue name whose figure is under this share of another revenue name's figure, in nearly all
@@ -2953,7 +3003,8 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
                    y.val as y_val, y.years_later as y_later, y.restated as y_restated, y.largest as y_largest,
                    y.business_sold as y_sold,
                    p.val as p_val, p.years_later as p_later, p.restated as p_restated, p.largest as p_largest,
-                   p.nq as p_nq, p.worked as p_worked, y.public_at = ev.t or p.public_at = ev.t as moved
+                   p.nq as p_nq, p.worked as p_worked, y.public_at = ev.t or p.public_at = ev.t as moved,
+                   y.accn as y_accn, p.accn as p_accn
             from flow_events ev
             join quarters q on q.cik = ev.cik and q.concept = ev.concept and q.q_end = ev.q_end
             -- rule: Uses only what was public at that moment
@@ -2972,7 +3023,7 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
         events as (   -- at each moment, the quarter's own figure and the two it comes from, as then given
             select ev.cik, ev.concept, ev.q_end, w.s, w.prev_e, ev.t as public_at, d.val as filed,
                    d.public_at as filed_at, w.y_val, w.y_later, w.y_restated, w.y_largest, w.y_sold,
-                   w.p_val, w.p_later, w.p_restated, w.p_largest, w.p_nq, w.p_worked,
+                   w.p_val, w.p_later, w.p_restated, w.p_largest, w.p_nq, w.p_worked, w.y_accn, w.p_accn,
                    -- a figure the checks emptied is there, with no value: it cannot be known from that moment on
                    (d.public_at is not null and d.val is null) or (w.t is not null and (w.y_val is null or w.p_val is null))
                    -- rule: Empties a quarter from a moment nothing then gives it
@@ -2988,21 +3039,43 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
             select * from events
             -- rule: Works a quarter out again only when a figure it comes from, or the way it comes, changed
             qualify moved or way is distinct from lag(way) over (partition by cik, concept, q_end order by public_at))""")
+    never_negative = _never_negative()
     con.execute(f"""
-        create or replace temp table revenue_below_zero as   -- each moment revenue works out below zero, and what it becomes
-        with below as (select * from flow_pairs where concept = 'revenue' and filed is null and y_val < p_val),
+        create or replace temp table worked_below_zero as   -- each moment revenue, a cost or a payment works out below
+                                                            -- zero, and what it becomes
+        with below as (
+            select * from flow_pairs where concept in {never_negative} and filed is null and y_val < p_val
+        ),
         own_quarters as (   -- the single quarters the months before are made of, each as known at that moment
-            select cik, q_end, public_at, count(*) as quarters, sum(val) as total
-            from (select b.cik, b.q_end, b.public_at, d.q_end as quarter, arg_max(d.filed, d.public_at) as val
+            select cik, concept, q_end, public_at, count(*) as quarters, sum(val) as total
+            from (select b.cik, b.concept, b.q_end, b.public_at, d.q_end as quarter, arg_max(d.filed, d.public_at) as val
                   from below b
                   -- rule: Reads each quarter's own figure as the quarters do, one a moment
-                  join flow_pairs d on d.cik = b.cik and d.concept = 'revenue' and d.filed_at is not null
+                  join flow_pairs d on d.cik = b.cik and d.concept = b.concept and d.filed_at is not null
                    and d.q_end > b.s and d.q_end <= b.prev_e and d.public_at <= b.public_at
                   group by all)
             group by all
+        ),
+        one_name as (   -- the moments a cost's two largest figures are filed under one name, each in its own report.
+                        -- One name is still no proof of one line: WW International files its cash flow statement's
+                        -- depreciation and its note on segments' under one, so its fourth quarter of 2011 reads
+                        -- 30,995 less 26,548 thousand where the note's line gives 9,272. Of 55 figures so worked
+                        -- out and read on their pages after this rule, 2 were not the page's
+                        -- (docs/costs_below_zero_check.md)
+            select distinct b.cik, b.concept, b.q_end, b.public_at
+            from below b
+            join {FACTS} y on y.cik = b.cik and y.accn = b.y_accn and y.period_start = b.s
+                          and y.period_end = b.q_end and y.val = b.y_largest
+            -- rule: Counts only a name the number is read from
+            join clean.concepts c on c.concept = b.concept and c.taxonomy = y.taxonomy and c.tag = y.tag
+                                 and c.unit = y.unit
+            join {FACTS} p on p.cik = b.cik and p.accn = b.p_accn and p.taxonomy = y.taxonomy and p.tag = y.tag
+                          and p.unit = y.unit and p.period_start = b.s and p.period_end = b.prev_e
+                          and p.val = b.p_largest
+            where b.concept <> 'revenue'
         )
         select b.cik, b.concept, b.q_end, b.public_at,
-               -- rule: Keeps revenue below zero only when the company's own figures confirm it
+               -- rule: Keeps one below zero only when the company's own figures confirm it
                coalesce(b.y_val = b.y_largest and b.p_val = b.p_largest       -- each the full figure its report gives
                         and b.y_later = b.p_later and not (b.y_restated or b.p_restated)  -- one year's, as first filed
                         and not b.y_sold                                      -- and no business sold that year
@@ -3013,10 +3086,36 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
                case when b.y_largest >= b.p_largest                       -- not below zero
                          and b.y_largest - b.p_largest <= b.p_largest     -- and no bigger than the months before it
                          and (b.y_largest > b.y_val or b.p_largest > b.p_val)
+                         -- rule: A cost or payment only from one year's reports: a later year's may be restated
+                         -- and one that comes to nothing is a part that stood still, as W&T's property purchases
+                         -- and only onto the line its months before were read from, their report's largest: where
+                         -- both give way to a larger figure it is another line, as Ranpak's converter equipment
+                         -- and never what the cash flow statement prints in several lines (PRINTED_IN_LINES)
+                         -- and only where both reports file the two under one name (one_name): two names are two
+                         -- lines, as Galera's acquired research beside its research and development
+                         and (b.concept = 'revenue' or (b.y_later = b.p_later and b.y_largest > b.p_largest
+                                                        and b.p_val = b.p_largest
+                                                        and b.concept not in {PRINTED_IN_LINES}
+                                                        and n.cik is not null))
                     then b.y_largest - b.p_largest end as full_quarter
         from below b
-        left join own_quarters o on o.cik = b.cik and o.q_end = b.q_end and o.public_at = b.public_at""")
-    never_negative = _never_negative()
+        left join own_quarters o on o.cik = b.cik and o.concept = b.concept and o.q_end = b.q_end
+                                and o.public_at = b.public_at
+        left join one_name n on n.cik = b.cik and n.concept = b.concept and n.q_end = b.q_end
+                            and n.public_at = b.public_at""")
+    con.execute(f"""
+        create or replace temp table emptied_below_zero as   -- each moment of a quarter's operating expenses or cost
+                                                             -- of revenue, the two that are also worked out
+        select f.cik, f.concept, f.q_end, f.public_at,
+               -- rule: Notes whether the cost then stood emptied because it works out below zero
+               {EMPTIED_BELOW_ZERO} as emptied
+        from flow_pairs f
+        left join worked_below_zero b on b.cik = f.cik and b.concept = f.concept and b.q_end = f.q_end
+                                      and b.public_at = f.public_at
+        where f.concept in ('operating_expenses', 'cost_of_revenue')
+          -- rule: Passes over a moment that keeps what stood before: an emptied cost stays emptied
+          and (f.filed is null and not f.in_doubt and f.y_val < f.p_val
+               and (f.p_worked or (f.y_later <> f.p_later and (f.y_restated or f.p_restated)))) is not true""")
     # DuckDB guesses from the conditions in tiled that the share count steps after it hold a few rows. So it would
     # match each of their moments to the figure read then by trying every pair of rows, a nested loop: 48 minutes on
     # production's copy of 2026-12-24, where its ASOF join takes seconds. There each figure it matches has one row a
@@ -3041,16 +3140,17 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
                             case
                                  -- rule: Months worked out from the quarters before never turn revenue or a cost negative
                                  when f.p_worked and f.concept in {never_negative} and f.y_val < f.p_val then null
-                                 -- rule: Revenue below zero stays only when confirmed, else comes from full figures
-                                 when f.concept = 'revenue' and f.y_val < f.p_val
-                                      then case when b.confirmed then f.y_val - f.p_val else b.full_quarter end
                                  -- rule: A restated figure paired with one as first filed never turns a cost negative
-                                 when f.concept in {never_negative} and f.y_val < f.p_val
+                                 when f.concept in {never_negative} and f.concept <> 'revenue' and f.y_val < f.p_val
                                       and f.y_later <> f.p_later and (f.y_restated or f.p_restated) then null
+                                 -- rule: One below zero stays only when confirmed, else comes from full figures
+                                 when f.concept in {never_negative} and f.y_val < f.p_val
+                                      then case when b.confirmed then f.y_val - f.p_val else b.full_quarter end
                                  else f.y_val - f.p_val end) as val,
-                   f.in_doubt
+                   -- rule: Empties a cost below zero neither confirmed nor worked out again, never keeps an older one
+                   f.in_doubt or {EMPTIED_BELOW_ZERO} as in_doubt
             from flow_pairs f
-            left join revenue_below_zero b on b.cik = f.cik and b.concept = f.concept and b.q_end = f.q_end
+            left join worked_below_zero b on b.cik = f.cik and b.concept = f.concept and b.q_end = f.q_end
                                           and b.public_at = f.public_at
         ),
         changes as (
@@ -3585,6 +3685,12 @@ def _fundamentals(con, into: str = "table clean.fundamentals") -> None:
         + [
             "asof left join worked_liabilities on worked_liabilities.cik = v.cik "
             "and worked_liabilities.q_end = v.q_end and worked_liabilities.public_at <= v.public_at",
+            "asof left join (select * from emptied_below_zero where concept = 'operating_expenses') opex_below_zero "
+            "on opex_below_zero.cik = v.cik and opex_below_zero.q_end = v.q_end "
+            "and opex_below_zero.public_at <= v.public_at",
+            "asof left join (select * from emptied_below_zero where concept = 'cost_of_revenue') cost_below_zero "
+            "on cost_below_zero.cik = v.cik and cost_below_zero.q_end = v.q_end "
+            "and cost_below_zero.public_at <= v.public_at",
             "left join worked_cost on worked_cost.cik = v.cik",
         ]
     )

@@ -229,7 +229,7 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
         "quarters",
         "flow_events",
         "flow_pairs",
-        "revenue_below_zero",
+        "worked_below_zero",
         "clean.quarter_values",
         # then the old report pages fill its blanks: read alone, with their own checks, their counts beside the
         # filings', the quarters worked out again with them, and the versions taken from them

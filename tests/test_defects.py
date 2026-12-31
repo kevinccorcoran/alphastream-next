@@ -234,6 +234,23 @@ def _read_again(con, accn, factor):
     return found, {key for key, rest in before.items() if after.get(key) != rest}
 
 
+def test_293_finds_a_cost_worked_out_below_zero_and_never_one_a_filing_gives(tmp_path):
+    # the year of selling costs takes 30 back from nine months that add up, so it stays, and is still found. Interest
+    # is filed below zero for the quarter itself, so it is not
+    cost = [row for row in test_clean.REVENUE if row[0] != "A4"] + [("A4", "2024-01-01", "2024-12-31", 300)]
+    con = _warehouse(
+        tmp_path,
+        _us_gaap(
+            SellingGeneralAndAdministrativeExpense=cost,
+            InterestExpense=[("A1", "2024-01-01", "2024-03-31", -5)],
+        ),
+    )
+    where = defects.PROBLEMS[293].where
+    found = con.execute(f"select quarter_end from clean.fundamentals where {where}").fetchall()
+    assert found == [(date(2024, 12, 31),)]
+    assert con.execute("select count(*) from clean.fundamentals where interest_expense = -5").fetchone()[0] > 0
+
+
 def test_283_finds_each_version_a_page_read_again_in_another_unit_changes_and_no_other(tmp_path, pages_of_2024):
     # Acme's page for its second quarter was read in whole dollars, though it prints thousands. sec-load-old-page-units
     # read it again and kept its rows as they were. Before the rebuild, #283 finds the versions its figures stand in:

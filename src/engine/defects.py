@@ -1121,6 +1121,22 @@ PROBLEMS = {
               and g.accession_number in (select accn from clean.reported))""",
         reads=("clean.reported", "raw.sec_filings", "raw.sec_old_page_figures"),
     ),
+    293: Problem(
+        "A cost or a payment below zero that no filed quarter gives: its year so far less the months before, as Johnson "
+        "& Johnson's research and development for the fourth quarter of 2025, -10,304 million.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            select f.cik, f.quarter_end, f.version
+            from (unpivot (select cik, quarter_end, version, {", ".join(faulty.COSTS)} from clean.fundamentals)
+                  on {", ".join(faulty.COSTS)} into name figure value val) f
+            -- below zero, and no filing gives the quarter itself that figure
+            where f.val < 0
+              and not exists (select 1 from clean.reported r
+                              where r.cik = f.cik and r.concept = f.figure and r.period_end = f.quarter_end
+                                and r.kind = 'flow' and r.nq = 1 and r.val = f.val))""",
+        reads=("clean.reported",),
+    ),
 }
 
 # What a ticket's later fix closes, where an earlier one's rows are kept already: its rows join them, each version once,
