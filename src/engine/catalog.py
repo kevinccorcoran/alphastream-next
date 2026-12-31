@@ -355,7 +355,9 @@ ABOUT |= {
 }
 BUILT_FROM |= {
     defects.KEPT: [],
-    defects.BEFORE: sorted({name for p in defects.PROBLEMS.values() for name in (p.table, *p.reads)}),
+    defects.BEFORE: sorted(
+        {name for p in (*defects.PROBLEMS.values(), *defects.LATER.values()) for name in (p.table, *p.reads)}
+    ),
 }
 KEYS |= {
     defects.KEPT: ["ticket"],

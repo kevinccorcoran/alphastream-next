@@ -25,6 +25,7 @@ from .clean import (
     NEVER_NEGATIVE,
     NONCURRENT_DEBT,
     OWN_REPORT_DAYS,
+    PAGE_BALANCES,
     PAGE_FIGURES,
     PAGES_BEFORE,
     PER_UNIT_OTHER,
@@ -42,6 +43,8 @@ from .clean import (
     joint_reports,
     own_retained,
     own_shares,
+    page_facts,
+    page_names,
     paged_dates,
     read_facts,
     renames,
@@ -1120,9 +1123,44 @@ PROBLEMS = {
     ),
 }
 
+# What a ticket's later fix closes, where an earlier one's rows are kept already: its rows join them, each version once,
+# and its words and its where join the ticket's in the list. The rows kept first stay as they were
+LATER = {
+    283: Problem(
+        "And one whose balance sheet, from a page that names no unit the reader finds, is a thousand or a million times "
+        "off the company's own before it and after it: lululemon's total assets of 155 billion dollars for February "
+        "2008, printed 155,092,142.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with sheets as (   -- each page whose balance sheet the clean layer reads in another unit than the reader
+                select distinct p.cik, p.accn, p.period_end
+                from ({page_facts()}) p
+                join (values {page_names()}) n(figure, taxonomy, tag, unit)
+                     on n.taxonomy = p.taxonomy and n.tag = p.tag and n.unit = p.unit
+                join {PAGE_FIGURES} g on g.cik = p.cik and g.accession_number = p.accn and g.figure = n.figure
+                where g.days = 0 and p.period_start is null and g.val <> p.val
+            )
+            -- each version of the quarter that holds a figure of that balance sheet as the reader read it
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join sheets s on s.cik = f.cik and abs(date_diff('day', s.period_end, f.quarter_end)) <= {OWN_REPORT_DAYS}
+            join {PAGE_FIGURES} g on g.cik = s.cik and g.accession_number = s.accn and g.days = 0 and g.val <> 0
+            where {" or ".join(f"(g.figure = '{c}' and f.{c} = g.val)" for c in PAGE_BALANCES)})""",
+        reads=(
+            "raw.sec_companies",
+            "raw.sec_facts",
+            "raw.sec_file_facts",
+            "raw.sec_filings",
+            "raw.sec_old_page_figures",
+        ),
+    ),
+}
+
 
 def save(con: duckdb.DuckDBPyConnection) -> list[int]:
     """Keep the rows of each problem not listed yet, as they are now, and list it. Returns the tickets it kept.
+    A listed ticket's later problem (LATER) adds its rows once.
     A table a fix kept its rows in before the rows shared one moves in first, unchanged, and goes."""
     con.execute(f"create schema if not exists {SCHEMA}")
     con.execute(f"""
@@ -1169,6 +1207,16 @@ def save(con: duckdb.DuckDBPyConnection) -> list[int]:
         )
         print(f"{BEFORE}  {n:,} rows: #{ticket}'s problem as it is before its fix", flush=True)
         saved.append(ticket)
+    for ticket, problem in LATER.items():
+        listed = con.execute(f"select about, where_sql from {KEPT} where ticket = ?", [ticket]).fetchone()
+        # Joined already when the list holds its words, or its where: the where is built from the clean layer's own
+        # code, so it reads otherwise after any change there, and its words must then say it is in
+        if listed is None or problem.about in listed[0] or problem.where in listed[1]:
+            continue  # nothing to join, or joined already: a later run must never add to it
+        n = _keep_later(con, ticket)
+        print(f"{BEFORE}  {n:,} rows joined #{ticket}'s: what its later fix closes, as it is before it", flush=True)
+        if ticket not in saved:
+            saved.append(ticket)
     return saved
 
 
@@ -1219,21 +1267,62 @@ def _keep(con: duckdb.DuckDBPyConnection, ticket: int, rows: str, old: str | Non
     return n
 
 
+def _keep_later(con: duckdb.DuckDBPyConnection, ticket: int) -> int:
+    """All at once or not at all: a listed ticket's later rows into the kept rows' table beside its first, but none it
+    kept already, and its words, its where and its count in the list. Returns how many rows it added."""
+    problem = LATER[ticket]
+    same = " and ".join(f"b.{column} is not distinct from {problem.table}.{column}" for column in problem.key)
+    count = f"select count(*) from {BEFORE} where ticket = ?"
+    con.execute("begin")
+    try:
+        _fit(con, problem.table)
+        had = con.execute(count, [ticket]).fetchone()[0]
+        con.execute(f"""insert into {BEFORE} by name
+            select {ticket} as ticket, *
+            from {problem.table}
+            -- rule: Keeps the rows that show what ticket #{ticket}'s later fix closes, as they were before it
+            where ({problem.where})
+              -- rule: Adds no row its first fix kept
+              and not exists (select 1 from {BEFORE} b where b.ticket = {ticket} and {same})""")
+        n = con.execute(count, [ticket]).fetchone()[0]
+        about, where, reads = _whole(ticket)
+        con.execute(
+            f"update {KEPT}\n-- rule: Lists a ticket's later problem with its first, and every row kept for both\n"
+            "set about = ?, where_sql = ?, reads = ?, rows_kept = ? where ticket = ?",
+            [about, where, reads, n, ticket],
+        )
+        con.execute("commit")
+    except BaseException:
+        con.execute("rollback")
+        raise
+    return n - had
+
+
+def _whole(ticket: int) -> tuple[str, str, list[str]]:
+    """A ticket's problem in words, its where and the tables that reads, with its later one's (LATER) if it has one."""
+    first, later = PROBLEMS[ticket], LATER.get(ticket)
+    if later is None:
+        return first.about, first.where, list(first.reads)
+    reads = sorted({*first.reads, *later.reads})
+    return f"{first.about} {later.about}", f"({first.where}) or ({later.where})", reads
+
+
 def report(con: duckdb.DuckDBPyConnection, ticket: int) -> str | None:
     """The ticket's before and after, in Markdown for a comment on it: how many rows had the problem before its fix and
     how many have it now, and the queries that show both. None while its problem is not listed."""
     problem = PROBLEMS[ticket]
+    about, where, _ = _whole(ticket)
     try:
         if not con.execute(f"select count(*) from {KEPT} where ticket = ?", [ticket]).fetchone()[0]:
             return None
     except duckdb.CatalogException:
         return None
     before = con.execute(f"select count(*) from {BEFORE} where ticket = ?", [ticket]).fetchone()[0]
-    now = con.execute(f"select count(*) from {problem.table} where {problem.where}").fetchone()[0]
+    now = con.execute(f"select count(*) from {problem.table} where {where}").fetchone()[0]
     same = " and ".join(f"b.{column} is not distinct from n.{column}" for column in problem.key)  # a balance: no start
     return f"""## Before and after
 
-**The problem:** {problem.about}
+**The problem:** {about}
 
 Before the fix went live, {before:,} rows of `{problem.table}` had it. They are kept in the warehouse in `{BEFORE}`, \
 marked with ticket {ticket}, never changed. Now {now:,} rows have it. Each query below runs on the copy, in DBeaver too.
@@ -1252,6 +1341,6 @@ where exists (select 1 from {BEFORE} b where b.ticket = {ticket} and {same});
 
 The problem now. Once the fix holds it reads no rows:
 ```sql
-select * from {problem.table} where {problem.where};
+select * from {problem.table} where {where};
 ```
 """
