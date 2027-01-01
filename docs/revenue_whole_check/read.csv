@@ -1,0 +1,62 @@
+n,company,start,end,taken,label,printed,unit,seen_in,verdict
+1,MATERION Corp,2020-06-27,2020-09-25,287171000,Net sales,287171,thousands,income statement,equal
+2,FONAR CORP,2013-07-01,2013-12-31,34440000,Total Revenues - Net,34440,thousands,income statement,equal
+3,SRX Global Inc.,2024-01-01,2024-03-31,7903000,Net sales,7903,thousands,income statement,equal
+4,APPLIED INDUSTRIAL TECHNOLOGIES INC,2013-07-01,2014-03-31,1805260000,Net Sales,1805260,thousands,income statement,equal
+5,FONAR CORP,2012-07-01,2013-06-30,49141814,Total Revenues - net,49141814,dollars,income statement,equal
+6,"CENVEO, INC",2012-12-30,2013-12-28,1588702000,Net sales,1588702,thousands,selected data,equal
+7,"Xponential Fitness, Inc.",2026-01-01,2026-03-31,60714000,"Total revenue, net",60714,thousands,income statement,equal
+8,CALERES INC,2017-01-29,2018-02-03,2785584000,Net sales,2785584,thousands,selected data,equal
+9,"Cannae Holdings, Inc.",2021-07-01,2021-09-30,186000000,Total operating revenues,186.0,millions,income statement,equal
+10,AIRWA INC.,2021-05-01,2021-07-31,2537573,NET SALES,2537573,dollars,income statement,equal
+11,"DeFi Capital Markets, Inc.",2011-04-01,2012-03-31,13304602,Net sales,13304602,dollars,income statement,equal
+12,VERRA MOBILITY Corp,2022-04-01,2022-06-30,187487000,Total revenue,187487,thousands,income statement,equal
+13,"NV5 Global, Inc.",2022-07-03,2022-10-01,204075000,Gross revenues,204075,thousands,income statement,equal
+14,KOPIN CORP,2023-12-31,2024-09-28,35688672,Total revenues,35688672,dollars,income statement,equal
+15,ALLIANCE ENTERTAINMENT HOLDING CORP,2025-10-01,2025-12-31,368712000,Net Revenues,368712,thousands,income statement,equal
+16,DYCOM INDUSTRIES INC,2012-07-29,2013-01-26,692613000,Contract revenues,692613,thousands,income statement,equal
+17,"DSS, INC.",2017-01-01,2017-09-30,12829444,Total revenue,12829444,dollars,income statement,equal
+18,Terran Orbital Corp,2022-07-01,2022-09-30,27830000,Revenue,27830,thousands,income statement,equal
+19,"SYNTEC OPTICS HOLDINGS, INC.",2023-01-01,2023-06-30,14576732,Net Sales,14576732,dollars,income statement,equal
+20,"CROWN HOLDINGS, INC.",2012-01-01,2012-12-31,8470000000,Net sales,8470,millions,income statement,equal
+21,World Surveillance Group Inc.,2011-01-01,2011-09-30,130144,NET REVENUES,22156,dollars,income statement,not equal
+22,EnerSys,2014-04-01,2014-12-28,1875615000,Net sales,1875615,thousands,income statement,equal
+23,"VirTra, Inc",2026-01-01,2026-03-31,3474146,Total revenue,3474146,dollars,income statement,equal
+24,KVH INDUSTRIES INC \DE\,2014-04-01,2014-06-30,40922000,Net sales,40922,thousands,income statement,equal
+25,Aspira Women's Health Inc.,2025-01-01,2025-06-30,4683000,Total revenue,4683,thousands,income statement,equal
+26,"Brightline Interactive, Inc./NV",2024-07-01,2024-09-30,2438369,Total revenue,2438369,dollars,income statement,equal
+27,IMAGEWARE SYSTEMS INC,2014-04-01,2014-06-30,937000,"(total of Revenues, no label)",937,thousands,income statement,equal
+28,SCHAWK INC,2012-07-01,2012-09-30,106009000,Net revenues,106009,thousands,income statement,equal
+29,NASH FINCH CO,2012-03-24,2012-06-16,1104242000,Sales,1104242,thousands,income statement,equal
+30,CONAGRA BRANDS INC.,2013-05-27,2014-05-25,17702600000,Net sales,17702.6,millions,selected data,equal
+31,"MULIANG VIAGOO TECHNOLOGY, INC.",2015-07-01,2015-09-30,746618,Revenues,746618,dollars,income statement,equal
+32,AEP INDUSTRIES INC,2012-11-01,2013-07-31,844589000,NET SALES,844589,thousands,income statement,equal
+33,ASTEC INDUSTRIES INC,2014-04-01,2014-06-30,277256000,Net sales,277256,thousands,income statement,equal
+34,Quality Online Education Group Inc.,2012-09-01,2013-05-31,2795225,Revenue,2795225,dollars,income statement,equal
+35,"INTERPACE BIOSCIENCES, INC.",2022-07-01,2022-09-30,8189000,"Revenue, net",8189,thousands,income statement,equal
+36,GENERAL MILLS INC,2020-06-01,2021-05-30,18127000000,Net sales,18127.0,millions,results table,equal
+37,"SHINECO, INC.",2022-01-01,2022-03-31,618094,REVENUE,618094,dollars,income statement,equal
+38,SOCIETY PASS INCORPORATED.,2024-01-01,2024-03-31,1847079,Total revenue,1847079,dollars,income statement,equal
+39,NORTECH SYSTEMS INC,2025-01-01,2025-09-30,88052000,Net sales,88052,thousands,income statement,equal
+40,"Kubient, Inc.",2022-01-01,2022-09-30,2127467,Net Revenues,2127467,dollars,income statement,equal
+41,Worksport Ltd,2015-01-01,2015-09-30,421700,Net Sales,421700,dollars,income statement,equal
+42,Majesco,2020-04-01,2020-06-30,41247000,Revenue,41247,thousands,income statement,equal
+43,"CareMax, Inc.",2022-01-01,2022-03-31,136920000,Total revenue,136920,thousands,income statement,equal
+44,Cooper-Standard Holdings Inc.,2023-04-01,2023-06-30,723740000,Sales,723740,thousands,income statement,equal
+45,PHOENIX MOTOR INC.,2023-01-01,2023-12-31,3122000,Net revenues,3122,thousands,income statement,equal
+46,GENERAL ELECTRIC CO,2016-10-01,2016-12-31,30345000000,,,,,not read
+47,"SOAR AI, Inc.",2026-01-01,2026-06-30,1967000,Revenue,1967,thousands,income statement,equal
+48,ULTRATECH INC,2013-01-01,2013-09-28,133244000,Total net sales,133244,thousands,income statement,equal
+49,KII Liquidating Inc.,2012-01-01,2012-12-31,100460000,Net sales,100460,thousands,results table,equal
+50,ALASKA COMMUNICATIONS SYSTEMS GROUP INC,2015-01-01,2015-12-31,232817000,Operating revenues,232817,thousands,selected data,equal
+51,AAR CORP,2019-12-01,2020-02-29,553100000,"(total of Sales, no label)",553.1,millions,income statement,equal
+52,FGI Industries Ltd.,2022-01-01,2022-09-30,129928316,REVENUES,129928316,dollars,income statement,equal
+53,Covista Inc.,2011-07-01,2012-06-30,2071783000,Total Revenues,2071783,thousands,"income statement, the SEC's page R4 of the report",equal
+54,ALASKA COMMUNICATIONS SYSTEMS GROUP INC,2015-10-01,2015-12-31,56631000,,,,,not read
+55,AVON PRODUCTS INC,2019-01-01,2019-03-31,1186900000,Total revenue,1186.9,millions,income statement,equal
+56,"Keros Therapeutics, Inc.",2026-01-01,2026-03-31,367000,Total revenue,367,thousands,income statement,equal
+57,"TruGolf Holdings, Inc.",2023-01-01,2023-03-31,5083199,"Revenues, net",5083199,dollars,income statement,equal
+58,"Summit Midstream Partners, LP",2021-01-01,2021-12-31,400618000,Total revenues,400618,thousands,results table,equal
+59,"Willbros Group, Inc.\NEW\",2010-01-01,2010-12-31,1076998000,Contract revenue,1076998,thousands,selected data,equal
+60,"ERBA Diagnostics, Inc.",2013-01-01,2013-03-31,6708107,NET REVENUE,6708107,dollars,income statement,equal
+61,"Oryon Technologies, Inc.",2013-07-01,2013-09-30,46576,Total revenues,7694,dollars,income statement,not equal
