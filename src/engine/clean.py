@@ -49,6 +49,12 @@ version that was public on its decision date. Rules built in:
     is the sum of its parts, for a filing that reports every part. Once a report gives a period's net income under its
     best name, the owners' share, a later report's other name never replaces it (BEST_NAME_STAYS): Walmart's later
     reports gave its quarter to April 2023 only as the whole group's profit
+  - a quarter is read under the same name as its year so far (_one_name). A filed quarter under a lesser name gives way
+    to the year so far less the months before where they disagree (HELD_TO_YEAR_SO_FAR): Bristol-Myers' note on the
+    depreciation of property gave 166 million for its quarter to September 2024, where its cash flow statement comes to
+    2,592. And a quarter worked out from two names takes both figures under one where a filing gives it so
+    under a name as good (MONTHS_RENAMED, YEAR_RENAMED): Ark Restaurants' year to September 2014 comes from its cash flow statement, as its
+    nine months do, not from a note
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
     date. Each such judgement counts only the filings public by then (#120): a later filing that changes it changes
@@ -722,6 +728,44 @@ NEVER_NEGATIVE = (
     "dividends_paid",
     "buybacks",
 )
+# A quarter and its year so far can come from two lines: each filing's period is read under the best name it gives for
+# that period alone. So each quarter is held to one name with its year so far (_one_name, #292), in two ways. Both were
+# graded on three tenths of the companies.
+# First, a filed quarter of these numbers gives way where its name is a lesser one than its year so far's and the two
+# disagree: it is then the year so far less the months before, both under the year so far's name. Bristol-Myers' 10-Q
+# for September 2024 gives the quarter's depreciation as 166 million in a note on property, and the nine months'
+# depreciation and amortization as 7,720 million in its cash flow statement: the quarter is 2,592. Where another report
+# gave such a quarter under the better name, the worked out one came within 1% of it on 131 of depreciation and
+# amortization's 173, the filed one on 18; on stock compensation 35 and 16 of 67, most of the rest rounded in a note.
+# Not revenue: its better name is often another line, as Triumph's condensed tables of its guarantors, whose Revenues
+# for the year to March 2018 are 759 million beside net sales of 3,199. Nor cost of revenue, as Greenland's, nor pretax
+# income, right 15 times and wrong 4. Nor net income: a quarter filed only as the whole group's profit stays (#245)
+HELD_TO_YEAR_SO_FAR = (
+    "interest_expense",
+    "depreciation_amortization",
+    "stock_compensation",
+    "capex",
+    "dividends_paid",
+)
+# Second, a quarter worked out from a year so far and months before of two names takes both under one, where a filing
+# that gives one of them gives it under the other's name too: the months under the year so far's name for these numbers,
+MONTHS_RENAMED = (
+    "research_and_development",
+    "interest_expense",
+    "pretax_income",
+    "depreciation_amortization",
+    "capex",
+    "dividends_paid",
+)
+# and the year so far under the months' name for these. Only to a name as good as the one read, or to a figure within 1%
+# of it, as Ark Restaurants' year: a lesser name is often only a part. Roper's year 2024 reads 812.8 million of
+# depreciation and amortization and its nine months 27.9 million of depreciation alone, and its year's depreciation is
+# 37.1. Where a report gave such a quarter under its best name, the one worked out from a lesser name was within 1% of
+# it 10 times of 74 when the year moved. Such a quarter stays as it was. Left out: the year so far of cost of revenue,
+# the two cash flow totals, which too few reports can grade, and net income, whose change moves EPS and waits for the
+# choice between its owners' share and the group's
+YEAR_RENAMED = ("depreciation_amortization", "stock_compensation")
+ONE_NAME = tuple(dict.fromkeys((*HELD_TO_YEAR_SO_FAR, *MONTHS_RENAMED, *YEAR_RENAMED)))
 # Each average share count with the EPS worked out from it, for a quarter no filing gives its own. A quarter with a
 # loss counts no options, as the accounting standard for EPS has it, so its diluted count is its basic count. Tested
 # 2026-12-23 on the 4,201 fourth quarters companies gave their own diluted count for, beside their year and three
@@ -932,6 +976,11 @@ def _never_negative() -> str:
 def _transition_periods() -> str:
     """TRANSITION_PERIODS as SQL reads a list."""
     return "(" + ", ".join(f"'{c}'" for c in TRANSITION_PERIODS) + ")"
+
+
+def _listed(numbers: tuple[str, ...]) -> str:
+    """These numbers as SQL reads a list."""
+    return "(" + ", ".join(f"'{c}'" for c in numbers) + ")"
 
 
 def _cash_flow_lines() -> str:
@@ -1171,6 +1220,7 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
     _reported(con)
     checks.find(con, facts=FACTS)
     _leave_out(con)
+    _names_given(con)
     _quarter_values(con)
     _worked_liabilities(con)
     con.execute(f"create or replace temp table worked_cost as {cost_agrees()}")
@@ -2580,7 +2630,7 @@ def _reported(con) -> None:
                              and (r.part or abs(r.largest + r.val) <= {SIGN_SLIP} * r.largest)
                         then r.largest else r.val end as val,
 
-                   r.accn, r.form, r.public_at,
+                   r.accn, r.form, r.public_at, r.priority,
                    case when r.kind <> 'stock'
                         then round(date_diff('day', r.period_start, r.period_end) / {QUARTER_DAYS})::integer end as nq,
                    -- which year's reports showed it, counted from its own: 0 in the reports of its own fiscal year,
@@ -2626,13 +2676,32 @@ def _reported(con) -> None:
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
         con.execute(f"""
         {head.format("turned")}
-        select s.*
+        select s.* exclude (priority)
         from read_states s
         -- rule: Keeps every reading of a period whose reading changed after a filing
         semi join (select distinct cik, concept, period_start, period_end from read_states
                    group by cik, concept, period_start, period_end, accn having count(*) > 1) c
                on c.cik = s.cik and c.concept = s.concept and c.period_start is not distinct from s.period_start
               and c.period_end = s.period_end""")
+        con.execute(f"""
+        {head.format("read_names")}
+        with best as (
+            select r.cik, r.concept, r.period_start, r.period_end, r.nq, r.accn, r.public_at, r.years_later,
+                   r.priority, r.val
+            from read_states r
+            -- rule: Takes each flow as read, with its name, where its reading never changed after its filing
+            where r.concept in {_listed(ONE_NAME)} and r.read and r.moment = r.public_at
+              and not exists (select 1 from turned t where t.cik = r.cik and t.concept = r.concept
+                                and t.period_start = r.period_start and t.period_end = r.period_end)
+        )
+        select * from best
+        union
+        -- rule: And each other of the number's own names its filing gives the same period under
+        select b.* replace (c.priority as priority, c.val as val)
+        from best b
+        join read_candidates c on c.cik = b.cik and c.concept = b.concept and c.accn = b.accn
+                              and c.period_start = b.period_start and c.period_end = b.period_end
+                              and not c.stand_in and c.priority <> b.priority""")
     for table in (
         "read_candidates",
         "read_parts",
@@ -2758,6 +2827,28 @@ def _leave_out(con, into: str = "table clean.reported", bad: str = "clean.bad_fi
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
     con.execute("drop table reported_all")  # its rows now live in clean.reported: free the memory before the quarters
     con.execute("drop table turned")
+
+
+def _names_given(con) -> None:
+    """The temp table named: each flow a filing gives, once per name it gives it under, for each company's number read
+    under more than one name: so a quarter, its year so far and the months before can be read under one (_one_name).
+    priority: the name's place in the number's names, the best first. From the filings alone, after what the checks
+    found: an old report's page names no line as the SEC's names do."""
+    con.execute(f"""
+        create or replace temp table named as   -- each flow as a filing gives it, once per name it gives it under
+        select r.* replace (case when b.fix is null then r.val else -r.val end as val)
+        from read_names r
+        left join clean.bad_figures b on b.cik = r.cik and b.concept = r.concept and b.accn = r.accn
+                                     and b.period_start = r.period_start and b.period_end = r.period_end
+        -- rule: Keeps only a company's number read under more than one name
+        semi join (select cik, concept from read_names group by all having count(distinct priority) > 1) m
+             on m.cik = r.cik and m.concept = r.concept
+        -- rule: Takes none a check found bad, but for a sign turned back
+        where b.fix is null or (b.fix = '{checks.TURNED_BACK}' and b.val = r.val)
+        -- rule: Keeps the higher accession number's figure when two filings went public at once
+        qualify row_number() over (partition by r.cik, r.concept, r.period_start, r.period_end, r.priority, r.public_at
+                                   order by r.accn desc, r.val) = 1""")
+    con.execute("drop table read_names")
 
 
 def not_a_page(con: duckdb.DuckDBPyConnection, row: str) -> str:
@@ -3030,7 +3121,7 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
         ),
         events as (   -- at each moment, the quarter's own figure and the two it comes from, as then given
             select ev.cik, ev.concept, ev.q_end, w.s, w.prev_e, ev.t as public_at, d.val as filed,
-                   d.public_at as filed_at, w.y_val, w.y_later, w.y_restated, w.y_largest, w.y_sold,
+                   d.public_at as filed_at, d.period_start as filed_start, w.y_val, w.y_later, w.y_restated, w.y_largest, w.y_sold,
                    w.p_val, w.p_later, w.p_restated, w.p_largest, w.p_nq, w.p_worked,
                    -- a figure the checks emptied is there, with no value: it cannot be known from that moment on
                    (d.public_at is not null and d.val is null) or (w.t is not null and (w.y_val is null or w.p_val is null))
@@ -3047,6 +3138,7 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
             select * from events
             -- rule: Works a quarter out again only when a figure it comes from, or the way it comes, changed
             qualify moved or way is distinct from lag(way) over (partition by cik, concept, q_end order by public_at))""")
+    _one_name(con)
     con.execute(f"""
         create or replace temp table revenue_below_zero as   -- each moment revenue works out below zero, and what it becomes
         with below as (select * from flow_pairs where concept = 'revenue' and filed is null and y_val < p_val),
@@ -3456,6 +3548,182 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
         select * from everything
         qualify row_number() over (partition by cik, concept, q_end, public_at order by val) = 1""")
     con.execute("reset asof_loop_join_threshold")  # every other statement as DuckDB plans it
+
+
+def _rounded_to(value: str) -> str:
+    """SQL: the unit a figure in dollars is rounded to, a million, a hundred thousand, a thousand or one dollar."""
+    return f"(case when {value} % 1e6 = 0 then 1e6 when {value} % 1e5 = 0 then 1e5 when {value} % 1e3 = 0 then 1e3 else 1 end)"
+
+
+def _one_name(con) -> None:
+    """Holds each quarter in flow_pairs to one name with its year so far (#292), from the names its filings give each
+    period under (named). Two things change, each from the moment the figures behind it were public:
+    - the year so far and the months before a quarter is worked out from are read under one name, where they are not
+      and their filings give both under one. Ark Restaurants' annual report of 2014 gave its depreciation and
+      amortization as 4,596 thousand in a note and 4,619 in its cash flow statement, whose line the nine months are
+    - a filed quarter of a number in HELD_TO_YEAR_SO_FAR gives way to those two where its name is a lesser one than
+      theirs and the two disagree. It stays where its name gives the year so far the same figure: one line, two names.
+    A quarter with no two figures under one name stays as it was."""
+    con.execute(f"""
+        create or replace temp table renamed as   -- each quarter read another way once held to one name, at each
+                                                  -- moment it is read
+        with spans as (select distinct cik, concept, period_start, period_end from named),
+        quarters as (   -- each quarter worked out from filed figures, both given under names known here
+            select distinct w.cik, w.concept, w.q_end, w.s, w.prev_e
+            from flow_pairs w
+            semi join spans y on y.cik = w.cik and y.concept = w.concept and y.period_start = w.s
+                             and y.period_end = w.q_end
+            semi join spans p on p.cik = w.cik and p.concept = w.concept and p.period_start = w.s
+                             and p.period_end = w.prev_e
+            where not w.p_worked
+        ),
+        moments as (   -- each moment such a quarter, or a figure behind it under any name, changed
+            select w.cik, w.concept, w.q_end, w.public_at as t
+            from flow_pairs w
+            semi join quarters q on q.cik = w.cik and q.concept = w.concept and q.q_end = w.q_end
+            union
+            select q.cik, q.concept, q.q_end, n.public_at
+            from quarters q
+            join named n on n.cik = q.cik and n.concept = q.concept and n.period_start = q.s
+                        and n.period_end in (q.q_end, q.prev_e)
+        ),
+        held as (   -- how each such quarter is read at each moment
+            select m.t, w.*
+            from moments m
+            asof join flow_pairs w on w.cik = m.cik and w.concept = m.concept and w.q_end = m.q_end
+                                  and w.public_at <= m.t
+        ),
+        so_far as (   -- its year so far under each name each filing gave by then. is_read: the figure read for it.
+                      -- beside: the filing gives the figure read too
+            select h.cik, h.concept, h.q_end, h.t, n.priority, n.val, n.public_at, n.years_later,
+                   n.val = h.y_val as is_read,
+                   bool_or(n.val = h.y_val) over (partition by h.cik, h.concept, h.q_end, h.t, n.accn) as beside,
+                   -- as_good: under no lesser name than the figure read, or within 1% of it
+                   n.priority <= min(n.priority) filter (where n.val = h.y_val)
+                                     over (partition by h.cik, h.concept, h.q_end, h.t)
+                       or abs(n.val - h.y_val) <= {STAND_IN_TOLERANCE} * abs(h.y_val) as as_good,
+                   abs(n.val - h.y_val) >= greatest({_rounded_to("n.val")}, {_rounded_to("h.y_val")}) as other_line
+            from held h
+            join named n on n.cik = h.cik and n.concept = h.concept and n.period_start = h.s
+                        and n.period_end = h.q_end and n.public_at <= h.t
+            where not h.p_worked
+        ),
+        before as (   -- and the months before it
+            select h.cik, h.concept, h.q_end, h.t, n.priority, n.val, n.public_at, n.years_later,
+                   n.val = h.p_val as is_read,
+                   bool_or(n.val = h.p_val) over (partition by h.cik, h.concept, h.q_end, h.t, n.accn) as beside,
+                   -- as_good: under no lesser name than the figure read, or within 1% of it
+                   n.priority <= min(n.priority) filter (where n.val = h.p_val)
+                                     over (partition by h.cik, h.concept, h.q_end, h.t)
+                       or abs(n.val - h.p_val) <= {STAND_IN_TOLERANCE} * abs(h.p_val) as as_good,
+                   abs(n.val - h.p_val) >= greatest({_rounded_to("n.val")}, {_rounded_to("h.p_val")}) as other_line
+            from held h
+            join named n on n.cik = h.cik and n.concept = h.concept and n.period_start = h.s
+                        and n.period_end = h.prev_e and n.public_at <= h.t
+            where not h.p_worked
+        ),
+        chosen as (   -- the two figures the quarter is worked out from, under one name
+            select y.cik, y.concept, y.q_end, y.t, y.priority as one_name, y.val as y_one, p.val as p_one
+            from so_far y
+            join before p on p.cik = y.cik and p.concept = y.concept and p.q_end = y.q_end and p.t = y.t
+                         and p.priority = y.priority
+            where ((y.is_read and p.is_read)
+                   -- rule: Takes the months under the year so far's name only for a number in MONTHS_RENAMED
+                   or (y.is_read and y.concept in {_listed(MONTHS_RENAMED)})
+                   -- rule: Takes the year so far under the months' name only for a number in YEAR_RENAMED
+                   or (p.is_read and y.concept in {_listed(YEAR_RENAMED)}))
+              -- rule: Takes either only from a filing that gives the figure read for it too
+              and y.beside and p.beside
+              -- rule: Takes none under a lesser name, which is often only a part, unless within 1%
+              and (y.is_read or y.as_good) and (p.is_read or p.as_good)
+              -- rule: Takes no zero beside the figure its filing gives under another name
+              and (y.is_read or y.val <> 0) and (p.is_read or p.val <> 0)
+              -- rule: Nor one that only rounds it: that is one line under two names
+              and (y.is_read or y.other_line) and (p.is_read or p.other_line)
+              -- rule: Takes no two figures that put a number below zero that never is
+              and (y.concept not in {_never_negative()} or y.val >= p.val)
+            -- rule: Keeps the two as read where any filings gave both under one name, the best when under more
+            qualify row_number() over (partition by y.cik, y.concept, y.q_end, y.t
+                                       order by not (y.is_read and p.is_read),
+                                                case when y.is_read and p.is_read then y.priority end,
+            -- rule: Else takes the months under the year so far's name, else the year so far under the months'
+                                                not y.is_read, y.public_at desc, p.public_at desc, y.priority,
+                                                y.val, p.val) = 1
+        ),
+        filed_names as (   -- the best name any filing gave each filed quarter under by then
+            select h.cik, h.concept, h.q_end, h.t, min(f.priority) as filed_name
+            from held h
+            join named f on f.cik = h.cik and f.concept = h.concept and f.period_start = h.filed_start
+                        and f.period_end = h.q_end and f.public_at <= h.t and f.val = h.filed
+            group by all
+        ),
+        judged as (
+            select h.*, c.one_name, c.y_one, c.p_one, n.filed_name,
+                   -- rule: Finds a filed quarter whose name gives the same year so far: one line, two names
+                   exists (select 1 from so_far l
+                           where l.cik = h.cik and l.concept = h.concept and l.q_end = h.q_end and l.t = h.t
+                             and l.priority = n.filed_name
+                             and abs(l.val - c.y_one) <= {STAND_IN_TOLERANCE} * abs(c.y_one)) as same_line
+            from held h
+            left join chosen c on c.cik = h.cik and c.concept = h.concept and c.q_end = h.q_end and c.t = h.t
+            left join filed_names n on n.cik = h.cik and n.concept = h.concept and n.q_end = h.q_end and n.t = h.t
+        ),
+        lesser as (   -- each filed quarter under a lesser name than its year so far's, and the year whose reports give
+                      -- both the year so far and the months before: a later year's may restate one before the other
+            select j.cik, j.concept, j.q_end, j.t, j.one_name, j.filed,
+                   least((select arg_max(y.years_later, y.public_at) from so_far y
+                          where y.cik = j.cik and y.concept = j.concept and y.q_end = j.q_end and y.t = j.t
+                            and y.priority = j.one_name),
+                         (select arg_max(p.years_later, p.public_at) from before p
+                          where p.cik = j.cik and p.concept = j.concept and p.q_end = j.q_end and p.t = j.t
+                            and p.priority = j.one_name)) as years
+            from judged j
+            -- rule: Finds a filed quarter under a lesser name than its year so far's, for HELD_TO_YEAR_SO_FAR
+            where j.concept in {_listed(HELD_TO_YEAR_SO_FAR)} and j.one_name < j.filed_name
+              -- rule: But not where its name gives the year so far the same figure: one line, two names
+              and not j.same_line
+        ),
+        worked as (   -- such a quarter worked out from the newest of each in that year's reports
+            select l.*,
+                   -- rule: Works such a quarter out from a year so far and months before of one year's reports
+                   (select arg_max(y.val, y.public_at) from so_far y
+                    where y.cik = l.cik and y.concept = l.concept and y.q_end = l.q_end and y.t = l.t
+                      and y.priority = l.one_name and y.years_later <= l.years) as y_same,
+                   (select arg_max(p.val, p.public_at) from before p
+                    where p.cik = l.cik and p.concept = l.concept and p.q_end = l.q_end and p.t = l.t
+                      and p.priority = l.one_name and p.years_later <= l.years) as p_same
+            from lesser l
+        ),
+        giving_way as (
+            select * from worked
+            -- rule: Takes it over the filed quarter only where the two are more than 1% apart
+            where abs(filed - (y_same - p_same)) > {STAND_IN_TOLERANCE} * greatest(abs(filed), abs(y_same - p_same))
+              -- rule: And never where it leaves nothing of a number that is never below zero
+              and (concept not in {_never_negative()} or y_same > p_same)
+        ),
+        decided as (
+            select j.* replace (coalesce(g.y_same, j.y_one) as y_one, coalesce(g.p_same, j.p_one) as p_one),
+                   g.cik is not null as gives_way
+            from judged j
+            left join giving_way g on g.cik = j.cik and g.concept = j.concept and g.q_end = j.q_end and g.t = j.t
+        )
+        select h.* exclude (t, one_name, y_one, p_one, filed_name, same_line, gives_way)
+                 replace (h.t as public_at,
+                          case when h.gives_way then null else h.filed end as filed,
+                          case when h.gives_way then null else h.filed_at end as filed_at,
+                          coalesce(h.y_one, h.y_val) as y_val, coalesce(h.p_one, h.p_val) as p_val)
+        from decided h
+        -- rule: Changes only a quarter these rules read another way at some moment
+        qualify bool_or(h.gives_way or (h.one_name is not null and (h.y_one <> h.y_val or h.p_one <> h.p_val)))
+                over (partition by h.cik, h.concept, h.q_end)""")
+    con.execute("""
+        create or replace temp table flow_pairs as   -- the same pairs, each of those quarters read the other way
+        select f.* from flow_pairs f
+        anti join renamed r on r.cik = f.cik and r.concept = f.concept and r.q_end = f.q_end
+        union all by name
+        -- rule: Reads each such quarter so at every moment it is read
+        select * from renamed""")
+    con.execute("drop table renamed")
 
 
 def _worked_liabilities(con, pages: bool = False) -> None:
@@ -3938,6 +4206,7 @@ def _fill_from_pages(con) -> None:
         "page_quarters",
         "filed_firsts",
         "page_values",
+        "read_names",
     ):
         con.execute(f"drop table {table}")
     con.execute("drop table page_fundamentals")
