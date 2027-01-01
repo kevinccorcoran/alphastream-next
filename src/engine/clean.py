@@ -99,6 +99,10 @@ version that was public on its decision date. Rules built in:
     fourth quarter of 2023 at -43.1 million. Otherwise it is worked out again from the largest figure each
     report gives: BNSF's annual reports file Revenues as about 100 million beside the full 23 billion under
     another name. Otherwise the quarter keeps the value it had, as HP's does
+  - a revenue figure under a fifth of another one the same filing gives for the same dates is a small line, when the
+    filing's own costs and profit add up to the larger one or top the small one. The larger one is read: Caleres'
+    Revenues hold the sales between its segments, 54 million beside net sales of 565 million. A filing whose costs and
+    profit back the small one, or show neither, keeps it (docs/revenue_whole_check.md)
   - revenue below zero beside the same figure above zero is a slipped sign, as in ARKO's 2023 reports. Revenue below
     zero under a name that is only a part for the company, as Mohawk's Revenues beside its sales of goods, gives way
     to the largest figure the report gives. And a filed quarter below zero that mirrors what the year so far gives
@@ -791,9 +795,12 @@ PART_SHARE = 0.2
 # hold only the sales between its segments, 54 million beside net sales of 565 million. The filing's own statement
 # shows which is the whole, within STATEMENT_AGREES: cost of revenue and gross profit, costs and expenses and the
 # profit after them, or operating expenses and operating income, with cost of revenue or without. Or it shows the
-# smaller cannot be: gross profit, or a cost and the operating income left after it, tops it by more than TOPS. The
+# smaller cannot be: gross profit, or a cost and the operating income left after it, tops it by more than TOPS. That
+# is no proof of the larger, so its name must be no part anywhere in the filing: General Electric's annual report of 2016
+# gives its quarters' sales, and for the year those sales under its total revenue, so its quarters stay. The
 # smaller stays where the statement adds up to it: Northern Oil's total revenue of 24.8 million counts its hedging
-# losses, beside its oil and gas sales of 226 million. And where the statement shows neither. That a name is a part
+# losses, beside its oil and gas sales of 226 million. And where it is gross profit: Oryon and World Surveillance print
+# their total revenue after the cost of goods sold. And where the statement shows neither. That a name is a part
 # in the company's other reports is no proof: Hartford Creative's contracts of 38.8 million are not its revenue of 2
 # million. Read against the printed reports in docs/revenue_whole_check.md
 STATEMENT_AGREES = 0.01
@@ -2029,8 +2036,9 @@ def _agrees(sums: str, val: str) -> str:
 def small_beside(candidates: str, facts: str) -> str:
     """Each filing's period with a revenue figure under PART_SHARE of another, and what the filing's own statement
     says of them, as SQL: cik, accn, period_start, period_end, sums, the revenue its lines add up to; least, the least
-    its revenue can be; costs_met, its costs and profit before tax together; and whole, its largest revenue figure,
-    under any name of it, that is one of the sums. candidates: the figures under the clean layer's names (cik, concept,
+    its revenue can be; costs_met, its costs and profit before tax together; gross, its gross profit; whole, its largest
+    revenue figure, under any name of it, that is one of the sums; and parts, its figures under a name that the same
+    filing shows to be less than the whole, in this period or another. candidates: the figures under the clean layer's names (cik, concept,
     accn, period_start, period_end, val). facts: every figure, as raw.sec_facts holds them."""
     return f"""
         with pairs as (
@@ -2061,6 +2069,21 @@ def small_beside(candidates: str, facts: str) -> str:
                                  and a.period_end = p.period_end
             group by all
         ),
+        named as (   -- each of these filings' revenue figures by name, beside its largest for the period
+            select f.cik, f.accn, f.period_start, f.period_end, f.tag, f.val,
+                   max(f.val) over (partition by f.cik, f.accn, f.period_start, f.period_end) as most
+            from {facts} f
+            join clean.concepts c on c.concept = 'revenue' and c.taxonomy = f.taxonomy and c.tag = f.tag
+                                 and c.unit = f.unit
+            where f.val > 0 and (f.cik, f.accn) in (select (cik, accn) from pairs)
+        ),
+        partial as (
+            -- rule: Notes a name as a part where the filing gives a larger revenue for any of its periods
+            select n.cik, n.accn, n.period_start, n.period_end, list(distinct n.val) as parts
+            from named n
+            where (n.cik, n.accn, n.tag) in (select (cik, accn, tag) from named where most > {TOPS} * val)
+            group by all
+        ),
         added as (
             select *,
                    -- rule: Adds up the revenue a filing's own statement shows, from its costs and its profit
@@ -2074,19 +2097,22 @@ def small_beside(candidates: str, facts: str) -> str:
                              then expenses + income end]), lambda s: s is not null) as sums
             from lines
         )
-        select cik, accn, period_start, period_end, sums,
+        select a.cik, a.accn, a.period_start, a.period_end, sums, coalesce(p.parts, []) as parts,
                -- rule: Notes the least it can be: gross profit, or a cost and the operating income after it
                greatest(gross, list_max(costs) + income, expenses + income) as least,
                -- rule: Notes what all its costs and its profit before tax come to, close to its revenue
-               all_costs + pretax as costs_met,
+               all_costs + pretax as costs_met, gross,
                -- rule: Finds the largest revenue figure, under any name of it, that the statement adds up to
                list_max(list_filter(revenues, lambda v: {_agrees("sums", "v")})) as whole
-        from added"""
+        from added a
+        left join partial p on p.cik = a.cik and p.accn = a.accn and p.period_start = a.period_start
+                           and p.period_end = a.period_end"""
 
 
 def whole_revenue(val: str, largest: str, w: str) -> str:
     """SQL: the whole revenue a filing gives for a period beside this small part of it, null where its own statement
-    does not show one. val is the figure its best name gives, largest the largest it gives under any name the company
+    does not show one, or where the part is its gross profit: a company that prints its revenue after the cost of its
+    goods, as Oryon does, keeps the total it prints. val is the figure its best name gives, largest the largest it gives under any name the company
     reads, and w the period's row of small_beside."""
 
     def over(whole: str) -> str:
@@ -2095,9 +2121,9 @@ def whole_revenue(val: str, largest: str, w: str) -> str:
         return f"{val} < {PART_SHARE} * {whole} and not ({scales})"
 
     return (
-        f"case when {val} > 0 and not {_agrees(f'{w}.sums', val)} then "
+        f"case when {val} > 0 and not {_agrees(f'{w}.sums', val)} and not {_agrees(f'[{w}.gross]', val)} then "
         f"case when {over(f'{w}.whole')} then {w}.whole "
-        f"when {over(largest)} and ({w}.least > {TOPS} * {val} and {w}.least <= {largest} "
+        f"when {over(largest)} and not {_agrees(f'{w}.parts', largest)} and ({w}.least > {TOPS} * {val} and {w}.least <= {largest} "
         f"or {w}.costs_met > {TOPS} * {val} and {w}.costs_met <= {TOPS} * {largest}) then {largest} end end"
     )
 

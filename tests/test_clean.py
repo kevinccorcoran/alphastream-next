@@ -428,7 +428,7 @@ def test_a_small_line_gives_way_to_the_whole_its_report_s_statement_adds_up_to(t
 
 
 def test_a_small_line_gives_way_where_the_profit_alone_tops_it(tmp_path):
-    # General Electric's annual report gives its quarters' gross profit and no cost: 7.0 billion beside 2.6
+    # AAR's report gives its gross profit and no cost in all: 65.3 million beside 9.8
     assert _small_line(tmp_path, GrossProfit=40) == 100
     # Conagra's gives its cost and the operating income left after other costs
     assert _small_line(tmp_path, CostOfGoodsSold=80, OperatingIncomeLoss=10) == 100
@@ -447,9 +447,31 @@ def test_a_small_revenue_stays_where_its_report_s_statement_adds_up_to_it(tmp_pa
 
 
 def test_operating_expenses_and_income_that_come_to_gross_profit_show_no_revenue(tmp_path):
-    # World Surveillance's small line is its gross profit, which its operating expenses and income come to as well
-    lines = {"CostOfRevenue": 90, "GrossProfit": 10, "OperatingExpenses": 30, "OperatingIncomeLoss": -20}
+    # with a cost of sales beside them, they come to gross profit, so they are no proof that 10 is the revenue
+    lines = {"CostOfRevenue": 90, "GrossProfit": 10.5, "OperatingExpenses": 30, "OperatingIncomeLoss": -19.6}
     assert _small_line(tmp_path, small=10, **lines) == 100
+
+
+def test_a_total_printed_after_the_cost_of_goods_stays(tmp_path):
+    # Oryon prints product sales of 46,576, a cost of 38,882, then total revenues of 7,694: its gross profit
+    assert _small_line(tmp_path, small=10, CostOfRevenue=90, GrossProfit=10) == 10
+    assert _small_line(tmp_path, small=10, CostOfRevenue=90, GrossProfit=10, OperatingIncomeLoss=-20) == 10
+
+
+def test_a_larger_line_the_report_shows_to_be_a_part_is_not_the_whole(tmp_path):
+    # General Electric's quarters have gross profit, a small line and sales. Its year's sales are under its revenue
+    year = ("A1", "2023-01-01", "2023-12-31")
+    small, sales = [("A1", *Q1, 5)], [("A1", *Q1, 100)]
+    profit = [("A1", *Q1, 40)]
+    con = _warehouse(
+        tmp_path, _us_gaap(Revenues=small + [(*year, 460)], SalesRevenueNet=sales + [(*year, 400)], GrossProfit=profit)
+    )
+    assert _revenue(con)[date(2024, 3, 31)] == 5
+    # where the year gives both the same, they are one total
+    con = _warehouse(
+        tmp_path, _us_gaap(Revenues=small + [(*year, 400)], SalesRevenueNet=sales + [(*year, 400)], GrossProfit=profit)
+    )
+    assert _revenue(con)[date(2024, 3, 31)] == 100
 
 
 def test_a_small_line_stays_where_nothing_shows_which_figure_is_the_whole(tmp_path):

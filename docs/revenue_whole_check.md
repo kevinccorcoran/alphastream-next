@@ -25,3 +25,23 @@ reader is not told which of the two figures the fix takes.
 - It fails when the page prints another total for that period. A failure means the rule is wrong there: the rule is
   changed, or the fix does not go live.
 - A figure whose page does not open, or does not print the period, is counted apart and never as a pass.
+
+## What the first reading showed, and the rule it changed
+
+Three of the 61 figures did not hold, and the rule was corrected for both reasons:
+
+- World Surveillance and Oryon print their total revenue after the cost of their goods: Oryon's product sales of 46,576
+  less a cost of 38,882 are its "Total revenues" of 7,694. The fix read the sales. A small figure that is the report's own
+  gross profit now stays.
+- General Electric's annual report of 2016 gives each quarter a small line, its sales and its gross profit, and no total.
+  The fix read the sales. The same report gives the year's sales as 110.4 billion under a total of 123.7 billion, so
+  sales are a part there. A larger figure that only profit speaks for is now read only where the report shows its name
+  to be a part in none of its periods.
+
+The corrected rule changes nothing else: every other figure in the first draw is read as before.
+
+## The second draw
+
+A rule changed after its test needs figures it has not seen. `revenue_whole_check/drawn_second.csv` holds 20 more, drawn
+by hash from the newest quarters the corrected rule changes, leaving out every figure of the first draw. They are graded
+the same way. This too was committed before any of their pages was opened.
