@@ -408,6 +408,79 @@ def test_revenue_below_zero_stays_when_its_name_is_the_company_s_total(tmp_path)
     assert _revenue(con)[date(2024, 6, 30)] == -50
 
 
+def _small_line(tmp_path, small=5, whole=100, name="SalesRevenueNet", **lines):
+    """Q1 2024's revenue where its report gives a small figure under Revenues, the whole under another name, and
+    these lines of its statement."""
+    rows = {"Revenues": small, name: whole, **lines}
+    con = _warehouse(tmp_path, _us_gaap(**{tag: [("A1", *Q1, val)] for tag, val in rows.items()}))
+    return _revenue(con)[date(2024, 3, 31)]
+
+
+def test_a_small_line_gives_way_to_the_whole_its_report_s_statement_adds_up_to(tmp_path):
+    # Caleres' report gives the sales between its segments under Revenues, beside its net sales
+    assert _small_line(tmp_path, CostOfGoodsSold=60, GrossProfit=40) == 100
+    assert _small_line(tmp_path, CostsAndExpenses=90, OperatingIncomeLoss=10) == 100
+    assert _small_line(tmp_path, OperatingExpenses=130, OperatingIncomeLoss=-30) == 100
+    assert _small_line(tmp_path, CostOfRevenue=60, OperatingExpenses=30, OperatingIncomeLoss=10) == 100
+    # and where that name never agreed with Revenues at the company, so it is not read on its own
+    goods = {"name": "SalesRevenueGoodsNet", "CostOfGoodsSold": 60, "GrossProfit": 40}
+    assert _small_line(tmp_path, **goods) == 100
+
+
+def test_a_small_line_gives_way_where_the_profit_alone_tops_it(tmp_path):
+    # General Electric's annual report gives its quarters' gross profit and no cost: 7.0 billion beside 2.6
+    assert _small_line(tmp_path, GrossProfit=40) == 100
+    # Conagra's gives its cost and the operating income left after other costs
+    assert _small_line(tmp_path, CostOfGoodsSold=80, OperatingIncomeLoss=10) == 100
+    # FONAR's gives its costs and its profit before tax, which holds a little other income
+    pretax = "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"
+    assert _small_line(tmp_path, **{"CostsAndExpenses": 82, pretax: 21}) == 100
+
+
+def test_a_small_revenue_stays_where_its_report_s_statement_adds_up_to_it(tmp_path):
+    # Northern Oil's total revenue counts its hedging losses, beside its larger sales of oil and gas
+    assert _small_line(tmp_path, CostsAndExpenses=40, OperatingIncomeLoss=-35) == 5
+    assert _small_line(tmp_path, CostOfRevenue=3, GrossProfit=2) == 5
+    # Osiris's operating expenses and income come to its collaboration revenue alone: its sales add up, so it stays
+    lines = {"CostOfRevenue": 3, "GrossProfit": 2, "OperatingExpenses": 60, "OperatingIncomeLoss": 40}
+    assert _small_line(tmp_path, **lines) == 5
+
+
+def test_operating_expenses_and_income_that_come_to_gross_profit_show_no_revenue(tmp_path):
+    # World Surveillance's small line is its gross profit, which its operating expenses and income come to as well
+    lines = {"CostOfRevenue": 90, "GrossProfit": 10, "OperatingExpenses": 30, "OperatingIncomeLoss": -20}
+    assert _small_line(tmp_path, small=10, **lines) == 100
+
+
+def test_a_small_line_stays_where_nothing_shows_which_figure_is_the_whole(tmp_path):
+    # Hartford Creative's contracts of 38.8 million, beside its revenue of 2 million, are not its revenue
+    assert _small_line(tmp_path) == 5
+    assert _small_line(tmp_path, OperatingIncomeLoss=3) == 5
+    # a fifth of the other figure or more is no small line
+    assert _small_line(tmp_path, small=20, CostOfGoodsSold=60, GrossProfit=40) == 20
+
+
+def test_one_figure_at_two_scales_is_no_part_and_its_whole(tmp_path):
+    # #307 is about those: TESSCO's sales stand beside the same figure in thousands
+    assert _small_line(tmp_path, small=100, whole=100_000, CostOfGoodsSold=60_000, GrossProfit=40_000) == 100
+
+
+def test_a_whole_year_never_takes_away_a_part_of_its_months_before(tmp_path):
+    # Quality Online's annual report gives its fees beside its whole sales, under a fifth of them. Its nine months'
+    # report gives them too, over a fifth. The year's whole less the nine months' fees would be no quarter
+    fees = [("A3", "2024-01-01", "2024-09-30", 90), ("A4", "2024-01-01", "2024-12-31", 70)]
+    sales = [("A3", "2024-01-01", "2024-09-30", 330), ("A4", "2024-01-01", "2024-12-31", 460)]
+    costs = [("A4", "2024-01-01", "2024-12-31", 260)]
+    profit = [("A4", "2024-01-01", "2024-12-31", 200)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=fees, SalesRevenueNet=sales, CostOfRevenue=costs, GrossProfit=profit))
+    assert _revenue(con)[date(2024, 12, 31)] == 130
+    # and the other way round: the nine months whole beside a year whose part is over a fifth of it
+    fees = [("A3", "2024-01-01", "2024-09-30", 50), ("A4", "2024-01-01", "2024-12-31", 100)]
+    costs, profit = [("A3", "2024-01-01", "2024-09-30", 200)], [("A3", "2024-01-01", "2024-09-30", 130)]
+    con = _warehouse(tmp_path, _us_gaap(Revenues=fees, SalesRevenueNet=sales, CostOfRevenue=costs, GrossProfit=profit))
+    assert _revenue(con)[date(2024, 12, 31)] == 130
+
+
 def test_a_filed_quarter_below_zero_that_mirrors_the_year_so_far_takes_the_year_s(tmp_path):
     # Uni-Pixel's annual reports gave its quarters below zero, while its year so far gives the same above zero
     con = _warehouse(tmp_path, _us_gaap(Revenues=REVENUE + [("A4", "2024-10-01", "2024-12-31", -130)]))

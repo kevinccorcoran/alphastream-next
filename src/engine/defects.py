@@ -51,7 +51,9 @@ from .clean import (
     read_facts,
     renames,
     report_dates,
+    small_beside,
     still_barred,
+    whole_revenue,
 )
 from .pages import TURNED
 from .pool import SPAC_NAME
@@ -1190,6 +1192,48 @@ PROBLEMS = {
               and abs(date_diff('day', v.q_end, g.after)
                       - round(date_diff('day', v.q_end, g.after) / {QUARTER_DAYS}) * {QUARTER_DAYS}) <= {NEAR_DAYS})""",
         reads=("clean.fundamentals",),
+    ),
+    308: Problem(
+        "A quarter whose revenue is a small line, under a fifth of another revenue figure the same report gives, where "
+        "the report's own costs and profit show that one is the whole, or that is worked out from such a line: "
+        "Caleres' quarter to July 2012 reads the 54.4 million its segments sold each other, beside net sales of 564.9 "
+        "million.",
+        "clean.fundamentals",
+        ("cik", "quarter_end", "version"),
+        f"""(cik, quarter_end, version) in (
+            with filed as materialized (   -- each report's revenue figures and its statement's lines beside them
+                select f.cik, c.concept, f.accn, f.period_start, f.period_end, f.val
+                from raw.sec_facts f
+                join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
+                where c.concept in ('revenue', 'cost_of_revenue', 'gross_profit', 'operating_expenses',
+                                    'operating_income', 'pretax_income')
+            ),
+            shown as materialized ({small_beside("filed", "raw.sec_facts")}),
+            periods as materialized (   -- each period's revenue as read, and whether it is such a small line
+                select r.cik, r.period_start, r.period_end, r.nq, r.val, r.public_at,
+                       {whole_revenue("r.val", "r.largest", "w")} is not null as small
+                from clean.reported r
+                left join shown w on w.cik = r.cik and w.accn = r.accn and w.period_start = r.period_start
+                                 and w.period_end = r.period_end
+                where r.concept = 'revenue'
+            )
+            -- the quarter's own figure is the small line
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join periods p on p.cik = f.cik and p.period_end = f.quarter_end and p.public_at <= f.public_at
+            where p.small and p.nq = 1 and p.val = f.revenue
+            union
+            -- or it is the year so far less the months before it, or blank as that is below zero, and one of them is small
+            select f.cik, f.quarter_end, f.version
+            from clean.fundamentals f
+            join periods y on y.cik = f.cik and y.period_end = f.quarter_end and y.public_at <= f.public_at
+            join periods p on p.cik = y.cik and p.period_start = y.period_start and p.nq = y.nq - 1
+                          and p.public_at <= f.public_at
+            where (y.small or p.small) and (f.revenue is null or abs(y.val - p.val - f.revenue) < 0.5)
+              -- and no report gives the quarter's own figure by then
+              and not exists (select 1 from periods q where q.cik = f.cik and q.period_end = f.quarter_end and q.nq = 1
+                              and q.val is not null and q.public_at <= f.public_at))""",
+        reads=("clean.concepts", "clean.reported", "raw.sec_facts"),
     ),
 }
 
