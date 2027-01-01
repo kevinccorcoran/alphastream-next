@@ -67,5 +67,6 @@ read on their pages. From the SEC's tables alone, which are not the printed page
 - two of them have the quarter alone under that name somewhere, Piedmont Lithium and AMCON, and both equal it.
 
 The ones to read first are those where the better name gives a smaller year so far than the lesser one, so it may be only
-a part: the capital spending of Hologic, AMCON, Sutor, Westell and Hercules, the depreciation and amortization of
-Molecular Templates, and the stock compensation of Tenneco, Concentrix and Biogen.
+a part: the capital spending of Hologic (both quarters), Sutor and Hercules, the depreciation and amortization of
+Molecular Templates and American Superconductor, and the stock compensation of Tenneco, Concentrix, Biogen and
+Fibrocell. Then Westell's capital spending, which falls from 950,000 to 54,000 and whose lesser name gives no year so far.
