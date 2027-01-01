@@ -321,6 +321,41 @@ def test_283_s_later_problem_finds_each_version_a_balance_sheet_put_right_change
     assert con.execute(found).fetchall() == []  # once put right, none
 
 
+def test_308_finds_each_quarter_that_reads_a_small_line_and_none_once_it_is_read_whole(tmp_path, monkeypatch):
+    # Acme's reports give the sales between its segments under Revenues, beside its net sales. Its second quarter's own
+    # report gives no line that shows which is the whole, so it stays as it was, unfound
+    def rows(q1, q2, nine, year):
+        q3, q4 = ("2024-01-01", "2024-09-30"), ("2024-01-01", "2024-12-31")
+        first, second = ("2024-01-01", "2024-03-31"), ("2024-04-01", "2024-06-30")
+        given = (("A1", first, q1), ("A2", second, q2), ("A3", q3, nine), ("A4", q4, year))
+        return [(accn, *period, val) for accn, period, val in given if val is not None]
+
+    lines = {
+        "Revenues": rows(5, 6, 20, 30),
+        "SalesRevenueNet": rows(100, 110, 330, 460),
+        "CostOfRevenue": rows(60, None, 200, 280),
+        "GrossProfit": rows(40, None, 130, 180),
+    }
+    found = f"select quarter_end, version from clean.fundamentals where {defects.PROBLEMS[308].where} order by 1, 2"
+    with monkeypatch.context() as before:
+        before.setattr(clean, "whole_revenue", lambda *_: "null::double")  # as before the fix
+        con = _warehouse(tmp_path, _us_gaap(**lines))
+    revenue = "select quarter_end, revenue from clean.fundamentals order by 1"
+    assert con.execute(revenue).fetchall() == [
+        (date(2024, 3, 31), 5),
+        (date(2024, 6, 30), 6),
+        (date(2024, 12, 31), 10),
+    ]
+    assert con.execute(found).fetchall() == [(date(2024, 3, 31), 1), (date(2024, 12, 31), 1)]
+    clean.build(con)
+    assert con.execute(revenue).fetchall() == [
+        (date(2024, 3, 31), 100),
+        (date(2024, 6, 30), 6),
+        (date(2024, 12, 31), 130),
+    ]
+    assert con.execute(found).fetchall() == []
+
+
 def test_323_finds_a_version_with_no_eps_whose_report_gives_it_from_continuing_operations(tmp_path):
     # the build now reads EPS from continuing operations where no business was sold, so the problem finds a version
     # only while EPS is blank, as the build left it before the fix: here emptied by hand. A report that shows a business

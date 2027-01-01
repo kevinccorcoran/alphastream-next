@@ -1,0 +1,21 @@
+n,company,start,end,taken,label,printed,unit,seen_in,verdict
+1,APPLIED INDUSTRIAL TECHNOLOGIES INC,2014-10-01,2014-12-31,691702000,Net Sales,691702,thousands,income statement,equal
+2,KOPIN CORP,2024-03-31,2024-06-29,12336423,Total revenues,12336423,dollars,income statement,equal
+3,"SYNTEC OPTICS HOLDINGS, INC.",2023-04-01,2023-06-30,7692296,Net Sales,7692296,dollars,income statement,equal
+4,KOPIN CORP,2026-03-29,2026-06-27,12734434,Total revenues,12734434,dollars,income statement,equal
+5,CALERES INC,2017-04-30,2017-07-29,676954000,Net sales,676954,thousands,income statement,equal
+6,Aspira Women's Health Inc.,2026-07-01,2026-09-30,1880000,Revenue,1880,thousands,income statement,equal
+7,EnerSys,2014-06-30,2014-09-28,629927000,Net sales,629927,thousands,income statement,equal
+8,VERRA MOBILITY Corp,2026-04-01,2026-06-30,263591000,Total revenue,263591,thousands,income statement,equal
+9,ALLIANCE ENTERTAINMENT HOLDING CORP,2025-07-01,2026-06-30,1148986000,Net Revenues,1148986,thousands,"income statement, the SEC's page R4 of the report",equal
+10,"DSS, INC.",2018-01-01,2018-12-31,18515082,Total revenue,18515082,dollars,income statement,equal
+11,KOPIN CORP,2024-12-29,2025-03-29,10538492,Total revenues,10538492,dollars,income statement,equal
+12,CALERES INC,2013-02-03,2013-05-04,588656000,Net sales,588656,thousands,income statement,equal
+13,FONAR CORP,2019-10-01,2019-12-31,21451000,Total Revenues - Net,21451,thousands,income statement,equal
+14,VERRA MOBILITY Corp,2023-04-01,2023-06-30,204461000,Total revenue,204461,thousands,income statement,equal
+15,FONAR CORP,2020-01-01,2020-03-31,21686000,Total Revenues - Net,21686,thousands,income statement,equal
+16,CALERES INC,2013-08-04,2013-11-02,702788000,Net sales,702788,thousands,income statement,equal
+17,"Xponential Fitness, Inc.",2022-01-01,2022-03-31,50362000,"Total revenue, net",50362,thousands,income statement,equal
+18,Aspira Women's Health Inc.,2025-04-01,2025-06-30,2404000,Total revenue,2404,thousands,income statement,equal
+19,KOPIN CORP,2025-12-28,2026-03-28,10551370,Total revenues,10551370,dollars,income statement,equal
+20,CALERES INC,2014-05-04,2014-08-02,635877000,Net sales,635877,thousands,income statement,equal

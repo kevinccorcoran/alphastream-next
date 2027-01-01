@@ -219,10 +219,12 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
         "read_nearby",
         "read_apart",
         "read_candidates",  # a later pass's: each pass reads a share of the companies
+        "read_small",  # each report's small revenue line, with what its own statement adds up to
         "eps_unread",
         "read_states",
         "reported_all",
         "turned",
+        "made_whole",  # the periods whose revenue was read whole beside such a line
         "own_year_counts",
         "flows",
         "durations",

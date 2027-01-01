@@ -99,6 +99,10 @@ version that was public on its decision date. Rules built in:
     fourth quarter of 2023 at -43.1 million. Otherwise it is worked out again from the largest figure each
     report gives: BNSF's annual reports file Revenues as about 100 million beside the full 23 billion under
     another name. Otherwise the quarter keeps the value it had, as HP's does
+  - a revenue figure under a fifth of another one the same filing gives for the same dates is a small line, when the
+    filing's own costs and profit add up to the larger one or top the small one. The larger one is read: Caleres'
+    Revenues hold the sales between its segments, 54 million beside net sales of 565 million. A filing whose costs and
+    profit back the small one, or show neither, keeps it (docs/revenue_whole_check.md)
   - revenue below zero beside the same figure above zero is a slipped sign, as in ARKO's 2023 reports. Revenue below
     zero under a name that is only a part for the company, as Mohawk's Revenues beside its sales of goods, gives way
     to the largest figure the report gives. And a filed quarter below zero that mirrors what the year so far gives
@@ -787,6 +791,23 @@ SIGN_SLIP = 0.005
 # (STAND_IN_AGREEMENT) of its reports giving both public by then, is only a part for that company: Mohawk's Revenues
 # beside its sales
 PART_SHARE = 0.2
+# A filing can give two of revenue's names for one period, one figure under PART_SHARE of the other: Caleres' Revenues
+# hold only the sales between its segments, 54 million beside net sales of 565 million. The filing's own statement
+# shows which is the whole, within STATEMENT_AGREES: cost of revenue and gross profit, costs and expenses and the
+# profit after them, or operating expenses and operating income, with cost of revenue or without. Or it shows the
+# smaller cannot be: gross profit, or a cost and the operating income left after it, tops it by more than TOPS. That
+# is no proof of the larger, so its name must be no part anywhere in the filing: General Electric's annual report of 2016
+# gives its quarters' sales, and for the year those sales under its total revenue, so its quarters stay. The
+# smaller stays where the statement adds up to it: Northern Oil's total revenue of 24.8 million counts its hedging
+# losses, beside its oil and gas sales of 226 million. And where it is gross profit: Oryon and World Surveillance print
+# their total revenue after the cost of goods sold. And where the statement shows neither. That a name is a part
+# in the company's other reports is no proof: Hartford Creative's contracts of 38.8 million are not its revenue of 2
+# million. Read against the printed reports in docs/revenue_whole_check.md
+STATEMENT_AGREES = 0.01
+TOPS = 1.05
+# Two figures this many times apart are one figure at two scales, which #307 is about, not a part and its whole
+SCALES_APART = (1e3, 1e6)
+SCALE_NEAR = 0.005
 # An annual report gives quarters under the wrong year when at least MISDATED of its single quarters' net incomes are
 # further than OWN_QUARTER from every earlier quarterly report's figure for that quarter, and within OTHER_YEAR of one
 # for the same quarter a year later or a year before. One could be chance
@@ -2007,6 +2028,106 @@ def _trusted(t: str, row: str = "") -> str:
     )
 
 
+def _agrees(sums: str, val: str) -> str:
+    """SQL: whether one of the sums a filing's own statement adds up to is this figure."""
+    return f"coalesce(len(list_filter({sums}, lambda s: abs(s - {val}) <= {STATEMENT_AGREES} * {val})) > 0, false)"
+
+
+def small_beside(candidates: str, facts: str) -> str:
+    """Each filing's period with a revenue figure under PART_SHARE of another, and what the filing's own statement
+    says of them, as SQL: cik, accn, period_start, period_end, sums, the revenue its lines add up to; least, the least
+    its revenue can be; costs_met, its costs and profit before tax together; gross, its gross profit; whole, its largest
+    revenue figure, under any name of it, that is one of the sums; and parts, its figures under a name that the same
+    filing shows to be less than the whole, in this period or another. candidates: the figures under the clean layer's names (cik, concept,
+    accn, period_start, period_end, val). facts: every figure, as raw.sec_facts holds them."""
+    return f"""
+        with pairs as (
+            select cik, accn, period_start, period_end
+            from {candidates}
+            where concept = 'revenue' and period_start is not null and val > 0
+            group by all
+            having min(val) < {PART_SHARE} * max(val)
+        ),
+        all_costs as (   -- costs and expenses together, a line the clean layer does not keep
+            select cik, accn, period_start, period_end, max(val) as val
+            from {facts}
+            where taxonomy = 'us-gaap' and tag = 'CostsAndExpenses' and unit = 'USD'
+            group by all
+        ),
+        lines as (   -- the statement's lines beside each pair
+            select p.cik, p.accn, p.period_start, p.period_end, a.val as all_costs,
+                   list(distinct c.val) filter (where c.concept = 'revenue' and c.val > 0) as revenues,
+                   coalesce(list(distinct c.val) filter (where c.concept = 'cost_of_revenue'), []) as costs,
+                   max(c.val) filter (where c.concept = 'gross_profit') as gross,
+                   max(c.val) filter (where c.concept = 'operating_expenses') as expenses,
+                   max(c.val) filter (where c.concept = 'operating_income') as income,
+                   max(c.val) filter (where c.concept = 'pretax_income') as pretax
+            from pairs p
+            join {candidates} c on c.cik = p.cik and c.accn = p.accn and c.period_start = p.period_start
+                               and c.period_end = p.period_end
+            left join all_costs a on a.cik = p.cik and a.accn = p.accn and a.period_start = p.period_start
+                                 and a.period_end = p.period_end
+            group by all
+        ),
+        named as (   -- each of these filings' revenue figures by name, beside its largest for the period
+            select f.cik, f.accn, f.period_start, f.period_end, f.tag, f.val,
+                   max(f.val) over (partition by f.cik, f.accn, f.period_start, f.period_end) as most
+            from {facts} f
+            join clean.concepts c on c.concept = 'revenue' and c.taxonomy = f.taxonomy and c.tag = f.tag
+                                 and c.unit = f.unit
+            where f.val > 0 and (f.cik, f.accn) in (select (cik, accn) from pairs)
+        ),
+        partial as (
+            -- rule: Notes a name as a part where the filing gives a larger revenue for any of its periods
+            select n.cik, n.accn, n.period_start, n.period_end, list(distinct n.val) as parts
+            from named n
+            where (n.cik, n.accn, n.tag) in (select (cik, accn, tag) from named where most > {TOPS} * val)
+            group by all
+        ),
+        added as (
+            select *,
+                   -- rule: Adds up the revenue a filing's own statement shows, from its costs and its profit
+                   list_filter(list_concat(
+                       list_transform(costs, lambda c: c + gross),
+                       list_transform(costs, lambda c: c + expenses + income),
+                       -- rule: Takes no sum that is only gross profit: operating expenses and income can be
+                       [all_costs + income, all_costs + pretax,
+                        case when len(costs) = 0 or gross is null
+                                  or abs(expenses + income - gross) > {STATEMENT_AGREES} * abs(gross)
+                             then expenses + income end]), lambda s: s is not null) as sums
+            from lines
+        )
+        select a.cik, a.accn, a.period_start, a.period_end, sums, coalesce(p.parts, []) as parts,
+               -- rule: Notes the least it can be: gross profit, or a cost and the operating income after it
+               greatest(gross, list_max(costs) + income, expenses + income) as least,
+               -- rule: Notes what all its costs and its profit before tax come to, close to its revenue
+               all_costs + pretax as costs_met, gross,
+               -- rule: Finds the largest revenue figure, under any name of it, that the statement adds up to
+               list_max(list_filter(revenues, lambda v: {_agrees("sums", "v")})) as whole
+        from added a
+        left join partial p on p.cik = a.cik and p.accn = a.accn and p.period_start = a.period_start
+                           and p.period_end = a.period_end"""
+
+
+def whole_revenue(val: str, largest: str, w: str) -> str:
+    """SQL: the whole revenue a filing gives for a period beside this small part of it, null where its own statement
+    does not show one, or where the part is its gross profit: a company that prints its revenue after the cost of its
+    goods, as Oryon does, keeps the total it prints. val is the figure its best name gives, largest the largest it gives under any name the company
+    reads, and w the period's row of small_beside."""
+
+    def over(whole: str) -> str:
+        """The figure is a small part of this one, by size: two scales of one figure are not."""
+        scales = " or ".join(f"abs({whole} / {val} / {scale} - 1) <= {SCALE_NEAR}" for scale in SCALES_APART)
+        return f"{val} < {PART_SHARE} * {whole} and not ({scales})"
+
+    return (
+        f"case when {val} > 0 and not {_agrees(f'{w}.sums', val)} and not {_agrees(f'[{w}.gross]', val)} then "
+        f"case when {over(f'{w}.whole')} then {w}.whole "
+        f"when {over(largest)} and not {_agrees(f'{w}.parts', largest)} and ({w}.least > {TOPS} * {val} and {w}.least <= {largest} "
+        f"or {w}.costs_met > {TOPS} * {val} and {w}.costs_met <= {TOPS} * {largest}) then {largest} end end"
+    )
+
+
 def _filling(t: str) -> str:
     """SQL: whether a stand-in only fills a date by how its company's figures agreed by then, t a row of read_trust:
     it met the total, and agreed less than nearly always."""
@@ -2101,6 +2222,10 @@ def _reported(con) -> None:
         from (select cik, concept, name, since, count(*) as seen, count(*) filter (where small) as small
               from seen group by all)
         window w as (partition by cik, concept, name order by since)""")
+        con.execute(f"""
+        create or replace temp table read_small as   -- each filing's period with a revenue figure under a fifth of
+                                                    -- another, and what its own statement's lines add up to
+        {small_beside("read_candidates", facts)}""")
         con.execute(f"""
         create or replace temp table read_beside as   -- each stand-in next to the total its filing gives under the
                                                      -- number's own names ranked above it, from its filing on and
@@ -2578,8 +2703,10 @@ def _reported(con) -> None:
                    -- rule: Takes a positive revenue figure over one below zero that is a sign slip or a part
                    case when r.concept = 'revenue' and r.val < 0 and r.largest > 0
                              and (r.part or abs(r.largest + r.val) <= {SIGN_SLIP} * r.largest)
-                        then r.largest else r.val end as val,
-
+                        then r.largest
+                        -- rule: Takes the whole over a figure under a fifth of it, where the filing shows it
+                        else coalesce({whole_revenue("r.val", "r.largest", "w")}, r.val) end as val,
+                   {whole_revenue("r.val", "r.largest", "w")} is not null as made_whole,
                    r.accn, r.form, r.public_at,
                    case when r.kind <> 'stock'
                         then round(date_diff('day', r.period_start, r.period_end) / {QUARTER_DAYS})::integer end as nq,
@@ -2587,7 +2714,7 @@ def _reported(con) -> None:
                    -- 1 or more when a later year's report shows it again, perhaps restated
                    floor((date_diff('day', r.period_end, r.report_date) + 45) / 365.25)::integer as years_later,
                    -- rule: Notes the largest figure the filing gives under any name, and a business it sold
-                   r.largest, x.cik is not null as business_sold,
+                   greatest(r.largest, {whole_revenue("r.val", "r.largest", "w")}) as largest, x.cik is not null as business_sold,
                    r.moment, r.read and not r.stays as read
             from (select r.*,
                          -- rule: Reads no other name for a period once a report gave its best name, for BEST_NAME_STAYS
@@ -2597,6 +2724,8 @@ def _reported(con) -> None:
                                        and b.public_at <= r.public_at) as stays
                   from ranked r) r
             left join sold x on x.cik = r.cik and x.accn = r.accn and x.period_end = r.period_end
+            left join read_small w on r.concept = 'revenue' and w.cik = r.cik and w.accn = r.accn
+                                  and w.period_start = r.period_start and w.period_end = r.period_end
             where r.period_end is not null
             -- rule: Keeps one number per filing and period, from the best name, not a zero beside a figure
             qualify row_number() over (partition by r.cik, r.concept, r.period_start, r.period_end, r.accn, r.moment
@@ -2626,16 +2755,21 @@ def _reported(con) -> None:
         qualify val is distinct from lag(val) over (partition by cik, concept, period_start, period_end order by public_at, accn)""")
         con.execute(f"""
         {head.format("turned")}
-        select s.*
+        select s.* exclude (made_whole)
         from read_states s
         -- rule: Keeps every reading of a period whose reading changed after a filing
         semi join (select distinct cik, concept, period_start, period_end from read_states
                    group by cik, concept, period_start, period_end, accn having count(*) > 1) c
                on c.cik = s.cik and c.concept = s.concept and c.period_start is not distinct from s.period_start
               and c.period_end = s.period_end""")
+        con.execute(f"""
+        {head.format("made_whole")}
+        -- rule: Notes each period whose revenue a filing gave whole beside a small part of it
+        select distinct cik, concept, period_start, period_end, val from read_states where read and made_whole""")
     for table in (
         "read_candidates",
         "read_parts",
+        "read_small",
         "read_beside",
         "read_trust",
         "read_nearby",
@@ -3009,10 +3143,13 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
         ),
         pairs as (   -- at each moment, the year so far and the months before the quarter is worked out from
             select ev.cik, ev.concept, ev.q_end, ev.t, q.s, q.prev_e,
-                   y.val as y_val, y.years_later as y_later, y.restated as y_restated, y.largest as y_largest,
+                   -- rule: Never takes a part from a whole: the other figure is then its report's fullest too
+                   case when wp.cik is not null and wy.cik is null and y.val > 0 then greatest(y.largest, y.val)
+                        else y.val end as y_val, y.years_later as y_later, y.restated as y_restated, y.largest as y_largest,
                    y.business_sold as y_sold,
-                   p.val as p_val, p.years_later as p_later, p.restated as p_restated, p.largest as p_largest,
-                   p.nq as p_nq, p.worked as p_worked, y.public_at = ev.t or p.public_at = ev.t as moved
+                   case when wy.cik is not null and wp.cik is null and p.val > 0 then greatest(p.largest, p.val)
+                        else p.val end as p_val, p.years_later as p_later, p.restated as p_restated,
+                   p.largest as p_largest, p.nq as p_nq, p.worked as p_worked, y.public_at = ev.t or p.public_at = ev.t as moved
             from flow_events ev
             join quarters q on q.cik = ev.cik and q.concept = ev.concept and q.q_end = ev.q_end
             -- rule: Uses only what was public at that moment
@@ -3020,6 +3157,10 @@ def _quarter_values(con, into: str = "table clean.quarter_values") -> None:
                            and y.period_end = q.q_end and not y.worked and y.public_at <= ev.t
             asof join ytd p on p.cik = q.cik and p.concept = q.concept and p.period_start = q.s
                            and p.period_end = q.prev_e and p.worked = q.p_worked and p.public_at <= ev.t
+            left join made_whole wy on wy.cik = y.cik and wy.concept = y.concept and wy.period_start = y.period_start
+                                   and wy.period_end = y.period_end and wy.val = y.val
+            left join made_whole wp on wp.cik = p.cik and wp.concept = p.concept and wp.period_start = p.period_start
+                                   and wp.period_end = p.period_end and wp.val = p.val
             -- rule: Works a quarter out at each moment only from figures that then give their periods
             where y.given and p.given
             -- rule: Prefers months before that a filing gives over worked out ones, for a year so far
