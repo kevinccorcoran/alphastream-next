@@ -1222,9 +1222,14 @@ PROBLEMS = {
                               where o.cik = y.cik and o.concept = y.concept and o.s = y.s and o.val <> 0
                                 and ((y.concept in {_listed(MONTHS_RENAMED)} and o.accn = p.accn and o.e = p.e
                                       and o.priority = y.priority
+                                      -- under no lesser name than the months', or within 1% of them
+                                      and (o.priority < p.priority
+                                           or abs(o.val - p.val) <= {STAND_IN_TOLERANCE} * abs(p.val))
                                       and abs(o.val - p.val) >= greatest({_rounded_to("o.val")}, {_rounded_to("p.val")}))
                                      or (y.concept in {_listed(YEAR_RENAMED)} and o.accn = y.accn and o.e = y.e
                                          and o.priority = p.priority
+                                         and (o.priority < y.priority
+                                              or abs(o.val - y.val) <= {STAND_IN_TOLERANCE} * abs(y.val))
                                          and abs(o.val - y.val)
                                              >= greatest({_rounded_to("o.val")}, {_rounded_to("y.val")}))))
             )

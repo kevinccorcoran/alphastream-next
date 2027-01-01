@@ -53,7 +53,7 @@ version that was public on its decision date. Rules built in:
     to the year so far less the months before where they disagree (HELD_TO_YEAR_SO_FAR): Bristol-Myers' note on the
     depreciation of property gave 166 million for its quarter to September 2024, where its cash flow statement comes to
     2,592. And a quarter worked out from two names takes both figures under one where a filing gives it so
-    (MONTHS_RENAMED, YEAR_RENAMED): Ark Restaurants' year to September 2014 comes from its cash flow statement, as its
+    under a name as good (MONTHS_RENAMED, YEAR_RENAMED): Ark Restaurants' year to September 2014 comes from its cash flow statement, as its
     nine months do, not from a note
   - a stand-in name may hold only part of the number (STAND_INS). A company's stand-in is used only when
     it agrees with the total that company filed beside it, or when it never gave the two in one filing for the same
@@ -757,10 +757,13 @@ MONTHS_RENAMED = (
     "capex",
     "dividends_paid",
 )
-# and the year so far under the months' name for these. Where a report gave the quarter itself and only one of the two
-# ways came within 1% of it, one name did 298 times of 307 for the first list and 74 of 83 for the second. Left out: the
-# year so far of cost of revenue, right 2 times of 11, the two cash flow totals, which too few reports can grade, and
-# net income, whose change moves EPS and waits for the choice between its owners' share and the group's
+# and the year so far under the months' name for these. Only to a name as good as the one read, or to a figure within 1%
+# of it, as Ark Restaurants' year: a lesser name is often only a part. Roper's year 2024 reads 812.8 million of
+# depreciation and amortization and its nine months 27.9 million of depreciation alone, and its year's depreciation is
+# 37.1. Where a report gave such a quarter under its best name, the one worked out from a lesser name was within 1% of
+# it 10 times of 74 when the year moved. Such a quarter stays as it was. Left out: the year so far of cost of revenue,
+# the two cash flow totals, which too few reports can grade, and net income, whose change moves EPS and waits for the
+# choice between its owners' share and the group's
 YEAR_RENAMED = ("depreciation_amortization", "stock_compensation")
 ONE_NAME = tuple(dict.fromkeys((*HELD_TO_YEAR_SO_FAR, *MONTHS_RENAMED, *YEAR_RENAMED)))
 # Each average share count with the EPS worked out from it, for a quarter no filing gives its own. A quarter with a
@@ -3595,6 +3598,10 @@ def _one_name(con) -> None:
             select h.cik, h.concept, h.q_end, h.t, n.priority, n.val, n.public_at, n.years_later,
                    n.val = h.y_val as is_read,
                    bool_or(n.val = h.y_val) over (partition by h.cik, h.concept, h.q_end, h.t, n.accn) as beside,
+                   -- as_good: under no lesser name than the figure read, or within 1% of it
+                   n.priority <= min(n.priority) filter (where n.val = h.y_val)
+                                     over (partition by h.cik, h.concept, h.q_end, h.t)
+                       or abs(n.val - h.y_val) <= {STAND_IN_TOLERANCE} * abs(h.y_val) as as_good,
                    abs(n.val - h.y_val) >= greatest({_rounded_to("n.val")}, {_rounded_to("h.y_val")}) as other_line
             from held h
             join named n on n.cik = h.cik and n.concept = h.concept and n.period_start = h.s
@@ -3605,6 +3612,10 @@ def _one_name(con) -> None:
             select h.cik, h.concept, h.q_end, h.t, n.priority, n.val, n.public_at, n.years_later,
                    n.val = h.p_val as is_read,
                    bool_or(n.val = h.p_val) over (partition by h.cik, h.concept, h.q_end, h.t, n.accn) as beside,
+                   -- as_good: under no lesser name than the figure read, or within 1% of it
+                   n.priority <= min(n.priority) filter (where n.val = h.p_val)
+                                     over (partition by h.cik, h.concept, h.q_end, h.t)
+                       or abs(n.val - h.p_val) <= {STAND_IN_TOLERANCE} * abs(h.p_val) as as_good,
                    abs(n.val - h.p_val) >= greatest({_rounded_to("n.val")}, {_rounded_to("h.p_val")}) as other_line
             from held h
             join named n on n.cik = h.cik and n.concept = h.concept and n.period_start = h.s
@@ -3623,6 +3634,8 @@ def _one_name(con) -> None:
                    or (p.is_read and y.concept in {_listed(YEAR_RENAMED)}))
               -- rule: Takes either only from a filing that gives the figure read for it too
               and y.beside and p.beside
+              -- rule: Takes none under a lesser name, which is often only a part, unless within 1%
+              and (y.is_read or y.as_good) and (p.is_read or p.as_good)
               -- rule: Takes no zero beside the figure its filing gives under another name
               and (y.is_read or y.val <> 0) and (p.is_read or p.val <> 0)
               -- rule: Nor one that only rounds it: that is one line under two names

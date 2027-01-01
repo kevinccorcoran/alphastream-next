@@ -334,17 +334,30 @@ def test_a_year_under_another_name_that_only_rounds_it_is_the_same_line(tmp_path
     assert rows[date(2024, 12, 31)] == [("2025-02-15", 1_212_110)]
 
 
-def test_the_months_before_take_the_year_s_name_where_their_filing_gives_it(tmp_path):
-    # the third report gives the nine months both ways, the annual report only the lesser one
+def test_the_months_before_take_the_year_s_name_where_their_filing_gives_it(tmp_path, monkeypatch):
+    # the third report gives the nine months both ways, and next year's gives them again only as a note's depreciation
+    later = [("D1", "10-Q", "2025-09-30", "2025-11-01T20:00:00.000Z", "Q3")]
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + later)
     rows = _depreciation(
         tmp_path,
-        DepreciationDepletionAndAmortization=[("A3", "2024-01-01", "2024-09-30", 500)],
-        DepreciationAndAmortization=[
+        DepreciationDepletionAndAmortization=[
             ("A3", "2024-01-01", "2024-09-30", 3_384),
             ("A4", "2024-01-01", "2024-12-31", 4_619),
         ],
+        Depreciation=[("A3", "2024-01-01", "2024-09-30", 500), ("D1", "2024-01-01", "2024-09-30", 500)],
     )
     assert rows[date(2024, 12, 31)] == [("2025-02-15", 1_235)]
+
+
+def test_a_year_never_moves_to_a_lesser_name_that_is_only_a_part_of_it(tmp_path):
+    # Roper's annual report of 2024, in thousands: 812,800 of depreciation and amortization, and 37,100 of depreciation
+    # alone, the only line its nine months give. Neither way is the quarter's: it stays as it was
+    rows = _depreciation(
+        tmp_path,
+        DepreciationDepletionAndAmortization=[("A4", "2024-01-01", "2024-12-31", 812_800)],
+        Depreciation=[("A3", "2024-01-01", "2024-09-30", 27_900), ("A4", "2024-01-01", "2024-12-31", 37_100)],
+    )
+    assert rows[date(2024, 12, 31)] == [("2025-02-15", 784_900)]
 
 
 def test_a_quarter_filed_only_as_the_group_s_profit_stays_beside_the_owners_year_so_far(tmp_path):
