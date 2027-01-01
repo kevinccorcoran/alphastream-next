@@ -20,12 +20,15 @@ from .clean import (
     CURRENT_DEBT,
     DATED_AT_FILING,
     FILE_FACTS,
+    HELD_TO_YEAR_SO_FAR,
     LATER_FIGURES,
     LIKE_AGREED,
     LIKE_NAMES,
+    MONTHS_RENAMED,
     NEAR_DAYS,
     NEVER_NEGATIVE,
     NONCURRENT_DEBT,
+    ONE_NAME,
     OWN_REPORT_DAYS,
     PAGE_BALANCES,
     PAGE_FIGURES,
@@ -35,7 +38,10 @@ from .clean import (
     SHOWN,
     STAND_IN_AGREEMENT,
     STAND_IN_TOLERANCE,
+    YEAR_RENAMED,
     ZONE,
+    _listed,
+    _rounded_to,
     cost_agrees,
     eps_agrees,
     eps_basis,
@@ -1164,6 +1170,86 @@ PROBLEMS = {
                               where o.cik = f.cik and o.period_end = f.quarter_end and o.figure is not null)
             group by all)""",
         reads=("raw.sec_filings", "raw.sec_old_page_figures", "raw.sec_facts"),
+    ),
+    292: Problem(
+        "A quarter that does not add up with its year so far, because its figure is another line's. Either it is filed "
+        "under a lesser name than its own report's year so far, as Bristol-Myers Squibb's depreciation and amortization "
+        "for September 2024, 166 million from a note on property, where its nine months less its six give 2,592. Or it "
+        "is a year so far less months before of another name, though one of their reports gives both under one: Ark "
+        "Restaurants' depreciation and amortization for September 2014, a note's year less the cash flow statement's nine "
+        "months.",
+        "clean.quarter_values",
+        ("cik", "concept", "q_end", "public_at"),
+        f"""(cik, concept, q_end, public_at) in (
+            with named as (   -- each flow a report gives, under each of the number's own names
+                select f.cik, c.concept, c.priority, f.period_start as s, f.period_end as e,
+                       round(date_diff('day', f.period_start, f.period_end) / {QUARTER_DAYS})::integer as nq, f.val,
+                       f.accn, r.acceptance_datetime::timestamptz as public_at
+                from raw.sec_facts f
+                join clean.concepts c on c.taxonomy = f.taxonomy and c.tag = f.tag and c.unit = f.unit
+                join raw.sec_filings r on r.cik = f.cik and r.accession_number = f.accn
+                where c.concept in {_listed(ONE_NAME)} and not c.stand_in and r.form in {forms(amended=True)}
+                  and abs(date_diff('day', f.period_start, f.period_end)
+                          - round(date_diff('day', f.period_start, f.period_end) / {QUARTER_DAYS}) * {QUARTER_DAYS}) <= 20
+            ),
+            lesser as (   -- a quarter its report gives under a lesser name than its year so far
+                select q.cik, q.concept, q.e, q.val, q.public_at, q.priority, y.s, y.val as so_far, y.nq, y.accn,
+                       y.priority as better
+                from named q
+                join named y on y.cik = q.cik and y.concept = q.concept and y.accn = q.accn and y.e = q.e
+                            and y.nq between 2 and 4 and y.priority < q.priority
+                where q.nq = 1 and q.concept in {_listed(HELD_TO_YEAR_SO_FAR)}
+                  -- not where both names give the year so far the same figure: one line, two names
+                  and not exists (select 1 from named o where o.cik = y.cik and o.concept = y.concept
+                                    and o.s = y.s and o.e = y.e and o.priority = q.priority
+                                    and abs(o.val - y.val) <= {STAND_IN_TOLERANCE} * abs(y.val))
+            ),
+            filed as (   -- beside the months before under the better name, as known then
+                select l.*, arg_max(p.val, p.public_at) as before
+                from lesser l
+                join named p on p.cik = l.cik and p.concept = l.concept and p.s = l.s and p.nq = l.nq - 1
+                            and p.priority = l.better and p.public_at <= l.public_at
+                group by all
+            ),
+            two_names as (   -- a year so far and the months before under two names, where a report of one gives it
+                             -- under the other's name too
+                select y.cik, y.concept, y.e, y.val - p.val as val, greatest(y.public_at, p.public_at) as public_at
+                from named y
+                join named p on p.cik = y.cik and p.concept = y.concept and p.s = y.s and p.nq = y.nq - 1
+                            and p.priority <> y.priority
+                where y.nq between 2 and 4
+                  and exists (select 1 from named o
+                              where o.cik = y.cik and o.concept = y.concept and o.s = y.s and o.val <> 0
+                                and ((y.concept in {_listed(MONTHS_RENAMED)} and o.accn = p.accn and o.e = p.e
+                                      and o.priority = y.priority
+                                      and abs(o.val - p.val) >= greatest({_rounded_to("o.val")}, {_rounded_to("p.val")}))
+                                     or (y.concept in {_listed(YEAR_RENAMED)} and o.accn = y.accn and o.e = y.e
+                                         and o.priority = p.priority
+                                         and abs(o.val - y.val)
+                                             >= greatest({_rounded_to("o.val")}, {_rounded_to("y.val")}))))
+            )
+            select v.cik, v.concept, v.q_end, v.public_at
+            from clean.quarter_values v
+            join filed f on f.cik = v.cik and f.concept = v.concept and f.e = v.q_end and f.public_at <= v.public_at
+                        and f.val = v.val
+            -- more than 1% from the year so far less the months before, which leave something of it
+            where f.so_far > f.before
+              and abs(v.val - (f.so_far - f.before))
+                  > {STAND_IN_TOLERANCE} * greatest(abs(v.val), abs(f.so_far - f.before))
+            union
+            select v.cik, v.concept, v.q_end, v.public_at
+            from clean.quarter_values v
+            join two_names t on t.cik = v.cik and t.concept = v.concept and t.e = v.q_end
+                            and t.public_at <= v.public_at and abs(t.val - v.val) < 0.5
+            -- no report gives the quarter itself so, and no one name gives the two it comes from
+            where not exists (select 1 from named q where q.cik = v.cik and q.concept = v.concept and q.e = v.q_end
+                                and q.nq = 1 and q.val = v.val)
+              and not exists (select 1 from named y
+                              join named p on p.cik = y.cik and p.concept = y.concept and p.s = y.s
+                                          and p.nq = y.nq - 1 and p.priority = y.priority
+                              where y.cik = v.cik and y.concept = v.concept and y.e = v.q_end
+                                and abs(y.val - p.val - v.val) < 0.5))""",
+        reads=("clean.concepts", "raw.sec_facts", "raw.sec_filings"),
     ),
     77: Problem(
         "A quarter that other reports give the net income, revenue, pretax income or cash from operations of, with no "

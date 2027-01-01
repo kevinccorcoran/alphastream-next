@@ -223,11 +223,15 @@ def test_each_table_keeps_the_statements_that_made_it_with_the_temp_tables_behin
         "read_states",
         "reported_all",
         "turned",
+        "read_names",  # each flow under each name its filing gives it, to hold a quarter to its year so far's (#292)
         "own_year_counts",
+        "named",
         "flows",
         "durations",
         "quarters",
         "flow_events",
+        "flow_pairs",
+        "renamed",
         "flow_pairs",
         "revenue_below_zero",
         "disagreed",  # each quarter between two reports' own that later reports give two figures for, left blank

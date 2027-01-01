@@ -240,6 +240,124 @@ def test_a_quarter_filed_only_as_the_whole_group_s_profit_reads_it(tmp_path):
     assert [row[2:] for row in rows if row[0] == date(2024, 3, 31)] == [(1896, "2024-05-01"), (1673, "2024-08-01")]
 
 
+# depreciation and amortization as the cash flow statement gives it, and a note's depreciation of property alone (#292)
+WHOLE = [
+    ("A1", "2024-01-01", "2024-03-31", 2000),
+    ("A2", "2024-01-01", "2024-06-30", 5000),
+    ("A3", "2024-01-01", "2024-09-30", 7700),
+]
+
+
+def _depreciation(tmp_path, **names):
+    """Each version of each quarter's depreciation and amortization, as (the day it went public, the figure)."""
+    facts = _us_gaap(Revenues=REVENUE, **names)
+    rows = _versions(tmp_path, facts, "depreciation_amortization")
+    return {q: [(day, val) for end, day, val in rows if end == q] for q in {row[0] for row in rows}}
+
+
+def test_a_quarter_filed_under_a_lesser_name_gives_way_to_its_year_so_far(tmp_path):
+    # Bristol-Myers' 10-Q for its quarter to September 2024: 166 million in a note on property, 7,720 million in the
+    # cash flow statement for the nine months, 5,128 million for the six before
+    rows = _depreciation(
+        tmp_path,
+        DepreciationDepletionAndAmortization=WHOLE,
+        Depreciation=[("A3", "2024-07-01", "2024-09-30", 166), ("A3", "2024-01-01", "2024-09-30", 490)],
+    )
+    assert rows[date(2024, 9, 30)] == [("2024-11-01", 2700)]
+    assert rows[date(2024, 6, 30)][-1][1] == 3000
+
+
+def test_a_lesser_name_that_gives_the_same_year_so_far_is_the_same_line(tmp_path):
+    # the report's two names agree on the nine months, so its quarter is that line's: the six months were restated
+    rows = _depreciation(
+        tmp_path,
+        DepreciationDepletionAndAmortization=WHOLE,
+        Depreciation=[("A3", "2024-07-01", "2024-09-30", 2500), ("A3", "2024-01-01", "2024-09-30", 7700)],
+    )
+    assert rows[date(2024, 9, 30)] == [("2024-11-01", 2500)]
+
+
+def test_a_quarter_under_a_lesser_name_stays_where_the_year_so_far_would_leave_nothing_of_a_cost(tmp_path):
+    rows = _depreciation(
+        tmp_path,
+        DepreciationDepletionAndAmortization=[*WHOLE[:2], ("A3", "2024-01-01", "2024-09-30", 4900)],
+        Depreciation=[("A3", "2024-07-01", "2024-09-30", 166)],
+    )
+    assert rows[date(2024, 9, 30)] == [("2024-11-01", 166)]
+
+
+def test_a_quarter_gives_way_only_to_a_year_so_far_and_months_of_one_year_s_reports(tmp_path, monkeypatch):
+    # next year's second report restates the six months, and none yet restates the nine: the two do not belong together
+    later = [("D1", "10-Q", "2025-06-30", "2025-08-01T20:00:00.000Z", "Q2")]
+    monkeypatch.setitem(globals(), "FILINGS", FILINGS + later)
+    rows = _depreciation(
+        tmp_path,
+        DepreciationDepletionAndAmortization=[*WHOLE, ("D1", "2024-01-01", "2024-06-30", 3000)],
+        Depreciation=[("A3", "2024-07-01", "2024-09-30", 166)],
+    )
+    assert rows[date(2024, 9, 30)] == [("2024-11-01", 2700)]
+
+
+def test_a_revenue_quarter_stays_as_filed_beside_a_year_so_far_under_a_better_name(tmp_path):
+    # Triumph's net sales, and the revenues of its guarantors in a note
+    facts = _us_gaap(
+        Revenues=[("A2", "2024-01-01", "2024-06-30", 30), ("A3", "2024-01-01", "2024-09-30", 50)],
+        SalesRevenueNet=[row for row in REVENUE if row[0] in ("A1", "A2", "A3")],
+    )
+    rows = _quarters(_warehouse(tmp_path, facts), "revenue")
+    assert [revenue for q, _, revenue in rows if q == date(2024, 9, 30)] == [120]
+
+
+def test_a_fourth_quarter_takes_the_year_under_the_name_its_months_have(tmp_path):
+    # Ark Restaurants' annual report of 2014 gave 4,596 thousand in a note on property and 4,619 in its cash flow
+    # statement, whose line gave the nine months before, 3,384
+    rows = _depreciation(
+        tmp_path,
+        DepreciationDepletionAndAmortization=[("A4", "2024-01-01", "2024-12-31", 4_596_000)],
+        DepreciationAndAmortization=[
+            ("A3", "2024-01-01", "2024-09-30", 3_384_000),
+            ("A4", "2024-01-01", "2024-12-31", 4_619_000),
+        ],
+    )
+    assert rows[date(2024, 12, 31)] == [("2025-02-15", 1_235_000)]
+
+
+def test_a_year_under_another_name_that_only_rounds_it_is_the_same_line(tmp_path):
+    rows = _depreciation(
+        tmp_path,
+        DepreciationDepletionAndAmortization=[("A4", "2024-01-01", "2024-12-31", 4_596_210)],
+        DepreciationAndAmortization=[
+            ("A3", "2024-01-01", "2024-09-30", 3_384_100),
+            ("A4", "2024-01-01", "2024-12-31", 4_600_000),
+        ],
+    )
+    assert rows[date(2024, 12, 31)] == [("2025-02-15", 1_212_110)]
+
+
+def test_the_months_before_take_the_year_s_name_where_their_filing_gives_it(tmp_path):
+    # the third report gives the nine months both ways, the annual report only the lesser one
+    rows = _depreciation(
+        tmp_path,
+        DepreciationDepletionAndAmortization=[("A3", "2024-01-01", "2024-09-30", 500)],
+        DepreciationAndAmortization=[
+            ("A3", "2024-01-01", "2024-09-30", 3_384),
+            ("A4", "2024-01-01", "2024-12-31", 4_619),
+        ],
+    )
+    assert rows[date(2024, 12, 31)] == [("2025-02-15", 1_235)]
+
+
+def test_a_quarter_filed_only_as_the_group_s_profit_stays_beside_the_owners_year_so_far(tmp_path):
+    # as #245 chose: #292 leaves net income as it was
+    facts = _us_gaap(
+        Revenues=REVENUE,
+        NetIncomeLoss=[("A2", "2024-01-01", "2024-06-30", 300), ("A3", "2024-01-01", "2024-09-30", 450)],
+        ProfitLoss=[("A3", "2024-07-01", "2024-09-30", 170), ("A3", "2024-01-01", "2024-09-30", 500)],
+    )
+    rows = _versions(tmp_path, facts, "net_income")
+    assert [row[1:] for row in rows if row[0] == date(2024, 9, 30)] == [("2024-11-01", 170)]
+
+
 def test_the_reported_numbers_are_the_same_read_in_one_pass_or_several(tmp_path, monkeypatch):
     # a company's numbers are read on their own, so a pass that holds it gives its rows, and the others none
     facts = _us_gaap(Revenues=REVENUE, NetIncomeLoss=[("A1", "2024-01-01", "2024-03-31", 1673)])
