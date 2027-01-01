@@ -39,3 +39,33 @@ A quarter passes when all of these hold:
 
 The rule is ready to go live when all 30 pass, and all of the 10. A quarter that fails means the rule is wrong there: it
 is corrected and the test is run again on quarters not drawn here.
+
+## The first draw, and the rule corrected
+
+The 40 quarters were drawn on 2027-01-01. No page was opened: the SEC answered the first request with 403 Forbidden,
+because it carried no contact name and email. So nothing here is a result of the test.
+
+The filed data of the draw showed a fault all the same, on the fourth condition. Of the 632 depreciation and amortization
+quarters whose year moved to the name of its months, 385 moved to a smaller line, such as depreciation alone. Roper's
+year 2024 went from 812.8 million to 37.1 million. The rule now moves a figure only to a name as good as the one it
+was read under, or to a figure within 1% of it. Every other such quarter stays as it was.
+
+## The second draw
+
+The rule is frozen at commit 5270bc3: `src/engine/clean.py` with sha256
+`d4bfc5597bbe7c2f151dbe532ecffa397fb5558ef2865de38a5eb798a15d6368`. The quarters come from the same companies, drawn in
+order of `md5(cik || ':' || concept || ':' || q_end || ':one-name-test-2')`, with the 40 drawn first left out: 30, then 10
+more as before. What is read and what passes stay as written above.
+`docs/one_name_test/drawn.csv` lists them, each with its figures and links to its reports.
+
+## Where the second draw stands
+
+Not done: no printed page of it was opened either, for the same reason. The fix is not ready to go live until the 40 are
+read on their pages. From the SEC's tables alone, which are not the printed pages:
+- all 40 new figures are their year so far less the months before. In 39 both are under one of the SEC's names. In
+  one, Molecular Templates, the report gave the same 177,000 under both names;
+- two of them have the quarter alone under that name somewhere, Piedmont Lithium and AMCON, and both equal it.
+
+The ones to read first are those where the better name gives a smaller year so far than the lesser one, so it may be only
+a part: the capital spending of Hologic, AMCON, Sutor, Westell and Hercules, the depreciation and amortization of
+Molecular Templates, and the stock compensation of Tenneco, Concentrix and Biogen.
